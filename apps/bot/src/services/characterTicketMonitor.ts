@@ -4,6 +4,37 @@ import { liveConfig } from '../liveConfig';
 
 const TICKET_CATEGORY_KEYWORD = 'character tickets';
 
+/**
+ * Channels already welcomed (or being welcomed) by this process. Discord can
+ * deliver channelCreate more than once (gateway resume/replay), and each
+ * delivery would otherwise post another welcome. Claimed synchronously before
+ * the first await, so two concurrent deliveries can't both pass the check.
+ * Bounded so a long-running bot doesn't grow it forever; tickets are welcomed
+ * within seconds of creation, so only recent IDs matter.
+ */
+const MAX_REMEMBERED_TICKETS = 1_000;
+const welcomedTicketChannels = new Set<string>();
+
+function claimTicketChannel(channelId: string): boolean {
+    if (welcomedTicketChannels.has(channelId)) return false;
+    welcomedTicketChannels.add(channelId);
+    if (welcomedTicketChannels.size > MAX_REMEMBERED_TICKETS) {
+        const oldest = welcomedTicketChannels.values().next().value;
+        if (oldest !== undefined) welcomedTicketChannels.delete(oldest);
+    }
+    return true;
+}
+
+/** Deterministic per channel and <= 25 chars, as Discord requires of a nonce. */
+export function ticketWelcomeNonce(channelId: string): string {
+    return `w${channelId}`.slice(0, 25);
+}
+
+/** Test hook: forget every claimed channel. */
+export function resetWelcomedTicketChannelsForTests(): void {
+    welcomedTicketChannels.clear();
+}
+
 interface CharacterTicketMonitorOptions {
     /** Web app base URL, e.g. https://mcbn.jkomg.us (no trailing slash) */
     webBaseUrl: string;
@@ -33,6 +64,14 @@ export function startCharacterTicketMonitor(
             : parent.name.toLowerCase().includes(TICKET_CATEGORY_KEYWORD);
         if (!matchesCategory) return;
 
+        if (!claimTicketChannel(channel.id)) {
+            logEvent('info', 'character_ticket_welcome_duplicate_skipped', {
+                guildId: channel.guild.id,
+                channelId: channel.id,
+            });
+            return;
+        }
+
         const creatorUrl = `${options.webBaseUrl.replace(/\/$/, '')}/player/new?ticket=${channel.id}`;
 
         const embed = new EmbedBuilder()
@@ -55,7 +94,9 @@ export function startCharacterTicketMonitor(
             );
 
         try {
-            await channel.send({ embeds: [embed] });
+            // Discord also dedupes on an enforced nonce for a few minutes, which
+            // covers a second bot process or a restart between deliveries.
+            await channel.send({ embeds: [embed], nonce: ticketWelcomeNonce(channel.id), enforceNonce: true });
             logEvent('info', 'character_ticket_welcome_sent', {
                 guildId: channel.guild.id,
                 channelId: channel.id,
@@ -63,6 +104,9 @@ export function startCharacterTicketMonitor(
                 categoryName: parent.name,
             });
         } catch (error) {
+            // The claim is kept: if the request failed after Discord created
+            // the message, a retry would post a second welcome. A missed
+            // welcome is the lesser harm (staff can link the creator by hand).
             logEvent('warn', 'character_ticket_welcome_failed', {
                 guildId: channel.guild.id,
                 channelId: channel.id,

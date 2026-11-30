@@ -73,6 +73,7 @@ import {
 } from './services/huntConsequenceMonitor';
 import { ConfigSyncWorker } from './services/configSyncWorker';
 import { BotHeartbeatService } from './services/botHeartbeatService';
+import { BotPermissionCheck } from './services/botPermissionCheck';
 import { CubbySyncWorker } from './services/cubbySyncWorker';
 import { liveConfig } from './liveConfig';
 import { BackgroundBlankReleaseService } from './services/backgroundBlankReleaseService';
@@ -364,6 +365,19 @@ void applyStartupConfigOverrides().then(() => {
     notifyChannelId: config.retirementNotifyChannelId,
   });
 
+  const botPermissionCheck = new BotPermissionCheck(client, {
+    retirementGuildId: config.retirementAutomationGuildId,
+    ticketGuildId: config.discordGuildId,
+    intervalMs: 6 * 60 * 60 * 1000,
+    initialDelayMs: 90_000,
+    retirementEnabled: config.retirementAutomationEnabled,
+    childrenForumId: config.retirementChildrenForumId,
+    retiredForumId: config.retirementRetiredForumId,
+    retiredCubbyCategoryId: config.cubbyRetiredCategoryId,
+    retiredCubbyCategoryIds: config.cubbyRetiredCategoryIds,
+    retirementNotifyChannelId: config.retirementNotifyChannelId,
+  }, adapter);
+
   const discordActivityGuildId = config.discordGuildId ?? config.reviewNotifierGuildId ?? '';
   const discordActivityTracker = discordActivityGuildId
     ? new DiscordActivityTracker(adapter, discordActivityGuildId)
@@ -441,6 +455,7 @@ void applyStartupConfigOverrides().then(() => {
     wikiSyncScheduler.start();
     cubbySyncWorker.start();
     retirementAutomationWorker.start();
+    botPermissionCheck.start();
     discordActivityTracker?.start();
 
     reviewNotifier.start();
