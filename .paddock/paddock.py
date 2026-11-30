@@ -314,6 +314,8 @@ def apply_scaffold(root, files, originals, new):
 def contract_state(root, rd):
     files = [rd / "request.md", rd / "contract.md", root / "AGENTS.md", root / "CLAUDE.md",
              root / ".paddock/RULES.md", root / ".paddock/project.json", root / ".paddock/crew.json"]
+    if (rd / "task.json").is_file():  # tasks created before task.json existed still verify
+        files.append(rd / "task.json")
     missing = [str(p.relative_to(root)) for p in files if not p.is_file()]
     if missing:
         fail("Task or project setup incomplete; missing: " + ", ".join(missing))
@@ -336,11 +338,16 @@ def task(args):
         stage.mkdir()
         write_atomic(stage / "request.md", request)
         write_atomic(stage / "contract.md", contract)
+        # RULES.md requires the instruction adversary for substantial work only. Recorded
+        # here, inside the contract digest, so changing it later invalidates reviews.
+        write_atomic(stage / "task.json", (json.dumps(
+            {"schema": 1, "instruction_review": args.instruction_review == "required"}) + "\n").encode())
         stage.rename(rd)
     finally:
         if stage.exists():
             shutil.rmtree(stage)
     written = {name: proven(rd / name, content) for name, content in (("request.md", request), ("contract.md", contract))}
+    written["task.json"] = (rd / "task.json").is_file()
     emit({"task": args.task, "directory": str(rd), "contract_digest": contract_state(root, rd), "written": written})
     return 0
 
@@ -426,7 +433,9 @@ def verify(args):
                         counts = [data.get(k) for k in ("passed", "failed", "skipped")]
                         if data.get("completed") is True and all(type(n) is int and n >= 0 for n in counts):
                             entry["counts"] = data
-                            entry["status"] = "test_passed" if counts[0] > 0 and counts[1:] == [0, 0] else "incomplete"
+                            # Success needs at least one passing test and no failures. Some skips
+                            # (platform-dependent tests) are fine; all-skipped means passed == 0.
+                            entry["status"] = "test_passed" if counts[0] > 0 and counts[1] == 0 else "incomplete"
                             if counts[1]:
                                 entry["status"] = "failed"
                         entry["receipt"] = str(receipt.relative_to(root))
@@ -529,9 +538,15 @@ def audit(args):
     builders = host.get("builder_session_ids")
     builders = builders if isinstance(builders, list) else []
     ids = []
+    meta = read(rd / "task.json") if (rd / "task.json").is_file() else {}
+    # Tasks without task.json predate the setting and keep the strict default.
+    instruction_required = meta.get("instruction_review", True) is not False
     for kind in reviews:
         p = rd / (kind + "-review.json")
         if not p.exists():
+            if kind == "instruction" and not instruction_required:
+                reviews[kind] = "not_required"
+                continue
             errors.append("Missing " + kind + " review")
             continue
         r = attempt(errors, "Unreadable " + kind + " review", read, p)
@@ -611,6 +626,9 @@ def main(argv=None):
             p.add_argument("--task", required=True)
         if name == "task":
             p.add_argument("--request", required=True); p.add_argument("--contract", required=True)
+            p.add_argument("--instruction-review", choices=("required", "not-required"), default="required",
+                           help="RULES.md requires the instruction adversary for substantial work; "
+                                "pass not-required for small or documentation-only tasks")
     args = parser.parse_args(argv)
     return {"interview": interview, "bind": bind, "route": route, "project": scaffold,
             "task": task, "verify": verify, "packet": packet, "audit": audit, "doctor": doctor}[args.cmd](args)

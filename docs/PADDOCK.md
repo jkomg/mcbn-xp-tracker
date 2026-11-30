@@ -155,6 +155,11 @@ replaced by a summary of it), the accepted scope and acceptance contract, host
 receipts for delegated sessions, raw check output and review packets. For
 substantial work a fresh instruction review checks ambiguity and contradictions
 before implementation; it must not replace the user's goal.
+`paddock.py task --instruction-review not-required` records that a small or
+documentation-only task skips it; `audit` then accepts a missing
+`instruction-review.json`. The default is `required`. The choice is stored in
+the task's `task.json`, which is part of the contract digest. Code review and
+the process adversary are still required for every change.
 
 Because those records are git-ignored, a PR description or the commit message
 is where the outcome has to be written down for other people — see
