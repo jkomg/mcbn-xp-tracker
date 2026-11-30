@@ -22,6 +22,8 @@ vi.mock('../config', () => ({
     cubbyRetiredCategoryId: 'retired',
     cubbyRetiredCategoryIds: [],
     retirementNotifyChannelId: 'notice',
+    staffRoleSystemHelperId: '', staffRoleStorytellerId: 'storyteller',
+    staffRoleModeratorId: '', staffRoleAdministratorId: '',
   },
 }));
 vi.mock('../logger', () => ({
@@ -138,13 +140,27 @@ const cancelId = 'lasombra:retired-prune:cancel';
 function commandFixture() {
   liveConfig.cubbyArchiveForumId = 'archive';
   const replyId = `preview-${++previewNumber}`;
-  const sourceMessages = new Collection([['10', message('10', [
+  const sourceId = SnowflakeUtil.generate({ timestamp: time.getTime() }).toString();
+  const sourceMessages = new Collection([[sourceId, message(sourceId, [
     { name: 'photo.png', size: 3, url: downloadUrl },
     { name: 'oversized.mov', size: fileLimit + 1, url: 'https://cdn.example.test/oversized.mov' },
   ])]]);
-  const everyone = { id: 'guild' };
+  const everyone = { id: 'guild', name: '@everyone' };
+  const noBits = { has: (_bit: bigint) => false };
+  const storyteller = { id: 'storyteller', name: 'Storyteller', permissions: noBits };
+  const kindred = { id: 'kindred', name: 'Kindred', permissions: noBits };
+  const roleCache = new Collection<string, unknown>([['guild', everyone], ['storyteller', storyteller], ['kindred', kindred]]);
+  const memberRoles = new Map<string, string[]>();
+  const fetchMember = vi.fn(async ({ user: id, force }: { user: string; force: boolean }) => {
+    if (!force) throw new Error('cached lookup');
+    const roleIds = memberRoles.get(id);
+    if (!roleIds) throw new Error('Unknown Member');
+    return { roles: { cache: new Set(roleIds) }, permissions: noBits };
+  });
   const permissionsFor = vi.fn((_target?: unknown) => ({ has: (_bit: bigint) => true }));
-  const forumPermissionsFor = vi.fn((target: unknown) => ({ has: (_bit: bigint) => target !== everyone }));
+  // Staff-only by default: @everyone and the player role can't view the forum.
+  const forumPermissionsFor = vi.fn((target: unknown) => ({ has: (_bit: bigint) => target !== everyone && target !== kindred }));
+  const forumOverwrites = new Collection<string, { id: string; type: number; allow: { has: (b: bigint) => boolean } }>();
   const roster = vi.fn(async () => ({ characters: [{ name: 'Living Vampire', ticketChannelId: 'active-cubby' }] }));
   const noThreads = vi.fn(async () => ({ threads: new Collection() }));
   const cubby = {
@@ -155,7 +171,7 @@ function commandFixture() {
     parent: { id: 'retired-overflow', name: 'Retired Cubbies 2' },
     createdTimestamp: time.getTime(),
     createdAt: time,
-    lastMessageId: null,
+    lastMessageId: sourceId as string | null,
     permissionsFor,
     messages: { fetch: vi.fn(async () => sourceMessages) },
     threads: { fetchActive: noThreads, fetchArchived: noThreads },
@@ -169,6 +185,7 @@ function commandFixture() {
   const runLog = { id: 'run-log', name: 'run log', send: vi.fn(async (_payload: unknown) => {}) };
   const forum = {
     id: 'archive', name: 'archive', type: ChannelType.GuildForum, permissionsFor: forumPermissionsFor,
+    permissionOverwrites: { cache: forumOverwrites },
     threads: {
       create: vi.fn(async (payload: { name: string }) => (payload.name.startsWith('Prune run') ? runLog : post)),
     },
@@ -186,8 +203,8 @@ function commandFixture() {
   const guild = {
     id: 'guild',
     channels: { fetch: vi.fn(async (id?: string) => id ? (id === 'notice' ? notice : channels.get(id)) : channels) },
-    members: { me: { displayName: 'Lasombra' } },
-    roles: { everyone },
+    members: { me: { id: 'bot', displayName: 'Lasombra' }, fetch: fetchMember },
+    roles: { everyone, cache: roleCache, fetch: vi.fn(async () => roleCache) },
   };
   const ctx = { adapter: { getActiveRosterWithChannelIds: roster } } as unknown as CommandContext;
   const download = vi.fn(async () => new Response(new Uint8Array([1, 2, 3])));
@@ -215,6 +232,7 @@ function commandFixture() {
   });
   return {
     cubby, forum, post, runLog, guild, download, notice, slash, button, channels, roster, forumPermissionsFor, everyone,
+    kindred, forumOverwrites, roleCache, memberRoles, sourceMessages,
     preview: (interaction = slash()) => execute(interaction as unknown as ChatInputCommandInteraction, ctx),
     click: (interaction = button()) => handleRetiredPruneButton(interaction as unknown as ButtonInteraction, ctx),
   };
@@ -397,4 +415,140 @@ describe('/lasombra retired-prune', () => {
     expect(fixture.forum.threads.create).toHaveBeenNthCalledWith(1, expect.objectContaining({ name: expect.stringMatching(/^Prune run /) }));
     expect(fixture.runLog.send).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining('Archived and deleted') }));
   });
+
+  it('refuses when a non-staff role can view the archive forum', async () => {
+    const fixture = commandFixture();
+    fixture.forumPermissionsFor.mockImplementation((target: unknown) => ({ has: () => target !== fixture.everyone }));
+    const slash = fixture.slash();
+    await fixture.preview(slash);
+    expect(slash.editReply).toHaveBeenCalledWith(expect.stringContaining('visible to non-staff: @Kindred'));
+    expect(fixture.forum.threads.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses when a non-staff member is allowed on the archive forum', async () => {
+    const fixture = commandFixture();
+    fixture.forumOverwrites.set('player-1', { id: 'player-1', type: 1, allow: { has: () => true } });
+    fixture.forumOverwrites.set('staff', { id: 'staff', type: 1, allow: { has: () => true } });
+    const slash = fixture.slash();
+    await fixture.preview(slash);
+    expect(slash.editReply).toHaveBeenCalledWith(expect.stringMatching(/visible to non-staff: <@player-1>\. /));
+  });
+
+  it('lists every archived private thread, not only joined ones, and keeps a cubby that has one', async () => {
+    const fixture = commandFixture();
+    await fixture.preview();
+    const fetchArchived = fixture.cubby.threads.fetchArchived as ReturnType<typeof vi.fn>;
+    fetchArchived.mockImplementation(async (opts: { type: string; fetchAll?: boolean }) => ({
+      threads: new Collection(opts.type === 'private' && opts.fetchAll ? [['t', {}]] : []),
+    }));
+    await fixture.click();
+    expect(fetchArchived).toHaveBeenCalledWith(expect.objectContaining({ type: 'private', fetchAll: true }), false);
+    expect(fixture.cubby.delete).not.toHaveBeenCalled();
+  });
+
+  it('keeps a cubby whose character is reactivated while the run is archiving', async () => {
+    const fixture = commandFixture();
+    await fixture.preview();
+    fixture.post.send.mockImplementation(async () => {
+      fixture.roster.mockResolvedValue({ characters: [{ name: 'Back Again', ticketChannelId: 'cubby' }] });
+    });
+    await fixture.click();
+    expect(fixture.cubby.delete).not.toHaveBeenCalled();
+    expect(fixture.post.send).toHaveBeenLastCalledWith(expect.objectContaining({
+      content: expect.stringContaining('active character'),
+    }));
+  });
+
+  it('keeps the cubby when the roster cannot be re-read before deletion', async () => {
+    const fixture = commandFixture();
+    await fixture.preview();
+    fixture.post.send.mockImplementation(async () => { fixture.roster.mockRejectedValue(new Error('web down')); });
+    await fixture.click();
+    expect(fixture.cubby.delete).not.toHaveBeenCalled();
+    expect(fixture.post.send).toHaveBeenLastCalledWith(expect.objectContaining({ content: expect.stringContaining('web down') }));
+  });
+
+  it('treats an integration role as a player role, but a bot role as staff', async () => {
+    const fixture = commandFixture();
+    fixture.roleCache.set('patreon', { id: 'patreon', name: 'Patreon', managed: true, tags: { integrationId: 'i' }, permissions: { has: () => false } });
+    fixture.roleCache.set('other-bot', { id: 'other-bot', name: 'Helper Bot', managed: true, tags: { botId: 'b' }, permissions: { has: () => false } });
+    fixture.forumPermissionsFor.mockImplementation((target: unknown) => ({
+      has: () => target !== fixture.everyone && target !== fixture.kindred,
+    }));
+    const slash = fixture.slash();
+    await fixture.preview(slash);
+    expect(slash.editReply).toHaveBeenCalledWith(expect.stringMatching(/visible to non-staff: @Patreon\. /));
+  });
+
+  it('accepts a member overwrite held by staff, and refuses one it cannot look up', async () => {
+    const fixture = commandFixture();
+    fixture.memberRoles.set('st-member', ['storyteller']);
+    fixture.forumOverwrites.set('st-member', { id: 'st-member', type: 1, allow: { has: () => true } });
+    let slash = fixture.slash();
+    await fixture.preview(slash);
+    expect(slash.editReply).not.toHaveBeenCalledWith(expect.stringContaining('visible to non-staff'));
+    fixture.forumOverwrites.set('gone-member', { id: 'gone-member', type: 1, allow: { has: () => true } });
+    slash = fixture.slash();
+    await fixture.preview(slash);
+    expect(slash.editReply).toHaveBeenCalledWith(expect.stringMatching(/visible to non-staff: <@gone-member>\. /));
+  });
+
+  it('keeps the cubby when the archive forum becomes visible to players mid-run', async () => {
+    const fixture = commandFixture();
+    await fixture.preview();
+    fixture.post.send.mockImplementation(async () => {
+      fixture.forumPermissionsFor.mockImplementation((target: unknown) => ({ has: () => target !== fixture.everyone }));
+    });
+    await fixture.click();
+    expect(fixture.cubby.delete).not.toHaveBeenCalled();
+    expect(fixture.post.send).toHaveBeenLastCalledWith(expect.objectContaining({ content: expect.stringContaining('@Kindred') }));
+  });
+
+  it('keeps the cubby when its character is reactivated during the final history check', async () => {
+    const fixture = commandFixture();
+    await fixture.preview();
+    const fetchMessages = fixture.cubby.messages.fetch;
+    fetchMessages.mockImplementationOnce(async () => fixture.sourceMessages).mockImplementationOnce(async () => {
+      fixture.roster.mockResolvedValue({ characters: [{ name: 'Back Again', ticketChannelId: 'cubby' }] });
+      return fixture.sourceMessages;
+    });
+    await fixture.click();
+    expect(fixture.cubby.delete).not.toHaveBeenCalled();
+  });
+
+  it('keeps the cubby when a message gains a thread during archiving', async () => {
+    const fixture = commandFixture();
+    await fixture.preview();
+    const withThread = new Collection([...fixture.sourceMessages].map(([id, m]) => [id, { ...m, hasThread: true }]));
+    fixture.cubby.messages.fetch.mockResolvedValueOnce(fixture.sourceMessages).mockResolvedValueOnce(withThread);
+    await fixture.click();
+    expect(fixture.cubby.delete).not.toHaveBeenCalled();
+    expect(fixture.post.send).toHaveBeenLastCalledWith(expect.objectContaining({ content: expect.stringContaining('gained a thread') }));
+  });
+
+  it('keeps the cubby when a message arrives after the final history check', async () => {
+    const fixture = commandFixture();
+    await fixture.preview();
+    fixture.roster.mockImplementation(async () => {
+      // Each protection read is a chance for a post to land; only the last check sees it.
+      fixture.cubby.lastMessageId = SnowflakeUtil.generate({ timestamp: time.getTime() + 1000 }).toString();
+      return { characters: [] };
+    });
+    await fixture.click();
+    expect(fixture.cubby.delete).not.toHaveBeenCalled();
+    expect(fixture.post.send).toHaveBeenLastCalledWith(expect.objectContaining({ content: expect.stringContaining('received a message') }));
+  });
+
+  it('posts nothing when the archive forum opens to players during the history scan', async () => {
+    const fixture = commandFixture();
+    await fixture.preview();
+    fixture.cubby.messages.fetch.mockImplementationOnce(async () => {
+      fixture.forumPermissionsFor.mockImplementation((target: unknown) => ({ has: () => target !== fixture.everyone }));
+      return fixture.sourceMessages;
+    });
+    await fixture.click();
+    expect(fixture.forum.threads.create).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'retired-cubby' }));
+    expect(fixture.cubby.delete).not.toHaveBeenCalled();
+  });
 });
+

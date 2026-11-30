@@ -24,7 +24,9 @@ export const CUBBY_MESSAGE_LIMIT = 10_000;
 export const ARCHIVE_FORUM_PERMISSIONS: PermissionName[] = [
   'ViewChannel', 'SendMessages', 'SendMessagesInThreads', 'AttachFiles',
 ];
-const CUBBY_PERMISSIONS: PermissionName[] = ['ViewChannel', 'ReadMessageHistory', 'ManageChannels'];
+// Manage Threads lets the thread check list every archived private thread,
+// not only the ones the bot has joined.
+const CUBBY_PERMISSIONS: PermissionName[] = ['ViewChannel', 'ReadMessageHistory', 'ManageChannels', 'ManageThreads'];
 const NO_MENTIONS = { parse: [] };
 
 export function cubbyLastActivity(channel: Pick<TextChannel, 'lastMessageId' | 'createdTimestamp'>): number {
@@ -165,7 +167,8 @@ async function hasThreads(channel: TextChannel, messages: readonly Pick<Message,
   if (active.threads.size > 0) return true;
   const publicArchived = await channel.threads.fetchArchived({ type: 'public', limit: 1 }, false);
   if (publicArchived.threads.size > 0) return true;
-  const privateArchived = await channel.threads.fetchArchived({ type: 'private', limit: 1 }, false);
+  // fetchAll: without it discord.js lists only private threads the bot joined.
+  const privateArchived = await channel.threads.fetchArchived({ type: 'private', fetchAll: true, limit: 1 }, false);
   return privateArchived.threads.size > 0;
 }
 
@@ -247,7 +250,12 @@ type PruneInput = {
   retiredCategoryIds: ReadonlySet<string>;
   staff: { id: string; tag: string };
   /** Reason this channel must never be pruned (an active character's cubby, a ticket), or null. */
-  protectedReason: (channel: Pick<TextChannel, 'id' | 'name'>) => string | null;
+  /**
+   * Why this channel must not be pruned, or null. Called before archiving and
+   * again just before deletion; the caller should re-read the roster each time
+   * and throw if it can't, so nothing is deleted on stale data.
+   */
+  protectedReason: (channel: Pick<TextChannel, 'id' | 'name'>) => string | null | Promise<string | null>;
 };
 
 export async function pruneRetiredCubby({
@@ -276,7 +284,7 @@ export async function pruneRetiredCubby({
       return fail(missingPermissionsMessage(botMember.displayName, missingForum, forum, 'archive retired cubbies', true));
     }
     if (!retiredCategoryIds.has(channel.parentId ?? '')) return fail('Channel is no longer in a retired category.');
-    const protectedNow = protectedReason(channel);
+    const protectedNow = await protectedReason(channel);
     if (protectedNow) return fail(protectedNow);
 
     const messages = await fetchCubbyMessages(channel);
@@ -294,6 +302,10 @@ export async function pruneRetiredCubby({
     }, messages);
     const [firstPart, ...otherParts] = splitArchiveText(transcript, `${channel.name}-transcript`, 'md');
 
+    // The history scan can take a while: recheck the archive's audience and the
+    // roster right before anything is posted.
+    const protectedBeforePost = await protectedReason(channel);
+    if (protectedBeforePost) return fail(protectedBeforePost);
     const archive = await runDiscordStep('create archive post', forumTarget, () => forum.threads.create({
       name: channel.name,
       message: {
@@ -341,13 +353,29 @@ export async function pruneRetiredCubby({
     if (changedPermissions.length) {
       throw new Error(missingPermissionsMessage(botMember.displayName, changedPermissions, current, 'verify and delete this retired cubby'));
     }
-    const protectedLater = protectedReason(current);
-    if (protectedLater) throw new Error(protectedLater);
     // Re-read the whole history: a new post, an edit or a deletion anywhere means
     // the archive no longer matches, so the cubby is kept.
     const after = await fetchCubbyMessages(current);
     if (historySignature(after) !== historySignature(messages)) {
       throw new Error('Channel history changed during archiving. Run the command again.');
+    }
+    // Threads too, after the history scan: a thread started during archiving
+    // doesn't change the signature.
+    if (await runDiscordStep('recheck for threads', target, () => hasThreads(current, after))) {
+      throw new Error('Cubby gained a thread during archiving; its history is not archived. Prune it by hand.');
+    }
+    // Last, right before the delete: the caller re-reads the roster (and the
+    // archive's audience), so a reactivation during the checks above is seen.
+    const protectedLater = await protectedReason(current);
+    if (protectedLater) throw new Error(protectedLater);
+    // Discord has no atomic snapshot-and-delete. One last cheap read narrows the
+    // window: a message posted since the final scan changes lastMessageId.
+    const latest = await runDiscordStep('final recheck', target, () =>
+      channel.guild.channels.fetch(channel.id, { force: true }),
+    );
+    const newestArchived = after.length ? after[after.length - 1].id : null;
+    if (latest?.type !== ChannelType.GuildText || (latest.lastMessageId ?? null) !== newestArchived) {
+      throw new Error('Channel received a message during the final checks. Run the command again.');
     }
 
     const url = archive.url;

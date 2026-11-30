@@ -1234,13 +1234,67 @@ async function loadPruneProtection(ctx: CommandContext): Promise<(channel: { id:
   };
 }
 
-/** Null when the archive forum is staff-only as far as can be checked; otherwise why it isn't. */
-function archiveForumAudienceProblem(forum: { permissionsFor: (t: unknown) => { has: (b: bigint) => boolean } | null }, guild: { roles?: { everyone?: unknown } }): string | null {
-  const everyone = guild.roles?.everyone;
-  if (!everyone) return 'Could not check who can see the archive forum.';
-  const perms = forum.permissionsFor(everyone);
-  if (!perms || perms.has(PermissionFlagsBits.ViewChannel)) {
+type AudienceRole = {
+  id: string; name: string; tags?: { botId?: string | null } | null;
+  permissions?: { has: (b: bigint) => boolean };
+};
+type AudienceMember = { roles: { cache: { has: (id: string) => boolean } }; permissions: { has: (b: bigint) => boolean } };
+type AudienceForum = {
+  permissionsFor: (t: unknown) => { has: (b: bigint) => boolean } | null;
+  permissionOverwrites?: { cache?: Iterable<[string, { id: string; type: number; allow: { has: (b: bigint) => boolean } }]> };
+};
+type AudienceGuild = {
+  roles?: { everyone?: unknown; cache?: Iterable<[string, AudienceRole]> };
+  members?: { me?: { id: string } | null; fetch?: (options: { user: string; force: boolean }) => Promise<AudienceMember> };
+};
+
+function staffRoleIds(): Set<string> {
+  return new Set([
+    config.staffRoleSystemHelperId, config.staffRoleStorytellerId,
+    config.staffRoleModeratorId, config.staffRoleAdministratorId,
+  ].filter((id): id is string => !!id));
+}
+
+/**
+ * Null when only staff can view the archive forum; otherwise who else can.
+ * Checks @everyone, then every role (staff roles, Administrator roles and bot
+ * roles excepted; other integration roles count as players), then member
+ * overwrites (the bot and staff excepted: tester IDs, or a staff role or
+ * Administrator on the member; a failed lookup counts as non-staff). A member
+ * with several non-staff roles can see the forum only if one of those roles
+ * can, so checking each role alone is enough.
+ */
+export async function archiveForumAudienceProblem(forum: AudienceForum, guild: AudienceGuild): Promise<string | null> {
+  const everyone = guild.roles?.everyone as { id?: string } | undefined;
+  const roles = guild.roles?.cache;
+  if (!everyone || !roles) return 'Could not check who can see the archive forum.';
+  const everyonePerms = forum.permissionsFor(everyone);
+  if (!everyonePerms || everyonePerms.has(PermissionFlagsBits.ViewChannel)) {
     return 'The archive forum is visible to @everyone. Make it staff-only before pruning: transcripts are private.';
+  }
+  const staff = staffRoleIds();
+  const viewers: string[] = [];
+  for (const [, role] of roles) {
+    if (role.id === everyone.id || staff.has(role.id) || role.tags?.botId) continue;
+    if (role.permissions?.has(PermissionFlagsBits.Administrator)) continue;
+    const perms = forum.permissionsFor(role);
+    if (!perms) return `Could not check whether @${role.name} can see the archive forum.`;
+    if (perms.has(PermissionFlagsBits.ViewChannel)) viewers.push(`@${role.name}`);
+  }
+  const botId = guild.members?.me?.id;
+  for (const [, ow] of forum.permissionOverwrites?.cache ?? []) {
+    if (ow.type !== 1 || !ow.allow.has(PermissionFlagsBits.ViewChannel)) continue;
+    if (ow.id === botId || config.testerDiscordIds.has(ow.id)) continue;
+    // force: a cached member could still show a staff role that was revoked.
+    const member = await guild.members?.fetch?.({ user: ow.id, force: true }).catch(() => null);
+    const isStaff = !!member && (
+      member.permissions.has(PermissionFlagsBits.Administrator) || [...staff].some((id) => member.roles.cache.has(id))
+    );
+    if (!isStaff) viewers.push(`<@${ow.id}>`);
+  }
+  if (viewers.length > 0) {
+    return `The archive forum is visible to non-staff: ${viewers.slice(0, 10).join(', ')}` +
+      `${viewers.length > 10 ? ', …' : ''}. Make it staff-only before pruning: transcripts are private.`;
   }
   return null;
 }
@@ -1269,7 +1323,7 @@ async function previewRetiredPrune(interaction: ChatInputCommandInteraction, ctx
     return;
   }
 
-  const audience = archiveForumAudienceProblem(forum as never, guild as never);
+  const audience = await archiveForumAudienceProblem(forum as never, guild as never);
   if (audience) {
     await runDiscordStep('reply to prune preview', target, () => interaction.editReply(audience));
     return;
@@ -1384,14 +1438,14 @@ export async function handleRetiredPruneButton(interaction: ButtonInteraction, c
     return;
   }
 
-  const audience = archiveForumAudienceProblem(forum as never, guild as never);
+  const audience = await archiveForumAudienceProblem(forum as never, guild as never);
   if (audience) {
     await runDiscordStep('reply to prune confirmation', target, () => interaction.editReply({ content: audience, components: [] }));
     return;
   }
-  let protectedReason: Awaited<ReturnType<typeof loadPruneProtection>>;
+  // Checked once up front, so a roster outage stops the run before it starts...
   try {
-    protectedReason = await loadPruneProtection(ctx);
+    await loadPruneProtection(ctx);
   } catch (err) {
     await runDiscordStep('reply to prune confirmation', target, () => interaction.editReply({
       content: `Could not read the active roster, so nothing was pruned: ${errorToMessage(err)}`, components: [],
@@ -1432,7 +1486,19 @@ export async function handleRetiredPruneButton(interaction: ButtonInteraction, c
       continue;
     }
     await record(await pruneRetiredCubby({
-      channel, forum, staff: interaction.user, retiredCategoryIds, botMember, protectedReason,
+      channel, forum, staff: interaction.user, retiredCategoryIds, botMember,
+      // ...and both the archive's audience and the roster are re-read before
+      // each archive and again just before each delete, so a forum made public
+      // or a character reactivated mid-run stops it. A failed read throws, and
+      // the cubby is kept.
+      protectedReason: async (target) => {
+        const freshForum = await guild.channels.fetch(forum.id, { force: true });
+        if (freshForum?.type !== ChannelType.GuildForum) return 'The archive forum is unavailable.';
+        await guild.roles.fetch();
+        const audienceNow = await archiveForumAudienceProblem(freshForum as never, guild as never);
+        if (audienceNow) return audienceNow;
+        return (await loadPruneProtection(ctx))(target);
+      },
     }));
   }
 
