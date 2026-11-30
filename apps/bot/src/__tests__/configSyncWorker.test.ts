@@ -103,8 +103,8 @@ describe('ConfigSyncWorker sync orchestration', () => {
     vi.resetAllMocks();
   });
 
-  it('uses the live archive forum override, including blank, then restores the env fallback', async () => {
-    for (const [override, expected] of [['web-forum', 'web-forum'], ['', ''], [null, 'env-forum']] as const) {
+  it('uses the live archive forum override; blank or reset falls back to the env value', async () => {
+    for (const [override, expected] of [['web-forum', 'web-forum'], ['', 'env-forum'], [null, 'env-forum']] as const) {
       await new ConfigSyncWorker(makeAdapter(baseBotConfig({ cubbyArchiveForumId: override }))).sync();
       expect(liveConfig.cubbyArchiveForumId).toBe(expected);
     }

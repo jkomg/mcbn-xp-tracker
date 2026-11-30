@@ -205,7 +205,7 @@ async function applyStartupConfigOverrides(): Promise<void> {
         cfg.ccTicketCategoryIds.split(',').map(s => s.trim()).filter(Boolean),
       );
     }
-    liveConfig.cubbyArchiveForumId = cfg.cubbyArchiveForumId ?? config.cubbyArchiveForumId;
+    liveConfig.cubbyArchiveForumId = cfg.cubbyArchiveForumId?.trim() || config.cubbyArchiveForumId;
     if (cfg.activityIcCategoryIds && cfg.activityIcCategoryIds.trim()) {
       liveConfig.activityIcCategoryIds = new Set(
         cfg.activityIcCategoryIds.split(',').map(s => s.trim()).filter(Boolean),
@@ -604,7 +604,7 @@ void applyStartupConfigOverrides().then(() => {
         return;
       }
       if (isRetiredPruneButton(interaction.customId)) {
-        await handleRetiredPruneButton(interaction);
+        await handleRetiredPruneButton(interaction, { client, adapter });
         return;
       }
       if (isPermissionsApplyButton(interaction.customId)) {

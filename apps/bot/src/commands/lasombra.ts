@@ -9,6 +9,7 @@ import {
   GuildChannel,
   type GuildBasedChannel,
   ModalBuilder,
+  PermissionFlagsBits,
   SlashCommandBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -23,8 +24,9 @@ import {
   normalizeChannelName,
   resolveRetiredCubbyCategoryIds,
 } from '../services/cubbyChannels';
-import { runDiscordStep } from '../services/discordPermissions';
+import { describeChannel, runDiscordStep } from '../services/discordPermissions';
 import {
+  ARCHIVE_FILE_LIMIT_LABEL,
   CUBBY_MESSAGE_LIMIT,
   cubbyLastActivity,
   previewCubbyMessages,
@@ -331,7 +333,7 @@ export async function execute(interaction: ChatInputCommandInteraction, ctx: Com
   }
 
   if (sub === 'retired-prune') {
-    await previewRetiredPrune(interaction);
+    await previewRetiredPrune(interaction, ctx);
     return;
   }
 
@@ -1213,7 +1215,37 @@ function retiredCategoryIdsFor(channels: Iterable<GuildBasedChannel | null>): Se
   ));
 }
 
-async function previewRetiredPrune(interaction: ChatInputCommandInteraction): Promise<void> {
+/**
+ * Channels that must never be pruned, even if they sit in a retired category:
+ * an active character's cubby (by recorded channel ID or by name) or a ticket.
+ * Fails closed: if the roster can't be read, nothing is pruned.
+ */
+async function loadPruneProtection(ctx: CommandContext): Promise<(channel: { id: string; name: string }) => string | null> {
+  const roster = await ctx.adapter.getActiveRosterWithChannelIds();
+  const activeIds = new Set(roster.characters.map((c) => c.ticketChannelId).filter((id): id is string => !!id));
+  const activeNames = new Set(roster.characters.map((c) => normalizeChannelName(c.name)));
+  return (channel) => {
+    if (activeIds.has(channel.id)) return 'This is an active character\'s cubby; it will not be pruned.';
+    if (activeNames.has(normalizeChannelName(channel.name))) {
+      return 'An active character has this cubby\'s name; it will not be pruned.';
+    }
+    if (/^ticket-\d+$/i.test(channel.name)) return 'This looks like a ticket, not a cubby; it will not be pruned.';
+    return null;
+  };
+}
+
+/** Null when the archive forum is staff-only as far as can be checked; otherwise why it isn't. */
+function archiveForumAudienceProblem(forum: { permissionsFor: (t: unknown) => { has: (b: bigint) => boolean } | null }, guild: { roles?: { everyone?: unknown } }): string | null {
+  const everyone = guild.roles?.everyone;
+  if (!everyone) return 'Could not check who can see the archive forum.';
+  const perms = forum.permissionsFor(everyone);
+  if (!perms || perms.has(PermissionFlagsBits.ViewChannel)) {
+    return 'The archive forum is visible to @everyone. Make it staff-only before pruning: transcripts are private.';
+  }
+  return null;
+}
+
+async function previewRetiredPrune(interaction: ChatInputCommandInteraction, ctx: CommandContext): Promise<void> {
   const target = `interaction ${interaction.id}`;
   if (!config.testerDiscordIds.has(interaction.user.id)) {
     await runDiscordStep('refuse non-staff prune', target, () =>
@@ -1237,8 +1269,26 @@ async function previewRetiredPrune(interaction: ChatInputCommandInteraction): Pr
     return;
   }
 
+  const audience = archiveForumAudienceProblem(forum as never, guild as never);
+  if (audience) {
+    await runDiscordStep('reply to prune preview', target, () => interaction.editReply(audience));
+    return;
+  }
+  let isProtected: Awaited<ReturnType<typeof loadPruneProtection>>;
+  try {
+    isProtected = await loadPruneProtection(ctx);
+  } catch (err) {
+    await runDiscordStep('reply to prune preview', target, () =>
+      interaction.editReply(`Could not read the active roster, so nothing will be pruned: ${errorToMessage(err)}`));
+    return;
+  }
+
   const count = interaction.options.getInteger('count') ?? 5;
-  const candidates = selectRetiredCubbies(channels.values(), retiredCategoryIdsFor(channels.values()), count);
+  const candidates = selectRetiredCubbies(
+    [...channels.values()].filter((c) => !c || !isProtected(c)),
+    retiredCategoryIdsFor(channels.values()),
+    count,
+  );
   if (!candidates.length) {
     await runDiscordStep('reply to prune preview', target, () => interaction.editReply('No retired cubbies found.'));
     return;
@@ -1257,7 +1307,7 @@ async function previewRetiredPrune(interaction: ChatInputCommandInteraction): Pr
     try {
       const { messages, attachments, oversized } = await previewCubbyMessages(channel);
       const capped = messages > CUBBY_MESSAGE_LIMIT ? ' · exceeds message cap' : '';
-      return `${prefix} · ${messages} messages · ${attachments} attachments (${oversized} over 8 MiB)${capped}`;
+      return `${prefix} · ${messages} messages · ${attachments} attachments (${oversized} over ${ARCHIVE_FILE_LIMIT_LABEL})${capped}`;
     } catch (err) {
       return `${prefix} · Preview unavailable: ${errorToMessage(err)}`.slice(0, 187);
     }
@@ -1292,7 +1342,7 @@ export function isRetiredPruneButton(customId: string): boolean {
   return customId === RETIRED_PRUNE_CONFIRM_ID || customId === RETIRED_PRUNE_CANCEL_ID;
 }
 
-export async function handleRetiredPruneButton(interaction: ButtonInteraction): Promise<void> {
+export async function handleRetiredPruneButton(interaction: ButtonInteraction, ctx: CommandContext): Promise<void> {
   if (!isRetiredPruneButton(interaction.customId)) return;
   const messageId = interaction.message.id;
   const target = `interaction ${interaction.id}`;
@@ -1334,18 +1384,56 @@ export async function handleRetiredPruneButton(interaction: ButtonInteraction): 
     return;
   }
 
+  const audience = archiveForumAudienceProblem(forum as never, guild as never);
+  if (audience) {
+    await runDiscordStep('reply to prune confirmation', target, () => interaction.editReply({ content: audience, components: [] }));
+    return;
+  }
+  let protectedReason: Awaited<ReturnType<typeof loadPruneProtection>>;
+  try {
+    protectedReason = await loadPruneProtection(ctx);
+  } catch (err) {
+    await runDiscordStep('reply to prune confirmation', target, () => interaction.editReply({
+      content: `Could not read the active roster, so nothing was pruned: ${errorToMessage(err)}`, components: [],
+    }));
+    return;
+  }
+
   const retiredCategoryIds = retiredCategoryIdsFor(channels.values());
   const botMember = guild.members.me ?? await runDiscordStep('fetch bot member', guild.id, () => guild.members.fetchMe());
+
+  // A durable record before anything is deleted: the interaction reply expires
+  // after 15 minutes and the notify channel is optional.
+  let runLog: { send: (p: { content: string; allowedMentions: { parse: [] } }) => Promise<unknown> };
+  try {
+    runLog = await runDiscordStep('create prune run log', describeChannel(forum), () => forum.threads.create({
+      name: `Prune run ${new Date().toISOString().slice(0, 16).replace('T', ' ')} by ${interaction.user.tag}`.slice(0, 100),
+      message: { content: `Pruning ${session.channelIds.length} retired cubbies. Results follow.`, allowedMentions: { parse: [] } },
+    }));
+  } catch (err) {
+    await runDiscordStep('reply to prune confirmation', target, () => interaction.editReply({
+      content: `Could not start a run log in the archive forum, so nothing was pruned: ${errorToMessage(err)}`, components: [],
+    }));
+    return;
+  }
+
   const lines: string[] = [];
+  const record = async (line: string) => {
+    lines.push(line);
+    await runLog.send({ content: line.slice(0, 2000), allowedMentions: { parse: [] } }).catch((err: unknown) =>
+      logEvent('warn', 'retired_cubby_prune_log_failed', { error: errorToMessage(err) }));
+  };
   for (const channelId of session.channelIds) {
     const channel = channels.get(channelId);
     if (channel?.type !== ChannelType.GuildText) {
       const error = 'Channel is unavailable.';
       logEvent('warn', 'retired_cubby_prune_failed', { channelId, channelName: channel?.name ?? null, error });
-      lines.push(`Channel ${channelId}: ${error}`);
+      await record(`Channel ${channelId}: ${error}`);
       continue;
     }
-    lines.push(await pruneRetiredCubby({ channel, forum, staff: interaction.user, retiredCategoryIds, botMember }));
+    await record(await pruneRetiredCubby({
+      channel, forum, staff: interaction.user, retiredCategoryIds, botMember, protectedReason,
+    }));
   }
 
   const summary = pruneReplyPayload(`Retired cubby prune\n\n${lines.join('\n')}`, 'summary');

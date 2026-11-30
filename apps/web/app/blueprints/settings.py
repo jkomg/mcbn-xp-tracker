@@ -1346,7 +1346,7 @@ def update():
         flash(f'{key} updated.', 'success')
 
     if key == 'BOT_CUBBY_ARCHIVE_FORUM_ID':
-        details = 'Reset to environment default' if action == 'reset' else f'Set to {raw_value or "(disabled)"}'
+        details = 'Reset to environment default' if action == 'reset' else f'Set to {raw_value or "(blank: use environment value)"}'
         DBService().log_action(updated_by, 'bot_setting_updated', key, details)
 
     return _redirect_to_section()

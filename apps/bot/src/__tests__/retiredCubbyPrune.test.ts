@@ -142,7 +142,11 @@ function commandFixture() {
     { name: 'photo.png', size: 3, url: downloadUrl },
     { name: 'oversized.mov', size: fileLimit + 1, url: 'https://cdn.example.test/oversized.mov' },
   ])]]);
-  const permissionsFor = vi.fn(() => ({ has: (_bit: bigint) => true }));
+  const everyone = { id: 'guild' };
+  const permissionsFor = vi.fn((_target?: unknown) => ({ has: (_bit: bigint) => true }));
+  const forumPermissionsFor = vi.fn((target: unknown) => ({ has: (_bit: bigint) => target !== everyone }));
+  const roster = vi.fn(async () => ({ characters: [{ name: 'Living Vampire', ticketChannelId: 'active-cubby' }] }));
+  const noThreads = vi.fn(async () => ({ threads: new Collection() }));
   const cubby = {
     id: 'cubby',
     name: 'retired-cubby',
@@ -154,6 +158,7 @@ function commandFixture() {
     lastMessageId: null,
     permissionsFor,
     messages: { fetch: vi.fn(async () => sourceMessages) },
+    threads: { fetchActive: noThreads, fetchArchived: noThreads },
     delete: vi.fn(async (_reason: string) => {}),
     get guild() { return guild; },
   };
@@ -161,9 +166,12 @@ function commandFixture() {
     id: 'post', name: cubby.name, url: 'https://discord.com/channels/guild/post',
     send: vi.fn(async (_payload: unknown) => {}),
   };
+  const runLog = { id: 'run-log', name: 'run log', send: vi.fn(async (_payload: unknown) => {}) };
   const forum = {
-    id: 'archive', name: 'archive', type: ChannelType.GuildForum, permissionsFor,
-    threads: { create: vi.fn(async (_payload: unknown) => post) },
+    id: 'archive', name: 'archive', type: ChannelType.GuildForum, permissionsFor: forumPermissionsFor,
+    threads: {
+      create: vi.fn(async (payload: { name: string }) => (payload.name.startsWith('Prune run') ? runLog : post)),
+    },
   };
   const notice = {
     id: 'notice', isSendable: () => true,
@@ -179,7 +187,9 @@ function commandFixture() {
     id: 'guild',
     channels: { fetch: vi.fn(async (id?: string) => id ? (id === 'notice' ? notice : channels.get(id)) : channels) },
     members: { me: { displayName: 'Lasombra' } },
+    roles: { everyone },
   };
+  const ctx = { adapter: { getActiveRosterWithChannelIds: roster } } as unknown as CommandContext;
   const download = vi.fn(async () => new Response(new Uint8Array([1, 2, 3])));
   vi.stubGlobal('fetch', download);
   const slash = (id = 'staff') => ({
@@ -204,9 +214,9 @@ function commandFixture() {
     editReply: vi.fn(async (_payload: unknown) => {}),
   });
   return {
-    cubby, forum, post, guild, download, notice, slash, button, channels,
-    preview: (interaction = slash()) => execute(interaction as unknown as ChatInputCommandInteraction, {} as CommandContext),
-    click: (interaction = button()) => handleRetiredPruneButton(interaction as unknown as ButtonInteraction),
+    cubby, forum, post, runLog, guild, download, notice, slash, button, channels, roster, forumPermissionsFor, everyone,
+    preview: (interaction = slash()) => execute(interaction as unknown as ChatInputCommandInteraction, ctx),
+    click: (interaction = button()) => handleRetiredPruneButton(interaction as unknown as ButtonInteraction, ctx),
   };
 }
 
@@ -271,7 +281,8 @@ describe('/lasombra retired-prune', () => {
     fixture.cubby.permissionsFor.mockReturnValue({ has: (bit) => bit !== PermissionFlagsBits.ManageChannels });
     const button = fixture.button();
     await fixture.click(button);
-    expect(fixture.forum.threads.create).not.toHaveBeenCalled();
+    // Only the run log is created; no archive post for the cubby.
+    expect(fixture.forum.threads.create).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'retired-cubby' }));
     expect(fixture.cubby.delete).not.toHaveBeenCalled();
     expect(button.editReply).toHaveBeenCalledWith(expect.objectContaining({
       content: expect.stringContaining('Lasombra is missing Manage Channel in #retired-cubby'),
@@ -281,7 +292,12 @@ describe('/lasombra retired-prune', () => {
   it.each(['post', 'upload', 'download'] as const)('keeps the cubby when %s fails', async (failedStep) => {
     const fixture = commandFixture();
     await fixture.preview();
-    if (failedStep === 'post') fixture.forum.threads.create.mockRejectedValueOnce(new Error('post failed'));
+    if (failedStep === 'post') {
+      fixture.forum.threads.create.mockImplementation(async (payload: { name: string }) => {
+        if (payload.name.startsWith('Prune run')) return fixture.runLog;
+        throw new Error('post failed');
+      });
+    }
     if (failedStep === 'upload') fixture.post.send.mockRejectedValueOnce(new Error('upload failed'));
     if (failedStep === 'download') fixture.download.mockResolvedValueOnce(new Response('', { status: 404 }));
 
@@ -302,7 +318,7 @@ describe('/lasombra retired-prune', () => {
     await fixture.preview(slash);
     expect(slash.deferReply).toHaveBeenCalledWith({ ephemeral: true });
     expect(slash.editReply).toHaveBeenCalledWith(expect.objectContaining({
-      content: expect.stringContaining('#retired-cubby · 2026-10-01 · 1 messages · 2 attachments (1 over 8 MiB)'),
+      content: expect.stringContaining('#retired-cubby · 2026-10-01 · 1 messages · 2 attachments (1 over 9 MiB)'),
     }));
     expect(fixture.cubby.delete).not.toHaveBeenCalled();
 
@@ -317,12 +333,68 @@ describe('/lasombra retired-prune', () => {
     expect(fixture.download).toHaveBeenCalledExactlyOnceWith(downloadUrl, expect.anything());
     expect(fixture.post.send).toHaveBeenNthCalledWith(1, { files: [{ name: 'photo.png', attachment: Buffer.from([1, 2, 3]) }] });
     expect(fixture.post.send).toHaveBeenNthCalledWith(2, expect.objectContaining({
-      content: expect.stringContaining('Attachments over 8 MiB (not saved)\n[attachment: oversized.mov'),
+      content: expect.stringContaining('Attachments over 9 MiB (not saved)\n[attachment: oversized.mov'),
     }));
     expect(fixture.cubby.delete).toHaveBeenCalledWith(`Retired cubby pruned by Editor; archived to ${fixture.post.url}`);
     expect(fixture.post.send.mock.invocationCallOrder.at(-1)).toBeLessThan(fixture.cubby.delete.mock.invocationCallOrder[0]);
     for (const summary of [button.editReply, fixture.notice.send]) {
       expect(summary).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining('Archived and deleted') }));
     }
+  });
+  it('refuses when the archive forum is visible to @everyone', async () => {
+    const fixture = commandFixture();
+    fixture.forumPermissionsFor.mockImplementation(() => ({ has: () => true }));
+    const slash = fixture.slash();
+    await fixture.preview(slash);
+    expect(slash.editReply).toHaveBeenCalledWith(expect.stringContaining('visible to @everyone'));
+    expect(fixture.forum.threads.create).not.toHaveBeenCalled();
+  });
+
+  it('never selects an active character\'s cubby, even inside a retired category', async () => {
+    const fixture = commandFixture();
+    fixture.roster.mockResolvedValue({ characters: [{ name: 'Retired Cubby', ticketChannelId: null }] });
+    const slash = fixture.slash();
+    await fixture.preview(slash);
+    expect(slash.editReply).toHaveBeenCalledWith('No retired cubbies found.');
+  });
+
+  it('prunes nothing when the roster cannot be read', async () => {
+    const fixture = commandFixture();
+    fixture.roster.mockRejectedValue(new Error('web down'));
+    const slash = fixture.slash();
+    await fixture.preview(slash);
+    expect(slash.editReply).toHaveBeenCalledWith(expect.stringContaining('nothing will be pruned'));
+  });
+
+  it('keeps a cubby that has threads', async () => {
+    const fixture = commandFixture();
+    await fixture.preview();
+    (fixture.cubby.threads.fetchActive as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ threads: new Collection([['t', {}]]) });
+    await fixture.click();
+    expect(fixture.cubby.delete).not.toHaveBeenCalled();
+    expect(fixture.forum.threads.create).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'retired-cubby' }));
+  });
+
+  it('keeps the cubby when its history changes during archiving', async () => {
+    const fixture = commandFixture();
+    await fixture.preview();
+    const original = await fixture.cubby.messages.fetch();
+    const edited = new Collection([...original].map(([id, m]) => [id, { ...m, editedTimestamp: 123 }]));
+    fixture.cubby.messages.fetch
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce(edited);
+    await fixture.click();
+    expect(fixture.cubby.delete).not.toHaveBeenCalled();
+    expect(fixture.post.send).toHaveBeenLastCalledWith(expect.objectContaining({
+      content: expect.stringContaining('history changed'),
+    }));
+  });
+
+  it('records each result in a run log in the archive forum before finishing', async () => {
+    const fixture = commandFixture();
+    await fixture.preview();
+    await fixture.click();
+    expect(fixture.forum.threads.create).toHaveBeenNthCalledWith(1, expect.objectContaining({ name: expect.stringMatching(/^Prune run /) }));
+    expect(fixture.runLog.send).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining('Archived and deleted') }));
   });
 });

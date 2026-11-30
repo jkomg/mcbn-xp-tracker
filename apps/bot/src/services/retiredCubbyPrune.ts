@@ -17,7 +17,9 @@ import {
   type PermissionName,
 } from './discordPermissions';
 
-export const ARCHIVE_FILE_LIMIT = 8 * 1024 * 1024;
+/** Under Discord's 10 MiB default upload limit, leaving room for request overhead. */
+export const ARCHIVE_FILE_LIMIT = 9 * 1024 * 1024;
+export const ARCHIVE_FILE_LIMIT_LABEL = '9 MiB';
 export const CUBBY_MESSAGE_LIMIT = 10_000;
 export const ARCHIVE_FORUM_PERMISSIONS: PermissionName[] = [
   'ViewChannel', 'SendMessages', 'SendMessagesInThreads', 'AttachFiles',
@@ -96,9 +98,20 @@ type TranscriptMeta = {
   prunedBy: string;
 };
 
+type TranscriptEmbed = {
+  title: string | null;
+  url: string | null;
+  description?: string | null;
+  author?: { name: string } | null;
+  footer?: { text: string } | null;
+  fields?: ReadonlyArray<{ name: string; value: string }>;
+  image?: { url: string } | null;
+  thumbnail?: { url: string } | null;
+};
+
 type TranscriptMessage = Pick<Message, 'createdAt' | 'content'> & {
   author: Pick<Message['author'], 'tag' | 'id'>;
-  embeds: ReadonlyArray<{ title: string | null; url: string | null }>;
+  embeds: ReadonlyArray<TranscriptEmbed>;
   attachments: { values(): Iterable<Pick<Attachment, 'name' | 'size'>> };
 };
 
@@ -115,15 +128,45 @@ export function renderCubbyTranscript(meta: TranscriptMeta, messages: readonly T
   for (const message of messages) {
     lines.push('', `[${message.createdAt.toISOString()}] ${message.author.tag} (${message.author.id}): ${message.content}`);
     for (const embed of message.embeds) {
-      if (embed.title || embed.url) {
-        lines.push(`[embed: ${[embed.title, embed.url].filter(Boolean).join(' — ')}]`);
-      }
+      lines.push(...renderEmbed(embed));
     }
     for (const attachment of message.attachments.values()) {
       lines.push(attachmentDescription(attachment));
     }
   }
   return lines.join('\n') + '\n';
+}
+
+/** Every text part of an embed: bot posts (XP, approvals) keep their content in descriptions and fields. */
+function renderEmbed(embed: TranscriptEmbed): string[] {
+  const out: string[] = [];
+  const head = [embed.author?.name, embed.title, embed.url].filter(Boolean).join(' — ');
+  out.push(`[embed${head ? `: ${head}` : ''}]`);
+  if (embed.description) out.push(...embed.description.split('\n').map((l) => `> ${l}`));
+  for (const field of embed.fields ?? []) {
+    out.push(`> **${field.name}**: ${field.value.replace(/\n/g, ' / ')}`);
+  }
+  if (embed.footer?.text) out.push(`> _${embed.footer.text}_`);
+  for (const media of [embed.image?.url, embed.thumbnail?.url]) {
+    if (media) out.push(`> [image: ${media}]`);
+  }
+  return out.length === 1 && !head ? [] : out;
+}
+
+/** Fingerprint of the history, so any edit, delete or new post during archiving is caught. */
+export function historySignature(messages: readonly Pick<Message, 'id' | 'editedTimestamp' | 'attachments'>[]): string {
+  return messages.map((m) => `${m.id}:${m.editedTimestamp ?? 0}:${m.attachments.size}`).join('|');
+}
+
+/** Threads have their own history, which this archive doesn't cover; such cubbies are refused. */
+async function hasThreads(channel: TextChannel, messages: readonly Pick<Message, 'hasThread'>[]): Promise<boolean> {
+  if (messages.some((m) => m.hasThread)) return true;
+  const active = await channel.threads.fetchActive(false);
+  if (active.threads.size > 0) return true;
+  const publicArchived = await channel.threads.fetchArchived({ type: 'public', limit: 1 }, false);
+  if (publicArchived.threads.size > 0) return true;
+  const privateArchived = await channel.threads.fetchArchived({ type: 'private', limit: 1 }, false);
+  return privateArchived.threads.size > 0;
 }
 
 function attachmentDescription(attachment: Pick<Attachment, 'name' | 'size'>): string {
@@ -203,9 +246,13 @@ type PruneInput = {
   botMember: GuildMember;
   retiredCategoryIds: ReadonlySet<string>;
   staff: { id: string; tag: string };
+  /** Reason this channel must never be pruned (an active character's cubby, a ticket), or null. */
+  protectedReason: (channel: Pick<TextChannel, 'id' | 'name'>) => string | null;
 };
 
-export async function pruneRetiredCubby({ channel, forum, botMember, retiredCategoryIds, staff }: PruneInput): Promise<string> {
+export async function pruneRetiredCubby({
+  channel, forum, botMember, retiredCategoryIds, staff, protectedReason,
+}: PruneInput): Promise<string> {
   const target = describeChannel(channel);
   const forumTarget = describeChannel(forum);
   const logFields = { channelId: channel.id, channelName: channel.name, staffId: staff.id };
@@ -229,8 +276,12 @@ export async function pruneRetiredCubby({ channel, forum, botMember, retiredCate
       return fail(missingPermissionsMessage(botMember.displayName, missingForum, forum, 'archive retired cubbies', true));
     }
     if (!retiredCategoryIds.has(channel.parentId ?? '')) return fail('Channel is no longer in a retired category.');
+    const protectedNow = protectedReason(channel);
+    if (protectedNow) return fail(protectedNow);
 
     const messages = await fetchCubbyMessages(channel);
+    const threadCheck = await runDiscordStep('check for threads', target, () => hasThreads(channel, messages));
+    if (threadCheck) return fail('Cubby has threads; their history is not archived. Prune it by hand.');
     const attachments = messages.flatMap((message) => [...message.attachments.values()]);
     const { batches, oversized } = batchArchiveAttachments(attachments);
     const transcript = renderCubbyTranscript({
@@ -264,7 +315,7 @@ export async function pruneRetiredCubby({ channel, forum, botMember, retiredCate
       await runDiscordStep('upload attachments', postTarget, () => archive.send({ files }));
     }
     if (oversized.length) {
-      const heading = 'Attachments over 8 MiB (not saved)';
+      const heading = `Attachments over ${ARCHIVE_FILE_LIMIT_LABEL} (not saved)`;
       const list = oversized.map(attachmentDescription).join('\n');
       if (heading.length + 1 + list.length <= 2000) {
         await runDiscordStep('list oversized attachments', postTarget, () =>
@@ -290,10 +341,14 @@ export async function pruneRetiredCubby({ channel, forum, botMember, retiredCate
     if (changedPermissions.length) {
       throw new Error(missingPermissionsMessage(botMember.displayName, changedPermissions, current, 'verify and delete this retired cubby'));
     }
-    const latest = await runDiscordStep('recheck latest message', target, () =>
-      current.messages.fetch({ limit: 1, cache: false }),
-    );
-    if (latest.first()?.id !== messages.at(-1)?.id) throw new Error('Channel activity changed during archiving. Run the command again.');
+    const protectedLater = protectedReason(current);
+    if (protectedLater) throw new Error(protectedLater);
+    // Re-read the whole history: a new post, an edit or a deletion anywhere means
+    // the archive no longer matches, so the cubby is kept.
+    const after = await fetchCubbyMessages(current);
+    if (historySignature(after) !== historySignature(messages)) {
+      throw new Error('Channel history changed during archiving. Run the command again.');
+    }
 
     const url = archive.url;
     await runDiscordStep('delete retired cubby', target, () =>
