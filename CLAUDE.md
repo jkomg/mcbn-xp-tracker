@@ -18,7 +18,7 @@ mcbn-xp-tracker/
     api-contract/ # Shared request/response schemas and enums
     rules/        # Shared XP/spend formulas and fixtures
   infra/
-    ursula/       # Bot host: agents, dashboard, failover (Cloud Run config lives in CI)
+    ursula/       # Former bot host (pre-2026-08): agents, dashboard, failover — historical
     bot-hosting/  # systemd / launchd unit templates for the bot
     web-hosting/  # launchd template for a local dev web instance
   docs/           # Runbooks, architecture, release notes
@@ -91,8 +91,10 @@ second `gcloud run deploy` invocation anywhere.
 
 Deploys are normally automatic, not run by hand. GitHub Actions chains them:
 CI passing on **any branch** deploys to dev (`deploy-web-dev.yml` has no branch
-filter — dev is shared, and a feature-branch push replaces what's deployed
-there); a dev deploy succeeding **on `main`** then gates prod. The bot does
+filter — dev is shared, and a successful CI run on a feature PR replaces what's
+deployed there). A bare non-main branch push with no PR runs no CI and deploys
+nothing; CI also accepts manual dispatch. A dev deploy succeeding **on `main`**
+then gates prod. The bot does
 **not** auto-deploy: CI passing on `main` publishes a new image
 (`build-bot-image.yml`), and shipping it is a deliberate second step. See
 [CONTRIBUTING.md](CONTRIBUTING.md#deploy-paths).
@@ -102,17 +104,26 @@ Current deployment topology: production web runs on Cloud Run service
 `mcbn-xp-tracker-dev` at `dev.mcbn.jkomg.us`. Both use Turso, with separate production
 and dev databases/credentials.
 
-The Discord bot moved off Ursula on 2026-08-28 and now runs on a k0s cluster
-(`bots` namespace, node lm-node), managed by Argo CD from the `home-automation`
-repo — `cluster/k0s/apps/lasombra-bot/`. Images are pinned there by commit SHA,
-so `build-bot-image.yml` publishes `ghcr.io/jkomg/lasombra-bot:<sha7>` and a
-commit to that repo is what actually deploys it. Nothing in this repo can restart
-the bot, deliberately: one mechanism owns what runs, and it is Argo.
+The Discord bot runs in Docker Compose (OrbStack) on **miniplex** (macOS,
+10.42.0.42 since 2026-11-08), container `bots-lasombra-bot-1`, alongside the dev bot
+`bots-zapathasura-1`. It is defined in the `home-automation` repo at
+`compose/bots/compose.yaml` (non-secret env in `compose/bots/lasombra-bot.env`,
+secrets in `~/.gitops/env/bots/lasombra-bot.secret.env` on the host, from
+`secrets/lasombra-bot.sops.yaml`) and applied by that repo's pull-based
+`scripts/reconcile.sh` via `stacks/stacks-miniplex.yaml`. Images are pinned there
+by commit SHA, so `build-bot-image.yml` publishes `ghcr.io/jkomg/lasombra-bot:<sha7>`
+and a commit bumping the tag in that compose file is what actually deploys it.
+Nothing in this repo can restart the bot, deliberately: one mechanism owns what
+runs, and it is the reconciler. Logs: `ssh jkomg@miniplex docker logs bots-lasombra-bot-1`.
 
-Stale references to watch for: `infra/ursula/failover/` describes a
-heartbeat-triggered failover bot on little-mac whose launchd job is no longer
-installed, and Kubernetes manifests under `apps/*/k8s/` predate the migration and
-are not what the cluster runs.
+History: Ursula until 2026-08-28, then k0s under Argo CD until 2026-10-25. The
+k0s Deployment (`cluster/k0s/apps/lasombra-bot/`) is still synced but held at
+`replicas: 0`; never scale it up — two copies of the token double-process every
+command.
+
+Stale references to watch for: `infra/ursula/` (including `failover/`, whose
+little-mac launchd job is no longer installed) describes the pre-2026-08 host, and
+Kubernetes manifests under `apps/*/k8s/` are not what anything runs.
 
 ## Bot Docker Audit Logs
 
@@ -133,10 +144,17 @@ Log retention env vars: `BOT_LOG_MAX_SIZE` (default `25m`), `BOT_LOG_MAX_FILE` (
 |-----|------------|
 | `web-test-and-lint` | `apps/web/**`, `packages/**` |
 | `bot-test-and-lint` | `apps/bot/**`, `packages/**` |
+| `character-app-test-and-lint` | `apps/character-app/**`, `packages/**` |
 | `contract-tests` | `packages/api-contract/**`, `packages/rules/**` |
-| `docker-and-docs-hygiene` | compose files, `scripts/bootstrap-local.sh`, `docs/**`, `README.md` |
+| `docker-and-docs-hygiene` | character app, shared packages, web Dockerfile, compose and historical k8s files, bootstrap/parity scripts, `docs/**`, `README.md` |
+| `deploy-workflow-tests` | `deploy-web*.yml`, `scripts/cloud-run-deploy-retry.sh`, `scripts/test-deploy-workflow-helper.rb` |
 
-The `docker-and-docs-hygiene` job validates all compose files and smoke-starts the web Docker profile.
+Editing `ci.yml` triggers every job. The complete literal path filters and exact
+web, bot and character-app commands are maintained in
+[CONTRIBUTING.md](CONTRIBUTING.md#testing-and-lint); check the workflow before
+changing them. `docker-and-docs-hygiene` validates compose files, smoke-starts the
+web Docker profile and runs the docs parity script. A green aggregate check can
+include skipped jobs; read which checks actually ran.
 
 ## Architecture Principles
 
@@ -151,7 +169,7 @@ The `docker-and-docs-hygiene` job validates all compose files and smoke-starts t
 - **Production**: Turso (libsql) — set `DATABASE_URL=libsql+https://...` + `TURSO_AUTH_TOKEN` in env/secrets.
 - **Local dev**: SQLite — default when `DATABASE_URL` is omitted or `sqlite:///data/db.sqlite`.
 - Schema is created automatically on startup (`db.create_all()`); no manual migration needed for new installs.
-- Background blank state lives in `character_background_blanks`, one row per blank. `DbCharacterBackground.dots_blanked` / `release_night_number` / `blanked_at_night_number` are derived properties; the same-named table columns are unmapped leftovers awaiting `openspec/changes/drop-legacy-blank-columns/`. Don't map them or store a blanked total, and strip the drop of those columns/index out of any `flask db migrate` output until that change ships. See `AGENTS.md`.
+- Background blank state lives in `character_background_blanks`, one row per blank. `DbCharacterBackground.dots_blanked` / `release_night_number` / `blanked_at_night_number` are derived properties; the same-named table columns were dropped by migration `2b3c4d5e6f7a` (#446). Don't add them back or store a blanked total. See `AGENTS.md`.
 - To migrate existing Sheets data: `cd apps/web && python scripts/migrate_sheets_to_db.py`
 - **Schema changes**: edit `app/db.py`, then `cd apps/web && FLASK_APP=app:create_app flask db migrate -m "description"`, review the file in `migrations/versions/`, then `flask db upgrade`. Commit the migration with your code. See `apps/web/migrations/README` for details.
 
@@ -168,6 +186,7 @@ The `docker-and-docs-hygiene` job validates all compose files and smoke-starts t
 - `docs/MONOREPO_ARCHITECTURE.md` — system boundaries and runtime model
 - `docs/ENV_AND_SECRETS.md` — env and secrets flow
 - `docs/RUN_WEB_DOCKER.md` — web Docker runbook
+- `docs/RUN_LOCAL_FROM_BACKUP.md` — run the web app against last night's Turso dump (`scripts/restore-local-db.sh`), e.g. during a Turso outage
 - `docs/RUN_BOT_DOCKER.md` — bot Docker runbook with audit log instructions
 - `docs/RUN_BOT_DEV.md` — running a second, dev-only bot against a test Discord server + dev web dashboard
 - `docs/INSTALL_LITE.md` / `docs/INSTALL_REGULAR.md` — install guides
@@ -181,3 +200,8 @@ The `docker-and-docs-hygiene` job validates all compose files and smoke-starts t
 - `docs/RELEASE_2026-06-18_COTERIE_SYSTEM.md` — full coterie lifecycle: player proposal/formation, background donation, XP spend donation, domain ratings, /coterie status bot command, CC schema v7 backgrounds field
 - `docs/RELEASE_2026-07-10_SETTINGS_CONTROL_PANEL.md` — Settings page control-panel redesign: left sub-nav, cross-section search, grouped channel IDs with "used by" badges, Integrations values + why-change copy
 - `docs/RELEASE_2026-07-10_SCENE_REQUESTS.md` — **latest release notes** (`/scene request` queue: player asks for a scene with an SPC, ST Claim/Reject buttons with atomic claim + cubby-channel outcome notification)
+
+
+<!-- paddock-crew -->
+Follow .paddock/RULES.md for Paddock coordination and evidence.
+<!-- paddock-crew -->

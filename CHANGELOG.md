@@ -2,7 +2,187 @@
 
 ## Unreleased
 
-- Staff can use `/lasombra retired-prune` to preview up to ten retired cubbies, then archive their messages and attachments to a staff forum before deleting the channels. Set the forum in Settings → Channel IDs or via `CUBBY_ARCHIVE_FORUM_ID`. Attachments over 8 MiB are listed in the archive.
+- Staff can use `/lasombra retired-prune` to preview up to ten retired cubbies, then archive their messages and attachments to a staff forum before deleting the channels. Set the forum in Settings → Channel IDs or via `CUBBY_ARCHIVE_FORUM_ID`. Attachments over 9 MiB are listed in the archive.
+
+## [2026-11-24] Maintenance: OpenSpec Requirements Synced and Changes Archived
+
+Specification housekeeping only; no application, workflow or schema change and no
+rule changed.
+
+- New main specs `openspec/specs/background-blanking/` and
+  `openspec/specs/skill-specialty-editing/` now hold the requirements that had
+  only existed as change deltas: the calendar/dashboard, per-blank release and
+  single-authority blank-state requirements, and the skill-specialty requirements
+  restored from their earlier archive. Requirement and scenario text is carried
+  over unchanged.
+- The completed `background-blanking-timing-and-dashboard` and
+  `per-blank-background-release` changes moved to `openspec/changes/archive/`
+  with a `2026-11-24-` prefix.
+- Migration `8a3e5c7d9b21` still has a docstring pointing at the old
+  `openspec/changes/per-blank-background-release/design.md` path; it was left
+  as is, and the design now lives under the archive path above.
+
+## [2026-11-18] Docs: Deploy and Verification Claims Match the Workflows
+
+Documentation only; no application, workflow or schema change.
+
+- `CONTRIBUTING.md` said a pushed branch deploys to dev "with or without an open
+  PR". It does not: CI runs on a PR, on `main`, or by manual dispatch, so a bare
+  branch push runs no CI and deploys nothing. It also gains the blocking
+  `compileall` step, the character-app commands, and the current CI path
+  triggers, and no longer says the bot "redeploys".
+- `docs/REGRESSION_HYGIENE_CHECKLIST.md` told people to run a bare `pytest -q`;
+  it now lists the coverage-gated command, `ruff` and `compileall`.
+- `docs/MANUAL_TEST_PLAN_CHARACTER_CREATION.md` describes when dev redeploys
+  and how to find the deployed commit.
+- `docs/GO_LIVE_CHECKLIST.md` is marked as the historical March 2026 migration
+  record (its checkboxes are unchanged and are not open work) and now has current
+  release-verification guidance, including the Compose-on-miniplex bot path.
+- New `docs/PADDOCK.md` describes how Paddock is used in this repo.
+
+## [2026-11-03] Character Approval Can't Overwrite Another Player's Character
+
+**A draft could overwrite someone else's backgrounds.** Approving a draft whose
+name matched a roster character linked to that character and overwrote its
+background ratings, whoever owned it. `%` and `_` in a draft's name also matched
+as wildcards, so `%` could hit any character. A draft now updates a roster
+character only if it belongs to the same player. Otherwise approval stops and
+tells staff what to do, including when the roster character has no linked player.
+
+**Approved now means on the roster.** If creating the roster character failed, the
+error was only logged and the draft still showed as approved. A failure after that
+point, such as a malformed background level, left a half-finished approval and a
+500. Approval now saves everything together or nothing: on failure the draft stays
+as it was, staff see an error, and they can retry. A Turso outage still answers
+503, and a lost commit answer, which may have applied, is still an alerting 500;
+approving again after one is safe. A draft with no name is refused.
+
+## [2026-11-03] Character Creation: Live Suite Reaches the Roster; Two Review Bugs Fixed
+
+**Staff could not see the XP figures on most drafts.** The Creation XP budget /
+Spent / Banks into play row sat inside the In-Memoriam era-spends card, so it
+never rendered for any other draft. It now always shows. The "XP Budget" at the
+top of the page showed the draft's own `cc_xp_budget` and `inherited_xp`, which
+approval ignores; it now shows the server's figure.
+
+**Edit on My Characters did not open the draft it was on.** It linked to the bare
+creator, which resumes whatever that browser's localStorage holds. With nothing
+stored, as on a new device, the player got a blank wizard and a new untitled
+draft instead of the one sent back for revision. Edit now links to
+`/player/new?draft=<id>`. Drafts saved under an older schema are upgraded on
+open, and one that cannot be opened now says so instead of failing silently.
+
+**Live e2e (`npm run e2e:live`).** Now runs from the wizard through submit, staff
+review, approval and the roster row, plus the revision cycle, the In-Memoriam
+banked-XP ordering, and tampered drafts. It no longer finds its draft by searching
+the list for "Brujah", which could match, and rename, an older draft of yours.
+Wizard steps moved to `e2e/wizard.ts`, shared with the hermetic spec.
+
+**Cleanup.** `generate-test-data.py --cleanup` now also removes `ZZLive_` rows and
+`character_drafts`. The e2e README said it already did; it did not.
+
+## [2026-10-28] Wiki Sync Stops OOM-Killing Prod; Bot Network Blips Stop Paging
+
+**Prod web OOM.** From at least 2026-10-22, prod Cloud Run exceeded its 512 MiB
+limit and was killed every morning around 09:00 UTC, mid scheduled wiki sync
+(~244 `POST /api/wiki/page` in 15 minutes). Each page re-downloaded and
+re-uploaded every Discord image it contained, and built a new GCS client for
+each one. The bot saw the restarts as aborted heartbeats and wiki timeouts.
+
+- `app/gcs.py` keeps one storage client per process.
+- Body images (already named by a stable hash of the attachment path) and covers
+  (now `wiki-covers/<slug>-<hash>.<ext>`) check whether the object exists before
+  downloading; an unchanged image is one metadata call instead of a download and
+  upload. A changed cover gets a new object instead of overwriting the old one.
+  If the exists check fails, the image is uploaded as before.
+- Prod memory goes from 512Mi to 1Gi (`deploy-web.yml`) as headroom.
+
+**Alerting on bot network failures.** A 2-minute LAN outage on the bot host and a
+few Cloudflare 520s produced four "Recurring issue" pages on 2026-10-28, all for
+things that had already recovered. `/api/bot-log` now recognises messages meaning
+the bot could not get an answer from the web app (DNS, connect, its own request
+timeout, `other side closed`, HTTP 502-504 and Cloudflare 520-526) and:
+
+- groups them under `bot:<event>[:<subject>]:network`, apart from the same
+  event's real failures, so a blip doesn't count toward a 500's threshold;
+- pages only when one stretch of them (no gap over 10 minutes, measured on the
+  bot's own timestamps, so a backlog sent after recovery is judged correctly)
+  lasts 15 minutes, once per stretch, as a "Sustained failure" alert.
+
+A plain 500 is not a network failure and keeps the 5-in-24h count rule.
+
+---
+## [2026-10-26] Deploys Retry a Revision That Fails Its Startup Probe
+
+- The dev deploy of #452 failed because Turso's us-east-1 degradation outlasted
+  the ~5 minutes Cloud Run spends restarting a revision whose startup migrations
+  can't reach the database. Both web deploy workflows now run `gcloud run deploy`
+  through [`scripts/cloud-run-deploy-retry.sh`](scripts/cloud-run-deploy-retry.sh),
+  which retries up to 3 times, 2 minutes apart, so an outage of up to ~15 minutes
+  no longer fails the deploy. Only the startup-probe failure is retried; any other
+  deploy error fails immediately.
+- Job `timeout-minutes` goes from 20 to 35 to fit the worst case.
+- The retry helper comes from the workflow commit and is preserved before
+  checking out the application, so dev workflow runs can deploy older feature
+  branch commits even when their source predates the helper.
+
+---
+
+## [2026-10-26] Turso Outages Answer 503 and Retry Dropped Reads
+
+On 2026-10-26 from 15:38 UTC, Turso's AWS us-east-1 region (where both the prod
+and dev databases live) dropped or timed out about 15-20% of queries. Each one
+surfaced as an unhandled 500 and a recurring
+`web:unhandled_exception:OperationalError:<route>` alert, one per route.
+
+- **503, not 500, when nothing was committed.** When Turso can't be reached (a
+  timeout, a dropped connection, or a 502/503/504) and the failed request was a
+  read, an uncommitted statement, or never reached Turso, the route answers 503
+  with `Retry-After: 30`; API routes return
+  `{"ok": false, "error": "db_unavailable"}`. These are logged as a warning in
+  Cloud Logging and no longer written to Error Alerts or escalated to Discord.
+- **Writes that may have landed still alert.** A write or `COMMIT` that reached
+  Turso and lost its answer may have been applied, and a retrying caller can
+  apply it twice (`/api/discord-activity/record` adds counts). Those stay an
+  alerting 500, as do errors where Turso rejected the SQL.
+- **One retry for dropped reads.** A `SELECT` outside a transaction that loses its
+  connection ("Remote end closed connection without response") is sent once more.
+  Writes are not retried, since Turso may have applied them before the
+  connection dropped. Timeouts are not retried either: each already waited 30s.
+- The bot treats every 5xx alike, so it needs no change.
+- Tests: [`apps/web/tests/test_turso_unavailable.py`](apps/web/tests/test_turso_unavailable.py),
+  through `create_app()` for the 503s.
+
+---
+
+## [2026-10-24] Clean Reconcile Runs No Longer Show as Sheets Sync Errors
+
+### Error Alerts Page
+
+- **Audit → Error Alerts** (`/audit/errors`) no longer lists a `reconcile — ok`
+  row under **Sheets Sync Errors** for every night the reconcile ran cleanly.
+  Runs that finish `completed with errors` still show.
+- The nightly reconcile still writes its summary to `sheets_sync_errors` on every
+  run, so the run record is kept. Existing `ok` rows are still in the table; they
+  just drop off the page without being dismissed.
+- Tests: [`apps/web/tests/test_sheets_sync_errors.py`](apps/web/tests/test_sheets_sync_errors.py),
+  through the `/audit/errors` route as well as `DBService.get_recent_sync_errors`.
+
+---
+
+## [2026-10-01] Legacy Background Blank Columns Dropped (#446)
+
+- Migration `2b3c4d5e6f7a` drops `dots_blanked`, `blanked_at_night_number`,
+  `release_night_number` and `ix_character_backgrounds_release_night` from
+  `character_backgrounds`. Each drop is skipped when the column or index is
+  absent, so a fresh database built by `db.create_all()` upgrades cleanly.
+- **Fixes a 500 approving creator drafts.** On dev, `dots_blanked` was still
+  `NOT NULL` with no SQL default, and since `8a3e5c7d9b21` stopped mapping it,
+  new background inserts omitted it and failed the constraint.
+- `downgrade()` re-adds the columns with `dots_blanked` defaulting to `0`, so
+  rolling back past this revision no longer has the same failure.
+- `flask db migrate` no longer proposes dropping these columns; nothing needs
+  stripping from generated migrations.
 
 ## [2026-09-16] Each Background Blank Returns on Its Own Night
 
@@ -14,7 +194,7 @@
   revision while the deploy is cutting over is written only to the old columns
   and **will not exist afterwards**. The player can simply blank again. This was
   accepted instead of a three-release dual-write; see
-  `openspec/changes/per-blank-background-release/design.md`. If a player reports
+  `openspec/changes/archive/2026-11-24-per-blank-background-release/design.md`. If a player reports
   a blank that vanished around deploy time, this is why.
 - Two migrations, `8a3e5c7d9b21` then `c4e1a9f27b58`. Rolling back needs
   `flask db downgrade 3f81c22ad5e7`, not only a code revert.
@@ -31,8 +211,9 @@
   release happens only in the two-minute release worker.
 - `dots_blanked`, `release_night_number` (the next return) and
   `blanked_at_night_number` are now read-only properties derived from the
-  outstanding blanks. The old columns stay in the table, unmapped, until
-  `openspec/changes/drop-legacy-blank-columns/` drops them.
+  outstanding blanks. The old columns stayed in the table, unmapped, until
+  migration `2b3c4d5e6f7a` dropped them (#446; see
+  `openspec/changes/archive/2026-10-09-drop-legacy-blank-columns/`).
 - The rating bound is enforced inside the insert, so two coterie members blanking
   the last dot at once cannot both succeed. A write conflict is retried; if it
   persists the player is told to try again, not that no dots are available.
