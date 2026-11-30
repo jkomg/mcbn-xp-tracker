@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
-import { evaluatePermissions } from '../services/botPermissionCheck';
+import { BotPermissionCheck, evaluatePermissions } from '../services/botPermissionCheck';
 
 vi.mock('../logger', () => ({ logEvent: vi.fn(), errorToMessage: String }));
-vi.mock('../liveConfig', () => ({ liveConfig: { ccTicketCategoryIds: new Set() } }));
+vi.mock('../liveConfig', () => ({ liveConfig: { ccTicketMonitorEnabled: true, ccTicketCategoryIds: new Set(['tickets']) } }));
 
 const ME = { id: 'me' };
 type Perm = keyof typeof PermissionFlagsBits;
@@ -47,7 +47,7 @@ describe('evaluatePermissions', () => {
   it('checks the archive forum even when automatic retirement is disabled', () => {
     const archive = ch('archive', 'cubby-archive', ChannelType.GuildForum, null, FULL);
     const problems = evaluatePermissions(listing({}, [archive]), ME, { ...cfg, retirementEnabled: false },
-      { enabled: false, categoryIds: [] }, archive.id);
+      { enabled: false, categoryIds: [] }, [], archive.id);
     expect(problems).toEqual([
       expect.objectContaining({ check: 'retired_cubby_archive_forum', missing: ['Attach Files'] }),
     ]);
@@ -102,5 +102,89 @@ describe('evaluatePermissions', () => {
       'retired-forum': ch('retired-forum', 'retired', ChannelType.GuildForum, null, []),
     }), ME, { ...cfg, retirementEnabled: false }, { enabled: false, categoryIds: [] });
     expect(problems).toEqual([]);
+  });
+
+  it('reports recorded cubbies missing from the listing as not visible', () => {
+    const problems = evaluatePermissions(listing(), ME, cfg, { enabled: false, categoryIds: [] }, [
+      { channelId: 'cubby-1', label: 'Adam Brushier' },
+      { channelId: 'hidden-9', label: 'Mara Vell' },
+      { channelId: 'hidden-9', label: 'Mara Vell (retiring)' },
+    ]);
+    expect(problems).toEqual([
+      expect.objectContaining({ check: 'cubby_not_visible', detail: expect.stringMatching(/^1 cubby .*Mara Vell \(hidden-9\)/) }),
+    ]);
+  });
+});
+
+describe('BotPermissionCheck.run', () => {
+  const runCfg = { ...cfg, intervalMs: 1, initialDelayMs: 1 };
+
+  function guildWith(channels: Map<string, ReturnType<typeof ch>>, cache = new Map<string, ReturnType<typeof ch>>()) {
+    return {
+      channels: { fetch: vi.fn(async () => channels), cache },
+      members: { me: ME, fetchMe: vi.fn() },
+    };
+  }
+
+  function clientWith(guilds: Record<string, ReturnType<typeof guildWith>>, known: Record<string, { guildId: string }> = {}) {
+    return {
+      guilds: { fetch: vi.fn(async (id: string) => guilds[id]) },
+      channels: { cache: new Map(Object.entries(known)) },
+    } as never;
+  }
+
+  const inventory = (ids: string[], jobIds: string[] = []) => ({
+    getActiveRosterWithChannelIds: vi.fn(async () => ({ characters: ids.map((id) => ({ name: `pc-${id}`, ticketChannelId: id })) })),
+    getPendingRetirementJobs: vi.fn(async () => ({ jobs: jobIds.map((id) => ({ characterName: `old-${id}`, cubbyChannelId: id })) })),
+  });
+
+  it('checks tickets in the ticket guild and retirement in the retirement guild', async () => {
+    const retirementOnly = listing({
+      'retired-forum': ch('retired-forum', 'retired', ChannelType.GuildForum, null, ['ViewChannel']),
+    });
+    retirementOnly.delete('tickets');
+    const ticketOnly = new Map([['tickets', ch('tickets', 'Awaiting Resolution', ChannelType.GuildCategory, null, ['ViewChannel'])]]);
+    const client = clientWith({ ret: guildWith(retirementOnly), tix: guildWith(ticketOnly) });
+    const check = new BotPermissionCheck(client, { ...runCfg, retirementGuildId: 'ret', ticketGuildId: 'tix' }, inventory(['cubby-1']));
+    expect(await check.run()).toEqual([
+      expect.objectContaining({ check: 'retirement_retired_forum', detail: expect.stringContaining('#retired') }),
+      expect.objectContaining({ check: 'ticket_category', detail: expect.stringContaining('Missing Send Messages in #Awaiting Resolution') }),
+    ]);
+  });
+
+  it('reports a retiring cubby missing from the guild, but not one known to be in another guild', async () => {
+    const client = clientWith({ g: guildWith(listing()) }, { 'elsewhere-1': { guildId: 'other' } });
+    const check = new BotPermissionCheck(client, { ...runCfg, retirementGuildId: 'g', ticketGuildId: '' }, inventory(['elsewhere-1'], ['gone-7']));
+    expect(await check.run()).toEqual([
+      expect.objectContaining({ check: 'cubby_not_visible', detail: expect.stringMatching(/^1 cubby .*old-gone-7 \(retiring\) \(gone-7\)/) }),
+    ]);
+  });
+
+  it('checks a recorded cubby by ID even outside a cubby-named category', async () => {
+    const moved = ch('moved-3', 'lost-cubby', ChannelType.GuildText, 'tickets', ['ViewChannel']);
+    const client = clientWith({ g: guildWith(listing({}, [moved])) });
+    const check = new BotPermissionCheck(client, { ...runCfg, retirementGuildId: 'g', ticketGuildId: '' }, inventory(['moved-3']));
+    expect(await check.run()).toEqual([
+      expect.objectContaining({ check: 'cubby_channels', detail: expect.stringContaining('#lost-cubby') }),
+    ]);
+  });
+
+  it('counts channels the gateway cache holds but the REST listing omits', async () => {
+    const hidden = ch('hidden-9', 'mara-vell', ChannelType.GuildText, 'neonate', []);
+    const client = clientWith({ g: guildWith(listing(), new Map([['hidden-9', hidden]])) });
+    const check = new BotPermissionCheck(client, { ...runCfg, retirementGuildId: 'g', ticketGuildId: '' }, inventory(['hidden-9']));
+    expect(await check.run()).toEqual([
+      expect.objectContaining({ check: 'cubby_channels', detail: expect.stringContaining('#mara-vell') }),
+    ]);
+  });
+
+  it('names a failed inventory source and still checks the other', async () => {
+    const client = clientWith({ g: guildWith(listing()) });
+    const failing = { ...inventory(['hidden-9']), getPendingRetirementJobs: vi.fn(async () => { throw new Error('web down'); }) };
+    const check = new BotPermissionCheck(client, { ...runCfg, retirementGuildId: 'g', ticketGuildId: '' }, failing);
+    expect(await check.run()).toEqual([
+      expect.objectContaining({ check: 'cubby_inventory_unavailable', detail: expect.stringMatching(/retirement jobs: .*web down/) }),
+      expect.objectContaining({ check: 'cubby_not_visible', detail: expect.stringContaining('pc-hidden-9') }),
+    ]);
   });
 });

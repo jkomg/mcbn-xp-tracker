@@ -376,7 +376,8 @@ void applyStartupConfigOverrides().then(() => {
   });
 
   const botPermissionCheck = new BotPermissionCheck(client, {
-    guildId: config.retirementAutomationGuildId || config.discordGuildId,
+    retirementGuildId: config.retirementAutomationGuildId,
+    ticketGuildId: config.discordGuildId,
     intervalMs: 6 * 60 * 60 * 1000,
     initialDelayMs: 90_000,
     retirementEnabled: config.retirementAutomationEnabled,
@@ -385,7 +386,7 @@ void applyStartupConfigOverrides().then(() => {
     retiredCubbyCategoryId: config.cubbyRetiredCategoryId,
     retiredCubbyCategoryIds: config.cubbyRetiredCategoryIds,
     retirementNotifyChannelId: config.retirementNotifyChannelId,
-  });
+  }, adapter);
 
   const discordActivityGuildId = config.discordGuildId ?? config.reviewNotifierGuildId ?? '';
   const discordActivityTracker = discordActivityGuildId
