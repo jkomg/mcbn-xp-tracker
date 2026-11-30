@@ -22,7 +22,10 @@ import { missingPermissions, permissionLabel, type PermissionName } from './disc
  */
 
 export type PermissionCheckConfig = {
-  guildId: string;
+  /** Guild whose cubbies and forums retirement automation works on. */
+  retirementGuildId: string;
+  /** Guild the character-ticket monitor serves (DISCORD_GUILD_ID). */
+  ticketGuildId: string;
   intervalMs: number;
   initialDelayMs: number;
   retirementEnabled: boolean;
@@ -41,6 +44,18 @@ export type PermissionProblem = {
   missing?: string[];
 };
 
+/** A cubby the web app has on record, which the bot should therefore see. */
+export type ExpectedCubby = { channelId: string; label: string };
+
+/** Web-app reads the check uses to learn which cubbies should exist. */
+export type CubbyInventorySource = {
+  getActiveRosterWithChannelIds(): Promise<{ characters: Array<{ name: string; ticketChannelId: string | null }> }>;
+  getPendingRetirementJobs(): Promise<{ jobs: Array<{ characterName: string; cubbyChannelId: string | null }> }>;
+};
+
+type RetirementConfig = Omit<PermissionCheckConfig, 'retirementGuildId' | 'ticketGuildId' | 'intervalMs' | 'initialDelayMs'>;
+type TicketMonitorState = { enabled: boolean; categoryIds: Iterable<string> };
+
 type ChannelLike = {
   id: string;
   name: string;
@@ -49,16 +64,8 @@ type ChannelLike = {
   permissionsFor?: unknown;
 };
 
-/** Pure: compute every problem from a channel listing and the bot's member. */
-export function evaluatePermissions(
-  channels: Map<string, ChannelLike | null>,
-  me: unknown,
-  cfg: Omit<PermissionCheckConfig, 'guildId' | 'intervalMs' | 'initialDelayMs'>,
-  ticketMonitor: { enabled: boolean; categoryIds: Iterable<string> },
-): PermissionProblem[] {
-  const problems: PermissionProblem[] = [];
-
-  const need = (
+function makeNeed(channels: Map<string, ChannelLike | null>, me: unknown, problems: PermissionProblem[]) {
+  return (
     check: string,
     channelId: string,
     required: PermissionName[],
@@ -83,6 +90,26 @@ export function evaluatePermissions(
       });
     }
   };
+}
+
+/**
+ * Pure: retirement and cubby problems in the retirement guild.
+ *
+ * Discord's channel listing leaves out channels the bot cannot view, so a
+ * hidden cubby can't be found by walking the listing. `expectedCubbies` (from
+ * the web app) closes that gap, since a recorded cubby absent from the listing is
+ * reported as not visible (or deleted). The retired-category count has the
+ * same blind spot and may under-count; the move itself does not depend on it,
+ * because a CHANNEL_PARENT_MAX_CHANNELS refusal moves on to the next category.
+ */
+export function evaluateRetirementPermissions(
+  channels: Map<string, ChannelLike | null>,
+  me: unknown,
+  cfg: RetirementConfig,
+  expectedCubbies: ExpectedCubby[] = [],
+): PermissionProblem[] {
+  const problems: PermissionProblem[] = [];
+  const need = makeNeed(channels, me, problems);
 
   if (cfg.retirementEnabled) {
     need('retirement_children_forum', cfg.childrenForumId,
@@ -121,9 +148,13 @@ export function evaluatePermissions(
       .filter((c): c is ChannelLike => !!c && c.type === ChannelType.GuildCategory && isCubbyCategoryName(c.name))
       .map((c) => c.id),
   );
+  // Recorded cubbies are checked by ID too: retirement resolves them by ID
+  // whatever their category is called.
+  const expectedIds = new Set(expectedCubbies.map((c) => c.channelId));
   const unmanageable: string[] = [];
   for (const channel of channels.values()) {
-    if (!channel || channel.type !== ChannelType.GuildText || !cubbyCategoryIds.has(channel.parentId ?? '')) continue;
+    if (!channel || channel.type !== ChannelType.GuildText) continue;
+    if (!cubbyCategoryIds.has(channel.parentId ?? '') && !expectedIds.has(channel.id)) continue;
     const missing = missingPermissions(channel, me, ['ViewChannel', 'ManageChannels']);
     if (missing && missing.length > 0) unmanageable.push(`#${channel.name}`);
   }
@@ -134,6 +165,32 @@ export function evaluatePermissions(
         `${unmanageable.slice(0, 15).join(', ')}${unmanageable.length > 15 ? ', …' : ''}.`,
     });
   }
+
+  const unseen = new Map<string, string>();
+  for (const { channelId, label } of expectedCubbies) {
+    if (channelId && !channels.get(channelId) && !unseen.has(channelId)) unseen.set(channelId, label);
+  }
+  if (unseen.size > 0) {
+    const listed = [...unseen].map(([id, label]) => `${label} (${id})`);
+    problems.push({
+      check: 'cubby_not_visible', channelId: '', channelName: null,
+      detail: `${unseen.size} cubby channel(s) the web app has on record are not visible to the bot ` +
+        `(hidden from it, deleted, or a stale link), so retirement can't move them: ` +
+        `${listed.slice(0, 15).join(', ')}${listed.length > 15 ? ', …' : ''}.`,
+    });
+  }
+
+  return problems;
+}
+
+/** Pure: ticket-monitor problems in the guild the monitor serves. */
+export function evaluateTicketPermissions(
+  channels: Map<string, ChannelLike | null>,
+  me: unknown,
+  ticketMonitor: TicketMonitorState,
+): PermissionProblem[] {
+  const problems: PermissionProblem[] = [];
+  const need = makeNeed(channels, me, problems);
 
   // Mirrors the ticket monitor: explicit IDs, else categories named like
   // "character tickets". Only the category is checked; Ticket Tool writes each
@@ -163,16 +220,64 @@ export function evaluatePermissions(
   return problems;
 }
 
+/** Pure: both evaluations, for a deployment where one guild serves both. */
+export function evaluatePermissions(
+  channels: Map<string, ChannelLike | null>,
+  me: unknown,
+  cfg: RetirementConfig,
+  ticketMonitor: TicketMonitorState,
+  expectedCubbies: ExpectedCubby[] = [],
+): PermissionProblem[] {
+  return [
+    ...evaluateRetirementPermissions(channels, me, cfg, expectedCubbies),
+    ...evaluateTicketPermissions(channels, me, ticketMonitor),
+  ];
+}
+
+/**
+ * Recorded cubbies: active characters' channels and the cubbies of retirement
+ * jobs due now. Each source is read independently; a failed one is named in
+ * `failures` and the other's IDs are still returned. (The pending-jobs API
+ * returns only jobs due for retry; a job in backoff is covered by the
+ * retirement worker's own failure log on each attempt.)
+ */
+export async function loadExpectedCubbies(
+  source: CubbyInventorySource,
+): Promise<{ cubbies: ExpectedCubby[]; failures: string[] }> {
+  const [roster, pending] = await Promise.allSettled([
+    source.getActiveRosterWithChannelIds(),
+    source.getPendingRetirementJobs(),
+  ]);
+  const cubbies: ExpectedCubby[] = [];
+  const failures: string[] = [];
+  if (roster.status === 'fulfilled') {
+    for (const c of roster.value.characters) {
+      if (c.ticketChannelId) cubbies.push({ channelId: c.ticketChannelId, label: c.name });
+    }
+  } else {
+    failures.push(`active roster: ${errorToMessage(roster.reason)}`);
+  }
+  if (pending.status === 'fulfilled') {
+    for (const j of pending.value.jobs) {
+      if (j.cubbyChannelId) cubbies.push({ channelId: j.cubbyChannelId, label: `${j.characterName} (retiring)` });
+    }
+  } else {
+    failures.push(`retirement jobs: ${errorToMessage(pending.reason)}`);
+  }
+  return { cubbies, failures };
+}
+
 export class BotPermissionCheck {
   private timer: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly client: Client,
     private readonly cfg: PermissionCheckConfig,
+    private readonly inventory: CubbyInventorySource | null = null,
   ) {}
 
   start(): void {
-    if (!this.cfg.guildId) {
+    if (!this.cfg.retirementGuildId && !this.cfg.ticketGuildId) {
       logEvent('warn', 'bot_permission_check_disabled', { hint: 'No guild ID configured; permission self-check will not run.' });
       return;
     }
@@ -188,22 +293,70 @@ export class BotPermissionCheck {
   }
 
   async run(): Promise<PermissionProblem[]> {
-    try {
-      const guild = await this.client.guilds.fetch(this.cfg.guildId);
-      const channels = (await guild.channels.fetch()) as unknown as Map<string, ChannelLike | null>;
-      const me = guild.members.me ?? (await guild.members.fetchMe().catch(() => null));
-      const problems = evaluatePermissions(channels, me, this.cfg, {
-        enabled: liveConfig.ccTicketMonitorEnabled,
-        categoryIds: liveConfig.ccTicketCategoryIds,
+    const problems: PermissionProblem[] = [];
+    const scopes: Array<{ guildId: string; label: string; evaluate: (channels: Map<string, ChannelLike | null>, me: unknown) => Promise<PermissionProblem[]> }> = [];
+    if (this.cfg.retirementGuildId) {
+      scopes.push({
+        guildId: this.cfg.retirementGuildId,
+        label: 'retirement',
+        evaluate: async (channels, me) => {
+          const expected = await this.expectedCubbies(problems, this.cfg.retirementGuildId);
+          return evaluateRetirementPermissions(channels, me, this.cfg, expected);
+        },
       });
-      for (const problem of problems) {
-        logEvent('warn', 'bot_permission_check_failed', { ...problem });
-      }
-      logEvent('info', 'bot_permission_check_completed', { problems: problems.length, botMemberResolved: !!me });
-      return problems;
-    } catch (err) {
-      logEvent('warn', 'bot_permission_check_error', { error: errorToMessage(err) });
-      return [];
     }
+    if (this.cfg.ticketGuildId) {
+      scopes.push({
+        guildId: this.cfg.ticketGuildId,
+        label: 'ticket',
+        evaluate: async (channels, me) => evaluateTicketPermissions(channels, me, {
+          enabled: liveConfig.ccTicketMonitorEnabled,
+          categoryIds: liveConfig.ccTicketCategoryIds,
+        }),
+      });
+    }
+
+    let unresolvedMembers = 0;
+    for (const scope of scopes) {
+      try {
+        const guild = await this.client.guilds.fetch(scope.guildId);
+        // The REST listing omits channels the bot cannot view; the gateway
+        // cache may still hold some of them, so check the union.
+        const listed = (await guild.channels.fetch()) as unknown as Map<string, ChannelLike | null>;
+        const channels = new Map<string, ChannelLike | null>(
+          guild.channels.cache as unknown as Map<string, ChannelLike | null>,
+        );
+        for (const [id, channel] of listed) if (channel) channels.set(id, channel);
+        const me = guild.members.me ?? (await guild.members.fetchMe().catch(() => null));
+        if (!me) unresolvedMembers += 1;
+        problems.push(...(await scope.evaluate(channels, me)));
+      } catch (err) {
+        logEvent('warn', 'bot_permission_check_error', { guildId: scope.guildId, scope: scope.label, error: errorToMessage(err) });
+      }
+    }
+
+    for (const problem of problems) {
+      logEvent('warn', 'bot_permission_check_failed', { ...problem });
+    }
+    logEvent('info', 'bot_permission_check_completed', { problems: problems.length, unresolvedMembers });
+    return problems;
+  }
+
+  private async expectedCubbies(problems: PermissionProblem[], guildId: string): Promise<ExpectedCubby[]> {
+    if (!this.inventory) return [];
+    const { cubbies, failures } = await loadExpectedCubbies(this.inventory);
+    if (failures.length > 0) {
+      problems.push({
+        check: 'cubby_inventory_unavailable', channelId: '', channelName: null,
+        detail: `Couldn't read recorded cubby channels from the web app (${failures.join('; ')}), ` +
+          `so some hidden cubbies may not have been checked.`,
+      });
+    }
+    // A recorded ID the bot knows to be in another guild (e.g. a separate
+    // cubby-sync guild) is not this guild's concern.
+    return cubbies.filter((c) => {
+      const known = this.client.channels?.cache?.get(c.channelId) as { guildId?: string } | undefined;
+      return !known?.guildId || known.guildId === guildId;
+    });
   }
 }
