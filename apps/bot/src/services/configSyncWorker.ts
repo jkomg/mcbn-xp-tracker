@@ -90,7 +90,13 @@ export class ConfigSyncWorker {
           if (id) config.testerDiscordIds.add(id);
         }
       }
-      logEvent('debug', 'config_sync_done', { liveConfig });
+      // JSON.stringify renders a Set as {}, which hid the live ticket category
+      // IDs from the logs; log Sets as arrays.
+      logEvent('debug', 'config_sync_done', {
+        liveConfig: Object.fromEntries(
+          Object.entries(liveConfig).map(([k, v]) => [k, v instanceof Set ? [...v] : v]),
+        ),
+      });
 
       if (cfg.restartRequested) {
         logEvent('info', 'config_sync_restart_requested', {});

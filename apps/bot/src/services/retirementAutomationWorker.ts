@@ -11,12 +11,23 @@ import { config } from '../config';
 import { errorToMessage, logEvent } from '../logger';
 import type { TrackerAdapter } from './adapter';
 import {
+  CATEGORY_CHANNEL_LIMIT,
+  RETIRED_CATEGORY_WARN_AT,
   configuredRetiredCubbyCategoryIds,
+  countCategoryChildren,
   isCubbyCategoryName,
   normalizeChannelName,
-  pickRetiredCubbyCategoryWithSpace,
   resolveRetiredCubbyCategoryIds,
 } from './cubbyChannels';
+import {
+  describeChannel,
+  discordErrorDetail,
+  isCategoryFullError,
+  missingPermissions,
+  missingPermissionsMessage,
+  runDiscordStep,
+  type PermissionName,
+} from './discordPermissions';
 import { messagesToMarkdown, type DiscordMessageForWiki } from '../scripts/notionSync/wikiSyncHelpers';
 
 export type RetirementAutomationConfig = {
@@ -247,6 +258,46 @@ export class RetirementAutomationWorker {
     return failures;
   }
 
+  /**
+   * Unarchive before locking; failure is tolerated (the thread may already be
+   * open) but remembered, so a later lock failure can name it.
+   */
+  private async tryUnarchive(thread: AnyThreadChannel, characterName: string): Promise<string> {
+    try {
+      await thread.setArchived(false, `Preparing to lock: ${characterName}`);
+      return '';
+    } catch (err) {
+      return ` (after unarchive_source_thread failed: ${discordErrorDetail(err)})`;
+    }
+  }
+
+  private botName(): string {
+    return this.client.user?.username ?? 'The bot';
+  }
+
+  /** The bot's own guild member, or null when it can't be resolved (permission checks are then skipped). */
+  private async botMember(guild: Guild): Promise<unknown> {
+    const members = (guild as { members?: { me?: unknown; fetchMe?: () => Promise<unknown> } }).members;
+    if (!members) return null;
+    if (members.me) return members.me;
+    if (typeof members.fetchMe !== 'function') return null;
+    return members.fetchMe().catch(() => null);
+  }
+
+  /** Throw a plain-language error when the bot lacks permissions it is about to need. */
+  private assertPermissions(
+    channel: unknown,
+    member: unknown,
+    required: PermissionName[],
+    purpose: string,
+    isForum = false,
+  ): void {
+    const missing = missingPermissions(channel, member, required);
+    if (missing && missing.length > 0) {
+      throw new Error(missingPermissionsMessage(this.botName(), missing, channel, purpose, isForum));
+    }
+  }
+
   private async notifyCompletion(
     guild: Guild,
     characterName: string,
@@ -319,11 +370,45 @@ export class RetirementAutomationWorker {
       'parentId' in channel &&
       !retiredCategoryIds.includes(channel.parentId ?? '')
     ) {
-      // Discord caps a category at 50 channels, and this one only ever grows.
-      // Once it filled, every retirement failed with CHANNEL_PARENT_MAX_CHANNELS
-      // and retried forever against a condition retrying cannot clear.
-      const targetCategoryId = pickRetiredCubbyCategoryWithSpace(allChannels, retiredCategoryIds);
-      if (!targetCategoryId) {
+      const me = await this.botMember(guild);
+      this.assertPermissions(channel, me, ['ViewChannel', 'ManageChannels'], `move ${characterName}'s cubby`);
+
+      // Discord caps a category at 50 channels. The local count can be wrong
+      // (channels the bot can't see, or moves racing each other), so a
+      // CHANNEL_PARENT_MAX_CHANNELS refusal is treated as "this one is full"
+      // and the next retired category is tried, instead of failing the job.
+      const candidates = retiredCategoryIds.filter(
+        (id) => countCategoryChildren(allChannels, id) < CATEGORY_CHANNEL_LIMIT,
+      );
+      const previousParentId = channel.parentId;
+      // The target category's own permissions aren't checked up front: the
+      // move is a PATCH of the cubby, and Discord decides. A refusal is
+      // reported with its step and code below.
+      let movedTo: string | null = null;
+      let countBefore = 0;
+      for (const categoryId of candidates) {
+        countBefore = countCategoryChildren(allChannels, categoryId);
+        try {
+          await channel.setParent(categoryId, {
+            lockPermissions: false,
+            reason: `Character retired: ${characterName}`,
+          });
+          movedTo = categoryId;
+          break;
+        } catch (err) {
+          if (isCategoryFullError(err)) {
+            logEvent('warn', 'retirement_cubby_category_full_at_move', {
+              characterName,
+              categoryId,
+              localCount: countCategoryChildren(allChannels, categoryId),
+            });
+            continue;
+          }
+          return runDiscordStep('move_cubby', describeChannel(channel), () => Promise.reject(err));
+        }
+      }
+
+      if (!movedTo) {
         const primary = retiredCategoryIds[0]
           ? allChannels.get(retiredCategoryIds[0])
           : null;
@@ -336,15 +421,22 @@ export class RetirementAutomationWorker {
         );
       }
 
-      const previousParentId = channel.parentId;
-      await channel.setParent(targetCategoryId, {
-        lockPermissions: false,
-        reason: `Character retired: ${characterName}`,
-      });
-      if (targetCategoryId !== retiredCategoryIds[0]) {
+      if (movedTo !== retiredCategoryIds[0]) {
         logEvent('info', 'retirement_cubby_overflow_category_used', {
           characterName,
-          categoryId: targetCategoryId,
+          categoryId: movedTo,
+        });
+      }
+      // Counted before the move: discord.js updates the cached channel's
+      // parentId in place, so a recount here could include the cubby twice.
+      const countAfter = countBefore + 1;
+      if (countAfter >= RETIRED_CATEGORY_WARN_AT) {
+        logEvent('warn', 'retired_cubby_category_near_capacity', {
+          categoryId: movedTo,
+          categoryName: allChannels.get(movedTo)?.name ?? null,
+          count: countAfter,
+          limit: CATEGORY_CHANNEL_LIMIT,
+          hint: 'Clear out old retired cubbies or add an overflow category before this one reaches 50.',
         });
       }
       rollbackActions.push({
@@ -383,10 +475,15 @@ export class RetirementAutomationWorker {
       logEvent('warn', 'retirement_children_thread_missing', { characterName });
       return { sourceThreadId: null, retiredThreadId: existingRetired?.id ?? null };
     }
+    const me = await this.botMember(guild);
+    this.assertPermissions(
+      sourceForum, me, ['ViewChannel', 'ManageThreads'],
+      `lock and archive ${characterName}'s Children of the Night thread`, true,
+    );
     if (existingRetired) {
       // Unconditionally unarchive before locking — thread.archived is boolean | null in
       // Discord.js so a conditional check silently skips when null, leaving setLocked to throw.
-      await sourceThread.setArchived(false, `Preparing to lock: ${characterName}`).catch(() => null);
+      const unarchiveFailure = await this.tryUnarchive(sourceThread, characterName);
       // Register rollback before the lock/archive sequence so any failure in that sequence
       // is covered (otherwise the thread would be left unarchived with no rollback).
       rollbackActions.push({
@@ -396,12 +493,21 @@ export class RetirementAutomationWorker {
           await sourceThread.setArchived(false, `Undo retirement automation for ${characterName}`);
         },
       });
-      await sourceThread.setLocked(true, `Character retired: ${characterName}`);
-      await sourceThread.setArchived(true, `Character retired: ${characterName}`);
+      await runDiscordStep(`lock_source_thread${unarchiveFailure}`, describeChannel(sourceThread), async () => {
+        await sourceThread.setLocked(true, `Character retired: ${characterName}`);
+        });
+      await runDiscordStep('archive_source_thread', describeChannel(sourceThread), async () => {
+        await sourceThread.setArchived(true, `Character retired: ${characterName}`);
+        });
       return { sourceThreadId: sourceThread.id, retiredThreadId: existingRetired.id };
     }
 
-    const messages = await collectThreadMessages(sourceThread);
+    this.assertPermissions(
+      sourceForum, me, ['ReadMessageHistory'],
+      `read ${characterName}'s Children of the Night thread`, true,
+    );
+    const messages = await runDiscordStep('read_source_thread', describeChannel(sourceThread), () =>
+      collectThreadMessages(sourceThread));
     const wikiMessages: DiscordMessageForWiki[] = messages.map((message) => ({
       content: message.content,
       author: {
@@ -423,12 +529,21 @@ export class RetirementAutomationWorker {
       : `Imported retired profile from ${sourceUrl}`;
     const chunks = chunkText(content);
 
-    const newThread = await retiredForum.threads.create({
-      name: sourceThread.name,
-      autoArchiveDuration: ThreadAutoArchiveDuration.OneWeek,
-      message: { content: chunks[0] ?? `Imported from ${sourceUrl}` },
-      reason: `Character retired: ${characterName}`,
-    });
+    // The first chunk goes in the create-post request (Create Posts); only
+    // further chunks are replies, which need Send Messages in Threads.
+    this.assertPermissions(
+      retiredForum, me,
+      chunks.length > 1 ? ['ViewChannel', 'SendMessages', 'SendMessagesInThreads'] : ['ViewChannel', 'SendMessages'],
+      `copy ${characterName}'s Children of the Night thread into it`, true,
+    );
+
+    const newThread = await runDiscordStep('create_retired_post', describeChannel(retiredForum), () =>
+      retiredForum.threads.create({
+        name: sourceThread.name,
+        autoArchiveDuration: ThreadAutoArchiveDuration.OneWeek,
+        message: { content: chunks[0] ?? `Imported from ${sourceUrl}` },
+        reason: `Character retired: ${characterName}`,
+      }));
     rollbackActions.push({
       label: 'delete_retired_forum_clone',
       run: async () => {
@@ -436,10 +551,10 @@ export class RetirementAutomationWorker {
       },
     });
     for (const chunk of chunks.slice(1)) {
-      await newThread.send({ content: chunk });
+      await runDiscordStep('post_transcript', describeChannel(newThread), () => newThread.send({ content: chunk }));
     }
 
-    await sourceThread.setArchived(false, `Preparing to lock: ${characterName}`).catch(() => null);
+    const unarchiveFailure = await this.tryUnarchive(sourceThread, characterName);
     // Register rollback before the lock/archive sequence so any failure in that sequence
     // is covered (otherwise the thread would be left unarchived with no rollback).
     rollbackActions.push({
@@ -449,8 +564,12 @@ export class RetirementAutomationWorker {
         await sourceThread.setArchived(false, `Undo retirement automation for ${characterName}`);
       },
     });
-    await sourceThread.setLocked(true, `Character retired: ${characterName}`);
-    await sourceThread.setArchived(true, `Character retired: ${characterName}`);
+    await runDiscordStep(`lock_source_thread${unarchiveFailure}`, describeChannel(sourceThread), async () => {
+      await sourceThread.setLocked(true, `Character retired: ${characterName}`);
+      });
+    await runDiscordStep('archive_source_thread', describeChannel(sourceThread), async () => {
+      await sourceThread.setArchived(true, `Character retired: ${characterName}`);
+      });
     return { sourceThreadId: sourceThread.id, retiredThreadId: newThread.id };
   }
 
