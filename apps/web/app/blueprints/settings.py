@@ -5,6 +5,7 @@ and update tuning parameters at runtime without a redeploy.
 """
 
 import json
+import re
 from datetime import datetime, timezone
 
 from flask import (
@@ -21,6 +22,7 @@ from app.app_settings import (
 from app.bot_commands_catalog import BOT_COMMAND_CATALOG, flattened_tokens
 from app.cc_access import CHARACTER_CREATION_MODES, character_creation_mode
 from app.db import RetirementAutomationJob
+from app.db_service import DBService
 from app.retirement_automation import retirement_next_retry_at
 
 bp = Blueprint('settings', __name__)
@@ -108,6 +110,7 @@ CHANNEL_GROUPS = [
     ('Announcements & Events', [
         'BOT_ANNOUNCEMENTS_CHANNEL_ID', 'BOT_NEW_NIGHT_BROADCAST_MESSAGE',
     ]),
+    ('Retirement', ['BOT_CUBBY_ARCHIVE_FORUM_ID']),
     ('Activity Tracking', [
         'BOT_ACTIVITY_IC_CATEGORY_IDS', 'BOT_ACTIVITY_OOC_CATEGORY_IDS', 'BOT_ACTIVITY_ROLLS_CATEGORY_IDS',
     ]),
@@ -115,6 +118,7 @@ CHANNEL_GROUPS = [
 USED_BY = {
     'BOT_ANNOUNCEMENTS_CHANNEL_ID': '/lasombra broadcast',
     'BOT_CC_TICKET_CATEGORY_IDS': 'CC Ticket Monitor',
+    'BOT_CUBBY_ARCHIVE_FORUM_ID': 'Retired Cubby Prune',
     'BOT_HONEYPOT_CHANNEL_ID': 'Honeypot Moderation',
     'BOT_HONEYPOT_MOD_LOG_CHANNEL_ID': 'Honeypot Moderation',
     'BOT_HONEYPOT_WHITELISTED_ROLE_IDS': 'Honeypot Moderation',
@@ -556,6 +560,18 @@ def index():
             'overridden': 'BOT_CC_TICKET_CATEGORY_IDS' in overrides,
             'editable': True,
             'description': 'Restrict the CC ticket monitor to these Discord category IDs (comma-separated). Leave blank to match any category named "character tickets".',
+        },
+        {
+            'label': 'Retired cubby archive forum',
+            'key': 'BOT_CUBBY_ARCHIVE_FORUM_ID',
+            'used_by': 'Retired Cubby Prune',
+            'env': 'CUBBY_ARCHIVE_FORUM_ID',
+            'value': _eff_str('BOT_CUBBY_ARCHIVE_FORUM_ID'),
+            'placeholder': 'Discord forum channel ID',
+            'input_pattern': r'\d{17,20}',
+            'overridden': 'BOT_CUBBY_ARCHIVE_FORUM_ID' in overrides,
+            'editable': True,
+            'description': 'Staff-only forum where /lasombra retired-prune archives cubbies before deleting them. Takes effect on the next bot config sync.',
         },
         {
             'label': 'Honeypot bait channel',
@@ -1258,6 +1274,7 @@ def update():
     _STR_KEYS = {
         'BOT_ANNOUNCEMENTS_CHANNEL_ID',
         'BOT_CC_TICKET_CATEGORY_IDS',
+        'BOT_CUBBY_ARCHIVE_FORUM_ID',
         'CHRONICLE_TENETS',
         'BOT_HONEYPOT_CHANNEL_ID',
         'BOT_HONEYPOT_MOD_LOG_CHANNEL_ID',
@@ -1310,6 +1327,9 @@ def update():
         flash(f'{key} reset to environment default.', 'success')
     else:
         raw_value = request.form.get('value', '').strip()
+        if key == 'BOT_CUBBY_ARCHIVE_FORUM_ID' and raw_value and not re.fullmatch(r'[0-9]{17,20}', raw_value):
+            flash('Enter a single Discord forum channel ID.', 'danger')
+            return _redirect_to_section()
         cfg_val = current_app.config.get(key)
         if key in _STR_KEYS:
             set_app_setting(key, raw_value, updated_by)
@@ -1324,6 +1344,10 @@ def update():
                 return _redirect_to_section()
             set_app_setting(key, raw_value, updated_by)
         flash(f'{key} updated.', 'success')
+
+    if key == 'BOT_CUBBY_ARCHIVE_FORUM_ID':
+        details = 'Reset to environment default' if action == 'reset' else f'Set to {raw_value or "(disabled)"}'
+        DBService().log_action(updated_by, 'bot_setting_updated', key, details)
 
     return _redirect_to_section()
 

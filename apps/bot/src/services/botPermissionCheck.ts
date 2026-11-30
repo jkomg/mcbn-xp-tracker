@@ -10,6 +10,7 @@ import {
   resolveRetiredCubbyCategoryIds,
 } from './cubbyChannels';
 import { missingPermissions, permissionLabel, type PermissionName } from './discordPermissions';
+import { ARCHIVE_FORUM_PERMISSIONS } from './retiredCubbyPrune';
 
 /**
  * Checks, at startup and every few hours, that the bot can do what its
@@ -55,6 +56,7 @@ export function evaluatePermissions(
   me: unknown,
   cfg: Omit<PermissionCheckConfig, 'guildId' | 'intervalMs' | 'initialDelayMs'>,
   ticketMonitor: { enabled: boolean; categoryIds: Iterable<string> },
+  archiveForumId = '',
 ): PermissionProblem[] {
   const problems: PermissionProblem[] = [];
 
@@ -83,6 +85,16 @@ export function evaluatePermissions(
       });
     }
   };
+
+  const archiveForum = channels.get(archiveForumId);
+  if (archiveForumId && archiveForum && archiveForum.type !== ChannelType.GuildForum) {
+    problems.push({
+      check: 'retired_cubby_archive_forum', channelId: archiveForumId, channelName: archiveForum.name,
+      detail: `#${archiveForum.name} must be a Discord forum to archive retired cubbies.`,
+    });
+  } else {
+    need('retired_cubby_archive_forum', archiveForumId, ARCHIVE_FORUM_PERMISSIONS, 'archive retired cubbies', true);
+  }
 
   if (cfg.retirementEnabled) {
     need('retirement_children_forum', cfg.childrenForumId,
@@ -195,7 +207,7 @@ export class BotPermissionCheck {
       const problems = evaluatePermissions(channels, me, this.cfg, {
         enabled: liveConfig.ccTicketMonitorEnabled,
         categoryIds: liveConfig.ccTicketCategoryIds,
-      });
+      }, liveConfig.cubbyArchiveForumId);
       for (const problem of problems) {
         logEvent('warn', 'bot_permission_check_failed', { ...problem });
       }

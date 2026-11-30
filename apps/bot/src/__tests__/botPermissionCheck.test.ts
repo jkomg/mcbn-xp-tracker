@@ -44,6 +44,15 @@ describe('evaluatePermissions', () => {
     expect(evaluatePermissions(listing(), ME, cfg, { enabled: true, categoryIds: ['tickets'] })).toEqual([]);
   });
 
+  it('checks the archive forum even when automatic retirement is disabled', () => {
+    const archive = ch('archive', 'cubby-archive', ChannelType.GuildForum, null, FULL);
+    const problems = evaluatePermissions(listing({}, [archive]), ME, { ...cfg, retirementEnabled: false },
+      { enabled: false, categoryIds: [] }, archive.id);
+    expect(problems).toEqual([
+      expect.objectContaining({ check: 'retired_cubby_archive_forum', missing: ['Attach Files'] }),
+    ]);
+  });
+
   it('flags the 2026-11-29 forum gaps by name', () => {
     const problems = evaluatePermissions(listing({
       children: ch('children', 'player-characters', ChannelType.GuildForum, null, ['ViewChannel', 'ReadMessageHistory']),

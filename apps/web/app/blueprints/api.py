@@ -800,6 +800,7 @@ def bot_config():
     STR_KEYS = {
         'BOT_ANNOUNCEMENTS_CHANNEL_ID': 'announcementsChannelId',
         'BOT_CC_TICKET_CATEGORY_IDS': 'ccTicketCategoryIds',
+        'BOT_CUBBY_ARCHIVE_FORUM_ID': 'cubbyArchiveForumId',
         'BOT_HONEYPOT_CHANNEL_ID': 'honeypotChannelId',
         'BOT_HONEYPOT_MOD_LOG_CHANNEL_ID': 'honeypotModLogChannelId',
         'BOT_HONEYPOT_WHITELISTED_ROLE_IDS': 'honeypotWhitelistedRoleIds',

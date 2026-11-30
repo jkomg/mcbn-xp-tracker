@@ -37,6 +37,7 @@ export class ConfigSyncWorker {
       liveConfig.ccTicketCategoryIds = cfg.ccTicketCategoryIds !== null
         ? new Set(cfg.ccTicketCategoryIds.split(',').map(s => s.trim()).filter(Boolean))
         : new Set(config.ccTicketCategoryIds);
+      liveConfig.cubbyArchiveForumId = cfg.cubbyArchiveForumId ?? config.cubbyArchiveForumId;
       // A blank override (an admin clearing the Settings field to restore the
       // built-in default, per that field's own help text) must fall back to
       // the .env/default set, not resolve to an empty Set that silently

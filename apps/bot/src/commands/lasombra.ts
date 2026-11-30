@@ -7,6 +7,7 @@ import {
   ChannelType,
   ChatInputCommandInteraction,
   GuildChannel,
+  type GuildBasedChannel,
   ModalBuilder,
   SlashCommandBuilder,
   TextInputBuilder,
@@ -15,7 +16,22 @@ import {
 import type { CommandContext } from '../discord';
 import { config } from '../config';
 import { liveConfig } from '../liveConfig';
-import { buildCubbyChannelMap, getChannelsInCubbyCategories, normalizeChannelName } from '../services/cubbyChannels';
+import {
+  buildCubbyChannelMap,
+  configuredRetiredCubbyCategoryIds,
+  getChannelsInCubbyCategories,
+  normalizeChannelName,
+  resolveRetiredCubbyCategoryIds,
+} from '../services/cubbyChannels';
+import { runDiscordStep } from '../services/discordPermissions';
+import {
+  CUBBY_MESSAGE_LIMIT,
+  cubbyLastActivity,
+  previewCubbyMessages,
+  pruneRetiredCubby,
+  pruneReplyPayload,
+  selectRetiredCubbies,
+} from '../services/retiredCubbyPrune';
 import { CubbySyncWorker } from '../services/cubbySyncWorker';
 import { errorToMessage, logEvent } from '../logger';
 import { startApproveWizard, findPlayerInChannel, findLatestPdf } from '../approveWizard';
@@ -59,6 +75,14 @@ export const data = new SlashCommandBuilder()
           .setDescription('Character name to delete')
           .setRequired(true)
           .setAutocomplete(true),
+      ),
+  )
+  .addSubcommand((s) =>
+    s
+      .setName('retired-prune')
+      .setDescription('Archive and delete the oldest retired cubbies (staff only)')
+      .addIntegerOption((o) =>
+        o.setName('count').setDescription('Number of cubbies to preview (default: 5)').setMinValue(1).setMaxValue(10),
       ),
   )
   .addSubcommand((s) =>
@@ -303,6 +327,11 @@ export async function execute(interaction: ChatInputCommandInteraction, ctx: Com
     });
     const replyMsg = await interaction.fetchReply();
     pendingDeletes.set(replyMsg.id, characterName);
+    return;
+  }
+
+  if (sub === 'retired-prune') {
+    await previewRetiredPrune(interaction);
     return;
   }
 
@@ -1169,4 +1198,170 @@ export async function handleDeleteButton(
 
   await interaction.editReply({ content: `✅ **${characterName}** deleted from the roster.`, components: [] });
   return true;
+}
+
+const RETIRED_PRUNE_CONFIRM_ID = 'lasombra:retired-prune:confirm';
+const RETIRED_PRUNE_CANCEL_ID = 'lasombra:retired-prune:cancel';
+const RETIRED_PRUNE_SESSION_MS = 10 * 60_000;
+const ARCHIVE_FORUM_SETUP = 'Set Retired cubby archive forum to a staff-only Discord forum channel ID in Settings → Bot → Channel IDs, or set CUBBY_ARCHIVE_FORUM_ID on the bot.';
+const pendingRetiredPrunes = new Map<string, { staffId: string; channelIds: string[]; expiresAt: number }>();
+
+function retiredCategoryIdsFor(channels: Iterable<GuildBasedChannel | null>): Set<string> {
+  return new Set(resolveRetiredCubbyCategoryIds(
+    channels,
+    configuredRetiredCubbyCategoryIds(config.cubbyRetiredCategoryId, config.cubbyRetiredCategoryIds),
+  ));
+}
+
+async function previewRetiredPrune(interaction: ChatInputCommandInteraction): Promise<void> {
+  const target = `interaction ${interaction.id}`;
+  if (!config.testerDiscordIds.has(interaction.user.id)) {
+    await runDiscordStep('refuse non-staff prune', target, () =>
+      interaction.reply({ content: 'This command is restricted to staff.', ephemeral: true }),
+    );
+    return;
+  }
+  const guild = interaction.guild;
+  if (!guild || !liveConfig.cubbyArchiveForumId) {
+    await runDiscordStep('reply with archive forum setup', target, () =>
+      interaction.reply({ content: guild ? ARCHIVE_FORUM_SETUP : 'Run this command in a server.', ephemeral: true }),
+    );
+    return;
+  }
+
+  await runDiscordStep('defer prune preview', target, () => interaction.deferReply({ ephemeral: true }));
+  const channels = await runDiscordStep('fetch guild channels', guild.id, () => guild.channels.fetch());
+  const forum = channels.get(liveConfig.cubbyArchiveForumId);
+  if (forum?.type !== ChannelType.GuildForum) {
+    await runDiscordStep('reply with archive forum setup', target, () => interaction.editReply(ARCHIVE_FORUM_SETUP));
+    return;
+  }
+
+  const count = interaction.options.getInteger('count') ?? 5;
+  const candidates = selectRetiredCubbies(channels.values(), retiredCategoryIdsFor(channels.values()), count);
+  if (!candidates.length) {
+    await runDiscordStep('reply to prune preview', target, () => interaction.editReply('No retired cubbies found.'));
+    return;
+  }
+  const replyChannelId = interaction.channel?.isThread() ? interaction.channel.parentId : interaction.channelId;
+  if (candidates.some((channel) => channel.id === replyChannelId)) {
+    await runDiscordStep('reply to prune preview', target, () =>
+      interaction.editReply('Run this command from a channel outside the prune selection so the bot can deliver the summary.'),
+    );
+    return;
+  }
+
+  const lines = await Promise.all(candidates.map(async (channel) => {
+    const activity = new Date(cubbyLastActivity(channel)).toISOString().slice(0, 10);
+    const prefix = `#${channel.name} · ${activity}`;
+    try {
+      const { messages, attachments, oversized } = await previewCubbyMessages(channel);
+      const capped = messages > CUBBY_MESSAGE_LIMIT ? ' · exceeds message cap' : '';
+      return `${prefix} · ${messages} messages · ${attachments} attachments (${oversized} over 8 MiB)${capped}`;
+    } catch (err) {
+      return `${prefix} · Preview unavailable: ${errorToMessage(err)}`.slice(0, 187);
+    }
+  }));
+
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(RETIRED_PRUNE_CONFIRM_ID).setLabel('Archive and delete').setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(RETIRED_PRUNE_CANCEL_ID).setLabel('Cancel').setStyle(ButtonStyle.Secondary),
+  );
+  const reply = await runDiscordStep('fetch prune preview reply', target, () => interaction.fetchReply());
+  const now = Date.now();
+  for (const [id, pending] of pendingRetiredPrunes) {
+    if (pending.expiresAt <= now) pendingRetiredPrunes.delete(id);
+  }
+  pendingRetiredPrunes.set(reply.id, {
+    staffId: interaction.user.id,
+    channelIds: candidates.map((channel) => channel.id),
+    expiresAt: now + RETIRED_PRUNE_SESSION_MS,
+  });
+  try {
+    await runDiscordStep('show prune preview', target, () => interaction.editReply({
+      ...pruneReplyPayload(`Archive and delete these retired cubbies?\n\n${lines.join('\n')}`, 'preview'),
+      components: [row],
+    }));
+  } catch (err) {
+    pendingRetiredPrunes.delete(reply.id);
+    throw err;
+  }
+}
+
+export function isRetiredPruneButton(customId: string): boolean {
+  return customId === RETIRED_PRUNE_CONFIRM_ID || customId === RETIRED_PRUNE_CANCEL_ID;
+}
+
+export async function handleRetiredPruneButton(interaction: ButtonInteraction): Promise<void> {
+  if (!isRetiredPruneButton(interaction.customId)) return;
+  const messageId = interaction.message.id;
+  const target = `interaction ${interaction.id}`;
+  const session = pendingRetiredPrunes.get(messageId);
+  if (!config.testerDiscordIds.has(interaction.user.id) || (session && session.staffId !== interaction.user.id)) {
+    await runDiscordStep('refuse prune button', target, () =>
+      interaction.reply({ content: 'Only the staff member who started this preview can use these buttons.', ephemeral: true }),
+    );
+    return;
+  }
+
+  pendingRetiredPrunes.delete(messageId);
+  if (!session || session.expiresAt <= Date.now()) {
+    await runDiscordStep('expire prune preview', target, () => interaction.update({
+      content: `Session expired. Run /${config.lasombraCommandName} retired-prune again.`,
+      components: [],
+    }));
+    return;
+  }
+  if (interaction.customId === RETIRED_PRUNE_CANCEL_ID) {
+    await runDiscordStep('cancel prune', target, () => interaction.update({ content: 'Prune cancelled.', components: [] }));
+    return;
+  }
+
+  await runDiscordStep('defer prune confirmation', target, () => interaction.deferUpdate());
+  const guild = interaction.guild;
+  if (!guild || !liveConfig.cubbyArchiveForumId) {
+    await runDiscordStep('reply with archive forum setup', target, () =>
+      interaction.editReply({ content: ARCHIVE_FORUM_SETUP, components: [] }),
+    );
+    return;
+  }
+  const channels = await runDiscordStep('fetch guild channels', guild.id, () => guild.channels.fetch());
+  const forum = channels.get(liveConfig.cubbyArchiveForumId);
+  if (forum?.type !== ChannelType.GuildForum) {
+    await runDiscordStep('reply with archive forum setup', target, () =>
+      interaction.editReply({ content: ARCHIVE_FORUM_SETUP, components: [] }),
+    );
+    return;
+  }
+
+  const retiredCategoryIds = retiredCategoryIdsFor(channels.values());
+  const botMember = guild.members.me ?? await runDiscordStep('fetch bot member', guild.id, () => guild.members.fetchMe());
+  const lines: string[] = [];
+  for (const channelId of session.channelIds) {
+    const channel = channels.get(channelId);
+    if (channel?.type !== ChannelType.GuildText) {
+      const error = 'Channel is unavailable.';
+      logEvent('warn', 'retired_cubby_prune_failed', { channelId, channelName: channel?.name ?? null, error });
+      lines.push(`Channel ${channelId}: ${error}`);
+      continue;
+    }
+    lines.push(await pruneRetiredCubby({ channel, forum, staff: interaction.user, retiredCategoryIds, botMember }));
+  }
+
+  const summary = pruneReplyPayload(`Retired cubby prune\n\n${lines.join('\n')}`, 'summary');
+  try {
+    await runDiscordStep('reply with prune summary', target, () => interaction.editReply({ ...summary, components: [] }));
+  } finally {
+    if (config.retirementNotifyChannelId) {
+      try {
+        const channel = await runDiscordStep('fetch retirement notification channel', config.retirementNotifyChannelId, () =>
+          guild.channels.fetch(config.retirementNotifyChannelId),
+        );
+        if (!channel?.isSendable()) throw new Error('Retirement notification channel is unavailable or cannot receive messages.');
+        await runDiscordStep('post prune summary', channel.id, () => channel.send(summary));
+      } catch (err) {
+        logEvent('warn', 'retired_cubby_prune_summary_failed', { error: errorToMessage(err) });
+      }
+    }
+  }
 }
