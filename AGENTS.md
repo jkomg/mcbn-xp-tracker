@@ -211,17 +211,12 @@ you were editing for.
 - **Blank state has exactly one authority: `character_background_blanks`**, one
   row per act of blanking. `DbCharacterBackground.dots_blanked`,
   `release_night_number` and `blanked_at_night_number` are read-only properties
-  derived from its outstanding rows. The `character_backgrounds` table still has
-  columns of those names until a follow-up migration drops them
-  (`openspec/changes/drop-legacy-blank-columns/`); they are unmapped and stale.
-  Never map them again or store a blanked total anywhere: a stored total is an
-  unenforced pairing, and that is how this repo's blanking bugs happened. Take a
-  blank with `blank_character_background` (its insert carries the rating bound),
-  lower a rating through `trim_blanks_to_rating`, end a donation with
-  `discard_outstanding_blanks`. Until that follow-up ships, **`flask db migrate`
-  will propose dropping those columns and their index** — delete that from any
-  generated migration; dropping them early breaks the revision still serving
-  during a deploy.
+  derived from its outstanding rows. The same-named table columns were dropped
+  by migration `2b3c4d5e6f7a` (#446). Never add them back or store a blanked
+  total anywhere: a stored total is an unenforced pairing, and that is how this
+  repo's blanking bugs happened. Take a blank with `blank_character_background`
+  (its insert carries the rating bound), lower a rating through
+  `trim_blanks_to_rating`, end a donation with `discard_outstanding_blanks`.
 - **"Current night" means two different things, and they diverge.**
   `_current_open_night()` resolves it from `submissions_open`/`active` flags, which
   staff routinely switch on days before the night begins; `game_calendar` holds the
@@ -259,10 +254,12 @@ you were editing for.
   into production. Treat manual prod dispatch as main-only by convention; the
   workflow does not enforce it.
 - **Nothing in this repo deploys the bot.** CI on `main` publishes
-  `ghcr.io/jkomg/lasombra-bot:<sha7>`; the bot runs on k0s under Argo CD, which
-  syncs from the separate `home-automation` repo (`cluster/k0s/apps/lasombra-bot/`)
-  where images are pinned by commit SHA. Shipping it is a deliberate commit in
-  that repo.
+  `ghcr.io/jkomg/lasombra-bot:<sha7>`; the bot runs in Docker Compose on
+  miniplex (container `bots-lasombra-bot-1`), defined in the separate
+  `home-automation` repo (`compose/bots/compose.yaml`) where images are pinned by
+  commit SHA and applied by its `scripts/reconcile.sh`. Shipping it is a
+  deliberate commit in that repo. The old k0s Deployment
+  (`cluster/k0s/apps/lasombra-bot/`) is held at `replicas: 0` — never scale it up.
 - **The GitHub Actions workflows are the single source of truth** for image
   build, Cloud Run flags, env vars, and secret bindings. `apps/web/deploy.sh`
   only triggers a workflow. Never add a second `gcloud run deploy` — two
@@ -270,9 +267,10 @@ you were editing for.
 
 **Stale references in-tree**
 
-`infra/ursula/failover/` describes a failover bot whose launchd job is no
-longer installed, and `apps/*/k8s/` manifests predate the k0s migration and are
-not what the cluster runs. Don't treat either as current.
+`infra/ursula/` (including `failover/`, whose launchd job is no longer
+installed) describes the pre-2026-08 bot host, and `apps/*/k8s/` manifests are
+not what anything runs. The bot left k0s for Compose on miniplex on 2026-10-25.
+Don't treat any of these as current.
 
 ## Ask before doing these
 
@@ -374,4 +372,11 @@ throughout, and it is the reason the traps above are known.
   things are the way they are
 - [docs/MONOREPO_ARCHITECTURE.md](docs/MONOREPO_ARCHITECTURE.md) — system boundaries
 - [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md) — bot-facing API reference
+- [docs/RUN_LOCAL_FROM_BACKUP.md](docs/RUN_LOCAL_FROM_BACKUP.md) — run the web app
+  against last night's Turso dump, e.g. during a Turso outage
 - [CLAUDE.md](CLAUDE.md) — the same ground, oriented toward Claude Code sessions
+
+
+<!-- paddock-crew -->
+Follow .paddock/RULES.md for Paddock coordination and evidence.
+<!-- paddock-crew -->
