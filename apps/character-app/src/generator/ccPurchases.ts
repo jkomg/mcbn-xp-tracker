@@ -1,0 +1,421 @@
+/**
+ * Things bought with Starting XP, other than attribute/skill raises (measured
+ * against a baseline) and loresheets (their own list).
+ *
+ * A purchase lives in two places: the item is on the sheet, so everything that
+ * reads the sheet just works, and `cc_xp_purchases` records that XP paid for
+ * it. Earlier steps rebuild whole parts of the sheet, so they are given the
+ * sheet WITHOUT purchases and the purchases are replayed over what they save
+ * (see Generator.tsx). A purchase that no longer fits is dropped, which refunds
+ * it, because cost is always worked out from the list.
+ *
+ * Costs and the out-of-clan rule are mirrored in apps/web/app/cc_xp.py.
+ */
+import { CcXpPurchase, Character, MeritFlaw } from "~/data/Character"
+import { Ceremonies, Ceremony, characterHasCeremonyPrerequisite } from "~/data/Ceremonies"
+import { clans } from "~/data/Clans"
+import { disciplines, Power, Ritual } from "~/data/Disciplines"
+import {
+    advancedMeritsAndFlaws,
+    essentialMeritsAndFlaws,
+    getKnownBackgroundNames,
+    MeritOrFlaw,
+} from "~/data/MeritsAndFlaws"
+import { PredatorTypes } from "~/data/PredatorType"
+import { Rituals } from "~/data/Rituals"
+import { SkillsKey } from "~/data/Skills"
+import clanDisciplines from "~rules/clan_disciplines.json"
+import xpCosts from "~rules/xp_costs.json"
+import { updateHealthAndWillpowerAndBloodPotencyAndHumanity, upcase } from "./utils"
+
+export type PurchaseKind = CcXpPurchase["kind"]
+
+const ALL_KINDS: PurchaseKind[] = [
+    "discipline", "specialty", "merit", "background", "ritual", "ceremony",
+]
+const XP_AGES = new Set(["neonate", "ancilla"])
+const MAX_DISCIPLINE_RATING = 5
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+// ─── Disciplines ─────────────────────────────────────────────────────────────
+
+export const disciplineRating = (character: Character, discipline: string): number =>
+    character.disciplines.filter((p) => p.discipline === discipline).length
+
+export const isInClan = (character: Character, discipline: string): boolean =>
+    (clans[character.clan]?.nativeDisciplines ?? []).includes(discipline)
+
+const lowClanDisciplines = new Set<string>(
+    clanDisciplines.low_clans.flatMap((name) => clans[name as Character["clan"]].nativeDisciplines)
+)
+
+const hasTradeAmongEquals = (character: Character): boolean =>
+    character.merits.some((m) => m.name === "Low Clan: Trade Among Equals") ||
+    (character.loresheet_purchases ?? []).some((p) => p.loresheet_id === "low-clan" && p.dot === 4)
+
+/** Caitiff have every Discipline open, but pay more than the in-clan price. */
+const canBeTradePick = (character: Character, discipline: string): boolean =>
+    lowClanDisciplines.has(discipline) &&
+    (character.clan === "Caitiff" || !isInClan(character, discipline))
+
+/**
+ * Trade Among Equals makes ONE Low Clan Discipline count as in-clan. The pick
+ * is the first eligible Discipline bought, so it needs no field of its own.
+ */
+export const isTradePick = (character: Character, discipline: string): boolean => {
+    if (!hasTradeAmongEquals(character) || !canBeTradePick(character, discipline)) return false
+    const first = (character.cc_xp_purchases ?? []).find(
+        (p) => p.kind === "discipline" && canBeTradePick(character, p.discipline ?? "")
+    )
+    return !first || first.discipline === discipline
+}
+
+/** What lets this character learn this out-of-clan Discipline, or null. */
+export const outOfClanTeacher = (character: Character, discipline: string): string | null => {
+    if (isTradePick(character, discipline)) return "Trade Among Equals"
+    return (character.backgrounds ?? []).some((b) => b.name === "Mawla") ? "Mawla" : null
+}
+
+/** In-clan and the predator type's Discipline are open; others need a teacher. */
+export const disciplineProblem = (character: Character, discipline: string): string | null => {
+    if (isInClan(character, discipline)) return null
+    if (character.clan === "Thin-blood" || discipline === "thin-blood alchemy") {
+        return "Not available to this clan"
+    }
+    if (character.predatorType.pickedDiscipline === discipline) return null
+    if (outOfClanTeacher(character, discipline)) return null
+    return hasTradeAmongEquals(character)
+        ? "Trade Among Equals covers one Low Clan Discipline: others need a Mawla"
+        : "Out-of-clan: needs a Mawla or the Trade Among Equals loresheet"
+}
+
+export const disciplineDotCost = (
+    character: Character,
+    discipline: string,
+    newRating: number
+): number => {
+    const row = isTradePick(character, discipline)
+        ? "Discipline (In-Clan)"
+        : character.clan === "Caitiff"
+          ? "Caitiff Discipline"
+          : isInClan(character, discipline)
+            ? "Discipline (In-Clan)"
+            : "Discipline (Out-of-Clan)"
+    return newRating * xpCosts[row].multiplier
+}
+
+export const powerProblem = (character: Character, power: Power): string | null => {
+    const blocked = disciplineProblem(character, power.discipline)
+    if (blocked) return blocked
+    if (character.disciplines.some((p) => p.name === power.name)) return "Already known"
+    const newRating = disciplineRating(character, power.discipline) + 1
+    if (newRating > MAX_DISCIPLINE_RATING) return "Already at 5 dots"
+    if (power.level > newRating) return `Needs ${upcase(power.discipline)} ${power.level}`
+    const missing = power.amalgamPrerequisites.find(
+        (req) => disciplineRating(character, req.discipline) < req.level
+    )
+    return missing ? `Needs ${upcase(missing.discipline)} ${missing.level}` : null
+}
+
+// ─── Merits and backgrounds ──────────────────────────────────────────────────
+
+const isBackground = (name: string) => getKnownBackgroundNames().has(name)
+
+/** Merits and backgrounds this character could buy. Never flaws or loresheets. */
+export const purchasableAdvantages = (character: Character): MeritOrFlaw[] => {
+    const byName = new Map<string, MeritOrFlaw>()
+    for (const category of [...essentialMeritsAndFlaws, ...advancedMeritsAndFlaws]) {
+        if (category.restriction === "caitiff" && character.clan !== "Caitiff") continue
+        if (category.restriction === "ghoul" && character.age_category !== "ghoul") continue
+        for (const merit of category.merits) byName.set(merit.name, merit)
+    }
+    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+const predatorItems = (character: Character): MeritFlaw[] => [
+    ...(PredatorTypes[character.predatorType.name]?.meritsAndFlaws ?? []),
+    ...character.predatorType.pickedMeritsAndFlaws,
+]
+
+const sheetLevel = (character: Character, name: string): number =>
+    [...(character.backgrounds ?? []), ...character.merits].find((m) => m.name === name)?.level ?? 0
+
+/** Current rating, counting what the predator type grants. */
+export const advantageLevel = (character: Character, name: string): number =>
+    Math.max(
+        sheetLevel(character, name),
+        ...predatorItems(character)
+            .filter((m) => m.type === "merit" && m.name === name)
+            .map((m) => m.level)
+    )
+
+export const advantageProblem = (
+    character: Character,
+    merit: MeritOrFlaw,
+    dots: number
+): string | null => {
+    const owned = [
+        ...(character.backgrounds ?? []),
+        ...character.merits,
+        ...character.flaws,
+        ...predatorItems(character),
+    ]
+    const clash = owned.find(
+        (o) => o.name !== merit.name &&
+            (o.excludes.includes(merit.name) || merit.excludes.includes(o.name))
+    )
+    if (clash) return `Excluded by ${clash.name}`
+    if (clans[character.clan]?.excludedMeritsAndFlaws?.includes(merit.name)) {
+        return `Excluded by ${character.clan} clan`
+    }
+    const target = advantageLevel(character, merit.name) + dots
+    return merit.cost.includes(target) ? null : "Not available at that rating"
+}
+
+// ─── Specialties, rituals, ceremonies ────────────────────────────────────────
+
+export const specialtyProblem = (
+    character: Character,
+    skill: string,
+    name: string
+): string | null => {
+    if (!name.trim()) return "Name the specialty"
+    const dots = character.skills[skill as SkillsKey] ?? 0
+    if (dots < 1) return "Needs at least one dot in the skill"
+    const existing = [
+        ...character.skillSpecialties,
+        ...character.predatorType.pickedSpecialties,
+    ].filter((s) => s.skill === skill)
+    if (existing.some((s) => same(s.name, name))) return "Already known"
+    if (existing.length >= dots) return "A skill cannot have more specialties than dots"
+    return null
+}
+
+export const ritualProblem = (character: Character, ritual: Ritual): string | null => {
+    if (character.rituals.some((r) => r.name === ritual.name)) return "Already known"
+    return disciplineRating(character, "blood sorcery") < ritual.level
+        ? `Needs Blood Sorcery ${ritual.level}`
+        : null
+}
+
+export const ceremonyProblem = (character: Character, ceremony: Ceremony): string | null => {
+    if ((character.ceremonies ?? []).some((c) => c.name === ceremony.name)) return "Already known"
+    if (disciplineRating(character, "oblivion") < ceremony.level) {
+        return `Needs Oblivion ${ceremony.level}`
+    }
+    return characterHasCeremonyPrerequisite(character, ceremony)
+        ? null
+        : `Needs ${ceremony.prerequisitePowers.join(" or ")}`
+}
+
+// ─── Replay ──────────────────────────────────────────────────────────────────
+
+type Bought = { character: Character; purchase: CcXpPurchase; cost: number }
+
+/** Put one purchase on the sheet, or null if it is not allowed there. */
+function buyOne(character: Character, p: CcXpPurchase): Bought | null {
+    switch (p.kind) {
+        case "discipline": {
+            const power = disciplines[p.discipline ?? ""]?.powers.find((x) => x.name === p.name)
+            if (!power || powerProblem(character, power)) return null
+            const newRating = disciplineRating(character, power.discipline) + 1
+            return {
+                character: { ...character, disciplines: [...character.disciplines, power] },
+                purchase: p,
+                cost: disciplineDotCost(character, power.discipline, newRating),
+            }
+        }
+        case "specialty": {
+            const skill = (p.skill ?? "") as SkillsKey
+            if (specialtyProblem(character, skill, p.name)) return null
+            return {
+                character: {
+                    ...character,
+                    skillSpecialties: [...character.skillSpecialties, { skill, name: p.name }],
+                },
+                purchase: p,
+                cost: xpCosts["Skill Specialty"].flat_cost,
+            }
+        }
+        case "merit":
+        case "background": {
+            const merit = purchasableAdvantages(character).find((m) => m.name === p.name)
+            const dots = p.dots ?? 0
+            if (!merit || dots < 1 || advantageProblem(character, merit, dots)) return null
+            const key = isBackground(merit.name) ? "backgrounds" : "merits"
+            const item: MeritFlaw = {
+                name: merit.name,
+                level: advantageLevel(character, merit.name) + dots,
+                summary: merit.summary,
+                excludes: merit.excludes,
+                type: "merit",
+            }
+            const list = character[key] ?? []
+            const owned = list.some((m) => m.name === merit.name)
+            return {
+                character: {
+                    ...character,
+                    [key]: owned
+                        ? list.map((m) => (m.name === merit.name ? { ...m, level: item.level } : m))
+                        : [...list, item],
+                },
+                purchase: {
+                    ...p,
+                    kind: key === "backgrounds" ? "background" : "merit",
+                    from: sheetLevel(character, merit.name),
+                },
+                cost: dots * xpCosts["Advantage (Merit/Background)"].flat_per_dot,
+            }
+        }
+        case "ritual": {
+            const ritual = Rituals.find((r) => r.name === p.name)
+            if (!ritual || ritualProblem(character, ritual)) return null
+            return {
+                character: { ...character, rituals: [...character.rituals, ritual] },
+                purchase: { ...p, level: ritual.level },
+                cost: ritual.level * xpCosts["Blood Sorcery Ritual"].level_multiplier,
+            }
+        }
+        case "ceremony": {
+            const ceremony = Ceremonies.find((c) => c.name === p.name)
+            if (!ceremony || ceremonyProblem(character, ceremony)) return null
+            return {
+                character: {
+                    ...character,
+                    ceremonies: [...(character.ceremonies ?? []), ceremony],
+                },
+                purchase: { ...p, level: ceremony.level },
+                // Ceremonies cost the same as rituals; the table has one row.
+                cost: ceremony.level * xpCosts["Blood Sorcery Ritual"].level_multiplier,
+            }
+        }
+    }
+}
+
+/** The sheet as it stood before purchases of these kinds. The list is kept. */
+export function withoutCcPurchases(
+    character: Character,
+    kinds: PurchaseKind[] = ALL_KINDS
+): Character {
+    const result = { ...character }
+    // Newest first, so a twice-raised background unwinds to its original rating.
+    for (const p of [...(character.cc_xp_purchases ?? [])].reverse()) {
+        if (!kinds.includes(p.kind)) continue
+        if (p.kind === "discipline") {
+            result.disciplines = result.disciplines.filter((x) => x.name !== p.name)
+        } else if (p.kind === "specialty") {
+            result.skillSpecialties = result.skillSpecialties.filter(
+                (s) => !(s.skill === p.skill && s.name === p.name)
+            )
+        } else if (p.kind === "ritual") {
+            result.rituals = result.rituals.filter((r) => r.name !== p.name)
+        } else if (p.kind === "ceremony") {
+            result.ceremonies = (result.ceremonies ?? []).filter((c) => c.name !== p.name)
+        } else {
+            const key = p.kind === "background" ? "backgrounds" : "merits"
+            const from = p.from ?? 0
+            result[key] = (result[key] ?? [])
+                .map((m) => (m.name === p.name ? { ...m, level: from } : m))
+                .filter((m) => m.level > 0)
+        }
+    }
+    return result
+}
+
+function replay(base: Character): { character: Character; rows: PurchaseRow[] } {
+    const ledger = XP_AGES.has(base.age_category ?? "") ? (base.cc_xp_purchases ?? []) : []
+    // The list grows as purchases are accepted, so one that is dropped cannot
+    // use up the Trade Among Equals pick.
+    let character: Character = { ...base, cc_xp_purchases: [] }
+    const rows: PurchaseRow[] = []
+    for (const p of ledger) {
+        const bought = buyOne(character, p)
+        if (!bought) continue
+        rows.push({ purchase: bought.purchase, cost: bought.cost })
+        character = { ...bought.character, cc_xp_purchases: rows.map((r) => r.purchase) }
+    }
+    return { character, rows }
+}
+
+export type PurchaseRow = { purchase: CcXpPurchase; cost: number }
+
+/** Replay the list over a sheet without purchases, dropping what no longer fits. */
+export function applyCcPurchases(base: Character): Character {
+    const { character } = replay(base)
+    if ((base.cc_xp_purchases ?? []).length === 0) return character
+    return withDerivedStats(character)
+}
+
+/** Health and willpower follow stamina, resolve, composure and Resilience. */
+export function withDerivedStats(character: Character): Character {
+    const copy = { ...character }
+    updateHealthAndWillpowerAndBloodPotencyAndHumanity(copy)
+    return { ...character, maxHealth: copy.maxHealth, willpower: copy.willpower }
+}
+
+/** Re-check every purchase after something they depend on changed. */
+export const revalidateCcPurchases = (character: Character): Character =>
+    applyCcPurchases(withoutCcPurchases(character))
+
+export const addCcPurchase = (character: Character, purchase: CcXpPurchase): Character =>
+    applyCcPurchases({
+        ...withoutCcPurchases(character),
+        cc_xp_purchases: [...(character.cc_xp_purchases ?? []), purchase],
+    })
+
+/** Undo one purchase, and any that only stood because of it. */
+export const removeCcPurchase = (character: Character, index: number): Character =>
+    withDerivedStats(
+        applyCcPurchases({
+            ...withoutCcPurchases(character),
+            cc_xp_purchases: (character.cc_xp_purchases ?? []).filter((_, i) => i !== index),
+        })
+    )
+
+/**
+ * Forget purchases whose item is no longer on the sheet. For the Storyteller's
+ * sheet editor, which deletes items directly: otherwise the next replay would
+ * put back what the Storyteller took off.
+ */
+export function forgetMissingPurchases(character: Character): Character {
+    const onSheet = (p: CcXpPurchase): boolean => {
+        if (p.kind === "discipline") return character.disciplines.some((x) => x.name === p.name)
+        if (p.kind === "specialty") {
+            return character.skillSpecialties.some((s) => s.skill === p.skill && s.name === p.name)
+        }
+        if (p.kind === "ritual") return character.rituals.some((r) => r.name === p.name)
+        if (p.kind === "ceremony") return (character.ceremonies ?? []).some((c) => c.name === p.name)
+        return sheetLevel(character, p.name) > 0
+    }
+    return { ...character, cc_xp_purchases: (character.cc_xp_purchases ?? []).filter(onSheet) }
+}
+
+export const ccPurchaseRows = (character: Character): PurchaseRow[] =>
+    (character.cc_xp_purchases ?? []).length === 0 ? [] : replay(withoutCcPurchases(character)).rows
+
+export const ccPurchasesSpent = (character: Character): number =>
+    ccPurchaseRows(character).reduce((sum, row) => sum + row.cost, 0)
+
+/**
+ * What an earlier step should see, and how to save what it returns.
+ *
+ * Rituals and Ceremonies keep bought Disciplines in view: Blood Sorcery bought
+ * with XP is a legitimate reason to be on that step.
+ */
+export function earlierStepView(stepId: string, character: Character) {
+    const hidden: PurchaseKind[] =
+        stepId === "rituals" || stepId === "ceremonies" ? ["ritual", "ceremony"] : ALL_KINDS
+    const stillApplied = ALL_KINDS.filter((k) => !hidden.includes(k))
+    return {
+        view: withoutCcPurchases(character, hidden),
+        save: (saved: Character): Character => {
+            const base = withoutCcPurchases(saved, stillApplied)
+            // These steps start from scratch, so raises measured against the old
+            // ratings mean nothing. Starting XP captures a new baseline.
+            if (stepId === "attributes") base.cc_base_attributes = undefined
+            if (stepId === "skills") base.cc_base_skills = undefined
+            return applyCcPurchases(base)
+        },
+    }
+}

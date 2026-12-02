@@ -33,7 +33,7 @@ from app.cc_schema import (
     is_outdated,
     schema_changes_since,
 )
-from app.cc_xp import compute_banked_xp, compute_budget, compute_spent
+from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows
 from app.db import CharacterDraft, CcRestriction, DbCharacter, DbCharacterBackground, db
 from app import db_service, sheets_sync
 from app.db_service import _background_key as background_key
@@ -348,6 +348,7 @@ def draft_review(draft_id):
         catalog_by_id=catalog_by_id,
         cc_xp_budget=cc_xp_budget,
         cc_xp_spent=cc_xp_spent,
+        xp_purchases=purchase_rows(char_data),
         cc_xp_remaining=cc_xp_budget - cc_xp_spent,
         cc_xp_banked=compute_banked_xp(char_data),
         schema_outdated=is_outdated(char_data),

@@ -19,6 +19,26 @@
   production secrets, so production staff can test as players. Production is
   unchanged.
 
+## [2026-12-02] Character Creation: Spend Starting XP on Anything
+
+- Neonates and ancillae can spend Starting XP on Disciplines, specialties,
+  merits, backgrounds, rituals and ceremonies, as well as attributes, skills and
+  loresheets. Prices are the ones used in play.
+- Clan Disciplines and the predator type's Discipline are always open. Any other
+  needs a Mawla background or the Low Clan loresheet dot *Trade Among Equals*,
+  which makes one Low Clan Discipline cost the in-clan price. Low Clans are
+  Gangrel, Malkavian, Nosferatu, Brujah and Tremere.
+  Thin-bloods can buy only Thin-Blood Alchemy.
+- The staff review page lists what was bought and marks out-of-clan Disciplines
+  for Storyteller review, with what allowed them. It also marks purchases that
+  do not match the sheet.
+- A draft that is over its Starting XP budget can no longer be submitted.
+- Purchases survive a reload and going back to an earlier step. One that no
+  longer fits is refunded. Re-picking attributes or skills after visiting
+  Starting XP no longer charges XP for the new picks.
+- Draft format is now v9 (`cc_xp_purchases`). Older drafts upgrade when opened.
+- The age category step no longer says "Requiem".
+
 ## [2026-11-24] Maintenance: OpenSpec Requirements Synced and Changes Archived
 
 Specification housekeeping only; no application, workflow or schema change and no

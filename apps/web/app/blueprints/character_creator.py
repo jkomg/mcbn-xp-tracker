@@ -18,6 +18,7 @@ from app.cc_access import (
     require_character_creation_or_staff,
     require_character_creation_page,
 )
+from app.cc_xp import compute_budget, compute_spent
 from app.date_utils import parse_date_added
 from app.db import CharacterDraft, DbCharacter, db
 
@@ -249,6 +250,18 @@ def cc_submit_draft(draft_id):
         closed_path = closed_creation_path(_draft_character_data(draft))
         if closed_path:
             return _closed_path_response(closed_path)
+
+    # The wizard can jump straight to Submit past the Starting XP step, and going
+    # back (a new clan, say) can raise the price of something already bought.
+    char_data = _draft_character_data(draft)
+    if isinstance(char_data, dict):
+        over = compute_spent(char_data) - compute_budget(char_data)
+        if over > 0:
+            return jsonify({
+                'error': f'You are {over} XP over your Starting XP budget. '
+                         'Go back to Starting XP and undo something, then submit again.',
+                'code': 'over_xp_budget',
+            }), 422
 
     draft.status = 'submitted'
     draft.submitted_at = datetime.now(timezone.utc)
