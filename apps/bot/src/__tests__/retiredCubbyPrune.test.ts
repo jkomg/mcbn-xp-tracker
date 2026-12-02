@@ -550,5 +550,16 @@ describe('/lasombra retired-prune', () => {
     expect(fixture.forum.threads.create).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'retired-cubby' }));
     expect(fixture.cubby.delete).not.toHaveBeenCalled();
   });
+
+  it.each(['ticket-0037', 'ticket-alice', 'ticket-1234-alice', 'Ticket-Bob'])(
+    'never selects a channel with a default ticket name (%s), even inside a retired category',
+    async (name) => {
+      const fixture = commandFixture();
+      fixture.cubby.name = name;
+      const slash = fixture.slash();
+      await fixture.preview(slash);
+      expect(slash.editReply).toHaveBeenCalledWith('No retired cubbies found.');
+    },
+  );
 });
 

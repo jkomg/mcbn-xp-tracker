@@ -96,6 +96,15 @@ function welcomeMessage(playerMention: string, characterName: string): string {
 
 // ── Custom IDs ─────────────────────────────────────────────────────────────
 
+/**
+ * True for a channel that still has a default ticket name (anything starting
+ * with "ticket": ticket-0037, ticket-alice, ticket-1234-alice). Approval waits
+ * for a rename, and the retired-cubby prune never deletes such a channel.
+ */
+export function isDefaultTicketName(name: string): boolean {
+  return /^ticket/i.test(name);
+}
+
 export const APPROVE_AGE_SELECT_ID = 'approve:age:select';
 export const APPROVE_CLAN_SELECT_ID = 'approve:clan:select';
 export const APPROVE_SECT_SELECT_ID = 'approve:sect:select';
@@ -306,7 +315,7 @@ export async function startApproveWizard(
   // #399's diagnostics) and staff already have to rename the channel
   // manually via Discord's UI anyway when it fails, so just tell them to
   // do that up front and re-run the command.
-  if (/^ticket/i.test(channel.name)) {
+  if (isDefaultTicketName(channel.name)) {
     await interaction.reply({
       content:
         `⚠️ **${channel.name}** still has its default ticket name. Rename the channel to the ` +

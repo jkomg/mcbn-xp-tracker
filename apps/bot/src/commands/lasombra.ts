@@ -36,7 +36,7 @@ import {
 } from '../services/retiredCubbyPrune';
 import { CubbySyncWorker } from '../services/cubbySyncWorker';
 import { errorToMessage, logEvent } from '../logger';
-import { startApproveWizard, findPlayerInChannel, findLatestPdf } from '../approveWizard';
+import { startApproveWizard, findPlayerInChannel, findLatestPdf, isDefaultTicketName } from '../approveWizard';
 import { runActivityBackfill, cancelActivityBackfill, isActivityBackfillRunning } from '../services/activityBackfillScanner';
 import type { ActivityCategory } from '../services/discordActivityCategories';
 import { startEditWizard } from '../editWizard';
@@ -1229,7 +1229,7 @@ async function loadPruneProtection(ctx: CommandContext): Promise<(channel: { id:
     if (activeNames.has(normalizeChannelName(channel.name))) {
       return 'An active character has this cubby\'s name; it will not be pruned.';
     }
-    if (/^ticket-\d+$/i.test(channel.name)) return 'This looks like a ticket, not a cubby; it will not be pruned.';
+    if (isDefaultTicketName(channel.name)) return 'This looks like a ticket, not a cubby; it will not be pruned.';
     return null;
   };
 }
