@@ -104,3 +104,26 @@ def test_page_shows_the_servers_budget_not_the_drafts(app):
     assert '500' not in body
     assert 'inherited' not in body
     assert '15 XP' in body
+
+
+def test_out_of_clan_discipline_is_flagged_for_review(app):
+    draft = {
+        'clan': 'Toreador',
+        'age_category': 'neonate',
+        'disciplines': [{'name': 'Prowess', 'discipline': 'potence', 'level': 1}],
+        'cc_xp_purchases': [{'kind': 'discipline', 'name': 'Prowess', 'discipline': 'potence'}],
+    }
+    body = _review_page(app, draft)
+    assert 'ST Review Required: out-of-clan Discipline' in body
+    assert 'with no Mawla' in body
+
+
+def test_in_clan_purchases_are_listed_without_a_flag(app):
+    body = _review_page(app, {
+        'clan': 'Toreador',
+        'age_category': 'neonate',
+        'disciplines': [{'name': "Cat's Grace", 'discipline': 'celerity', 'level': 1}],
+        'cc_xp_purchases': [{'kind': 'discipline', 'name': "Cat's Grace", 'discipline': 'celerity'}],
+    })
+    assert 'Bought with Starting XP' in body
+    assert 'ST Review Required' not in body

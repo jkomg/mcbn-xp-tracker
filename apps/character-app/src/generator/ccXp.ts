@@ -14,6 +14,7 @@
 import { Character } from "~/data/Character"
 import { loresheetDotCost } from "~/data/Loresheets"
 import ccXpRules from "~rules/cc_xp.json"
+import { ccPurchasesSpent } from "./ccPurchases"
 
 /**
  * Starting XP budget by age category, and the most unspent XP a character may
@@ -64,7 +65,8 @@ export function ccLoresheetSpent(character: Character): number {
 }
 
 /**
- * Creation XP spent so far: attribute raises + skill raises + loresheet dots.
+ * Creation XP spent so far: attribute raises + skill raises + loresheet dots +
+ * everything in cc_xp_purchases (Disciplines, specialties, merits, ...).
  *
  * Attribute/skill spend is measured against `cc_base_attributes` /
  * `cc_base_skills`, captured and PERSISTED when the XP step is first entered.
@@ -76,6 +78,7 @@ export function ccLoresheetSpent(character: Character): number {
 export function computeCcXpSpent(character: Character): number {
     return (
         ccLoresheetSpent(character) +
+        ccPurchasesSpent(character) +
         spentOnTraits(character.cc_base_attributes, character.attributes, attrLevelCost) +
         spentOnTraits(character.cc_base_skills, character.skills, skillLevelCost)
     )

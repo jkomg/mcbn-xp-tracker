@@ -1,0 +1,92 @@
+{
+  "_comment": "In-clan Disciplines by clan, used to price and flag Disciplines bought with Starting XP. Must match nativeDisciplines in apps/character-app/src/data/Clans.ts; a character-app test asserts it. low_clans are the clans the core book (p. 401) names as Low, always or in some domains; Trade Among Equals opens one of their Disciplines.",
+  "low_clans": ["Gangrel", "Malkavian", "Nosferatu", "Brujah", "Tremere"],
+  "clans": {
+    "Brujah": [
+      "celerity",
+      "potence",
+      "presence"
+    ],
+    "Gangrel": [
+      "animalism",
+      "fortitude",
+      "protean"
+    ],
+    "Nosferatu": [
+      "animalism",
+      "obfuscate",
+      "potence"
+    ],
+    "Malkavian": [
+      "auspex",
+      "dominate",
+      "obfuscate"
+    ],
+    "Tremere": [
+      "auspex",
+      "dominate",
+      "blood sorcery"
+    ],
+    "Ventrue": [
+      "dominate",
+      "fortitude",
+      "presence"
+    ],
+    "Toreador": [
+      "auspex",
+      "celerity",
+      "presence"
+    ],
+    "Lasombra": [
+      "dominate",
+      "potence",
+      "oblivion"
+    ],
+    "Banu Haqim": [
+      "celerity",
+      "obfuscate",
+      "blood sorcery"
+    ],
+    "Ministry": [
+      "obfuscate",
+      "presence",
+      "protean"
+    ],
+    "Ravnos": [
+      "animalism",
+      "obfuscate",
+      "presence"
+    ],
+    "Tzimisce": [
+      "animalism",
+      "dominate",
+      "protean"
+    ],
+    "Hecata": [
+      "auspex",
+      "fortitude",
+      "oblivion"
+    ],
+    "Salubri": [
+      "auspex",
+      "dominate",
+      "fortitude"
+    ],
+    "Caitiff": [
+      "animalism",
+      "auspex",
+      "celerity",
+      "dominate",
+      "fortitude",
+      "obfuscate",
+      "potence",
+      "presence",
+      "protean",
+      "blood sorcery",
+      "oblivion"
+    ],
+    "Thin-blood": [
+      "thin-blood alchemy"
+    ]
+  }
+}

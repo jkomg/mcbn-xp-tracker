@@ -157,6 +157,7 @@ export const getBasicTestCharacter = (): Character => {
         cc_xp_budget: 15,
         inherited_xp: 0,
         submission_notes: "",
+        cc_xp_purchases: [],
         loresheet_purchases: [],
         im_generation: "",
         im_discipline_spread: "",

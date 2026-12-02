@@ -12,6 +12,7 @@ from app.cc_xp import (
     compute_budget,
     compute_spent,
     era_xp_spent,
+    purchase_rows,
 )
 
 
@@ -198,3 +199,106 @@ def test_malformed_input_is_not_fatal():
                               'loresheet_purchases': [{'dot': None}]}) == 0
     assert compute_banked_xp({'age_category': 'neonate',
                               'loresheet_purchases': [{'dot': None}]}) == MAX_BANKED_XP
+
+
+# ── cc_xp_purchases (schema v9). Mirrors ccPurchases.test.ts. ────────────────
+
+def _toreador(purchases, **extra):
+    """Celerity 2 and Presence 2, plus whatever was bought."""
+    powers = [('celerity', 'C1'), ('celerity', 'C2'), ('presence', 'P1'), ('presence', 'P2')]
+    powers += [(p['discipline'], p['name']) for p in purchases if p['kind'] == 'discipline']
+    return {
+        'clan': 'Toreador', 'age_category': 'neonate',
+        'predatorType': {'name': 'Osiris', 'pickedDiscipline': 'presence'},
+        'disciplines': [{'discipline': d, 'name': n, 'level': 1} for d, n in powers],
+        'cc_xp_purchases': purchases, **extra,
+    }
+
+
+def _power(discipline, name='X'):
+    return {'kind': 'discipline', 'discipline': discipline, 'name': name}
+
+
+def test_in_clan_discipline_costs_new_rating_times_five():
+    data = _toreador([_power('celerity')])
+    assert compute_spent(data) == 15
+    assert compute_banked_xp(data) == 0
+    assert purchase_rows(data)[0]['out_of_clan'] is False
+
+
+def test_a_client_supplied_cost_is_ignored():
+    assert compute_spent(_toreador([{**_power('celerity'), 'cost': 0, 'xp_cost': 0}])) == 15
+
+
+def test_two_dots_in_one_discipline_are_progressive():
+    data = _toreador([_power('auspex', 'A1'), _power('auspex', 'A2')])
+    assert [r['cost'] for r in purchase_rows(data)] == [5, 10]
+
+
+def test_predator_type_discipline_is_not_flagged_but_costs_seven():
+    data = _toreador([_power('presence')])
+    data['clan'] = 'Gangrel'
+    row = purchase_rows(data)[0]
+    assert row['cost'] == 21
+    assert row['out_of_clan'] is False
+
+
+def test_out_of_clan_is_flagged_with_what_allows_it():
+    def check(**extra):
+        row = purchase_rows(_toreador([_power('potence')], **extra))[0]
+        assert row['out_of_clan'] is True
+        return row['teacher'], row['cost']
+
+    trade = ('Trade Among Equals', 5)
+    assert check() == (None, 7)
+    assert check(backgrounds=[{'name': 'Mawla', 'level': 1}]) == ('Mawla', 7)
+    assert check(merits=[{'name': 'Low Clan: Trade Among Equals', 'level': 4}]) == trade
+    assert check(loresheet_purchases=[{'loresheet_id': 'low-clan', 'dot': 4}]) == trade
+    assert check(loresheet_purchases=[{'loresheet_id': 'low-clan', 'dot': 3}]) == (None, 7)
+
+
+def test_trade_among_equals_covers_one_low_clan_discipline():
+    trade = {'merits': [{'name': 'Low Clan: Trade Among Equals', 'level': 4}]}
+    bought = [_power('oblivion', 'O1'), _power('potence', 'Po1'),
+              _power('animalism', 'A1'), _power('potence', 'Po2')]
+
+    def rows(**extra):
+        return [(r['cost'], r['teacher']) for r in purchase_rows(_toreador(bought, **trade, **extra))]
+
+    pick = 'Trade Among Equals'
+    # Oblivion belongs to no Low Clan, so it neither qualifies nor uses the pick.
+    assert rows() == [(7, None), (5, pick), (7, None), (10, pick)]
+    assert rows(backgrounds=[{'name': 'Mawla'}]) == [(7, 'Mawla'), (5, pick), (7, 'Mawla'), (10, pick)]
+
+
+def test_trade_among_equals_gives_caitiff_the_in_clan_price_once():
+    data = _toreador([_power('potence'), _power('animalism', 'A1')],
+                     merits=[{'name': 'Low Clan: Trade Among Equals', 'level': 4}])
+    data['clan'] = 'Caitiff'
+    assert [r['cost'] for r in purchase_rows(data)] == [5, 6]
+
+
+def test_caitiff_pay_six():
+    data = _toreador([_power('potence')])
+    data['clan'] = 'Caitiff'
+    assert compute_spent(data) == 6
+
+
+def test_other_purchases():
+    data = _toreador([
+        {'kind': 'specialty', 'skill': 'brawl', 'name': 'grappling'},
+        {'kind': 'background', 'name': 'Mawla', 'dots': 2, 'from': 1},
+        {'kind': 'merit', 'name': 'Beautiful', 'dots': 2},
+        {'kind': 'ritual', 'name': 'Blood Walk', 'level': 1},
+        {'kind': 'ceremony', 'name': 'Summon Spirit', 'level': 2},
+    ])
+    assert [r['cost'] for r in purchase_rows(data)] == [3, 6, 6, 3, 6]
+
+
+def test_malformed_purchases_do_not_break_the_maths():
+    for bad in ('nope', [None, 3], [{'kind': 'what'}], {}):
+        assert purchase_rows({'cc_xp_purchases': bad}) == []
+    data = {'clan': 7, 'predatorType': 'Osiris', 'disciplines': 'x',
+            'cc_xp_purchases': [{'kind': 'background', 'dots': -9},
+                                {'kind': 'discipline', 'name': None, 'discipline': 4}]}
+    assert [r['cost'] for r in purchase_rows(data)] == [3, 7]

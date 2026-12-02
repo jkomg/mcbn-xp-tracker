@@ -320,6 +320,34 @@
     </div>
   </div>
 
+  {# ── Bought with Starting XP ── #}
+  {% if xp_purchases %}
+  {% set needs_check = xp_purchases | selectattr('out_of_clan') | list %}
+  <div class="card mb-3{% if needs_check %} border-warning{% endif %}">
+    <div class="card-header py-2 fw-semibold d-flex align-items-center gap-2">
+      Bought with Starting XP
+      {% if needs_check %}
+        <span class="badge bg-warning text-dark ms-auto">ST Review Required: out-of-clan Discipline</span>
+      {% endif %}
+    </div>
+    <div class="card-body">
+      <p class="text-muted small mb-2">Already included in the sheet above. Attribute and Skill raises are not listed here.</p>
+      <ul class="mb-0 ps-3">
+        {% for row in xp_purchases %}
+          <li>
+            {{ row.label }} <span class="text-muted small">({{ row.cost }} XP)</span>
+            {% if row.out_of_clan and row.teacher %}
+              <div class="text-warning small">Out-of-clan, allowed by {{ row.teacher }}. Check it fits the story.</div>
+            {% elif row.out_of_clan %}
+              <div class="text-danger small">Out-of-clan, with no Mawla to allow it, and not covered by Trade Among Equals (one Low Clan Discipline).</div>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+  {% endif %}
+
   {# ── Loresheets ── #}
   {% set purchases = char_data.get('loresheet_purchases', []) %}
   {% if purchases %}

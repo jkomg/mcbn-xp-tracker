@@ -12,6 +12,11 @@ from .shared_contract import load_json
 from .xp_rules import XP_COSTS
 
 _CC_XP = load_json('packages/rules/cc_xp.json')
+_CLAN_RULES = load_json('packages/rules/clan_disciplines.json')
+_CLAN_DISCIPLINES = {clan.lower(): set(names) for clan, names in _CLAN_RULES['clans'].items()}
+_LOW_CLAN_DISCIPLINES = {
+    name for clan in _CLAN_RULES['low_clans'] for name in _CLAN_RULES['clans'][clan]
+}
 
 CC_XP_BUDGETS: dict[str, int] = _CC_XP['budgets']
 MAX_BANKED_XP: int = _CC_XP['max_banked_xp']
@@ -19,6 +24,10 @@ MAX_BANKED_XP: int = _CC_XP['max_banked_xp']
 _ATTRIBUTE_MULTIPLIER = XP_COSTS['Attribute']['multiplier']
 _SKILL_MULTIPLIER = XP_COSTS['Skill']['multiplier']
 _LORESHEET_MULTIPLIER = XP_COSTS['Loresheet']['level_multiplier']
+_SPECIALTY_COST = XP_COSTS['Skill Specialty']['flat_cost']
+_ADVANTAGE_PER_DOT = XP_COSTS['Advantage (Merit/Background)']['flat_per_dot']
+# Ceremonies cost the same as rituals; the table has one row for both.
+_RITUAL_MULTIPLIER = XP_COSTS['Blood Sorcery Ritual']['level_multiplier']
 
 
 def _as_int(value, default: int = 0) -> int:
@@ -55,8 +64,117 @@ def loresheet_spent(character_data: dict) -> int:
     )
 
 
+def _dicts(value) -> list[dict]:
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+
+def _text(value) -> str:
+    return value.strip() if isinstance(value, str) else ''
+
+
+def _has_mawla(character_data: dict) -> bool:
+    return any(_text(b.get('name')) == 'Mawla' for b in _dicts(character_data.get('backgrounds')))
+
+
+def _has_trade_among_equals(character_data: dict) -> bool:
+    """The four-dot Low Clan loresheet, bought with freebies (a merit) or XP."""
+    return any(
+        _text(m.get('name')) == 'Low Clan: Trade Among Equals'
+        for m in _dicts(character_data.get('merits'))
+    ) or any(
+        p.get('loresheet_id') == 'low-clan' and _as_int(p.get('dot')) == 4
+        for p in _dicts(character_data.get('loresheet_purchases'))
+    )
+
+
+def purchase_rows(character_data: dict) -> list[dict]:
+    """Starting XP purchases as {label, cost, out_of_clan, teacher}.
+
+    Covers cc_xp_purchases (schema v9): Disciplines, specialties, merits,
+    backgrounds, rituals and ceremonies. Mirrors ccPurchases.ts. The draft
+    stores no costs; a Discipline's is its new rating times the multiplier for
+    this clan, where the starting rating is the powers on the sheet that were
+    not themselves bought.
+
+    Trade Among Equals makes one Low Clan Discipline cost the in-clan price: the
+    first eligible one bought.
+
+    out_of_clan marks a Discipline that needs a Storyteller to check it: not in
+    clan, and not the one the predator type grants. teacher is what allows it: a
+    Mawla, or Trade Among Equals for its one Discipline.
+    """
+    purchases = _dicts(character_data.get('cc_xp_purchases'))
+    if not purchases:
+        return []
+
+    clan = _text(character_data.get('clan')).lower()
+    in_clan = _CLAN_DISCIPLINES.get(clan, set())
+    predator = character_data.get('predatorType')
+    predator_discipline = (
+        _text(predator.get('pickedDiscipline')).lower() if isinstance(predator, dict) else ''
+    )
+    has_mawla = _has_mawla(character_data)
+    trade_pick = None
+    if _has_trade_among_equals(character_data):
+        bought = (_text(p.get('discipline')).lower() for p in purchases if p.get('kind') == 'discipline')
+        trade_pick = next(
+            (d for d in bought
+             if d in _LOW_CLAN_DISCIPLINES and (clan == 'caitiff' or d not in in_clan)),
+            None,
+        )
+    bought_powers = {_text(p.get('name')) for p in purchases if p.get('kind') == 'discipline'}
+    ratings: dict[str, int] = {}
+    for power in _dicts(character_data.get('disciplines')):
+        if _text(power.get('name')) not in bought_powers:
+            name = _text(power.get('discipline')).lower()
+            ratings[name] = ratings.get(name, 0) + 1
+
+    rows = []
+    for p in purchases:
+        kind, name = p.get('kind'), _text(p.get('name')) or '?'
+        out_of_clan, teacher = False, None
+        if kind == 'discipline':
+            discipline = _text(p.get('discipline')).lower()
+            rating = ratings[discipline] = ratings.get(discipline, 0) + 1
+            if discipline == trade_pick:
+                multiplier = XP_COSTS['Discipline (In-Clan)']['multiplier']
+            elif clan == 'caitiff':
+                multiplier = XP_COSTS['Caitiff Discipline']['multiplier']
+            elif discipline in in_clan:
+                multiplier = XP_COSTS['Discipline (In-Clan)']['multiplier']
+            else:
+                multiplier = XP_COSTS['Discipline (Out-of-Clan)']['multiplier']
+            cost = rating * multiplier
+            out_of_clan = discipline not in in_clan and discipline != predator_discipline
+            if out_of_clan and discipline == trade_pick:
+                teacher = 'Trade Among Equals'
+            elif out_of_clan and has_mawla:
+                teacher = 'Mawla'
+            label = f'{discipline.title() or "?"} {rating}: {name}'
+        elif kind == 'specialty':
+            cost = _SPECIALTY_COST
+            label = f'Specialty: {_text(p.get("skill")).title()} ({name})'
+        elif kind in ('merit', 'background'):
+            dots = max(_as_int(p.get('dots')), 1)
+            cost = dots * _ADVANTAGE_PER_DOT
+            label = f'{kind.title()}: {name} +{dots}'
+        elif kind in ('ritual', 'ceremony'):
+            level = max(_as_int(p.get('level')), 1)
+            cost = level * _RITUAL_MULTIPLIER
+            label = f'{kind.title()}: {name} (level {level})'
+        else:
+            continue
+        rows.append({
+            'label': label,
+            'cost': cost,
+            'out_of_clan': out_of_clan,
+            'teacher': teacher,
+        })
+    return rows
+
+
 def compute_spent(character_data: dict) -> int:
-    """Creation XP spent: attribute raises + skill raises + loresheet dots.
+    """Creation XP spent: trait raises + loresheet dots + cc_xp_purchases.
 
     Attribute/skill spend is measured against cc_base_attributes /
     cc_base_skills, the baseline the creator persists when the XP step is first
@@ -66,6 +184,7 @@ def compute_spent(character_data: dict) -> int:
     """
     return (
         loresheet_spent(character_data)
+        + sum(row['cost'] for row in purchase_rows(character_data))
         + _spent_on_traits(
             character_data.get('cc_base_attributes'),
             character_data.get('attributes'),
