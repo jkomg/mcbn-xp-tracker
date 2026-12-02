@@ -79,6 +79,15 @@ allowed redirect URI for the bot's OAuth application.
   a gate — prod only deploys after a dev deploy succeeds on `main`, and a feature-branch dev
   deploy can never reach prod.
 
+## Staff access on dev
+
+Dev has its own allowlists, `mcbn-dev-discord-allowed-ids` and
+`mcbn-dev-settings-admin-ids`, so someone who is staff in production can test as
+an ordinary player. `setup-secrets.sh` and `update-staff-access.sh` only touch the
+production ones. A change applies at the next dev deploy, and the person must log
+out and back in. Staff added under Settings (`STAFF_MEMBER_*` rows, which
+`seed-dev-turso.py` copies from production) count as well, so remove both.
+
 ## Local dev rule
 
 **Never set `DATABASE_URL` to the production or dev Turso URL in your local `.env`.**
