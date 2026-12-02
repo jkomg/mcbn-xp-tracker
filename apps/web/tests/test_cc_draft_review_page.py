@@ -118,6 +118,19 @@ def test_out_of_clan_discipline_is_flagged_for_review(app):
     assert 'with no Mawla' in body
 
 
+def test_thin_blood_discipline_is_not_shown_as_allowed_by_a_mawla(app):
+    power = {'kind': 'discipline', 'name': 'Prowess', 'discipline': 'potence'}
+    body = _review_page(app, {
+        'clan': 'Thin-blood',
+        'age_category': 'neonate',
+        'backgrounds': [{'name': 'Mawla', 'level': 1}],
+        'disciplines': [power],
+        'cc_xp_purchases': [power],
+    })
+    assert 'Not available to this clan' in body
+    assert 'allowed by Mawla' not in body
+
+
 def test_a_purchase_that_does_not_match_the_sheet_is_flagged(app):
     body = _review_page(app, {
         'clan': 'Toreador',

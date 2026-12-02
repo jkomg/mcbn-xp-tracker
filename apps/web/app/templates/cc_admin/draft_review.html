@@ -340,7 +340,9 @@
         {% for row in xp_purchases %}
           <li>
             {{ row.label }} <span class="text-muted small">({{ row.cost }} XP)</span>
-            {% if row.out_of_clan and row.teacher %}
+            {% if row.forbidden %}
+              <div class="text-danger small">Not available to this clan, even with a Mawla.</div>
+            {% elif row.out_of_clan and row.teacher %}
               <div class="text-warning small">Out-of-clan, allowed by {{ row.teacher }}. Check it fits the story.</div>
             {% elif row.out_of_clan %}
               <div class="text-danger small">Out-of-clan, with no Mawla to allow it, and not covered by Trade Among Equals (one Low Clan Discipline).</div>

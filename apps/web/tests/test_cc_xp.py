@@ -5,6 +5,8 @@ agree, since the creator shows the player a number and the server decides what
 actually lands on the roster.
 """
 
+import pytest
+
 from app.cc_xp import (
     CC_XP_BUDGETS,
     MAX_BANKED_XP,
@@ -330,3 +332,21 @@ def test_a_purchase_smaller_than_the_sheet_item_is_caught():
     assert 'The sheet has 5 dots, but this accounts for 1' in mawla['mismatch']
     assert ritual['cost'] == 15
     assert missing['mismatch'] == 'Not on the sheet.'
+
+
+@pytest.mark.parametrize('clan, discipline, forbidden', [
+    ('Thin-blood', 'potence', True),
+    ('Thin-blood', 'presence', True),  # even as the predator type's Discipline
+    ('Thin-blood', 'thin-blood alchemy', False),
+    ('Toreador', 'thin-blood alchemy', True),
+    ('Toreador', 'potence', False),
+])
+def test_thin_bloods_and_alchemy_go_together(clan, discipline, forbidden):
+    data = _toreador([_power(discipline)], backgrounds=[{'name': 'Mawla', 'level': 1}],
+                     merits=[{'name': 'Low Clan: Trade Among Equals', 'level': 4}])
+    data['clan'] = clan
+    row = purchase_rows(data)[0]
+    assert row['forbidden'] is forbidden
+    if forbidden:
+        assert row['out_of_clan'] is True
+        assert row['teacher'] is None

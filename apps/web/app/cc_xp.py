@@ -94,7 +94,8 @@ def _sheet_item(character_data: dict, key: str, name: str) -> dict | None:
 
 
 def purchase_rows(character_data: dict) -> list[dict]:
-    """Starting XP purchases as {label, cost, out_of_clan, teacher, mismatch}.
+    """Starting XP purchases as {label, cost, out_of_clan, teacher,
+    forbidden, mismatch}.
 
     Covers cc_xp_purchases (schema v9): Disciplines, specialties, merits,
     backgrounds, rituals and ceremonies. Mirrors ccPurchases.ts. The draft
@@ -108,6 +109,9 @@ def purchase_rows(character_data: dict) -> list[dict]:
     out_of_clan marks a Discipline that needs a Storyteller to check it: not in
     clan, and not the one the predator type grants. teacher is what allows it: a
     Mawla, or Trade Among Equals for its one Discipline.
+
+    forbidden marks one nothing can allow: Thin-bloods buy only Thin-Blood
+    Alchemy, and nobody else can buy it.
 
     mismatch says how the sheet disagrees with the purchase, or is None. The
     browser writes both, so a small purchase could sit beside a larger item.
@@ -125,7 +129,7 @@ def purchase_rows(character_data: dict) -> list[dict]:
     )
     has_mawla = _has_mawla(character_data)
     trade_pick = None
-    if _has_trade_among_equals(character_data):
+    if clan != 'thin-blood' and _has_trade_among_equals(character_data):
         bought = (_text(p.get('discipline')).lower() for p in purchases if p.get('kind') == 'discipline')
         trade_pick = next(
             (d for d in bought
@@ -150,7 +154,7 @@ def purchase_rows(character_data: dict) -> list[dict]:
     rows = []
     for p in purchases:
         kind, name = p.get('kind'), _text(p.get('name')) or '?'
-        out_of_clan, teacher, mismatch = False, None, None
+        out_of_clan, forbidden, teacher, mismatch = False, False, None, None
         if kind == 'discipline':
             discipline = _text(p.get('discipline')).lower()
             rating = ratings[discipline] = ratings.get(discipline, 0) + 1
@@ -163,8 +167,13 @@ def purchase_rows(character_data: dict) -> list[dict]:
             else:
                 multiplier = XP_COSTS['Discipline (Out-of-Clan)']['multiplier']
             cost = rating * multiplier
-            out_of_clan = discipline not in in_clan and discipline != predator_discipline
-            if out_of_clan and discipline == trade_pick:
+            forbidden = (clan == 'thin-blood') != (discipline == 'thin-blood alchemy')
+            out_of_clan = forbidden or (
+                discipline not in in_clan and discipline != predator_discipline
+            )
+            if forbidden:
+                teacher = None
+            elif out_of_clan and discipline == trade_pick:
                 teacher = 'Trade Among Equals'
             elif out_of_clan and has_mawla:
                 teacher = 'Mawla'
@@ -207,6 +216,7 @@ def purchase_rows(character_data: dict) -> list[dict]:
             'cost': cost,
             'out_of_clan': out_of_clan,
             'teacher': teacher,
+            'forbidden': forbidden,
             'mismatch': mismatch,
         })
     return rows
