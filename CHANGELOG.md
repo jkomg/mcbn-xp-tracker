@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Staff can use `/lasombra retired-prune` to preview up to ten retired cubbies, then archive their messages and attachments to a staff forum before deleting the channels. Set the forum in Settings → Channel IDs or via `CUBBY_ARCHIVE_FORUM_ID`. Attachments over 9 MiB are listed in the archive.
+
 ## [2026-11-24] Maintenance: OpenSpec Requirements Synced and Changes Archived
 
 Specification housekeeping only; no application, workflow or schema change and no

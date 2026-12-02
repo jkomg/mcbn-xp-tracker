@@ -65,6 +65,7 @@ BOT_COMMAND_CATALOG = [
             {'name': 'retainer-update', 'label': 'retainer-update', 'description': 'Post a retainer sheet update to #player-retainer-sheets.'},
             {'name': 'edit', 'label': 'edit', 'description': "Edit a character's clan/sect/age."},
             {'name': 'delete', 'label': 'delete', 'description': 'Hard-delete a character with no history.'},
+            {'name': 'retired-prune', 'label': 'retired-prune', 'description': 'Archive and delete the oldest retired cubbies.'},
             {'name': 'broadcast', 'label': 'broadcast', 'description': 'Send a staff message to cubbies/announcements/a channel.'},
             {'name': 'sync-cubbies', 'label': 'sync-cubbies', 'description': 'Scan cubby channels, backfill IDs, retire missing cubbies.'},
             {'name': 'scan-activity', 'label': 'scan-activity', 'description': 'Backfill Discord post counts for IC nights.'},
