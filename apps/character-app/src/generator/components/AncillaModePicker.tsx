@@ -7,6 +7,7 @@ import {
     generatorScrollableShellStyle,
 } from "./sharedGeneratorScrollableLayout"
 import { nightfallScrollAreaStyles, nightfallScrollbarSize } from "./sharedScrollAreaStyles"
+import { isAncillaModeOpen } from "../creationPaths"
 
 type AncillaModePickerProps = {
     character: Character
@@ -148,7 +149,7 @@ export default function AncillaModePicker({
                             width: "100%",
                         }}
                     >
-                        {MODES.map((mode) => {
+                        {MODES.filter((mode) => isAncillaModeOpen(mode.id)).map((mode) => {
                             const selected = currentMode === mode.id
                             return (
                                 <button

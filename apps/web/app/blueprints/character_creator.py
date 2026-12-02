@@ -13,6 +13,7 @@ from flask import Blueprint, jsonify, request, send_from_directory, session
 
 from app.auth import is_staff, require_login, require_character_owner, require_staff
 from app.cc_access import (
+    closed_creation_path,
     require_character_creation,
     require_character_creation_or_staff,
     require_character_creation_page,
@@ -37,6 +38,14 @@ _SHEET_IMPORT_STATUSES = ('sheet_review', 'denied', 'superseded')
 
 def _discord_id():
     return session.get('discord_id', '')
+
+
+def _closed_path_response(path):
+    return jsonify({
+        'error': f'{path} character creation is not available right now. '
+                 'Go back to Creation Path and choose Standard Ancilla.',
+        'code': 'creation_path_closed',
+    }), 422
 
 
 def _draft_character_data(draft):
@@ -186,6 +195,15 @@ def cc_update_draft(draft_id):
         return jsonify({'error': f'Cannot edit a draft with status: {draft.status}'}), 422
 
     body = request.get_json() or {}
+    # Submit only checks a first submission, so a player must not be able to move
+    # a draft onto a closed path once it is in review. One already on that path
+    # was accepted before it closed and stays editable.
+    if ('character_data' in body and draft.status != 'draft' and not is_staff()
+            and not closed_creation_path(_draft_character_data(draft))):
+        closed_path = closed_creation_path(body['character_data'])
+        if closed_path:
+            return _closed_path_response(closed_path)
+
     if 'character_name' in body:
         draft.character_name = body['character_name'] or ''
     if 'character_data' in body:
@@ -224,6 +242,13 @@ def cc_submit_draft(draft_id):
         return jsonify({'error': 'Forbidden'}), 403
     if draft.status not in ('draft', 'revision_requested'):
         return jsonify({'error': f'Cannot submit a draft with status: {draft.status}'}), 422
+
+    # First submissions only: a draft staff sent back for revision was accepted
+    # into review on its path, so closing that path must not strand it.
+    if draft.status == 'draft':
+        closed_path = closed_creation_path(_draft_character_data(draft))
+        if closed_path:
+            return _closed_path_response(closed_path)
 
     draft.status = 'submitted'
     draft.submitted_at = datetime.now(timezone.utc)

@@ -115,6 +115,10 @@ The most common path. Budget is **15 XP**.
 
 ## Set 5 — In-Memoriam ancilla
 
+> **Closed since 2026-12-02.** The Creation Path step offers only Standard
+> Ancilla and the server refuses new In Memoriam submissions. Skip this set until
+> `IN_MEMORIAM_OPEN` is turned back on.
+
 The least-covered path. Automation stops at the neonate walk; this is all
 manual. Budget is **era-derived**, not the flat 35.
 

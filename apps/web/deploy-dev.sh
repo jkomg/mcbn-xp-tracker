@@ -82,8 +82,8 @@ gcloud run deploy "${SERVICE_NAME}" \
   --update-secrets "FLASK_SECRET_KEY=mcbn-dev-flask-secret:latest" \
   --update-secrets "DISCORD_CLIENT_ID=mcbn-dev-discord-client-id:latest" \
   --update-secrets "DISCORD_CLIENT_SECRET=mcbn-dev-discord-client-secret:latest" \
-  --update-secrets "ALLOWED_DISCORD_IDS=mcbn-discord-allowed-ids:latest" \
-  --update-secrets "SETTINGS_ADMIN_DISCORD_IDS=mcbn-settings-admin-ids:latest" \
+  --update-secrets "ALLOWED_DISCORD_IDS=mcbn-dev-discord-allowed-ids:latest" \
+  --update-secrets "SETTINGS_ADMIN_DISCORD_IDS=mcbn-dev-settings-admin-ids:latest" \
   --update-secrets "WEB_APP_API_TOKEN=mcbn-dev-api-token:latest"
 
 echo "==> Routing 100% traffic to latest revision..."
