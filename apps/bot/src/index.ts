@@ -29,7 +29,15 @@ import {
   handleClaimWizardSelect,
 } from './interactiveClaimWizard';
 import { handleCombatParticipantSelect, handleCombatSetupModal, handleCombatButton, isCombatButton } from './combatSetupWizard';
-import { handleBroadcastModal, handleDeleteButton, handleUpdateModal, handleRetainerUpdateModal, isDeleteButton } from './commands/lasombra';
+import {
+  handleBroadcastModal,
+  handleDeleteButton,
+  handleRetiredPruneButton,
+  handleUpdateModal,
+  handleRetainerUpdateModal,
+  isDeleteButton,
+  isRetiredPruneButton,
+} from './commands/lasombra';
 import { handleDeliveryModal, handleDeliveryReplyButton } from './commands/delivery';
 import { handleContactSendModal, handleContactReplyModal, handleContactReplyButton } from './commands/contact';
 import { handlePostModal, handlePostReplyButton } from './commands/post';
@@ -180,6 +188,7 @@ async function applyStartupConfigOverrides(): Promise<void> {
   // non-empty set here rather than the liveConfig module's empty-Set default).
   liveConfig.ccTicketMonitorEnabled = config.ccTicketMonitorEnabled;
   liveConfig.ccTicketCategoryIds = new Set(config.ccTicketCategoryIds);
+  liveConfig.cubbyArchiveForumId = config.cubbyArchiveForumId;
   liveConfig.activityIcCategoryIds = new Set(config.activityIcCategoryIds);
   liveConfig.activityOocCategoryIds = new Set(config.activityOocCategoryIds);
   liveConfig.activityRollsCategoryIds = new Set(config.activityRollsCategoryIds);
@@ -196,6 +205,7 @@ async function applyStartupConfigOverrides(): Promise<void> {
         cfg.ccTicketCategoryIds.split(',').map(s => s.trim()).filter(Boolean),
       );
     }
+    liveConfig.cubbyArchiveForumId = cfg.cubbyArchiveForumId?.trim() || config.cubbyArchiveForumId;
     if (cfg.activityIcCategoryIds && cfg.activityIcCategoryIds.trim()) {
       liveConfig.activityIcCategoryIds = new Set(
         cfg.activityIcCategoryIds.split(',').map(s => s.trim()).filter(Boolean),
@@ -592,6 +602,10 @@ void applyStartupConfigOverrides().then(() => {
       if (isDeleteButton(interaction.customId)) {
         await handleDeleteButton(interaction, { client, adapter });
         logEvent('info', 'interaction_handled_delete_button', { ...baseMeta, customId: interaction.customId });
+        return;
+      }
+      if (isRetiredPruneButton(interaction.customId)) {
+        await handleRetiredPruneButton(interaction, { client, adapter });
         return;
       }
       if (isPermissionsApplyButton(interaction.customId)) {

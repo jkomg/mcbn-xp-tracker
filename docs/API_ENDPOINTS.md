@@ -119,7 +119,7 @@ Returns the time of the last bot heartbeat and its age in seconds.
 
 **Scope:** read | **Rate limit:** 10/min
 
-Returns the current value of each bot feature flag as stored in the web app's settings database. The bot's `configSyncWorker` polls this endpoint to pick up runtime flag changes without restarting (default every 120 seconds, configurable with bot env `CONFIG_SYNC_INTERVAL_MS`).
+Returns stored overrides for bot feature flags, tuning, and channel IDs. The bot's `configSyncWorker` polls this endpoint to pick up runtime flag changes without restarting (default every 120 seconds, configurable with bot env `CONFIG_SYNC_INTERVAL_MS`).
 
 **Response 200:**
 ```json
@@ -136,11 +136,12 @@ Returns the current value of each bot feature flag as stored in the web app's se
   "reviewNotifierIntervalMs": 120000,
   "submissionNotifierIntervalMs": 120000,
   "claimReminderIntervalMs": 900000,
-  "announcementsChannelId": "123456789012345678"
+  "announcementsChannelId": "123456789012345678",
+  "cubbyArchiveForumId": "234567890123456789"
 }
 ```
 
-Each field is `true`, `false`, or `null` (if the flag has never been set in the database).
+Fields without a database override return `null`. `cubbyArchiveForumId` is a single Discord forum channel ID for `/lasombra retired-prune`. The bot falls back to `CUBBY_ARCHIVE_FORUM_ID` when the field is `null`.
 
 ---
 

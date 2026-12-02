@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Staff can use `/lasombra retired-prune` to preview up to ten retired cubbies, then archive their messages and attachments to a staff forum before deleting the channels. Set the forum in Settings → Channel IDs or via `CUBBY_ARCHIVE_FORUM_ID`. Attachments over 9 MiB are listed in the archive.
+
 ## [2026-12-02] Character Creation: In Memoriam Closed for Now
 
 - The ancilla **Creation Path** step offers only Standard Ancilla. Mortal,
