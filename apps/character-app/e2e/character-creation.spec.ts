@@ -5,6 +5,7 @@ import {
     pickSkills,
     takeFlaw,
     takePower,
+    walkNeonateToStartingXp,
 } from "./wizard"
 
 /**
@@ -297,3 +298,65 @@ test("blocks the Freebies step until the flaw budget is spent", async ({ page })
     await expect(meritsConfirm).toBeEnabled()
 })
 
+
+test("spends Starting XP on Disciplines and backgrounds, and keeps them when going back", async ({ page }) => {
+    const capture: SubmitCapture = { submitted: false, draftBody: null }
+    await stubCharacterCreatorApi(page, capture)
+    await page.goto("/create")
+    await dismissCookieBanner(page)
+    await walkNeonateToStartingXp(page, CHARACTER_NAME)
+
+    const spent = page.getByTestId("starting-xp-spent")
+    await page.getByTestId("starting-xp-disciplines-tab").click()
+
+    // In clan: first dot of Presence for a Brujah, new rating 1 x 5.
+    await page.getByTestId("starting-xp-discipline-presence").click()
+    await page.getByTestId("starting-xp-buy-awe").click()
+    await expect(spent).toHaveText("-5 XP")
+
+    // Out of clan is closed until there is a Mawla to teach it.
+    await page.getByTestId("starting-xp-discipline-obfuscate").click()
+    await expect(page.getByTestId("starting-xp-discipline-blocked")).toContainText("Mawla")
+    await page.getByTestId("starting-xp-advantages-tab").click()
+    await page.getByTestId("starting-xp-advantage-search").fill("mawla")
+    await page.getByTestId("starting-xp-buy-mawla-1").click()
+    await page.getByTestId("starting-xp-disciplines-tab").click()
+    await page.getByTestId("starting-xp-discipline-obfuscate").click()
+    await page.getByTestId("starting-xp-buy-cloak-of-shadows").click()
+    await expect(spent).toHaveText("-15 XP")
+    await page.screenshot({ path: test.info().outputPath("disciplines.png") })
+
+    // Freebies must not lose them, nor count the Mawla against its own dots.
+    await page.getByText("Freebies", { exact: true }).first().click()
+    await page.getByTestId("merits-confirm-button").click()
+    await expect(spent).toHaveText("-15 XP")
+
+    // Undoing the Mawla refunds the Discipline that needed it, and says so.
+    await page.getByTestId("starting-xp-advantages-tab").click()
+    await page.getByTestId("starting-xp-undo-mawla").click()
+    await expect(spent).toHaveText("-5 XP")
+    await expect(page.getByTestId("starting-xp-refunded")).toContainText("Cloak of Shadows")
+    await page.screenshot({ path: test.info().outputPath("advantages.png") })
+
+    await page.getByTestId("starting-xp-specialties-tab").click()
+    await page.getByTestId("starting-xp-specialty-skill").click()
+    await page.getByRole("option", { name: /^Brawl/ }).click()
+    await page.getByTestId("starting-xp-specialty-name").fill("Grappling")
+    await page.getByTestId("starting-xp-buy-specialty").click()
+    await expect(spent).toHaveText("-8 XP")
+    await page.screenshot({ path: test.info().outputPath("specialties.png") })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByTestId("starting-xp-disciplines-tab").click()
+    await page.screenshot({ path: test.info().outputPath("phone.png") })
+    await page.getByTestId("starting-xp-continue-button").click()
+
+    await expect
+        .poll(() => {
+            const body = capture.draftBody as { character_data?: { cc_xp_purchases?: unknown[] } } | null
+            return body?.character_data?.cc_xp_purchases
+        }, { timeout: 15_000 })
+        .toEqual([
+            { kind: "discipline", discipline: "presence", name: "Awe" },
+            { kind: "specialty", skill: "brawl", name: "grappling" },
+        ])
+})

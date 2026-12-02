@@ -1,0 +1,265 @@
+import { describe, expect, it } from "vitest"
+import { CcXpPurchase, Character, parseStoredDraft } from "~/data/Character"
+import { clans } from "~/data/Clans"
+import { disciplines } from "~/data/Disciplines"
+import {
+    addCcPurchase,
+    ccPurchaseRows,
+    ccPurchasesSpent,
+    earlierStepView,
+    forgetMissingPurchases,
+    outOfClanTeacher,
+    removeCcPurchase,
+    revalidateCcPurchases,
+} from "~/generator/ccPurchases"
+import { computeCcXpSpent } from "~/generator/ccXp"
+import clanDisciplines from "~rules/clan_disciplines.json"
+import { getBasicTestCharacter } from "./testUtils"
+
+const power = (discipline: string, level: number, nth = 0) =>
+    disciplines[discipline].powers.filter(
+        (p) => p.level === level && p.amalgamPrerequisites.length === 0
+    )[nth]
+
+const buyPower = (discipline: string, level: number, nth = 0): CcXpPurchase => ({
+    kind: "discipline", discipline, name: power(discipline, level, nth).name,
+})
+
+const mawla = { kind: "background", name: "Mawla", dots: 1 } as CcXpPurchase
+
+/** Toreador, Osiris-style: Celerity 2, Presence 2, like the first tester's. */
+const toreador = (overrides: Partial<Character> = {}): Character => ({
+    ...getBasicTestCharacter(),
+    clan: "Toreador",
+    age_category: "neonate",
+    cc_xp_budget: 15,
+    predatorType: {
+        name: "Osiris", pickedDiscipline: "presence", pickedSpecialties: [], pickedMeritsAndFlaws: [],
+    },
+    disciplines: [
+        power("celerity", 1), power("celerity", 2), power("presence", 1), power("presence", 2),
+    ],
+    rituals: [],
+    ceremonies: [],
+    backgrounds: [],
+    merits: [],
+    flaws: [],
+    skillSpecialties: [],
+    loresheet_purchases: [],
+    cc_xp_purchases: [],
+    ...overrides,
+})
+
+describe("Disciplines", () => {
+    it("charges new rating x5 in clan", () => {
+        const c = addCcPurchase(toreador(), buyPower("celerity", 3))
+        expect(c.disciplines).toHaveLength(5)
+        expect(ccPurchasesSpent(c)).toBe(15)
+        expect(computeCcXpSpent(c)).toBe(15)
+    })
+
+    it("allows the predator type's Discipline without a teacher, at x7 out of clan", () => {
+        const base = toreador({ clan: "Brujah", disciplines: [] })
+        const c = addCcPurchase(base, buyPower("presence", 1))
+        expect(ccPurchasesSpent(c)).toBe(5) // Brujah have Presence
+        const osirisVentrueFree = toreador({ clan: "Gangrel", disciplines: [power("presence", 1)] })
+        expect(ccPurchasesSpent(addCcPurchase(osirisVentrueFree, buyPower("presence", 2)))).toBe(14)
+    })
+
+    it("refuses out-of-clan without a Mawla or Trade Among Equals", () => {
+        const c = addCcPurchase(toreador(), buyPower("potence", 1))
+        expect(c.cc_xp_purchases).toEqual([])
+        expect(c.disciplines).toHaveLength(4)
+    })
+
+    it.each([
+        ["a freebie Mawla", 7, { backgrounds: [{ name: "Mawla", level: 1, summary: "", excludes: [], type: "merit" as const }] }],
+        ["a freebie loresheet dot", 5, { merits: [{ name: "Low Clan: Trade Among Equals", level: 4, summary: "", excludes: [], type: "merit" as const }] }],
+        ["an XP loresheet dot", 5, { loresheet_purchases: [{ loresheet_id: "low-clan", dot: 4 }] }],
+    ])("allows out-of-clan with %s at x%i", (_label, cost, overrides) => {
+        const c = addCcPurchase(toreador(overrides), buyPower("potence", 1))
+        expect(ccPurchasesSpent(c)).toBe(cost)
+    })
+
+    const trade = { loresheet_purchases: [{ loresheet_id: "low-clan", dot: 4 }] }
+    const freeMawla = { name: "Mawla", level: 1, summary: "", excludes: [], type: "merit" as const }
+    const costs = (c: Character) => ccPurchaseRows(c).map((r) => r.cost)
+
+    it("lets Trade Among Equals cover one Low Clan Discipline only", () => {
+        expect(addCcPurchase(toreador(trade), buyPower("oblivion", 1)).cc_xp_purchases).toEqual([])
+        let c = addCcPurchase(toreador(trade), buyPower("potence", 1))
+        c = addCcPurchase(c, buyPower("animalism", 1))
+        expect(costs(c)).toEqual([5])
+        c = addCcPurchase(c, buyPower("potence", 2))
+        expect(costs(c)).toEqual([5, 10])
+        // Undoing the pick frees it for another.
+        c = removeCcPurchase(removeCcPurchase(c, 1), 0)
+        expect(costs(addCcPurchase(c, buyPower("animalism", 1)))).toEqual([5])
+    })
+
+    it("charges x7 beyond the pick when there is also a Mawla", () => {
+        let c = addCcPurchase(toreador({ ...trade, backgrounds: [freeMawla] }), buyPower("oblivion", 1))
+        c = addCcPurchase(c, buyPower("potence", 1))
+        c = addCcPurchase(c, buyPower("animalism", 1))
+        expect(costs(c)).toEqual([7, 5, 7])
+    })
+
+    it("gives a Caitiff the in-clan price for the pick only", () => {
+        let c = addCcPurchase(toreador({ ...trade, clan: "Caitiff", disciplines: [] }), buyPower("potence", 1))
+        c = addCcPurchase(c, buyPower("animalism", 1))
+        expect(costs(c)).toEqual([5, 6])
+    })
+
+    it("does not count another Low Clan dot as Trade Among Equals", () => {
+        expect(outOfClanTeacher(toreador({ loresheet_purchases: [{ loresheet_id: "low-clan", dot: 3 }] }), "potence")).toBeNull()
+    })
+
+    it("charges Caitiff x6", () => {
+        const c = addCcPurchase(toreador({ clan: "Caitiff", disciplines: [] }), buyPower("potence", 1))
+        expect(ccPurchasesSpent(c)).toBe(6)
+    })
+
+    it("refuses a power above the new rating", () => {
+        const c = addCcPurchase(toreador({ disciplines: [] }), buyPower("celerity", 2))
+        expect(c.cc_xp_purchases).toEqual([])
+    })
+
+    it("keeps Thin-bloods to alchemy even with a Mawla", () => {
+        let c = toreador({ clan: "Thin-blood", disciplines: [] })
+        c = addCcPurchase(c, mawla)
+        expect(addCcPurchase(c, buyPower("potence", 1)).disciplines).toHaveLength(0)
+    })
+
+    it("refunds an out-of-clan buy when the Mawla behind it is undone", () => {
+        let c = addCcPurchase(toreador(), mawla)
+        c = addCcPurchase(c, buyPower("potence", 1))
+        expect(ccPurchasesSpent(c)).toBe(10)
+        c = removeCcPurchase(c, 0)
+        expect(c.cc_xp_purchases).toEqual([])
+        expect(c.disciplines).toHaveLength(4)
+    })
+
+    it("re-prices when a lower dot is undone", () => {
+        let c = toreador({ disciplines: [power("celerity", 1)] })
+        c = addCcPurchase(c, buyPower("celerity", 1, 1))
+        c = addCcPurchase(c, buyPower("celerity", 2))
+        expect(ccPurchasesSpent(c)).toBe(25)
+        c = removeCcPurchase(c, 0)
+        expect(ccPurchaseRows(c).map((r) => r.cost)).toEqual([10])
+    })
+})
+
+describe("other purchases", () => {
+    it("raises a background and undoes back to the freebie rating", () => {
+        const owned = { name: "Mawla", level: 1, summary: "", excludes: [], type: "merit" as const }
+        let c = addCcPurchase(toreador({ backgrounds: [owned] }), { ...mawla, dots: 2 })
+        expect(c.backgrounds).toMatchObject([{ name: "Mawla", level: 3 }])
+        c = addCcPurchase(c, mawla)
+        expect(c.backgrounds).toMatchObject([{ name: "Mawla", level: 4 }])
+        expect(ccPurchasesSpent(c)).toBe(9)
+        c = removeCcPurchase(removeCcPurchase(c, 0), 0)
+        expect(c.backgrounds).toEqual([owned])
+    })
+
+    it("files merits and backgrounds in the right list", () => {
+        const c = addCcPurchase(toreador(), { kind: "merit", name: "Mawla", dots: 1 })
+        expect(c.backgrounds).toHaveLength(1)
+        expect(c.merits).toHaveLength(0)
+        expect(c.cc_xp_purchases?.[0].kind).toBe("background")
+    })
+
+    it("limits specialties to the skill's dots and drops them when it falls", () => {
+        let c = toreador({ skills: { ...getBasicTestCharacter().skills, brawl: 1 } })
+        c = addCcPurchase(c, { kind: "specialty", skill: "brawl", name: "grappling" })
+        expect(ccPurchasesSpent(c)).toBe(3)
+        c = addCcPurchase(c, { kind: "specialty", skill: "brawl", name: "biting" })
+        expect(c.skillSpecialties).toHaveLength(1)
+        c = revalidateCcPurchases({ ...c, skills: { ...c.skills, brawl: 0 } })
+        expect(c.skillSpecialties).toHaveLength(0)
+        expect(ccPurchasesSpent(c)).toBe(0)
+    })
+
+    it("needs the Blood Sorcery rating for a ritual", () => {
+        const ritual = { kind: "ritual", name: "Blood Walk" } as CcXpPurchase
+        const tremere = toreador({ clan: "Tremere", disciplines: [power("blood sorcery", 1)] })
+        expect(ccPurchasesSpent(addCcPurchase(tremere, ritual))).toBe(3)
+        const none = addCcPurchase(toreador(), ritual)
+        expect(none.rituals).toHaveLength(0)
+    })
+
+    it("drops everything for an age with no Starting XP", () => {
+        const c = addCcPurchase(toreador(), buyPower("celerity", 3))
+        expect(revalidateCcPurchases({ ...c, age_category: "ghoul" }).disciplines).toHaveLength(4)
+    })
+})
+
+describe("going back to an earlier step", () => {
+    const bought = () =>
+        addCcPurchase(addCcPurchase(toreador({ cc_xp_budget: 35 }), mawla), buyPower("potence", 1))
+
+    it("hides purchases from Freebies and keeps them when it saves", () => {
+        const { view, save } = earlierStepView("merits", bought())
+        expect(view.backgrounds).toHaveLength(0)
+        const saved = save({ ...view, backgrounds: [], merits: [], flaws: [] })
+        expect(saved.backgrounds).toMatchObject([{ name: "Mawla", level: 1 }])
+        expect(ccPurchasesSpent(saved)).toBe(10)
+    })
+
+    it("replays bought powers over a fresh set of Disciplines", () => {
+        const { view, save } = earlierStepView("disciplines", bought())
+        expect(view.disciplines).toHaveLength(4)
+        const saved = save({ ...view, disciplines: [power("celerity", 1)] })
+        expect(saved.disciplines.map((p) => p.discipline)).toEqual(["celerity", "potence"])
+    })
+
+    it("refunds a bought power the player now takes for free", () => {
+        const c = addCcPurchase(toreador(), buyPower("celerity", 3))
+        const { view, save } = earlierStepView("disciplines", c)
+        const saved = save({ ...view, disciplines: [...view.disciplines, power("celerity", 3)] })
+        expect(saved.disciplines).toHaveLength(5)
+        expect(ccPurchasesSpent(saved)).toBe(0)
+    })
+
+    it("leaves bought Disciplines visible on the Rituals step", () => {
+        const c = addCcPurchase(
+            toreador({ clan: "Tremere", disciplines: [] }), buyPower("blood sorcery", 1)
+        )
+        const { view, save } = earlierStepView("rituals", c)
+        expect(view.disciplines).toHaveLength(1)
+        expect(save(view).disciplines).toHaveLength(1)
+    })
+
+    it("drops the old baseline when attributes are picked again", () => {
+        const c = toreador({ cc_base_attributes: { strength: 1 } })
+        const { view, save } = earlierStepView("attributes", c)
+        const saved = save({ ...view, attributes: { ...view.attributes, strength: 4 } })
+        expect(saved.cc_base_attributes).toBeUndefined()
+        expect(computeCcXpSpent(saved)).toBe(0)
+    })
+})
+
+it("does not bring back a power a Storyteller took off the sheet", () => {
+    const c = addCcPurchase(toreador(), buyPower("celerity", 3))
+    const edited = forgetMissingPurchases({ ...c, disciplines: c.disciplines.slice(0, 4) })
+    expect(computeCcXpSpent(edited)).toBe(0)
+    expect(revalidateCcPurchases(edited).disciplines).toHaveLength(4)
+})
+
+it("survives a save and reload", () => {
+    const c = addCcPurchase(toreador(), buyPower("celerity", 3))
+    const loaded = parseStoredDraft(JSON.parse(JSON.stringify(c)))
+    expect(computeCcXpSpent(loaded)).toBe(15)
+})
+
+it("gives an older draft an empty purchase list", () => {
+    const old = JSON.parse(JSON.stringify({ ...toreador(), version: 8 }))
+    delete old.cc_xp_purchases
+    expect(parseStoredDraft(old).cc_xp_purchases).toEqual([])
+})
+
+it("shares the clan table with the server", () => {
+    const fromClans = Object.fromEntries(
+        Object.values(clans).filter((c) => c.name).map((c) => [c.name, c.nativeDisciplines])
+    )
+    expect(clanDisciplines.clans).toEqual(fromClans)
+})

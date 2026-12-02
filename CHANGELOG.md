@@ -4,6 +4,45 @@
 
 - Staff can use `/lasombra retired-prune` to preview up to ten retired cubbies, then archive their messages and attachments to a staff forum before deleting the channels. Set the forum in Settings → Channel IDs or via `CUBBY_ARCHIVE_FORUM_ID`. Attachments over 9 MiB are listed in the archive.
 
+## [2026-12-02] Character Creation: In Memoriam Closed for Now
+
+- The ancilla **Creation Path** step offers only Standard Ancilla. Mortal,
+  Fledgling, Ghoul and Neonate are unchanged.
+- The server refuses to submit a new In Memoriam draft, so one already in
+  progress in a browser cannot slip through, and a player cannot switch a draft
+  to In Memoriam once it is in review. In Memoriam drafts already in review can
+  still be edited and resubmitted, and existing characters are unaffected.
+- To reopen it, set `IN_MEMORIAM_OPEN` to true in both
+  `apps/character-app/src/generator/creationPaths.ts` and
+  `apps/web/app/cc_access.py`, and un-skip the In-Memoriam live e2e test.
+
+## [2026-12-02] Dev: Separate Staff Allowlists
+
+- The dev web service reads its staff and settings-admin allowlists from
+  `mcbn-dev-discord-allowed-ids` and `mcbn-dev-settings-admin-ids` instead of the
+  production secrets, so production staff can test as players. Production is
+  unchanged.
+
+## [2026-12-02] Character Creation: Spend Starting XP on Anything
+
+- Neonates and ancillae can spend Starting XP on Disciplines, specialties,
+  merits, backgrounds, rituals and ceremonies, as well as attributes, skills and
+  loresheets. Prices are the ones used in play.
+- Clan Disciplines and the predator type's Discipline are always open. Any other
+  needs a Mawla background or the Low Clan loresheet dot *Trade Among Equals*,
+  which makes one Low Clan Discipline cost the in-clan price. Low Clans are
+  Gangrel, Malkavian, Nosferatu, Brujah and Tremere.
+  Thin-bloods can buy only Thin-Blood Alchemy.
+- The staff review page lists what was bought and marks out-of-clan Disciplines
+  for Storyteller review, with what allowed them. It also marks purchases that
+  do not match the sheet.
+- A draft that is over its Starting XP budget can no longer be submitted.
+- Purchases survive a reload and going back to an earlier step. One that no
+  longer fits is refunded. Re-picking attributes or skills after visiting
+  Starting XP no longer charges XP for the new picks.
+- Draft format is now v9 (`cc_xp_purchases`). Older drafts upgrade when opened.
+- The age category step no longer says "Requiem".
+
 ## [2026-11-24] Maintenance: OpenSpec Requirements Synced and Changes Archived
 
 Specification housekeeping only; no application, workflow or schema change and no

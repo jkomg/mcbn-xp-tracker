@@ -104,3 +104,51 @@ def test_page_shows_the_servers_budget_not_the_drafts(app):
     assert '500' not in body
     assert 'inherited' not in body
     assert '15 XP' in body
+
+
+def test_out_of_clan_discipline_is_flagged_for_review(app):
+    draft = {
+        'clan': 'Toreador',
+        'age_category': 'neonate',
+        'disciplines': [{'name': 'Prowess', 'discipline': 'potence', 'level': 1}],
+        'cc_xp_purchases': [{'kind': 'discipline', 'name': 'Prowess', 'discipline': 'potence'}],
+    }
+    body = _review_page(app, draft)
+    assert 'ST Review Required: out-of-clan Discipline' in body
+    assert 'with no Mawla' in body
+
+
+def test_thin_blood_discipline_is_not_shown_as_allowed_by_a_mawla(app):
+    power = {'kind': 'discipline', 'name': 'Prowess', 'discipline': 'potence'}
+    body = _review_page(app, {
+        'clan': 'Thin-blood',
+        'age_category': 'neonate',
+        'backgrounds': [{'name': 'Mawla', 'level': 1}],
+        'disciplines': [power],
+        'cc_xp_purchases': [power],
+    })
+    assert 'Not available to this clan' in body
+    assert 'allowed by Mawla' not in body
+
+
+def test_a_purchase_that_does_not_match_the_sheet_is_flagged(app):
+    body = _review_page(app, {
+        'clan': 'Toreador',
+        'age_category': 'neonate',
+        'backgrounds': [{'name': 'Mawla', 'level': 5}],
+        'cc_xp_purchases': [{'kind': 'background', 'name': 'Mawla', 'dots': 1, 'from': 0}],
+    })
+    assert 'Does not match the sheet' in body
+    assert 'The sheet has 5 dots' in body
+
+
+def test_in_clan_purchases_are_listed_without_a_flag(app):
+    body = _review_page(app, {
+        'clan': 'Toreador',
+        'age_category': 'neonate',
+        'disciplines': [{'name': "Cat's Grace", 'discipline': 'celerity', 'level': 1}],
+        'cc_xp_purchases': [{'kind': 'discipline', 'name': "Cat's Grace", 'discipline': 'celerity'}],
+    })
+    assert 'Bought with Starting XP' in body
+    assert 'ST Review Required' not in body
+    assert 'Does not match the sheet' not in body

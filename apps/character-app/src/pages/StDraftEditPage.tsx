@@ -3,6 +3,7 @@ import { AppShell, Badge, Button, Group, Text } from "@mantine/core"
 import { notifications } from "@mantine/notifications"
 import { applyCharacterCompatibilityPatches, characterSchema, type Character } from "~/data/Character"
 import CharacterSheet from "~/character_sheet/CharacterSheet"
+import { forgetMissingPurchases } from "~/generator/ccPurchases"
 import { cc } from "~/utils/api"
 import { RAW_GOLD, rgba } from "~/theme/colors"
 
@@ -33,7 +34,7 @@ export default function StDraftEditPage({ draftId }: Props) {
     }, [draftId])
 
     const handleSetCharacter = useCallback((c: Character) => {
-        setCharacterState(c)
+        setCharacterState(forgetMissingPurchases(c))
         setDirty(true)
     }, [])
 

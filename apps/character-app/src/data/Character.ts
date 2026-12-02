@@ -77,7 +77,27 @@ export const touchstoneSchema = z.object({
 
 export type Touchstone = z.infer<typeof touchstoneSchema>;
 
-export const schemaVersion = 8;
+/**
+ * One thing bought on the Starting XP step. The item itself is also on the
+ * sheet; this records that XP paid for it. Cost is never stored: ccPurchases.ts
+ * and apps/web/app/cc_xp.py each work it out.
+ */
+export const ccXpPurchaseSchema = z.object({
+  kind: z.enum(["discipline", "specialty", "merit", "background", "ritual", "ceremony"]),
+  // Power, specialty, merit, background, ritual or ceremony name.
+  name: z.string(),
+  discipline: z.string().optional(),
+  skill: z.string().optional(),
+  // Rituals and ceremonies.
+  level: z.number().min(1).int().optional(),
+  // Merits and backgrounds: dots bought, and the rating they were added to.
+  dots: z.number().min(1).int().optional(),
+  from: z.number().min(0).int().optional(),
+});
+
+export type CcXpPurchase = z.infer<typeof ccXpPurchaseSchema>;
+
+export const schemaVersion = 9;
 
 export const characterSchema = z.object({
   id: z.string().optional().default(""),
@@ -136,6 +156,7 @@ export const characterSchema = z.object({
   // the player got their whole budget back. Absent on pre-v8 drafts.
   cc_base_attributes: z.record(z.string(), z.number()).optional(),
   cc_base_skills: z.record(z.string(), z.number()).optional(),
+  cc_xp_purchases: ccXpPurchaseSchema.array().optional().default([]),
   submission_notes: z.string().optional().default(""),
   loresheet_purchases: z
     .array(z.object({
@@ -252,6 +273,7 @@ export const getEmptyCharacter = (): Character => {
     cc_xp_budget: 0,
     inherited_xp: 0,
     submission_notes: "",
+    cc_xp_purchases: [],
     loresheet_purchases: [],
     in_memoriam: undefined,
     im_generation: "",
@@ -339,6 +361,7 @@ export const applyCharacterCompatibilityPatches = (
   patchV5ToV6Compatibility(parsed);
   patchV6ToV7Compatibility(parsed);
   patchV7ToV8Compatibility(parsed);
+  patchV8ToV9Compatibility(parsed);
 
   parsed["version"] = schemaVersion;
 };
@@ -372,6 +395,13 @@ export const patchV7ToV8Compatibility = (
   const version = typeof parsed["version"] === "number" ? (parsed["version"] as number) : 0;
   if (version >= 8) return;
   // No data migration needed — the new fields are optional by design.
+};
+
+/** v9 records Starting XP purchases. Nothing could be bought before it. */
+export const patchV8ToV9Compatibility = (
+  parsed: Record<string, unknown>,
+): void => {
+  if (!Array.isArray(parsed["cc_xp_purchases"])) parsed["cc_xp_purchases"] = [];
 };
 
 export const patchV2ToV3Compatibility = (

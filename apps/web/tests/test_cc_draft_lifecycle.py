@@ -115,6 +115,98 @@ def test_submit_moves_draft_to_submitted():
         assert db.session.get(CharacterDraft, draft_id).submitted_at is not None
 
 
+_IN_MEMORIAM = {'age_category': 'ancilla', 'in_memoriam': {'use_standard': False}}
+
+
+def test_submit_refuses_in_memoriam():
+    app = _app()
+    draft_id = _seed_draft(app, status='draft', character_data=json.dumps(_IN_MEMORIAM))
+    res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'creation_path_closed'
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'draft'
+
+
+@pytest.mark.parametrize('data', [
+    {'age_category': 'mortal'},
+    {'age_category': 'fledgling'},
+    {'age_category': 'ghoul'},
+    {'age_category': 'neonate'},
+    {'age_category': 'ancilla', 'in_memoriam': {'use_standard': True}},
+])
+def test_submit_accepts_every_open_creation_path(data):
+    app = _app()
+    draft_id = _seed_draft(app, status='draft', character_data=json.dumps(data))
+    res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 200
+
+
+@pytest.mark.parametrize('status', ['draft', 'revision_requested'])
+def test_submit_refuses_a_draft_over_its_starting_xp(status):
+    """Potence 1-2 cost a Brujah 15 XP, but 21 after switching to Toreador."""
+    powers = [{'kind': 'discipline', 'discipline': 'potence', 'name': n} for n in ('P1', 'P2')]
+    data = {'age_category': 'neonate', 'clan': 'Brujah', 'cc_xp_budget': 500,
+            'backgrounds': [{'name': 'Mawla', 'level': 1}],
+            'disciplines': powers, 'cc_xp_purchases': powers}
+    app = _app()
+    client = _player_client(app)
+    ok = _seed_draft(app, status=status, character_data=json.dumps(data))
+    assert client.post(f'/api/cc/characters/{ok}/submit').status_code == 200
+
+    over = _seed_draft(app, status=status, character_data=json.dumps({**data, 'clan': 'Toreador'}))
+    res = client.post(f'/api/cc/characters/{over}/submit')
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'over_xp_budget'
+    assert '6 XP over' in res.get_json()['error']
+    with app.app_context():
+        assert db.session.get(CharacterDraft, over).status == status
+
+
+def test_closing_a_path_does_not_strand_a_draft_already_in_revision():
+    app = _app()
+    draft_id = _seed_draft(app, status='revision_requested',
+                           character_data=json.dumps(_IN_MEMORIAM))
+    res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 200
+
+
+def _non_staff_client(app, discord_id='111'):
+    """A real player session; _player_client's 'authenticated' flag means staff."""
+    app.config['ALLOWED_DISCORD_IDS'] = set()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess['discord_id'] = discord_id
+    return client
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_player_cannot_move_a_draft_in_review_onto_a_closed_path(status):
+    app = _app()
+    standard = {'age_category': 'ancilla', 'in_memoriam': {'use_standard': True}}
+    draft_id = _seed_draft(app, status=status, character_data=json.dumps(standard))
+    res = _non_staff_client(app).put(f'/api/cc/characters/{draft_id}',
+                                     json={'character_name': 'Changed',
+                                           'character_data': _IN_MEMORIAM})
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'creation_path_closed'
+    with app.app_context():
+        draft = db.session.get(CharacterDraft, draft_id)
+        assert json.loads(draft.character_data) == standard
+        assert draft.character_name == 'Fiona Vale'
+
+
+def test_player_can_still_edit_a_draft_accepted_before_the_path_closed():
+    app = _app()
+    draft_id = _seed_draft(app, status='revision_requested',
+                           character_data=json.dumps(_IN_MEMORIAM))
+    edited = {**_IN_MEMORIAM, 'clan': 'Nosferatu'}
+    client = _non_staff_client(app)
+    res = client.put(f'/api/cc/characters/{draft_id}', json={'character_data': edited})
+    assert res.status_code == 200
+    assert client.post(f'/api/cc/characters/{draft_id}/submit').status_code == 200
+
+
 def test_submit_rejects_another_players_draft():
     """Ownership is enforced server-side, not just hidden in the UI."""
     app = _app()

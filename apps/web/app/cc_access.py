@@ -37,6 +37,22 @@ MODE_STAFF = 'staff'
 MODE_EVERYONE = 'everyone'
 CHARACTER_CREATION_MODES = (MODE_OFF, MODE_STAFF, MODE_EVERYONE)
 
+# In Memoriam is not offered to players for now. The wizard hides it too; keep
+# apps/character-app/src/generator/creationPaths.ts in step.
+IN_MEMORIAM_OPEN = False
+
+
+def closed_creation_path(character_data: dict | None) -> str | None:
+    """Name the closed path this draft was built on, or None if it is open."""
+    data = character_data if isinstance(character_data, dict) else {}
+    age = str(data.get('age_category') or '').strip().lower()
+    in_memoriam = data.get('in_memoriam')
+    if (not IN_MEMORIAM_OPEN and age == 'ancilla'
+            and isinstance(in_memoriam, dict) and in_memoriam
+            and not in_memoriam.get('use_standard')):
+        return 'In Memoriam'
+    return None
+
 
 def character_creation_mode() -> str:
     """Return the effective rollout mode, defaulting to off.
