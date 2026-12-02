@@ -13,6 +13,7 @@ from flask import Blueprint, jsonify, request, send_from_directory, session
 
 from app.auth import is_staff, require_login, require_character_owner, require_staff
 from app.cc_access import (
+    closed_creation_path,
     require_character_creation,
     require_character_creation_or_staff,
     require_character_creation_page,
@@ -224,6 +225,17 @@ def cc_submit_draft(draft_id):
         return jsonify({'error': 'Forbidden'}), 403
     if draft.status not in ('draft', 'revision_requested'):
         return jsonify({'error': f'Cannot submit a draft with status: {draft.status}'}), 422
+
+    # First submissions only: a draft staff sent back for revision was accepted
+    # into review on its path, so closing that path must not strand it.
+    if draft.status == 'draft':
+        closed_path = closed_creation_path(_draft_character_data(draft))
+        if closed_path:
+            return jsonify({
+                'error': f'{closed_path} character creation is not available right now. '
+                         'Go back to Creation Path and choose Standard Ancilla.',
+                'code': 'creation_path_closed',
+            }), 422
 
     draft.status = 'submitted'
     draft.submitted_at = datetime.now(timezone.utc)

@@ -1,5 +1,23 @@
 # Changelog
 
+## [2026-12-02] Character Creation: In Memoriam Closed for Now
+
+- The ancilla **Creation Path** step offers only Standard Ancilla. Mortal,
+  Fledgling, Ghoul and Neonate are unchanged.
+- The server refuses to submit a new In Memoriam draft, so one already in
+  progress in a browser cannot slip through. Drafts staff sent back for revision
+  can still be resubmitted, and existing In Memoriam characters are unaffected.
+- To reopen it, set `IN_MEMORIAM_OPEN` to true in both
+  `apps/character-app/src/generator/creationPaths.ts` and
+  `apps/web/app/cc_access.py`, and un-skip the In-Memoriam live e2e test.
+
+## [2026-12-02] Dev: Separate Staff Allowlists
+
+- The dev web service reads its staff and settings-admin allowlists from
+  `mcbn-dev-discord-allowed-ids` and `mcbn-dev-settings-admin-ids` instead of the
+  production secrets, so production staff can test as players. Production is
+  unchanged.
+
 ## [2026-11-24] Maintenance: OpenSpec Requirements Synced and Changes Archived
 
 Specification housekeeping only; no application, workflow or schema change and no

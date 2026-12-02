@@ -115,6 +115,41 @@ def test_submit_moves_draft_to_submitted():
         assert db.session.get(CharacterDraft, draft_id).submitted_at is not None
 
 
+_IN_MEMORIAM = {'age_category': 'ancilla', 'in_memoriam': {'use_standard': False}}
+
+
+def test_submit_refuses_in_memoriam():
+    app = _app()
+    draft_id = _seed_draft(app, status='draft', character_data=json.dumps(_IN_MEMORIAM))
+    res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'creation_path_closed'
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'draft'
+
+
+@pytest.mark.parametrize('data', [
+    {'age_category': 'mortal'},
+    {'age_category': 'fledgling'},
+    {'age_category': 'ghoul'},
+    {'age_category': 'neonate'},
+    {'age_category': 'ancilla', 'in_memoriam': {'use_standard': True}},
+])
+def test_submit_accepts_every_open_creation_path(data):
+    app = _app()
+    draft_id = _seed_draft(app, status='draft', character_data=json.dumps(data))
+    res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 200
+
+
+def test_closing_a_path_does_not_strand_a_draft_already_in_revision():
+    app = _app()
+    draft_id = _seed_draft(app, status='revision_requested',
+                           character_data=json.dumps(_IN_MEMORIAM))
+    res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 200
+
+
 def test_submit_rejects_another_players_draft():
     """Ownership is enforced server-side, not just hidden in the UI."""
     app = _app()

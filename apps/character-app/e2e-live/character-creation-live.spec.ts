@@ -149,7 +149,9 @@ test.describe("revision cycle", () => {
     })
 })
 
-test.describe("In-Memoriam ancilla", () => {
+// In Memoriam is closed (src/generator/creationPaths.ts), so the server refuses
+// to submit these drafts. Re-enable together with IN_MEMORIAM_OPEN.
+test.describe.skip("In-Memoriam ancilla", () => {
     test("Starting XP gets only the banked era XP, not the era pool", async ({ page }) => {
         const name = uniqueCharacterName()
         await startFreshCharacter(page)
