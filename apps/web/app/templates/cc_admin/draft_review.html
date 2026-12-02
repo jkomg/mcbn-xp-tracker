@@ -323,11 +323,15 @@
   {# ── Bought with Starting XP ── #}
   {% if xp_purchases %}
   {% set needs_check = xp_purchases | selectattr('out_of_clan') | list %}
-  <div class="card mb-3{% if needs_check %} border-warning{% endif %}">
+  {% set mismatched = xp_purchases | selectattr('mismatch') | list %}
+  <div class="card mb-3{% if needs_check or mismatched %} border-warning{% endif %}">
     <div class="card-header py-2 fw-semibold d-flex align-items-center gap-2">
       Bought with Starting XP
       {% if needs_check %}
         <span class="badge bg-warning text-dark ms-auto">ST Review Required: out-of-clan Discipline</span>
+      {% endif %}
+      {% if mismatched %}
+        <span class="badge bg-danger{% if not needs_check %} ms-auto{% endif %}">Does not match the sheet</span>
       {% endif %}
     </div>
     <div class="card-body">
@@ -340,6 +344,9 @@
               <div class="text-warning small">Out-of-clan, allowed by {{ row.teacher }}. Check it fits the story.</div>
             {% elif row.out_of_clan %}
               <div class="text-danger small">Out-of-clan, with no Mawla to allow it, and not covered by Trade Among Equals (one Low Clan Discipline).</div>
+            {% endif %}
+            {% if row.mismatch %}
+              <div class="text-danger small">{{ row.mismatch }}</div>
             {% endif %}
           </li>
         {% endfor %}

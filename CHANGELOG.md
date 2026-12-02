@@ -30,7 +30,9 @@
   Gangrel, Malkavian, Nosferatu, Brujah and Tremere.
   Thin-bloods can buy only Thin-Blood Alchemy.
 - The staff review page lists what was bought and marks out-of-clan Disciplines
-  for Storyteller review, with what allowed them.
+  for Storyteller review, with what allowed them. It also marks purchases that
+  do not match the sheet.
+- A draft that is over its Starting XP budget can no longer be submitted.
 - Purchases survive a reload and going back to an earlier step. One that no
   longer fits is refunded. Re-picking attributes or skills after visiting
   Starting XP no longer charges XP for the new picks.

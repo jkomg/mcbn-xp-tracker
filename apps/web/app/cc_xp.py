@@ -87,8 +87,14 @@ def _has_trade_among_equals(character_data: dict) -> bool:
     )
 
 
+def _sheet_item(character_data: dict, key: str, name: str) -> dict | None:
+    return next(
+        (i for i in _dicts(character_data.get(key)) if _text(i.get('name')) == name), None
+    )
+
+
 def purchase_rows(character_data: dict) -> list[dict]:
-    """Starting XP purchases as {label, cost, out_of_clan, teacher}.
+    """Starting XP purchases as {label, cost, out_of_clan, teacher, mismatch}.
 
     Covers cc_xp_purchases (schema v9): Disciplines, specialties, merits,
     backgrounds, rituals and ceremonies. Mirrors ccPurchases.ts. The draft
@@ -102,6 +108,10 @@ def purchase_rows(character_data: dict) -> list[dict]:
     out_of_clan marks a Discipline that needs a Storyteller to check it: not in
     clan, and not the one the predator type grants. teacher is what allows it: a
     Mawla, or Trade Among Equals for its one Discipline.
+
+    mismatch says how the sheet disagrees with the purchase, or is None. The
+    browser writes both, so a small purchase could sit beside a larger item.
+    Free picks are not checked here: staff review those on the sheet itself.
     """
     purchases = _dicts(character_data.get('cc_xp_purchases'))
     if not purchases:
@@ -129,10 +139,18 @@ def purchase_rows(character_data: dict) -> list[dict]:
             name = _text(power.get('discipline')).lower()
             ratings[name] = ratings.get(name, 0) + 1
 
+    # The rating each bought merit/background should have reached.
+    paid_up_to: dict[str, int] = {}
+    for p in purchases:
+        if p.get('kind') in ('merit', 'background'):
+            reached = max(_as_int(p.get('from')), 0) + max(_as_int(p.get('dots')), 1)
+            name = _text(p.get('name'))
+            paid_up_to[name] = max(paid_up_to.get(name, 0), reached)
+
     rows = []
     for p in purchases:
         kind, name = p.get('kind'), _text(p.get('name')) or '?'
-        out_of_clan, teacher = False, None
+        out_of_clan, teacher, mismatch = False, None, None
         if kind == 'discipline':
             discipline = _text(p.get('discipline')).lower()
             rating = ratings[discipline] = ratings.get(discipline, 0) + 1
@@ -151,15 +169,35 @@ def purchase_rows(character_data: dict) -> list[dict]:
             elif out_of_clan and has_mawla:
                 teacher = 'Mawla'
             label = f'{discipline.title() or "?"} {rating}: {name}'
+            power = _sheet_item(character_data, 'disciplines', name)
+            if power is None:
+                mismatch = 'Not on the sheet.'
+            elif _text(power.get('discipline')).lower() != discipline:
+                mismatch = 'The sheet lists this power under a different Discipline.'
         elif kind == 'specialty':
             cost = _SPECIALTY_COST
             label = f'Specialty: {_text(p.get("skill")).title()} ({name})'
+            if not any(_text(s.get('name')) == name and s.get('skill') == p.get('skill')
+                       for s in _dicts(character_data.get('skillSpecialties'))):
+                mismatch = 'Not on the sheet.'
         elif kind in ('merit', 'background'):
             dots = max(_as_int(p.get('dots')), 1)
             cost = dots * _ADVANTAGE_PER_DOT
-            label = f'{kind.title()}: {name} +{dots}'
+            start = max(_as_int(p.get('from')), 0)
+            label = f'{kind.title()}: {name} +{dots}' + (f' (from {start})' if start else '')
+            item = _sheet_item(character_data, f'{kind}s', name)
+            level = _as_int(item.get('level')) if item else 0
+            if item is None:
+                mismatch = 'Not on the sheet.'
+            elif level > paid_up_to.get(name, 0):
+                mismatch = (f'The sheet has {level} dots, but this accounts for '
+                            f'{paid_up_to.get(name, 0)}. Check the rest comes from the predator type.')
         elif kind in ('ritual', 'ceremony'):
-            level = max(_as_int(p.get('level')), 1)
+            item = _sheet_item(character_data, 'rituals' if kind == 'ritual' else 'ceremonies', name)
+            if item is None:
+                mismatch = 'Not on the sheet.'
+            # The sheet's level wins if higher, so a small purchase can't buy a big one.
+            level = max(_as_int(p.get('level')), _as_int(item.get('level')) if item else 0, 1)
             cost = level * _RITUAL_MULTIPLIER
             label = f'{kind.title()}: {name} (level {level})'
         else:
@@ -169,6 +207,7 @@ def purchase_rows(character_data: dict) -> list[dict]:
             'cost': cost,
             'out_of_clan': out_of_clan,
             'teacher': teacher,
+            'mismatch': mismatch,
         })
     return rows
 

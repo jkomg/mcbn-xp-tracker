@@ -302,3 +302,31 @@ def test_malformed_purchases_do_not_break_the_maths():
             'cc_xp_purchases': [{'kind': 'background', 'dots': -9},
                                 {'kind': 'discipline', 'name': None, 'discipline': 4}]}
     assert [r['cost'] for r in purchase_rows(data)] == [3, 7]
+
+
+def test_purchases_that_match_the_sheet_have_no_mismatch():
+    data = _toreador(
+        [_power('celerity'),
+         {'kind': 'specialty', 'skill': 'brawl', 'name': 'grappling'},
+         {'kind': 'background', 'name': 'Mawla', 'dots': 1, 'from': 1},
+         {'kind': 'background', 'name': 'Mawla', 'dots': 1, 'from': 2},
+         {'kind': 'ritual', 'name': 'Blood Walk', 'level': 1}],
+        skillSpecialties=[{'skill': 'brawl', 'name': 'grappling'}],
+        backgrounds=[{'name': 'Mawla', 'level': 3}],
+        rituals=[{'name': 'Blood Walk', 'level': 1}],
+    )
+    assert [r['mismatch'] for r in purchase_rows(data)] == [None] * 5
+
+
+def test_a_purchase_smaller_than_the_sheet_item_is_caught():
+    data = _toreador(
+        [{'kind': 'background', 'name': 'Mawla', 'dots': 1, 'from': 0},
+         {'kind': 'ritual', 'name': 'Big', 'level': 1},
+         {'kind': 'ceremony', 'name': 'Missing', 'level': 1}],
+        backgrounds=[{'name': 'Mawla', 'level': 5}],
+        rituals=[{'name': 'Big', 'level': 5}],
+    )
+    mawla, ritual, missing = purchase_rows(data)
+    assert 'The sheet has 5 dots, but this accounts for 1' in mawla['mismatch']
+    assert ritual['cost'] == 15
+    assert missing['mismatch'] == 'Not on the sheet.'

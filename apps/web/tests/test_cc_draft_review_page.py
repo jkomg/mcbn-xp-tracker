@@ -118,6 +118,17 @@ def test_out_of_clan_discipline_is_flagged_for_review(app):
     assert 'with no Mawla' in body
 
 
+def test_a_purchase_that_does_not_match_the_sheet_is_flagged(app):
+    body = _review_page(app, {
+        'clan': 'Toreador',
+        'age_category': 'neonate',
+        'backgrounds': [{'name': 'Mawla', 'level': 5}],
+        'cc_xp_purchases': [{'kind': 'background', 'name': 'Mawla', 'dots': 1, 'from': 0}],
+    })
+    assert 'Does not match the sheet' in body
+    assert 'The sheet has 5 dots' in body
+
+
 def test_in_clan_purchases_are_listed_without_a_flag(app):
     body = _review_page(app, {
         'clan': 'Toreador',
@@ -127,3 +138,4 @@ def test_in_clan_purchases_are_listed_without_a_flag(app):
     })
     assert 'Bought with Starting XP' in body
     assert 'ST Review Required' not in body
+    assert 'Does not match the sheet' not in body
