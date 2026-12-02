@@ -150,6 +150,42 @@ def test_closing_a_path_does_not_strand_a_draft_already_in_revision():
     assert res.status_code == 200
 
 
+def _non_staff_client(app, discord_id='111'):
+    """A real player session; _player_client's 'authenticated' flag means staff."""
+    app.config['ALLOWED_DISCORD_IDS'] = set()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess['discord_id'] = discord_id
+    return client
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_player_cannot_move_a_draft_in_review_onto_a_closed_path(status):
+    app = _app()
+    standard = {'age_category': 'ancilla', 'in_memoriam': {'use_standard': True}}
+    draft_id = _seed_draft(app, status=status, character_data=json.dumps(standard))
+    res = _non_staff_client(app).put(f'/api/cc/characters/{draft_id}',
+                                     json={'character_name': 'Changed',
+                                           'character_data': _IN_MEMORIAM})
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'creation_path_closed'
+    with app.app_context():
+        draft = db.session.get(CharacterDraft, draft_id)
+        assert json.loads(draft.character_data) == standard
+        assert draft.character_name == 'Fiona Vale'
+
+
+def test_player_can_still_edit_a_draft_accepted_before_the_path_closed():
+    app = _app()
+    draft_id = _seed_draft(app, status='revision_requested',
+                           character_data=json.dumps(_IN_MEMORIAM))
+    edited = {**_IN_MEMORIAM, 'clan': 'Nosferatu'}
+    client = _non_staff_client(app)
+    res = client.put(f'/api/cc/characters/{draft_id}', json={'character_data': edited})
+    assert res.status_code == 200
+    assert client.post(f'/api/cc/characters/{draft_id}/submit').status_code == 200
+
+
 def test_submit_rejects_another_players_draft():
     """Ownership is enforced server-side, not just hidden in the UI."""
     app = _app()

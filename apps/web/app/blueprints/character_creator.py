@@ -40,6 +40,14 @@ def _discord_id():
     return session.get('discord_id', '')
 
 
+def _closed_path_response(path):
+    return jsonify({
+        'error': f'{path} character creation is not available right now. '
+                 'Go back to Creation Path and choose Standard Ancilla.',
+        'code': 'creation_path_closed',
+    }), 422
+
+
 def _draft_character_data(draft):
     """Parse character_data for the API, returning None rather than raising.
 
@@ -187,6 +195,15 @@ def cc_update_draft(draft_id):
         return jsonify({'error': f'Cannot edit a draft with status: {draft.status}'}), 422
 
     body = request.get_json() or {}
+    # Submit only checks a first submission, so a player must not be able to move
+    # a draft onto a closed path once it is in review. One already on that path
+    # was accepted before it closed and stays editable.
+    if ('character_data' in body and draft.status != 'draft' and not is_staff()
+            and not closed_creation_path(_draft_character_data(draft))):
+        closed_path = closed_creation_path(body['character_data'])
+        if closed_path:
+            return _closed_path_response(closed_path)
+
     if 'character_name' in body:
         draft.character_name = body['character_name'] or ''
     if 'character_data' in body:
@@ -231,11 +248,7 @@ def cc_submit_draft(draft_id):
     if draft.status == 'draft':
         closed_path = closed_creation_path(_draft_character_data(draft))
         if closed_path:
-            return jsonify({
-                'error': f'{closed_path} character creation is not available right now. '
-                         'Go back to Creation Path and choose Standard Ancilla.',
-                'code': 'creation_path_closed',
-            }), 422
+            return _closed_path_response(closed_path)
 
     draft.status = 'submitted'
     draft.submitted_at = datetime.now(timezone.utc)

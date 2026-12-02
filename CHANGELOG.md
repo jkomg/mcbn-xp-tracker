@@ -5,8 +5,9 @@
 - The ancilla **Creation Path** step offers only Standard Ancilla. Mortal,
   Fledgling, Ghoul and Neonate are unchanged.
 - The server refuses to submit a new In Memoriam draft, so one already in
-  progress in a browser cannot slip through. Drafts staff sent back for revision
-  can still be resubmitted, and existing In Memoriam characters are unaffected.
+  progress in a browser cannot slip through, and a player cannot switch a draft
+  to In Memoriam once it is in review. In Memoriam drafts already in review can
+  still be edited and resubmitted, and existing characters are unaffected.
 - To reopen it, set `IN_MEMORIAM_OPEN` to true in both
   `apps/character-app/src/generator/creationPaths.ts` and
   `apps/web/app/cc_access.py`, and un-skip the In-Memoriam live e2e test.
