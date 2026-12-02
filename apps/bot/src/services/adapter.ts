@@ -35,6 +35,7 @@ export interface BotConfigResponse {
   claimReminderIntervalMs: number | null;
   announcementsChannelId: string | null;
   ccTicketCategoryIds: string | null;
+  cubbyArchiveForumId: string | null;
   activityIcCategoryIds: string | null;
   activityOocCategoryIds: string | null;
   activityRollsCategoryIds: string | null;
@@ -65,6 +66,8 @@ export interface BotConfigResponse {
   correspondenceSceneRequestChannelId: string | null;
   rumorApprovalEnabled: boolean | null;
 }
+
+const cubbyArchiveForumIdSchema = z.string().trim().nullish().transform((value) => value ?? null);
 
 export interface TrackerAdapter {
   getSummary(characterName: string, requester: RequesterContext, opts?: { includeHistory?: boolean }): Promise<XpSummary | null>;
@@ -1218,7 +1221,8 @@ export class WebAppAdapter implements TrackerAdapter {
     const url = `${this.baseUrl}/api/bot-config`;
     const res = await this.fetchWithTimeout(url, { headers: this.readAuthHeaders() });
     if (!res.ok) throw new Error(`bot-config fetch failed: ${res.status}`);
-    return res.json() as Promise<BotConfigResponse>;
+    const body = await res.json() as BotConfigResponse;
+    return { ...body, cubbyArchiveForumId: cubbyArchiveForumIdSchema.parse(body.cubbyArchiveForumId) };
   }
 
   async ackBotRestart(): Promise<void> {

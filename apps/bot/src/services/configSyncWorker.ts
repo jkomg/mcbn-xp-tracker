@@ -37,6 +37,8 @@ export class ConfigSyncWorker {
       liveConfig.ccTicketCategoryIds = cfg.ccTicketCategoryIds !== null
         ? new Set(cfg.ccTicketCategoryIds.split(',').map(s => s.trim()).filter(Boolean))
         : new Set(config.ccTicketCategoryIds);
+      // Blank in Settings means "use the .env value", as that page says.
+      liveConfig.cubbyArchiveForumId = cfg.cubbyArchiveForumId?.trim() || config.cubbyArchiveForumId;
       // A blank override (an admin clearing the Settings field to restore the
       // built-in default, per that field's own help text) must fall back to
       // the .env/default set, not resolve to an empty Set that silently

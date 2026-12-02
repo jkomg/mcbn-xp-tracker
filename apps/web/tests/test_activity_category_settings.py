@@ -16,7 +16,7 @@ from app.app_settings import EDITABLE_KEYS
 from app.blueprints.api import bp as api_bp
 import app.blueprints.api as api_module
 from app.blueprints.settings import bp as settings_bp
-from app.db import AppSetting, db
+from app.db import AppSetting, DbAuditLog, db
 from app.db_service import DBService
 
 _TEMPLATE_DIR = str(Path(__file__).resolve().parents[1] / 'app' / 'templates')
@@ -184,3 +184,29 @@ def test_settings_update_denied_for_non_admin():
 
     with app.app_context():
         assert db.session.get(AppSetting, 'BOT_ACTIVITY_IC_CATEGORY_IDS') is None
+
+
+def test_cubby_archive_forum_setting_round_trip(monkeypatch):
+    app = _settings_app()
+    app.config['WEB_APP_API_READ_TOKEN'] = 'read-token'
+    app.register_blueprint(api_bp, url_prefix='/api')
+    monkeypatch.setattr(api_module, 'db_service', DBService())
+    key = 'BOT_CUBBY_ARCHIVE_FORUM_ID'
+    forum_id = '123456789012345678'
+
+    with app.test_client() as client:
+        _set_session(client, '12345')
+        for action, expected in [('update', forum_id), ('reset', None)]:
+            response = client.post(
+                '/settings/update',
+                data={'key': key, 'value': forum_id, 'action': action, 'section': 'bot-channels'},
+            )
+            assert response.status_code in (302, 303)
+            response = client.get('/api/bot-config', headers=_read_headers())
+            assert response.status_code == 200
+            assert response.get_json()['cubbyArchiveForumId'] == expected
+
+    with app.app_context():
+        assert [(entry.staff_user, entry.details) for entry in DbAuditLog.query.filter_by(
+            action_type='bot_setting_updated', target_character=key,
+        ).order_by(DbAuditLog.id)] == [('Tester', f'Set to {forum_id}'), ('Tester', 'Reset to environment default')]

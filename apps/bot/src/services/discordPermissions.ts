@@ -16,6 +16,7 @@ const LABELS: Partial<Record<PermissionName, string>> = {
   SendMessages: 'Send Messages',
   SendMessagesInThreads: 'Send Messages in Threads',
   ReadMessageHistory: 'Read Message History',
+  AttachFiles: 'Attach Files',
   ManageChannels: 'Manage Channel',
   ManageThreads: 'Manage Threads',
   ManageRoles: 'Manage Permissions',

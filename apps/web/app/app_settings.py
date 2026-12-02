@@ -39,6 +39,8 @@ EDITABLE_KEYS = {
     # CC ticket monitor (polled by bot via /api/bot-config; applies within 1 minute)
     'BOT_CC_TICKET_MONITOR_ENABLED',
     'BOT_CC_TICKET_CATEGORY_IDS',
+    # Retired cubby prune archive forum (live override)
+    'BOT_CUBBY_ARCHIVE_FORUM_ID',
     # Activity tracking category IDs (polled by bot via /api/bot-config; applies within 1 minute)
     'BOT_ACTIVITY_IC_CATEGORY_IDS',
     'BOT_ACTIVITY_OOC_CATEGORY_IDS',

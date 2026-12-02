@@ -10,6 +10,7 @@ import {
   resolveRetiredCubbyCategoryIds,
 } from './cubbyChannels';
 import { missingPermissions, permissionLabel, type PermissionName } from './discordPermissions';
+import { ARCHIVE_FORUM_PERMISSIONS } from './retiredCubbyPrune';
 
 /**
  * Checks, at startup and every few hours, that the bot can do what its
@@ -107,9 +108,20 @@ export function evaluateRetirementPermissions(
   me: unknown,
   cfg: RetirementConfig,
   expectedCubbies: ExpectedCubby[] = [],
+  archiveForumId = '',
 ): PermissionProblem[] {
   const problems: PermissionProblem[] = [];
   const need = makeNeed(channels, me, problems);
+
+  const archiveForum = channels.get(archiveForumId);
+  if (archiveForumId && archiveForum && archiveForum.type !== ChannelType.GuildForum) {
+    problems.push({
+      check: 'retired_cubby_archive_forum', channelId: archiveForumId, channelName: archiveForum.name,
+      detail: `#${archiveForum.name} must be a Discord forum to archive retired cubbies.`,
+    });
+  } else {
+    need('retired_cubby_archive_forum', archiveForumId, ARCHIVE_FORUM_PERMISSIONS, 'archive retired cubbies', true);
+  }
 
   if (cfg.retirementEnabled) {
     need('retirement_children_forum', cfg.childrenForumId,
@@ -227,9 +239,10 @@ export function evaluatePermissions(
   cfg: RetirementConfig,
   ticketMonitor: TicketMonitorState,
   expectedCubbies: ExpectedCubby[] = [],
+  archiveForumId = '',
 ): PermissionProblem[] {
   return [
-    ...evaluateRetirementPermissions(channels, me, cfg, expectedCubbies),
+    ...evaluateRetirementPermissions(channels, me, cfg, expectedCubbies, archiveForumId),
     ...evaluateTicketPermissions(channels, me, ticketMonitor),
   ];
 }
@@ -301,7 +314,7 @@ export class BotPermissionCheck {
         label: 'retirement',
         evaluate: async (channels, me) => {
           const expected = await this.expectedCubbies(problems, this.cfg.retirementGuildId);
-          return evaluateRetirementPermissions(channels, me, this.cfg, expected);
+          return evaluateRetirementPermissions(channels, me, this.cfg, expected, liveConfig.cubbyArchiveForumId);
         },
       });
     }
