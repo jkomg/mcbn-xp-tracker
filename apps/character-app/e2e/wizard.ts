@@ -49,13 +49,6 @@ export async function walkNeonateToStartingXp(page: Page, characterName: string)
     await expect(page.getByTestId("starting-xp-continue-button")).toBeVisible()
 }
 
-export async function dismissCookieBanner(page: Page) {
-    const banner = page.getByTestId("cookie-banner-close")
-    if (await banner.isVisible().catch(() => false)) {
-        await banner.click()
-    }
-}
-
 export async function pickAttributes(page: Page, names: string[]) {
     for (const name of names) {
         await page.getByTestId(`attribute-${slug(name)}-button`).click()

@@ -2,7 +2,6 @@ import { expect, test, type Page } from "@playwright/test"
 import {
     NEONATE_ATTRIBUTES,
     NEONATE_SKILLS,
-    dismissCookieBanner,
     pickAttributes,
     pickSkills,
     takeFlaw,
@@ -142,7 +141,6 @@ test("builds a neonate through every step and submits for review", async ({ page
     await stubCharacterCreatorApi(page, capture)
 
     await page.goto("/create")
-    await dismissCookieBanner(page)
 
     // ── Age category ────────────────────────────────────────────────────────
     // 15 XP budget. Ancilla is disabled by the eligibility stub above.
@@ -244,7 +242,6 @@ test("?draft= opens that draft with nothing in localStorage", async ({ page }) =
     await stubCharacterCreatorApi(page, capture)
 
     await page.goto("/create")
-    await dismissCookieBanner(page)
     await page.getByTestId("age-category-neonate-card").click()
     await page.getByTestId("clan-brujah-card").click()
     await expect.poll(() => capture.draftBody !== null, { timeout: 15_000 }).toBe(true)
@@ -269,7 +266,6 @@ test("blocks the Freebies step until the flaw budget is spent", async ({ page })
     await stubCharacterCreatorApi(page, capture)
 
     await page.goto("/create")
-    await dismissCookieBanner(page)
     await page.getByTestId("age-category-neonate-card").click()
     await page.getByTestId("clan-brujah-card").click()
     await pickAttributes(page, ["Strength", "Manipulation", "Dexterity", "Charisma", "Wits"])
@@ -305,7 +301,6 @@ test("spends Starting XP on Disciplines and backgrounds, and keeps them when goi
     const capture: SubmitCapture = { submitted: false, draftBody: null }
     await stubCharacterCreatorApi(page, capture)
     await page.goto("/create")
-    await dismissCookieBanner(page)
     await walkNeonateToStartingXp(page, CHARACTER_NAME)
 
     const spent = page.getByTestId("starting-xp-spent")
@@ -372,7 +367,6 @@ test("builds a mortal without a clan, predator type or Disciplines", async ({ pa
     const capture: SubmitCapture = { submitted: false, draftBody: null }
     await stubCharacterCreatorApi(page, capture)
     await page.goto("/create")
-    await dismissCookieBanner(page)
 
     await page.getByTestId("age-category-mortal-card").click()
     await pickAttributes(page, NEONATE_ATTRIBUTES)
@@ -406,7 +400,6 @@ test("builds a mortal without a clan, predator type or Disciplines", async ({ pa
 test("gives a ghoul one level 1 power from their domitor's clan", async ({ page }) => {
     await stubCharacterCreatorApi(page, { submitted: false, draftBody: null })
     await page.goto("/create")
-    await dismissCookieBanner(page)
 
     await page.getByTestId("age-category-ghoul-card").click()
     await expect(page.getByText("What clan is your Domitor?")).toBeVisible()
@@ -429,4 +422,60 @@ test("gives a ghoul one level 1 power from their domitor's clan", async ({ page 
     await expect(page.getByTestId("take-power-cat's-grace-button")).toBeDisabled()
     await page.getByTestId("disciplines-confirm-button").click()
     await expect(page.getByTestId("touchstone-0-name-input")).toBeVisible()
+})
+
+for (const { status, resumes } of [
+    { status: "submitted", resumes: false },
+    { status: "draft", resumes: true },
+]) {
+    test(`the ticket link ${resumes ? "resumes an unfinished" : "does not reopen a submitted"} draft`, async ({ page }) => {
+        const capture: SubmitCapture = { submitted: false, draftBody: null }
+        await stubCharacterCreatorApi(page, capture)
+        await page.goto("/create")
+        await page.getByTestId("age-category-neonate-card").click()
+        await page.getByTestId("clan-brujah-card").click()
+        await expect.poll(() => capture.draftBody !== null, { timeout: 15_000 }).toBe(true)
+        const stored = (capture.draftBody as { character_data: unknown }).character_data
+
+        // What the browser still holds when the player comes back.
+        await page.addInitScript((character) => {
+            localStorage.setItem("character", JSON.stringify(character))
+            localStorage.setItem("cc-draft-id", "draft-1")
+        }, stored)
+        const writes: string[] = []
+        await page.route("**/api/cc/characters/draft-1", async (route) => {
+            if (route.request().method() === "PUT") writes.push("PUT draft-1")
+            await route.fulfill({ status: 200, json: { id: "draft-1", status, character_data: stored } })
+        })
+        await page.route("**/api/cc/characters", async (route) => {
+            if (route.request().method() === "POST") {
+                writes.push(`POST ${route.request().postDataJSON().ticket_channel_id}`)
+            }
+            await route.fulfill({ status: 201, json: { id: "draft-2", status: "draft" } })
+        })
+
+        await page.goto("/create?ticket=123")
+        const clan = () =>
+            page.evaluate(() => JSON.parse(localStorage.getItem("character") ?? "{}").clan)
+        if (!resumes) await expect.poll(clan).toBe("")
+        await page.getByTestId("age-category-ghoul-card").click()
+        await expect.poll(() => writes.length, { timeout: 10_000 }).toBeGreaterThan(0)
+        expect(writes[0]).toBe(resumes ? "PUT draft-1" : "POST 123")
+        expect(await clan()).toBe(resumes ? "Brujah" : "")
+    })
+}
+
+test("a refused submit shows the reason and the MCbN contact", async ({ page }) => {
+    await stubCharacterCreatorApi(page, { submitted: false, draftBody: null })
+    await page.route("**/api/cc/characters/*/submit", (route) =>
+        route.fulfill({ status: 422, json: { error: "You are 3 XP over your Starting XP budget." } })
+    )
+    await page.goto("/create")
+    await page.getByTestId("age-category-mortal-card").click()
+    await expect(page.getByTestId("attribute-strength-button")).toBeVisible()
+    await page.evaluate(() => { location.hash = "#final" })
+    await page.getByTestId("final-submit-button").click()
+    await expect(page.getByText("You are 3 XP over your Starting XP budget.", { exact: true })).toBeVisible()
+    await expect(page.getByRole("link", { name: "jay@jkomg.us" })).toHaveAttribute("href", "mailto:jay@jkomg.us")
+    await expect(page.getByText(/api\.ts/)).toHaveCount(0)
 })

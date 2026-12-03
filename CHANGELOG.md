@@ -4,6 +4,17 @@
 
 - Staff can use `/lasombra retired-prune` to preview up to ten retired cubbies, then archive their messages and attachments to a staff forum before deleting the channels. Set the forum in Settings → Channel IDs or via `CUBBY_ARCHIVE_FORUM_ID`. Attachments over 9 MiB are listed in the archive.
 
+## [2026-12-02] Character Creation: Second Characters and Error Messages
+
+- Opening the creator from a ticket link after submitting starts a new character.
+  It used to reopen the submitted one and save the next character over it. An
+  unfinished draft still resumes.
+- Errors give jay@jkomg.us as the contact instead of the original Progeny
+  author's accounts. When the server turns a request down, players see the
+  reason without a stack trace.
+- Downloads are named `mcbn_<name>` instead of `progeny_<name>`. Progeny is
+  credited on the Review & Submit step.
+
 ## [2026-12-02] Character Creation: Mortals and Ghouls
 
 - Mortals are no longer asked for a clan, sire, predator type or Disciplines, and
