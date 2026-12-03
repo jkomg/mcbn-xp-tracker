@@ -17,6 +17,7 @@ import { trackEvent } from "../../utils/analytics"
 import { Character, containsBloodSorcery, containsOblivion } from "../../data/Character"
 import { Discipline, Power, disciplines, getAvailableDisciplines } from "../../data/Disciplines"
 import { globals } from "../../globals"
+import { CC_XP_BUDGETS } from "../ccXp"
 import { intersection, upcase, updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "../utils"
 import { DisciplineName } from "~/data/NameSchemas"
 import { generatorConfirmButtonStyles } from "./sharedGeneratorConfirmButtonStyles"
@@ -600,6 +601,12 @@ const DisciplinesPicker = ({ character, setCharacter, nextStep }: DisciplinesPic
                             2 powers in one discipline · 1 in another · 1 from your predator type (
                             {upcase(character.predatorType.pickedDiscipline)})
                         </Text>
+                        {(CC_XP_BUDGETS[character.age_category ?? ""] ?? 0) > 0 && (
+                            <Text ta="center" size="sm" style={{ color: rgba(RAW_GREY, 0.7) }}>
+                                These are your free powers. You can buy more with XP later, in the
+                                Starting XP step.
+                            </Text>
+                        )}
                     </Stack>
 
                     <Box maw={640} mx="auto" px={phoneScreen ? 4 : 0} pb="xl" w="100%">

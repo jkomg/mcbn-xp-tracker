@@ -154,6 +154,9 @@ manual. Budget is **era-derived**, not the flat 35.
 | 6.3 | Create a **Thin-blood**, approve | Roster clan reads **Thin-Blood** |
 | 6.4 | Create a **Ghoul**, approve | Age category stays **Ghoul**, not Ancilla |
 | 6.5 | Ghoul's XP | `creation_xp` = 0 |
+| 6.6 | Start a **Ghoul** | The clan step asks what clan your domitor is, and Basics asks for a domitor, not a sire |
+| 6.7 | Create a **Mortal**, approve | No Clan, Predator Type or Disciplines steps. Roster clan and age category both read **Mortal** |
+| 6.8 | Spend Starting XP as a neonate, then switch to **Mortal** | The spending is undone and the draft can be submitted |
 
 > The creator and roster spelled these differently. Mis-normalised characters
 > are invisible to clan filters and rejected by the bot's own roster endpoint.

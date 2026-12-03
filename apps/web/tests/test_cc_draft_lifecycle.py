@@ -347,6 +347,17 @@ def test_approve_stores_ghoul_as_a_real_age_category():
         assert row.age_category in AGE_CATEGORIES
 
 
+def test_approve_files_a_mortal_under_the_mortal_clan():
+    """Mortals are not asked for a clan, so the draft has none."""
+    app = _app()
+    draft_id = _seed_draft(app, name='Jane Doe', character_data=json.dumps(
+        {'clan': '', 'age_category': 'mortal'}))
+    _staff_client(app).post(f'/cc-admin/drafts/{draft_id}/approve')
+    with app.app_context():
+        row = DbCharacter.query.filter_by(character_name='Jane Doe').first()
+        assert (row.clan, row.age_category) == ('Mortal', 'Mortal')
+
+
 def test_approve_stores_blank_clan_rather_than_an_unmatchable_one():
     """An unrecognised clan is stored empty — visibly wrong to staff — instead
     of a value no filter or validator will ever match."""

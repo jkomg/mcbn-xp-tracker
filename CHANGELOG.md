@@ -4,6 +4,16 @@
 
 - Staff can use `/lasombra retired-prune` to preview up to ten retired cubbies, then archive their messages and attachments to a staff forum before deleting the channels. Set the forum in Settings → Channel IDs or via `CUBBY_ARCHIVE_FORUM_ID`. Attachments over 9 MiB are listed in the archive.
 
+## [2026-12-02] Character Creation: Mortals and Ghouls
+
+- Mortals are no longer asked for a clan, sire, predator type or Disciplines, and
+  join the roster under the clan **Mortal**.
+- Ghouls are asked for their domitor and their domitor's clan.
+- Switching a draft to Mortal, Ghoul or Fledgling undoes any Starting XP spending.
+  It used to leave the draft over budget with no way to submit it.
+- Starting XP lists a Discipline's highest available powers first and says what
+  the next dot costs. The Disciplines step points there for buying more.
+
 ## [2026-12-02] Character Creation: In Memoriam Closed for Now
 
 - The ancilla **Creation Path** step offers only Standard Ancilla. Mortal,
@@ -30,8 +40,9 @@
   loresheets. Prices are the ones used in play.
 - Clan Disciplines and the predator type's Discipline are always open. Any other
   needs a Mawla background or the Low Clan loresheet dot *Trade Among Equals*,
-  which makes one Low Clan Discipline cost the in-clan price. Low Clans are
-  Gangrel, Malkavian, Nosferatu, Brujah and Tremere.
+  which makes one Low Clan Discipline cost the in-clan price. Low Clans follow
+  the Dark Ages designation: Banu Haqim, Gangrel, Malkavian, Ministry, Nosferatu,
+  Ravnos and Tremere.
   Thin-bloods can buy only Thin-Blood Alchemy.
 - The staff review page lists what was bought and marks out-of-clan Disciplines
   for Storyteller review, with what allowed them. It also marks purchases that

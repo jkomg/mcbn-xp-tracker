@@ -57,7 +57,7 @@
     <div class="card-body">
       <div class="row g-3">
         <div class="col-sm-4">
-          <div class="text-muted small">Clan</div>
+          <div class="text-muted small">{{ "Domitor's Clan" if char_data.get('age_category') == 'ghoul' else 'Clan' }}</div>
           <div class="fw-semibold">{{ char_data.get('clan') or '—' }}</div>
         </div>
         <div class="col-sm-4">
@@ -76,7 +76,7 @@
           <div>{{ (_pt if _pt is string else (_pt.get('name', '') if _pt else '')) or '—' }}</div>
         </div>
         <div class="col-sm-4">
-          <div class="text-muted small">Sire</div>
+          <div class="text-muted small">{{ 'Domitor' if char_data.get('age_category') == 'ghoul' else 'Sire' }}</div>
           <div>{{ char_data.get('sire') or '—' }}</div>
         </div>
         <div class="col-sm-4">

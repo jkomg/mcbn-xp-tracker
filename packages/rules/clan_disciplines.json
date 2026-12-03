@@ -1,6 +1,6 @@
 {
-  "_comment": "In-clan Disciplines by clan, used to price and flag Disciplines bought with Starting XP. Must match nativeDisciplines in apps/character-app/src/data/Clans.ts; a character-app test asserts it. low_clans are the clans the core book (p. 401) names as Low, always or in some domains; Trade Among Equals opens one of their Disciplines.",
-  "low_clans": ["Gangrel", "Malkavian", "Nosferatu", "Brujah", "Tremere"],
+  "_comment": "In-clan Disciplines by clan, used to price and flag Disciplines bought with Starting XP. Must match nativeDisciplines in apps/character-app/src/data/Clans.ts; a character-app test asserts it. low_clans follows the Dark Ages designation, under the V5 clan names; Trade Among Equals opens one of their Disciplines.",
+  "low_clans": ["Banu Haqim", "Gangrel", "Malkavian", "Ministry", "Nosferatu", "Ravnos", "Tremere"],
   "clans": {
     "Brujah": [
       "celerity",

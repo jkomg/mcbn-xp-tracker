@@ -48,6 +48,7 @@ const BasicsPicker = ({ character, setCharacter, nextStep }: BasicsPickerProps) 
         ReactGA.send({ hitType: "pageview", title: "Basics Picker" })
     }, [])
 
+    const isGhoul = character.age_category === "ghoul"
     const phoneScreen = globals.isPhoneScreen
     const height = globals.viewportHeightPx
 
@@ -88,22 +89,32 @@ const BasicsPicker = ({ character, setCharacter, nextStep }: BasicsPickerProps) 
                         classNames={{ input: "basics-picker-input" }}
                     />
 
-                    <TextInput
-                        data-testid="basic-sire-input"
-                        value={sire}
-                        onChange={(e) => setSire(e.currentTarget.value)}
-                        placeholder="Your sire"
-                        label="Sire"
-                        description="The vampire that turned you"
-                        styles={inputStyles}
-                        classNames={{ input: "basics-picker-input" }}
-                    />
+                    {character.age_category !== "mortal" && (
+                        <TextInput
+                            data-testid="basic-sire-input"
+                            value={sire}
+                            onChange={(e) => setSire(e.currentTarget.value)}
+                            placeholder={isGhoul ? "Your domitor" : "Your sire"}
+                            label={isGhoul ? "Domitor" : "Sire"}
+                            description={
+                                isGhoul
+                                    ? "The vampire whose blood you drink"
+                                    : "The vampire that turned you"
+                            }
+                            styles={inputStyles}
+                            classNames={{ input: "basics-picker-input" }}
+                        />
+                    )}
 
                     <TextInput
                         data-testid="basic-ambition-input"
                         value={ambition}
                         onChange={(e) => setAmbition(e.currentTarget.value)}
-                        placeholder="Break free from my sire's clutches"
+                        placeholder={
+                            character.age_category === "mortal"
+                                ? "Find out what took my sister"
+                                : `Break free from my ${isGhoul ? "domitor" : "sire"}'s clutches`
+                        }
                         label="Long term ambition"
                         styles={inputStyles}
                         classNames={{ input: "basics-picker-input" }}

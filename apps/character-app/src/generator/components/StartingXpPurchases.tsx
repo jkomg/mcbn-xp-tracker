@@ -267,8 +267,16 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                         {upcase(open)} is your one Trade Among Equals Discipline if you buy it: × 5.
                     </Text>
                 ) : null}
+                {open && !blocked && newRating <= 5 ? (
+                    <Text size="sm" mb={4} style={{ color: C_FG }} data-testid="starting-xp-next-dot">
+                        {upcase(open)} {newRating} costs {disciplineDotCost(character, open, newRating)} XP.
+                        Choose one power{newRating > 1 ? `, of level ${newRating} or lower` : ""}:
+                    </Text>
+                ) : null}
                 {open && !blocked
-                    ? disciplines[open].powers
+                    ? [...disciplines[open].powers]
+                          // Highest first: the new level is what players look for.
+                          .sort((a, b) => b.level - a.level)
                           .filter((p) => p.level <= newRating)
                           .filter((p) => !character.disciplines.some((x) => x.name === p.name))
                           .map((p) => {
