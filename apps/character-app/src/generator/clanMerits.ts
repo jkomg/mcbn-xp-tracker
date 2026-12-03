@@ -1,4 +1,5 @@
 import { Character, MeritFlaw } from "~/data/Character"
+import { LORESHEETS } from "~/data/Loresheets"
 import { isThinbloodFlaw, isThinbloodMerit, loresheets } from "~/data/MeritsAndFlaws"
 import { ClanName } from "~/data/NameSchemas"
 
@@ -17,9 +18,35 @@ const meritsWithoutInvalidLoreSheets = (newClan: ClanName, character: Character)
     })
 }
 
+/** Loresheet dots another clan's members cannot take, by id and by merit name. */
+const closedLoresheetDots = (clan: ClanName) => {
+    const allows = (restriction?: string[]) => !restriction?.length || restriction.includes(clan)
+    return LORESHEETS.flatMap((sheet) =>
+        sheet.dots
+            .filter((dot) => !allows(sheet.clanRestriction) || !allows(dot.clanRestriction))
+            .map((dot) => ({
+                id: sheet.id,
+                dot: dot.dot,
+                // How the Freebies step stores a loresheet dot.
+                merit: `${sheet.name}: ${dot.name}`,
+            }))
+    )
+}
+
+/** The Starting XP loresheets this character could keep as a member of `clan`. */
+export const loresheetPurchasesForClan = (clan: ClanName, character: Character) => {
+    const closed = closedLoresheetDots(clan)
+    return (character.loresheet_purchases ?? []).filter(
+        (p) => !closed.some((c) => c.id === p.loresheet_id && c.dot === p.dot)
+    )
+}
+
 /** The merits this character could keep as a member of `clan` ("" for none). */
 export const meritsForClan = (clan: ClanName, character: Character): MeritFlaw[] => {
-    const merits = meritsWithoutInvalidLoreSheets(clan, character)
+    const closed = new Set(closedLoresheetDots(clan).map((c) => c.merit))
+    const merits = meritsWithoutInvalidLoreSheets(clan, character).filter(
+        (m) => !closed.has(m.name)
+    )
     return clan === "Thin-blood" ? merits : merits.filter((m) => !isThinbloodMerit(m.name))
 }
 

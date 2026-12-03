@@ -296,6 +296,41 @@ test("blocks the Freebies step until the flaw budget is spent", async ({ page })
     await expect(meritsConfirm).toBeEnabled()
 })
 
+test("reopened steps keep earlier picks, and one power can be swapped", async ({ page }) => {
+    const capture: SubmitCapture = { submitted: false, draftBody: null }
+    await stubCharacterCreatorApi(page, capture)
+    await page.goto("/create")
+    await walkNeonateToStartingXp(page, CHARACTER_NAME)
+    const goTo = (step: string) => page.evaluate((s) => { location.hash = `#${s}` }, step)
+    const stored = () =>
+        page.evaluate(() => JSON.parse(localStorage.getItem("character") ?? "{}"))
+
+    // Unconfirmed merits survive leaving the step.
+    await goTo("merits")
+    const contacts = page.getByTestId("merit-contacts-level-1-button")
+    await contacts.scrollIntoViewIfNeeded()
+    await contacts.click()
+    await goTo("touchstones")
+    await expect(page.getByTestId("touchstones-confirm-button")).toBeVisible()
+    expect((await stored()).backgrounds).toContainEqual(
+        expect.objectContaining({ name: "Contacts", level: 1 })
+    )
+    expect((await stored()).flaws).toHaveLength(2)
+
+    await goTo("disciplines")
+    await expect(page.getByTestId("disciplines-confirm-button")).toBeEnabled()
+    const before = (await stored()).disciplines.map((p: { name: string }) => p.name)
+    expect(before).toHaveLength(4)
+    await page.getByTestId("discipline-celerity-accordion").click()
+    await page.getByTestId("power-card-cat's-grace").getByRole("button", { name: "Undo" }).click()
+    await expect(page.getByTestId("disciplines-confirm-button")).toBeDisabled()
+    await page.getByTestId("take-power-rapid-reflexes-button").click()
+    await page.getByTestId("disciplines-confirm-button").click()
+    await expect
+        .poll(async () => (await stored()).disciplines.map((p: { name: string }) => p.name))
+        .toEqual(before.map((n: string) => (n === "Cat's Grace" ? "Rapid Reflexes" : n)))
+})
+
 
 test("spends Starting XP on Disciplines and backgrounds, and keeps them when going back", async ({ page }) => {
     const capture: SubmitCapture = { submitted: false, draftBody: null }

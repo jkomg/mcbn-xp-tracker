@@ -4,6 +4,15 @@
 
 - Staff can use `/lasombra retired-prune` to preview up to ten retired cubbies, then archive their messages and attachments to a staff forum before deleting the channels. Set the forum in Settings → Channel IDs or via `CUBBY_ARCHIVE_FORUM_ID`. Attachments over 9 MiB are listed in the archive.
 
+## [2026-12-03] Character Creation: Going Back and Changing Clan
+
+- The Disciplines step reopens with the saved powers, so one can be swapped
+  without picking them all again.
+- Merits, backgrounds and flaws are kept as they are picked. After Starting XP
+  has been spent on Disciplines, merits or similar, changes still need Confirm.
+- Changing clan removes loresheets the new clan cannot have and returns their XP
+  or dots.
+
 ## [2026-12-02] Character Creation: Second Characters and Error Messages
 
 - Opening the creator from a ticket link after submitting starts a new character.

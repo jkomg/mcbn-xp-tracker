@@ -8,7 +8,7 @@ import { ClanName, clanNameSchema } from "~/data/NameSchemas"
 import { Character, getEmptyCharacter } from "../../data/Character"
 import { clans } from "../../data/Clans"
 import { globals } from "../../globals"
-import { flawsForClan, meritsForClan } from "../clanMerits"
+import { flawsForClan, loresheetPurchasesForClan, meritsForClan } from "../clanMerits"
 import { notDefault } from "../utils"
 import {
     generatorScrollableAreaStyle,
@@ -34,6 +34,15 @@ const ClanPicker = ({ character, setCharacter, nextStep }: ClanPickerProps) => {
     const handleClanClick = (clan: ClanName) => {
         const newMerits =
             clan === character.clan ? character.merits : getNewMerits(clan, character)
+        const loresheets = loresheetPurchasesForClan(clan, character)
+        if (loresheets.length < (character.loresheet_purchases ?? []).length) {
+            notifications.show({
+                title: "Removed Loresheets",
+                message: `Not open to ${clan}. Their Starting XP is available again`,
+                autoClose: 7000,
+                color: "yellow"
+            })
+        }
         const newFlaws = flawsForClan(clan, character)
 
         if (
@@ -56,7 +65,8 @@ const ClanPicker = ({ character, setCharacter, nextStep }: ClanPickerProps) => {
                         ? getEmptyCharacter().predatorType
                         : character.predatorType,
                 merits: newMerits,
-                flaws: newFlaws
+                flaws: newFlaws,
+                loresheet_purchases: loresheets
             })
         } else {
             setCharacter({
@@ -64,7 +74,8 @@ const ClanPicker = ({ character, setCharacter, nextStep }: ClanPickerProps) => {
                 clan,
                 availableDisciplineNames: clans[clan].nativeDisciplines,
                 merits: newMerits,
-                flaws: newFlaws
+                flaws: newFlaws,
+                loresheet_purchases: loresheets
             })
         }
 
