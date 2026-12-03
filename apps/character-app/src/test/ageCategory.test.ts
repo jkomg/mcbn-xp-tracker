@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { Character } from "~/data/Character"
 import { calculateBloodPotency } from "~/data/BloodPotency"
+import { disciplines } from "~/data/Disciplines"
 import { withAgeCategory } from "~/generator/ageCategory"
 import { earlierStepView } from "~/generator/ccPurchases"
 import { computeCcXpSpent } from "~/generator/ccXp"
@@ -42,12 +43,27 @@ describe("ghouls", () => {
         expect(label(as("neonate"))).toBe("Clan")
     })
 
-    it("keep the clan and Disciplines", () => {
+    it("pick a Discipline but no predator type, rituals or ceremonies", () => {
         const before = as("neonate")
         const ghoul = withAgeCategory(before, "ghoul")
         expect(ghoul.clan).toBe(before.clan)
-        expect(ghoul.disciplines).toEqual(before.disciplines)
+        expect(ghoul.disciplines).toEqual([])
+        expect(ghoul.predatorType.name).toBe("")
+        expect(calculateBloodPotency(ghoul)).toBe(0)
         expect(steps(ghoul)).toContain("disciplines")
+        const sorcerer: Character = {
+            ...ghoul,
+            disciplines: ["blood sorcery", "oblivion"].map((d) => disciplines[d].powers[0]),
+        }
+        for (const id of ["predator-type", "rituals", "ceremonies"]) {
+            expect(steps(sorcerer)).not.toContain(id)
+        }
+    })
+
+    it("keep their one power when Ghoul is chosen again", () => {
+        const ghoul = withAgeCategory(as("neonate"), "ghoul")
+        const withPower = { ...ghoul, disciplines: [disciplines["celerity"].powers[0]] }
+        expect(withAgeCategory(withPower, "ghoul").disciplines).toEqual(withPower.disciplines)
     })
 })
 

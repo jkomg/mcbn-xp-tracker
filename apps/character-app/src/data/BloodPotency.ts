@@ -122,7 +122,7 @@ export const potencyEffects: Record<number, BloodPotencyEffect> = {
 }
 
 export const calculateBloodPotency = (character: Character): number => {
-    if (character.age_category === "mortal") return 0
+    if (character.age_category === "mortal" || character.age_category === "ghoul") return 0
     let bloodPotency = (() => {
         switch (character.generation) {
             case 16:

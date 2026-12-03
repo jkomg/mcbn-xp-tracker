@@ -403,7 +403,7 @@ test("builds a mortal without a clan, predator type or Disciplines", async ({ pa
     expect(data.humanity).toBe(7)
 })
 
-test("asks a ghoul for their domitor's clan", async ({ page }) => {
+test("gives a ghoul one level 1 power from their domitor's clan", async ({ page }) => {
     await stubCharacterCreatorApi(page, { submitted: false, draftBody: null })
     await page.goto("/create")
     await dismissCookieBanner(page)
@@ -411,5 +411,22 @@ test("asks a ghoul for their domitor's clan", async ({ page }) => {
     await page.getByTestId("age-category-ghoul-card").click()
     await expect(page.getByText("What clan is your Domitor?")).toBeVisible()
     await page.getByTestId("clan-brujah-card").click()
-    await expect(page.getByTestId("attribute-strength-button")).toBeVisible()
+    await pickAttributes(page, NEONATE_ATTRIBUTES)
+    await page.getByTestId("skill-distribution-balanced-button").click()
+    await pickSkills(page, NEONATE_SKILLS)
+    await page.getByTestId("skill-specialty-confirm-button").click()
+
+    // No predator type: Skills leads straight to Basics.
+    await page.getByTestId("basic-full-name-input").fill(CHARACTER_NAME)
+    await expect(page.getByLabel("Domitor")).toBeVisible()
+    await page.getByTestId("basics-confirm-button").click()
+
+    await expect(page.getByTestId("disciplines-confirm-button")).toBeDisabled()
+    await expect(page.getByText(/^Predator Type ·/)).toHaveCount(0)
+    await page.getByTestId("discipline-celerity-accordion").click()
+    await expect(page.getByTestId("power-card-fleetness")).toHaveCount(0)
+    await page.getByTestId("take-power-rapid-reflexes-button").click()
+    await expect(page.getByTestId("take-power-cat's-grace-button")).toBeDisabled()
+    await page.getByTestId("disciplines-confirm-button").click()
+    await expect(page.getByTestId("touchstone-0-name-input")).toBeVisible()
 })

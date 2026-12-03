@@ -6,6 +6,8 @@ const XP_ONLY_AGE_CATEGORIES = new Set(["neonate", "ancilla"])
 const KINDRED_STEPS = new Set<GeneratorStepId>([
     "clan", "predator-type", "disciplines", "rituals", "ceremonies",
 ])
+// Ghouls get one level 1 power from their domitor's clan and nothing else.
+const VAMPIRE_STEPS = new Set<GeneratorStepId>(["predator-type", "rituals", "ceremonies"])
 
 const ERA_XP_BY_TYPE: Record<InMemoriamEraType, { base: number; gambit: number }> = {
     adversity: { base: 12, gambit: 10 },
@@ -90,6 +92,9 @@ const isImAncilla = (character: Character) =>
 
 const isStepAvailable = (character: Character, stepId: GeneratorStepId) => {
     if (character.age_category === "mortal" && KINDRED_STEPS.has(stepId)) {
+        return false
+    }
+    if (character.age_category === "ghoul" && VAMPIRE_STEPS.has(stepId)) {
         return false
     }
     if (stepId === "ancilla-mode") {

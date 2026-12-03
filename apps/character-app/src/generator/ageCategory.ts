@@ -28,6 +28,22 @@ export function withAgeCategory(
         }
     }
 
+    // Ghouls do not hunt, and know one level 1 power at most. A power already
+    // picked as a ghoul survives choosing Ghoul again.
+    if (age === "ghoul") {
+        const keepsPower =
+            next.disciplines.length === 1 &&
+            next.disciplines[0].level === 1 &&
+            next.predatorType.name === ""
+        next = {
+            ...next,
+            predatorType: getEmptyCharacter().predatorType,
+            disciplines: keepsPower ? next.disciplines : [],
+            rituals: [],
+            ceremonies: [],
+        }
+    }
+
     // Mortals have no vampire to take a clan, Disciplines or a hunting style from.
     if (age === "mortal") {
         const empty = getEmptyCharacter()

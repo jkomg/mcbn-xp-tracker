@@ -8,7 +8,8 @@
 
 - Mortals are no longer asked for a clan, sire, predator type or Disciplines, and
   join the roster under the clan **Mortal**.
-- Ghouls are asked for their domitor and their domitor's clan.
+- Ghouls are asked for their domitor and their domitor's clan. They choose one
+  level 1 power from that clan, and have no predator type and Blood Potency 0.
 - Switching a draft to Mortal, Ghoul or Fledgling undoes any Starting XP spending.
   It used to leave the draft over budget with no way to submit it.
 - Starting XP lists a Discipline's highest available powers first and says what
