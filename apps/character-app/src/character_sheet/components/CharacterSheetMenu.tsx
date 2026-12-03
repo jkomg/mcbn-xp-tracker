@@ -11,7 +11,6 @@ import { notifications } from "@mantine/notifications"
 import {
     IconMenu2,
     IconAlertCircle,
-    IconExternalLink,
     IconArrowRight,
     IconPalette,
     IconChevronLeft
@@ -23,7 +22,6 @@ import { useRef, useState } from "react"
 import { z } from "zod"
 import ErrorDetails from "~/components/ErrorDetails"
 import ConfirmActionModal from "~/components/ConfirmActionModal"
-import { CONTACT_LINKS } from "~/constants/contactLinks"
 import { loadCharacterFromJson } from "~/components/LoadModal"
 import { createWoD5EVttJson } from "~/generator/foundryWoDJsonCreator"
 import { createInconnuJson } from "~/generator/inconnuJsonCreator"
@@ -373,22 +371,6 @@ const CharacterSheetMenu = ({ options }: CharacterSheetMenuProps) => {
                                     <Divider />
 
                                     <Button
-                                        component="a"
-                                        href={CONTACT_LINKS.kofi.href}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        leftSection={<IconExternalLink size={18} />}
-                                        size="lg"
-                                        color="gray"
-                                        variant="light"
-                                        fullWidth
-                                    >
-                                        Support Odin on Ko-fi
-                                    </Button>
-
-                                    <Divider />
-
-                                    <Button
                                         leftSection={<IconAlertCircle size={18} />}
                                         size="sm"
                                         color="gray"
@@ -421,7 +403,7 @@ const CharacterSheetMenu = ({ options }: CharacterSheetMenuProps) => {
             >
                 <Stack gap="md">
                     <Text fz="lg" mb="md">
-                        Progeny can export file formats compatible with the following platforms:
+                        Export file formats compatible with the following platforms:
                     </Text>
 
                     <Group

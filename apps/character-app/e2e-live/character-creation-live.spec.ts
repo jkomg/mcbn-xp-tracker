@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
-import { dismissCookieBanner, walkNeonateToStartingXp } from "../e2e/wizard"
+import { walkNeonateToStartingXp } from "../e2e/wizard"
 
 /**
  * Drives a real deployment: real Discord session, real Flask, real database.
@@ -321,7 +321,6 @@ async function requireStaffWithCreatorEnabled(page: Page) {
 
 async function startFreshCharacter(page: Page) {
     await page.goto("/player/new?new=1")
-    await dismissCookieBanner(page)
     await expect(page.getByTestId("age-category-neonate-card")).toBeVisible()
 }
 

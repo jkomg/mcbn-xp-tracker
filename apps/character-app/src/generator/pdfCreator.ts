@@ -466,7 +466,7 @@ export const downloadCharacterSheet = async (character: Character) => {
         color: "grape"
     })
 
-    downloadPdf(`progeny_${character.name}.pdf`, pdfBytes)
+    downloadPdf(`mcbn_${character.name}.pdf`, pdfBytes)
 }
 
 function base64ToArrayBuffer(base64: string) {
