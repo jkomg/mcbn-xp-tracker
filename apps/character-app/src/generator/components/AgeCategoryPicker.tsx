@@ -9,7 +9,7 @@ import {
     generatorScrollableShellStyle,
 } from "./sharedGeneratorScrollableLayout"
 import { nightfallScrollAreaStyles, nightfallScrollbarSize } from "./sharedScrollAreaStyles"
-import { CC_XP_BUDGETS } from "../ccXp"
+import { withAgeCategory } from "../ageCategory"
 
 type AgeCategoryPickerProps = {
     character: Character
@@ -108,11 +108,7 @@ export default function AgeCategoryPicker({
 
     const handlePick = (cat: AgeCategory) => {
         if (cat.requiresEligibility && !eligibility?.eligible) return
-        const updated = {
-            ...character,
-            age_category: cat.id,
-            cc_xp_budget: CC_XP_BUDGETS[cat.id] ?? 0,
-        }
+        const updated = withAgeCategory(character, cat.id)
         setCharacter(updated)
         nextStep(updated)
     }

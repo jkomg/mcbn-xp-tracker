@@ -311,7 +311,7 @@ def draft_list():
         )
         rows.append({
             'draft': d,
-            'clan': char_data.get('clan', '—'),
+            'clan': char_data.get('clan') or '—',
             'age_category': char_data.get('age_category', '—'),
             'days_waiting': days_waiting,
             'urgency': 'high' if urgent else 'medium' if warn else 'none',
@@ -444,7 +444,9 @@ def draft_approve(draft_id):
     try:
         # Create or link roster entry (DbCharacter)
         if roster_row is None:
-            clan = normalize_cc_clan(char_data.get('clan'))
+            age_category = normalize_cc_age_category(char_data.get('age_category'))
+            # Mortals are not asked for a clan; the roster files them under 'Mortal'.
+            clan = 'Mortal' if age_category == 'Mortal' else normalize_cc_clan(char_data.get('clan'))
             # Unspent creation XP the character carries into play, capped
             # at MAX_BANKED_XP. Recomputed here rather than read off the
             # draft: character_data is authored by the browser app.
@@ -452,7 +454,7 @@ def draft_approve(draft_id):
                 character_name=char_name,
                 player_discord=draft.player_discord_id or '',
                 clan=clan,
-                age_category=normalize_cc_age_category(char_data.get('age_category')),
+                age_category=age_category,
                 sect=_CLAN_SECT.get(clan.lower(), ''),
                 creation_xp=compute_banked_xp(char_data),
                 active=True,

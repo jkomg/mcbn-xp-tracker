@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 import {
+    NEONATE_ATTRIBUTES,
+    NEONATE_SKILLS,
     dismissCookieBanner,
     pickAttributes,
     pickSkills,
@@ -309,6 +311,11 @@ test("spends Starting XP on Disciplines and backgrounds, and keeps them when goi
     const spent = page.getByTestId("starting-xp-spent")
     await page.getByTestId("starting-xp-disciplines-tab").click()
 
+    // The new level's powers come first, so they are not hidden below the fold.
+    await page.getByTestId("starting-xp-discipline-potence").click()
+    await expect(page.getByTestId("starting-xp-next-dot")).toContainText("Potence 3 costs 15 XP")
+    await expect(page.getByText(/\(level \d\)/).first()).toContainText("(level 3)")
+
     // In clan: first dot of Presence for a Brujah, new rating 1 x 5.
     await page.getByTestId("starting-xp-discipline-presence").click()
     await page.getByTestId("starting-xp-buy-awe").click()
@@ -359,4 +366,67 @@ test("spends Starting XP on Disciplines and backgrounds, and keeps them when goi
             { kind: "discipline", discipline: "presence", name: "Awe" },
             { kind: "specialty", skill: "brawl", name: "grappling" },
         ])
+})
+
+test("builds a mortal without a clan, predator type or Disciplines", async ({ page }) => {
+    const capture: SubmitCapture = { submitted: false, draftBody: null }
+    await stubCharacterCreatorApi(page, capture)
+    await page.goto("/create")
+    await dismissCookieBanner(page)
+
+    await page.getByTestId("age-category-mortal-card").click()
+    await pickAttributes(page, NEONATE_ATTRIBUTES)
+    await page.getByTestId("skill-distribution-balanced-button").click()
+    await pickSkills(page, NEONATE_SKILLS)
+    await page.getByTestId("skill-specialty-confirm-button").click()
+
+    await page.getByTestId("basic-full-name-input").fill(CHARACTER_NAME)
+    await expect(page.getByTestId("basic-sire-input")).toHaveCount(0)
+    await page.getByTestId("basics-confirm-button").click()
+
+    await page.getByTestId("touchstone-0-name-input").fill("Jonah Reyes")
+    await page.getByTestId("touchstone-0-conviction-input").fill("Never abandon the vulnerable")
+    await page.getByTestId("touchstone-0-description-input").fill("A street medic.")
+    await page.getByTestId("touchstones-confirm-button").click()
+
+    await takeFlaw(page, "Adversary", 1)
+    await takeFlaw(page, "Creepy", 1)
+    await page.getByTestId("merits-confirm-button").click()
+
+    await expect(page.getByTestId("final-character-name")).toHaveText(CHARACTER_NAME)
+    await page.getByTestId("final-submit-button").click()
+    await expect.poll(() => capture.submitted, { timeout: 10_000 }).toBe(true)
+
+    const data = (capture.draftBody as { character_data: Record<string, unknown> }).character_data
+    expect(data).toMatchObject({ age_category: "mortal", clan: "", disciplines: [], bloodPotency: 0 })
+    expect(data.maxHealth).toBeGreaterThan(3)
+    expect(data.humanity).toBe(7)
+})
+
+test("gives a ghoul one level 1 power from their domitor's clan", async ({ page }) => {
+    await stubCharacterCreatorApi(page, { submitted: false, draftBody: null })
+    await page.goto("/create")
+    await dismissCookieBanner(page)
+
+    await page.getByTestId("age-category-ghoul-card").click()
+    await expect(page.getByText("What clan is your Domitor?")).toBeVisible()
+    await page.getByTestId("clan-brujah-card").click()
+    await pickAttributes(page, NEONATE_ATTRIBUTES)
+    await page.getByTestId("skill-distribution-balanced-button").click()
+    await pickSkills(page, NEONATE_SKILLS)
+    await page.getByTestId("skill-specialty-confirm-button").click()
+
+    // No predator type: Skills leads straight to Basics.
+    await page.getByTestId("basic-full-name-input").fill(CHARACTER_NAME)
+    await expect(page.getByLabel("Domitor")).toBeVisible()
+    await page.getByTestId("basics-confirm-button").click()
+
+    await expect(page.getByTestId("disciplines-confirm-button")).toBeDisabled()
+    await expect(page.getByText(/^Predator Type ·/)).toHaveCount(0)
+    await page.getByTestId("discipline-celerity-accordion").click()
+    await expect(page.getByTestId("power-card-fleetness")).toHaveCount(0)
+    await page.getByTestId("take-power-rapid-reflexes-button").click()
+    await expect(page.getByTestId("take-power-cat's-grace-button")).toBeDisabled()
+    await page.getByTestId("disciplines-confirm-button").click()
+    await expect(page.getByTestId("touchstone-0-name-input")).toBeVisible()
 })

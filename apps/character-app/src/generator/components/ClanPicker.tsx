@@ -4,11 +4,11 @@ import { notifications } from "@mantine/notifications"
 import { useEffect } from "react"
 import ReactGA from "react-ga4"
 import { trackEvent } from "../../utils/analytics"
-import { isThinbloodFlaw, isThinbloodMerit, loresheets } from "~/data/MeritsAndFlaws"
 import { ClanName, clanNameSchema } from "~/data/NameSchemas"
-import { Character, getEmptyCharacter, MeritFlaw } from "../../data/Character"
+import { Character, getEmptyCharacter } from "../../data/Character"
 import { clans } from "../../data/Clans"
 import { globals } from "../../globals"
+import { flawsForClan, meritsForClan } from "../clanMerits"
 import { notDefault } from "../utils"
 import {
     generatorScrollableAreaStyle,
@@ -29,11 +29,12 @@ const ClanPicker = ({ character, setCharacter, nextStep }: ClanPickerProps) => {
         ReactGA.send({ hitType: "pageview", title: "Clan Picker" })
     }, [])
 
+    const isGhoul = character.age_category === "ghoul"
+
     const handleClanClick = (clan: ClanName) => {
         const newMerits =
             clan === character.clan ? character.merits : getNewMerits(clan, character)
-        const newFlaws =
-            clan === "Thin-blood" ? character.flaws : flawsWithoutThinbloodFlaws(character.flaws)
+        const newFlaws = flawsForClan(clan, character)
 
         if (
             (notDefault(character, "disciplines") || notDefault(character, "predatorType")) &&
@@ -188,9 +189,13 @@ const ClanPicker = ({ character, setCharacter, nextStep }: ClanPickerProps) => {
             >
                 <div style={generatorScrollableContentStyle}>
                     <GeneratorStepHero
-                        leadText="Choose your"
-                        accentText="Clan"
-                        description="Your clan defines your lineage, your powers, and your curse."
+                        leadText={isGhoul ? "What clan is your" : "Choose your"}
+                        accentText={isGhoul ? "Domitor?" : "Clan"}
+                        description={
+                            isGhoul
+                                ? "Your domitor is the vampire whose blood you drink. Their clan decides which Disciplines you can learn."
+                                : "Your clan defines your lineage, your powers, and your curse."
+                        }
                     />
 
                     <Stack gap={0} mb={globals.isPhoneScreen ? 12 : 18}>
@@ -243,32 +248,8 @@ const CategoryHeading = ({ label }: { label: string }) => (
     </Box>
 )
 
-const meritsWithoutThinbloodMerits = (merits: MeritFlaw[]) =>
-    merits.filter((m) => !isThinbloodMerit(m.name))
-const flawsWithoutThinbloodFlaws = (flaws: MeritFlaw[]) =>
-    flaws.filter((f) => !isThinbloodFlaw(f.name))
-const meritsWithoutInvalidLoreSheets = (newClan: ClanName, character: Character) => {
-    const { merits } = character
-    const loresheetMerits = loresheets.flatMap((loresheet) =>
-        loresheet.merits.map((lsMerit) => {
-            return { loresheet, meritName: lsMerit.name }
-        })
-    )
-
-    return merits.filter((m) => {
-        const loresheetMerit = loresheetMerits.find((lsMerit) => m.name === lsMerit.meritName)
-        if (!loresheetMerit) return true
-
-        const requirementsMet = loresheetMerit.loresheet.requirementFunctions.every((fun) =>
-            fun({ ...character, clan: newClan })
-        )
-        return requirementsMet
-    })
-}
-
 const getNewMerits = (newClan: ClanName, character: Character) => {
-    let newMerits = meritsWithoutInvalidLoreSheets(newClan, character)
-    newMerits = newClan === "Thin-blood" ? newMerits : meritsWithoutThinbloodMerits(newMerits)
+    const newMerits = meritsForClan(newClan, character)
 
     if (newMerits.length < character.merits.length) {
         notifications.show({
