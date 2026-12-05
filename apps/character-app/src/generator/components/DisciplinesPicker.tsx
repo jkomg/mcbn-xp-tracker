@@ -18,6 +18,7 @@ import { Character, containsBloodSorcery, containsOblivion } from "../../data/Ch
 import { Discipline, Power, disciplines, getAvailableDisciplines } from "../../data/Disciplines"
 import { globals } from "../../globals"
 import { CC_XP_BUDGETS } from "../ccXp"
+import { savedFreePowers } from "../savedPowers"
 import { intersection, upcase, updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "../utils"
 import { DisciplineName } from "~/data/NameSchemas"
 import { generatorConfirmButtonStyles } from "./sharedGeneratorConfirmButtonStyles"
@@ -81,8 +82,11 @@ const DisciplinesPicker = ({ character, setCharacter, nextStep }: DisciplinesPic
 
     const phoneScreen = globals.isPhoneScreen
     const isGhoul = character.age_category === "ghoul"
-    const [pickedPowers, setPickedPowers] = useState<Power[]>([])
-    const [pickedPredatorTypePower, setPickedPredatorTypePower] = useState<Power | undefined>()
+    const [saved] = useState(() => savedFreePowers(character))
+    const [pickedPowers, setPickedPowers] = useState<Power[]>(saved.clanPowers)
+    const [pickedPredatorTypePower, setPickedPredatorTypePower] = useState<Power | undefined>(
+        saved.predatorPower
+    )
     const [hoveredTakeButton, setHoveredTakeButton] = useState<string | null>(null)
 
     let allPickedPowers = pickedPredatorTypePower
