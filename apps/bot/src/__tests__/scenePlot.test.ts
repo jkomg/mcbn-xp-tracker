@@ -247,6 +247,7 @@ describe('/scene end', () => {
     expect(adapter.endPlotScene).toHaveBeenCalledWith(
       { requesterDiscordId: 'st-1', requesterDiscordName: 'storyteller' },
       {
+        sceneId: openScene().id,
         channelId: 'channel-1',
         endMessageId: '5000',
         truncated: false,
@@ -275,6 +276,19 @@ describe('/scene end', () => {
     await execute(i as never, ctx(adapter));
     expect(lastEdit(i).content).toContain('The scene is still open.');
     expect(adapter.endPlotScene).not.toHaveBeenCalled();
+  });
+
+  it('removes its marker when the scene it read closed under it and another is open', async () => {
+    const adapter = makeAdapter({
+      endPlotScene: vi.fn().mockResolvedValue({ ok: false, message: 'That scene has already closed.', stale: true }),
+    });
+    const i = makeInteraction('end', {}, { channel: makeChannel({ history }) });
+    await execute(i as never, ctx(adapter));
+    expect(i.deleteReply).toHaveBeenCalled();
+    expect(i.followUp).toHaveBeenCalledWith({
+      content: 'That scene was already closed, and a new one has started here since.',
+      ephemeral: true,
+    });
   });
 
   it('leaves the scene open when closing fails', async () => {

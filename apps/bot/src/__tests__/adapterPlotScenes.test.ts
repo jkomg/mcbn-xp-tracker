@@ -73,6 +73,7 @@ describe('WebAppAdapter plot scene methods', () => {
 
   it('endPlotScene maps 404 to notOpen', async () => {
     const result = await adapterWith(respond(404, { error: 'No scene is open in this channel' })).endPlotScene(requester, {
+      sceneId: 1,
       channelId: '2',
       endMessageId: '9',
       truncated: false,
@@ -81,10 +82,21 @@ describe('WebAppAdapter plot scene methods', () => {
     expect(result).toMatchObject({ ok: false, notOpen: true });
   });
 
+  it('endPlotScene maps 409 to stale', async () => {
+    const result = await adapterWith(respond(409, { error: 'That scene has already closed' })).endPlotScene(requester, {
+      sceneId: 1,
+      channelId: '2',
+      endMessageId: '9',
+      truncated: false,
+      participants: [],
+    });
+    expect(result).toMatchObject({ ok: false, stale: true });
+  });
+
   it('endPlotScene returns the closed scene', async () => {
     const result = await adapterWith(respond(200, { ok: true, scene: { ...scene, status: 'closed' } })).endPlotScene(
       requester,
-      { channelId: '2', endMessageId: '9', truncated: false, participants: [] },
+      { sceneId: 1, channelId: '2', endMessageId: '9', truncated: false, participants: [] },
     );
     expect(result.ok).toBe(true);
     expect(result.scene?.status).toBe('closed');

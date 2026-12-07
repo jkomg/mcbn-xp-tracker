@@ -261,8 +261,14 @@ export interface TrackerAdapter {
   getOpenPlotScene(channelId: string): Promise<PlotSceneDetails | null>;
   endPlotScene(
     requester: RequesterContext,
-    payload: { channelId: string; endMessageId: string; truncated: boolean; participants: PlotSceneParticipantInput[] },
-  ): Promise<{ ok: boolean; message: string; scene?: PlotSceneDetails; notOpen?: boolean }>;
+    payload: {
+      sceneId: number;
+      channelId: string;
+      endMessageId: string;
+      truncated: boolean;
+      participants: PlotSceneParticipantInput[];
+    },
+  ): Promise<{ ok: boolean; message: string; scene?: PlotSceneDetails; notOpen?: boolean; stale?: boolean }>;
   listPlots(): Promise<PlotSummary[]>;
   getPlotScenes(roleId: string): Promise<{ plot: PlotDetails | null; scenes: PlotSceneDetails[] }>;
   exportPlot(
@@ -2016,11 +2022,20 @@ export class WebAppAdapter implements TrackerAdapter {
 
   async endPlotScene(
     requester: RequesterContext,
-    payload: { channelId: string; endMessageId: string; truncated: boolean; participants: PlotSceneParticipantInput[] },
-  ): Promise<{ ok: boolean; message: string; scene?: PlotSceneDetails; notOpen?: boolean }> {
+    payload: {
+      sceneId: number;
+      channelId: string;
+      endMessageId: string;
+      truncated: boolean;
+      participants: PlotSceneParticipantInput[];
+    },
+  ): Promise<{ ok: boolean; message: string; scene?: PlotSceneDetails; notOpen?: boolean; stale?: boolean }> {
     const resp = await this.plotWrite('/api/plot-scenes/end', requester, payload);
     if (!resp) return { ok: false, message: 'Unable to reach web app API.' };
     if (resp.status === 404) return { ok: false, message: 'No scene is open in this channel.', notOpen: true };
+    // The scene this command read history for has closed and another is open
+    // in the channel now; the web app refuses to close the successor.
+    if (resp.status === 409) return { ok: false, message: 'That scene has already closed.', stale: true };
     if (!resp.ok) return { ok: false, message: await this.errorMessageFrom(resp, `Request failed (${resp.status}).`) };
     const data = await resp.json() as { scene: PlotSceneDetails };
     return { ok: true, message: 'Scene closed.', scene: data.scene };

@@ -1439,7 +1439,7 @@ An ST rejects a `pending` scene request. Called by the bot when a Storyteller su
 
 **Scope:** write (replay-protected) | **Rate limit:** 20/min
 
-Opens a plot scene in a channel or thread, or adds plots to the scene already open there. Called by the bot's staff-only `/scene start` — role-gating (Storyteller/staff) happens bot-side before this is called. A plot is a Discord role; the role ID is its identity and `name` is refreshed on every call, so a renamed role keeps its scenes.
+Opens a plot scene in a channel or thread, or adds plots to the scene already open there. Called by the bot's staff-only `/scene start`; the requester must be staff, and the bot's role check is re-done server-side. A plot is a Discord role; the role ID is its identity and `name` is refreshed on every call, so a renamed role keeps its scenes.
 
 **Body:**
 ```json
@@ -1485,6 +1485,7 @@ Opens a plot scene in a channel or thread, or adds plots to the scene already op
 
 **Response 200:** The channel already had an open scene. Same shape with `created: false`; `added_plots` lists the plots this call added (empty when the scene was already under all of them) and `start_message_id` is the original scene's, not the one sent. Two simultaneous starts for one channel both succeed and converge on one scene.
 **Response 400:** A missing or non-snowflake `guildId`, `channelId` or `startMessageId`; `plots` empty, over 5, or holding an entry without a snowflake `roleId` and a `name`.
+**Response 403:** `requesterDiscordId` is not a staff member.
 
 ---
 
@@ -1492,11 +1493,12 @@ Opens a plot scene in a channel or thread, or adds plots to the scene already op
 
 **Scope:** write (replay-protected) | **Rate limit:** 20/min
 
-Closes the open scene in a channel and records who took part. Called by the bot's staff-only `/scene end`, which reads the channel history once to build `participants`.
+Closes the open scene in a channel and records who took part. Called by the bot's staff-only `/scene end`, which reads the channel history once to build `participants`. The requester must be staff; the bot's role check is re-done server-side.
 
 **Body:**
 ```json
 {
+  "sceneId": 12,
   "channelId": "200000000000000001",
   "endMessageId": "400000000000000099",
   "truncated": false,
@@ -1508,11 +1510,13 @@ Closes the open scene in a channel and records who took part. Called by the bot'
 }
 ```
 
-`truncated` is `true` when the bot stopped reading before the start of the scene. At most 500 participants are stored; more than that also sets `participants_truncated`.
+`truncated` is `true` when the bot stopped reading before the start of the scene. At most 500 participants are stored; more than that also sets `participants_truncated`. `sceneId` (optional) is the id the caller got from `GET /api/plot-scenes/open` before reading history; when it is given, the close is refused if a different scene is open in the channel by then.
 
 **Response 200:** `{ "ok": true, "scene": { … } }` — the `scene` shape above with `status: "closed"`, `end_message_id`, `end_url`, `closed_at`, `closed_by_discord_id` and `participants` set.
-**Response 400:** A missing or non-snowflake `channelId` or `endMessageId`, or a participant without a snowflake `discordId`.
+**Response 400:** A missing or non-snowflake `channelId` or `endMessageId`, a non-integer `sceneId`, or a participant without a snowflake `discordId`.
+**Response 403:** `requesterDiscordId` is not a staff member.
 **Response 404:** No scene is open in that channel.
+**Response 409:** `sceneId` was given and the scene open in the channel is a different one (the caller's scene already closed). The body carries the currently open `scene`.
 
 ---
 
@@ -1586,6 +1590,7 @@ The first export creates the page as a **draft** (staff-only) in the `plotlines`
 **Response 201:** `{ "status": "created", "slug": "plot-scenes-drowned-court", "page_status": "draft" }`
 **Response 200:** `{ "status": "updated", "slug": "…", "page_status": "active" }`
 **Response 400:** Missing `title` or `bodyMarkdown`, or `role_id` is not a snowflake.
+**Response 403:** `requesterDiscordId` is not a staff member.
 **Response 404:** No scenes have been recorded for this plot.
 **Response 423:** The page is sync-locked; nothing was written. Body: `{ "status": "locked", "slug": "…", "error": "wiki page is sync-locked" }`.
 

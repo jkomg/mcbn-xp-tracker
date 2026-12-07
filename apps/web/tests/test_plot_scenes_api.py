@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 import app as app_module
 from app.blueprints.api import bp as api_bp
 import app.blueprints.api as api_module
-from app.db import AppSetting, Plot, PlotScene, WikiPage, db
+from app.db import AppSetting, DbAuditLog, Plot, PlotScene, WikiPage, db
 from app.db_service import DBService
 
 GUILD = '100000000000000001'
@@ -259,6 +259,30 @@ def test_end_records_a_truncated_read(app_ctx):
     assert res.get_json()['scene']['participants_truncated'] is True
 
 
+def test_end_bound_to_a_scene_id_refuses_to_close_its_successor(app_ctx):
+    with app_ctx.test_client() as client:
+        first = _start(client).get_json()['scene']['id']
+        _end(client)
+        _start(client, message='400000000000000200')
+        res = client.post('/api/plot-scenes/end', headers=_write_headers(), json={
+            'channelId': CHANNEL, 'endMessageId': '400000000000000300', 'participants': [],
+            'sceneId': first, **_requester(),
+        })
+    assert res.status_code == 409
+    assert PlotScene.query.filter_by(channel_id=CHANNEL, status='open').count() == 1
+
+
+def test_end_bound_to_the_open_scene_id_closes_it(app_ctx):
+    with app_ctx.test_client() as client:
+        scene_id = _start(client).get_json()['scene']['id']
+        res = client.post('/api/plot-scenes/end', headers=_write_headers(), json={
+            'channelId': CHANNEL, 'endMessageId': '400000000000000300', 'participants': [],
+            'sceneId': scene_id, **_requester(),
+        })
+    assert res.status_code == 200
+    assert res.get_json()['scene']['status'] == 'closed'
+
+
 def test_end_with_no_open_scene_is_404(app_ctx):
     with app_ctx.test_client() as client:
         res = _end(client)
@@ -280,6 +304,67 @@ def test_a_channel_can_start_again_after_its_scene_closes(app_ctx):
         res = _start(client, message='400000000000000200')
     assert res.status_code == 201
     assert PlotScene.query.filter_by(channel_id=CHANNEL).count() == 2
+
+
+# --- authorization and audit ---
+
+def _audit(action_type):
+    return [(row.staff_user, row.target_character, row.details) for row in DbAuditLog.query.filter_by(action_type=action_type)]
+
+
+@pytest.mark.parametrize('path, body', [
+    ('/api/plot-scenes/start', {'guildId': GUILD, 'channelId': CHANNEL, 'startMessageId': '400000000000000001',
+                                'plots': [{'roleId': ROLE_A, 'name': 'Plot: Drowned-Court'}]}),
+    ('/api/plot-scenes/end', {'channelId': CHANNEL, 'endMessageId': '400000000000000099', 'participants': []}),
+    (f'/api/plots/{ROLE_A}/export', {'title': 'Drowned Court', 'bodyMarkdown': '# x'}),
+])
+def test_write_endpoints_refuse_a_non_staff_requester_even_with_the_write_token(app_ctx, path, body):
+    with app_ctx.test_client() as client:
+        _start(client)
+        res = client.post(path, headers=_write_headers(), json={
+            **body, 'requesterDiscordId': '500000000000000001', 'requesterDiscordName': 'player',
+        })
+    assert res.status_code == 403
+    assert PlotScene.query.filter_by(status='open').count() == 1
+    assert WikiPage.query.count() == 0
+
+
+def test_test_mode_cannot_stand_in_a_non_staff_actor_for_plot_writes(app_ctx):
+    with app_ctx.test_client() as client:
+        res = client.post('/api/plot-scenes/start', headers=_write_headers(), json={
+            'guildId': GUILD, 'channelId': CHANNEL, 'startMessageId': '400000000000000001',
+            'plots': [{'roleId': ROLE_A, 'name': 'Plot: Drowned-Court'}],
+            'requesterDiscordId': '500000000000000001', 'testMode': '1', 'testAsDiscordId': STAFF,
+        })
+    assert res.status_code == 403
+
+
+def test_every_plot_mutation_writes_an_audit_entry(app_ctx):
+    with app_ctx.test_client() as client:
+        _start(client)
+        _start(client, plots=((ROLE_A, 'Plot: Drowned-Court'), (ROLE_B, 'Plot: Maelstrom')))
+        _start(client, plots=((ROLE_A, 'Plot: Drowned-Court'),))  # nothing new: no entry
+        _end(client, participants=(('500000000000000001', 'Alice', 12),))
+        _export(client)
+        _export(client)
+    scene_id = PlotScene.query.one().id
+    assert _audit('plot_scene_start') == [
+        ('storyteller', f'plot-scene:{scene_id}', f'Opened scene in channel {CHANNEL}: Plot: Drowned-Court'),
+    ]
+    assert _audit('plot_scene_add_plots') == [
+        ('storyteller', f'plot-scene:{scene_id}', f'Added plots to open scene in channel {CHANNEL}: Plot: Maelstrom'),
+    ]
+    assert _audit('plot_scene_end') == [
+        ('storyteller', f'plot-scene:{scene_id}',
+         f'Closed scene in channel {CHANNEL} (Plot: Drowned-Court, Plot: Maelstrom): 1 participant(s)'),
+    ]
+    slug = WikiPage.query.one().slug
+    assert _audit('plot_export_create') == [
+        ('storyteller', 'plot:Plot: Drowned-Court', f'Exported plot scenes to new draft wiki page {slug}'),
+    ]
+    assert _audit('plot_export_update') == [
+        ('storyteller', 'plot:Plot: Drowned-Court', f'Re-exported plot scenes to wiki page {slug} (status draft)'),
+    ]
 
 
 # --- reads ---

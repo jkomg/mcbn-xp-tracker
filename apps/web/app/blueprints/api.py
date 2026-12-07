@@ -2918,7 +2918,10 @@ def scene_request_reject_action(request_id: int):
 
 # --- Plot Scene API ---
 # Staff-run IC scenes recorded against plots (Discord roles named "Plot: ...").
-# Staff status is checked by the bot, as for the scene request buttons above.
+# The bot gates these commands on the staff role, and the web app checks the
+# requester again here: a write token alone must not open, close or export a
+# scene. Audit entries are log-only; these tables have no Sheets mirror (see
+# openspec/changes/plot-scene-tracking/design.md).
 
 _PLOT_SCENE_MAX_PLOTS = 5
 _PLOT_SCENE_MAX_PARTICIPANTS = 500
@@ -2962,6 +2965,20 @@ def _snowflake(payload: dict, key: str) -> str | None:
     return value if DISCORD_ID_RE.fullmatch(value) else None
 
 
+def _plot_staff_requester(payload: dict):
+    """The staff member behind a plot write, or a 403.
+
+    Returns (requester_discord_id, requester_discord_name, error). The requester
+    themself must be staff: test mode cannot stand in for a non-staff actor here.
+    """
+    requester_discord_id, requester_discord_name, _, _, _, error = _requester_from_payload(payload)
+    if error:
+        return None, None, error
+    if not _is_requester_staff(requester_discord_id):
+        return None, None, _forbidden('Plot scenes are staff-only')
+    return requester_discord_id, requester_discord_name, None
+
+
 @bp.route('/plot-scenes/start', methods=['POST'])
 @require_bot_scope('write')
 @require_replay_protection
@@ -2978,7 +2995,7 @@ def start_plot_scene():
         return backend
 
     payload = request.get_json(silent=True) or {}
-    _, _, effective_discord_id, _, _, error = _requester_from_payload(payload)
+    requester_discord_id, requester_discord_name, error = _plot_staff_requester(payload)
     if error:
         return error
 
@@ -3027,7 +3044,7 @@ def start_plot_scene():
                     guild_id=guild_id,
                     channel_id=channel_id,
                     start_message_id=start_message_id,
-                    opened_by_discord_id=effective_discord_id,
+                    opened_by_discord_id=requester_discord_id,
                 )
                 db.session.add(scene)
             added = [p for p in plots if p not in scene.plots]
@@ -3038,6 +3055,17 @@ def start_plot_scene():
             db.session.rollback()
             if attempt:
                 raise
+
+    if created or added:
+        db_service.log_action(
+            staff_user=requester_discord_name or f'bot-api:{requester_discord_id}',
+            action_type='plot_scene_start' if created else 'plot_scene_add_plots',
+            target=f'plot-scene:{scene.id}',
+            details=(
+                f'{"Opened scene" if created else "Added plots to open scene"} in channel {channel_id}: '
+                + ', '.join(p.name for p in (plots if created else added))
+            ),
+        )
 
     return jsonify({
         'ok': True,
@@ -3056,15 +3084,17 @@ def end_plot_scene():
 
     Body: { channelId, endMessageId, truncated,
             participants: [{ discordId, displayName, messageCount }],
-            requesterDiscordId, requesterDiscordName }
-    404 when the channel has no open scene.
+            sceneId?, requesterDiscordId, requesterDiscordName }
+    404 when the channel has no open scene. 409 when `sceneId` is given and
+    the scene open in the channel is a different one: the caller read history
+    for a scene that has since closed, and must not close its successor.
     """
     backend = _require_db()
     if backend:
         return backend
 
     payload = request.get_json(silent=True) or {}
-    _, _, effective_discord_id, _, _, error = _requester_from_payload(payload)
+    requester_discord_id, requester_discord_name, error = _plot_staff_requester(payload)
     if error:
         return error
 
@@ -3072,6 +3102,12 @@ def end_plot_scene():
     end_message_id = _snowflake(payload, 'endMessageId')
     if not channel_id or not end_message_id:
         return jsonify({'error': 'channelId and endMessageId must be Discord snowflakes'}), 400
+    scene_id = payload.get('sceneId')
+    if scene_id is not None:
+        try:
+            scene_id = int(scene_id)
+        except (TypeError, ValueError):
+            return jsonify({'error': 'sceneId must be an integer'}), 400
 
     raw_participants = payload.get('participants', [])
     if not isinstance(raw_participants, list):
@@ -3092,10 +3128,15 @@ def end_plot_scene():
     scene = PlotScene.query.filter_by(channel_id=channel_id, status='open').first()
     if scene is None:
         return jsonify({'error': 'No scene is open in this channel'}), 404
+    if scene_id is not None and scene.id != scene_id:
+        return jsonify({
+            'error': 'That scene has already closed; a different scene is open in this channel now',
+            'scene': _plot_scene_to_dict(scene),
+        }), 409
 
     scene.status = 'closed'
     scene.end_message_id = end_message_id
-    scene.closed_by_discord_id = effective_discord_id
+    scene.closed_by_discord_id = requester_discord_id
     scene.closed_at = datetime.now(timezone.utc)
     scene.participants_truncated = (
         bool(payload.get('truncated')) or len(raw_participants) > _PLOT_SCENE_MAX_PARTICIPANTS
@@ -3105,6 +3146,17 @@ def end_plot_scene():
         for discord_id, (name, count) in participants.items()
     ]
     db.session.commit()
+
+    db_service.log_action(
+        staff_user=requester_discord_name or f'bot-api:{requester_discord_id}',
+        action_type='plot_scene_end',
+        target=f'plot-scene:{scene.id}',
+        details=(
+            f'Closed scene in channel {channel_id} ({", ".join(p.name for p in scene.plots)}): '
+            f'{len(scene.participants)} participant(s)'
+            + (', list truncated' if scene.participants_truncated else '')
+        ),
+    )
 
     return jsonify({'ok': True, 'scene': _plot_scene_to_dict(scene)})
 
@@ -3206,7 +3258,7 @@ def export_plot_to_wiki(role_id: str):
         return jsonify({'error': 'role_id must be a Discord snowflake'}), 400
 
     payload = request.get_json(silent=True) or {}
-    _, requester_discord_name, effective_discord_id, _, _, error = _requester_from_payload(payload)
+    requester_discord_id, requester_discord_name, error = _plot_staff_requester(payload)
     if error:
         return error
 
@@ -3222,7 +3274,7 @@ def export_plot_to_wiki(role_id: str):
     if plot is None:
         return jsonify({'error': 'No scenes have been recorded for this plot'}), 404
 
-    updated_by = requester_discord_name or effective_discord_id
+    updated_by = requester_discord_name or requester_discord_id
     now = datetime.now(timezone.utc)
     page = WikiPage.query.filter_by(slug=plot.wiki_slug).first() if plot.wiki_slug else None
 
@@ -3238,6 +3290,12 @@ def export_plot_to_wiki(role_id: str):
         page.updated_by = updated_by
         page.updated_at = now
         db.session.commit()
+        db_service.log_action(
+            staff_user=updated_by,
+            action_type='plot_export_update',
+            target=f'plot:{plot.name}',
+            details=f'Re-exported plot scenes to wiki page {page.slug} (status {page.status})',
+        )
         return jsonify({'status': 'updated', 'slug': page.slug, 'page_status': page.status})
 
     # Not 'plot-<name>': the Discord-to-wiki sync writes plotline pages under
@@ -3261,6 +3319,12 @@ def export_plot_to_wiki(role_id: str):
     db.session.add(page)
     plot.wiki_slug = slug
     db.session.commit()
+    db_service.log_action(
+        staff_user=updated_by,
+        action_type='plot_export_create',
+        target=f'plot:{plot.name}',
+        details=f'Exported plot scenes to new draft wiki page {slug}',
+    )
     return jsonify({'status': 'created', 'slug': slug, 'page_status': page.status}), 201
 
 

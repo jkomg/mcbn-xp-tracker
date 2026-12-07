@@ -365,11 +365,13 @@ async function handleEnd(interaction: ChatInputCommandInteraction, ctx: CommandC
   const participants = countParticipants(read.messages);
   const result = await ctx.adapter.endPlotScene(
     { requesterDiscordId: interaction.user.id, requesterDiscordName: interaction.user.username },
-    { channelId: channel.id, endMessageId: marker.id, truncated: read.truncated, participants },
+    { sceneId: scene.id, channelId: channel.id, endMessageId: marker.id, truncated: read.truncated, participants },
   );
   if (!result.ok) {
     if (result.notOpen) {
       await retractMarker(interaction, 'No scene is open in this channel.');
+    } else if (result.stale) {
+      await retractMarker(interaction, 'That scene was already closed, and a new one has started here since.');
     } else {
       await stillOpen(`Could not close the scene: ${result.message}`);
     }
