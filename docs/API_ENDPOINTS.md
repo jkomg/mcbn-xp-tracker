@@ -1435,6 +1435,162 @@ An ST rejects a `pending` scene request. Called by the bot when a Storyteller su
 
 ---
 
+## POST /api/plot-scenes/start
+
+**Scope:** write (replay-protected) | **Rate limit:** 20/min
+
+Opens a plot scene in a channel or thread, or adds plots to the scene already open there. Called by the bot's staff-only `/scene start` — role-gating (Storyteller/staff) happens bot-side before this is called. A plot is a Discord role; the role ID is its identity and `name` is refreshed on every call, so a renamed role keeps its scenes.
+
+**Body:**
+```json
+{
+  "guildId": "100000000000000001",
+  "channelId": "200000000000000001",
+  "startMessageId": "400000000000000001",
+  "plots": [{ "roleId": "300000000000000001", "name": "Plot: Drowned-Court" }],
+  "requesterDiscordId": "222222222222222222",
+  "requesterDiscordName": "stormteller"
+}
+```
+
+`channelId` is the thread's ID when the scene is in a thread. `plots` takes 1–5 entries.
+
+**Response 201:** A scene was created.
+```json
+{
+  "ok": true,
+  "created": true,
+  "added_plots": ["Plot: Drowned-Court"],
+  "scene": {
+    "id": 3,
+    "guild_id": "100000000000000001",
+    "channel_id": "200000000000000001",
+    "start_message_id": "400000000000000001",
+    "end_message_id": null,
+    "start_url": "https://discord.com/channels/100000000000000001/200000000000000001/400000000000000001",
+    "end_url": null,
+    "status": "open",
+    "opened_by_discord_id": "222222222222222222",
+    "opened_at": "2026-10-11T20:00:00+00:00",
+    "closed_by_discord_id": "",
+    "closed_at": null,
+    "participants_truncated": false,
+    "plots": [{ "role_id": "300000000000000001", "name": "Plot: Drowned-Court", "wiki_slug": null }],
+    "participants": []
+  }
+}
+```
+
+`start_url` and `end_url` are derived from the stored IDs, not stored.
+
+**Response 200:** The channel already had an open scene. Same shape with `created: false`; `added_plots` lists the plots this call added (empty when the scene was already under all of them) and `start_message_id` is the original scene's, not the one sent. Two simultaneous starts for one channel both succeed and converge on one scene.
+**Response 400:** A missing or non-snowflake `guildId`, `channelId` or `startMessageId`; `plots` empty, over 5, or holding an entry without a snowflake `roleId` and a `name`.
+
+---
+
+## POST /api/plot-scenes/end
+
+**Scope:** write (replay-protected) | **Rate limit:** 20/min
+
+Closes the open scene in a channel and records who took part. Called by the bot's staff-only `/scene end`, which reads the channel history once to build `participants`.
+
+**Body:**
+```json
+{
+  "channelId": "200000000000000001",
+  "endMessageId": "400000000000000099",
+  "truncated": false,
+  "participants": [
+    { "discordId": "500000000000000001", "displayName": "Alice", "messageCount": 12 }
+  ],
+  "requesterDiscordId": "222222222222222222",
+  "requesterDiscordName": "stormteller"
+}
+```
+
+`truncated` is `true` when the bot stopped reading before the start of the scene. At most 500 participants are stored; more than that also sets `participants_truncated`.
+
+**Response 200:** `{ "ok": true, "scene": { … } }` — the `scene` shape above with `status: "closed"`, `end_message_id`, `end_url`, `closed_at`, `closed_by_discord_id` and `participants` set.
+**Response 400:** A missing or non-snowflake `channelId` or `endMessageId`, or a participant without a snowflake `discordId`.
+**Response 404:** No scene is open in that channel.
+
+---
+
+## GET /api/plot-scenes/open
+
+**Scope:** read | **Rate limit:** 60/min
+
+The scene open in a channel or thread, if any. `/scene end` calls this first: it needs the scene's `start_message_id` to read the history for participants.
+
+**Query:** `channelId` (snowflake, required).
+
+**Response 200:** `{ "scene": { … } }` in the `scene` shape above, or `{ "scene": null }` when nothing is open there.
+**Response 400:** `channelId` is not a snowflake.
+
+---
+
+## GET /api/plots
+
+**Scope:** read | **Rate limit:** 60/min
+
+Every plot that has had a scene, with its scene counts. A plot role that has never had a scene is not listed; the bot merges this with the guild's roles for `/plot list`.
+
+**Response 200:**
+```json
+{
+  "plots": [
+    {
+      "role_id": "300000000000000001",
+      "name": "Plot: Drowned-Court",
+      "wiki_slug": "plot-scenes-drowned-court",
+      "scene_count": 4,
+      "open_scene_count": 1
+    }
+  ]
+}
+```
+
+A scene under two plots counts once for each.
+
+---
+
+## GET /api/plots/{role_id}/scenes
+
+**Scope:** read | **Rate limit:** 60/min
+
+A plot's scenes, oldest first, each in the `scene` shape above with its participants. Used by `/plot timeline` and `/plot export`.
+
+**Response 200:** `{ "plot": { "role_id": "…", "name": "…", "wiki_slug": null }, "scenes": [ … ] }`. A role with no scenes recorded returns `{ "plot": null, "scenes": [] }`, not a 404.
+**Response 400:** `role_id` is not a snowflake.
+
+---
+
+## POST /api/plots/{role_id}/export
+
+**Scope:** write (replay-protected) | **Rate limit:** 10/min
+
+Creates or updates the plot's wiki page from Markdown the bot rendered. Called by `/plot export`.
+
+**Body:**
+```json
+{
+  "title": "Drowned-Court",
+  "bodyMarkdown": "## Scene 1 …",
+  "requesterDiscordId": "222222222222222222",
+  "requesterDiscordName": "stormteller"
+}
+```
+
+The first export creates the page as a **draft** (staff-only) in the `plotlines` category with `source: "plot-export"` and slug `plot-scenes-<title>`, and records the slug on the plot. Later exports go to that same page even if the role is renamed, replace its title and body, and leave its status as staff set it. Use this rather than `POST /api/wiki/page`, whose `published` flag would unpublish a page on re-export.
+
+**Response 201:** `{ "status": "created", "slug": "plot-scenes-drowned-court", "page_status": "draft" }`
+**Response 200:** `{ "status": "updated", "slug": "…", "page_status": "active" }`
+**Response 400:** Missing `title` or `bodyMarkdown`, or `role_id` is not a snowflake.
+**Response 404:** No scenes have been recorded for this plot.
+**Response 423:** The page is sync-locked; nothing was written. Body: `{ "status": "locked", "slug": "…", "error": "wiki page is sync-locked" }`.
+
+---
+
 ## POST /api/contact-threads
 
 **Scope:** write (replay-protected) | **Rate limit:** 20/min
