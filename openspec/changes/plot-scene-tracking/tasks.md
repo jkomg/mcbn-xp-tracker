@@ -43,7 +43,7 @@ Groups are ordered 1 → 2 → 3 → 4 → 5 → 6.
       oldest first with participants; an unknown role returns an empty list, not
       a 404.
 - [x] 2.4 `POST /api/plots/<role_id>/export`: create the draft `WikiPage`
-      (`category='plots'`, `source='plot-export'`) and store `plots.wiki_slug`;
+      (`category='plotlines'`, `source='plot-export'`) and store `plots.wiki_slug`;
       on update replace title and body and leave `status`; 423 when
       `sync_locked`. Verify with tests: first export creates a draft; a page
       staff set to `active` stays `active` after re-export; a locked page is
@@ -57,8 +57,8 @@ Groups are ordered 1 → 2 → 3 → 4 → 5 → 6.
       payload map in `blueprints/api.py` as `plotRolePrefix`. Verify: a test
       that the config payload carries the default `Plot:` and an overridden
       value, and the setting appears and saves on the Settings page locally.
-- [x] 2.7 Confirm the wiki renders a `plots` category and that a draft page is
-      hidden from a non-staff session. Verify: load `/wiki/category/plots` and
+- [x] 2.7 Confirm the wiki renders a `plotlines` category and that a draft page is
+      hidden from a non-staff session. Verify: load `/wiki/category/plotlines` and
       the draft page as staff and as a player on a local instance.
 - [x] 2.8 Document the six endpoints in `docs/API_ENDPOINTS.md`. Verify: each
       has method, path, body, responses and error codes matching the tests.
@@ -152,5 +152,6 @@ Groups are ordered 1 → 2 → 3 → 4 → 5 → 6.
 ## Workflow follow-up
 
 - After web is live on prod, bump the bot image pin in `home-automation`
-  (`cluster/k0s/apps/lasombra-bot/`) to the SHA `build-bot-image.yml` published.
+  (`compose/bots/compose.yaml`) to the SHA `build-bot-image.yml` published; its
+  `scripts/reconcile.sh` applies it.
 - Archive this change once the bot is running the new image.

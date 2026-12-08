@@ -38,7 +38,7 @@ function makeChannel(all: SceneMessage[]) {
       .reverse();
     return { values: () => page.values() };
   });
-  return { messages: { fetch } };
+  return { client: { user: { id: 'bot' } }, permissionsFor: () => ({ has: () => true }), messages: { fetch } };
 }
 
 function guildWith(...names: string[]) {
@@ -259,5 +259,16 @@ describe('renderPlotExport', () => {
   it('says when a scene was cut short', () => {
     const body = renderPlotExport([{ scene: scene(), channelName: 'docks', messages: [msg(1, 'a')], truncated: true }]);
     expect(body).toContain('Only the first 5000 messages');
+  });
+});
+
+describe('readSceneMessages without readable history', () => {
+  it.each([
+    ['the permission is missing', { has: () => false }],
+    ['permissions cannot be resolved', null],
+  ])('throws rather than returning nothing when %s', async (_label, permissions) => {
+    const channel = { ...makeChannel([]), permissionsFor: () => permissions };
+    await expect(readSceneMessages(channel, '100', '200')).rejects.toThrow('Read Message History');
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
   });
 });

@@ -1513,7 +1513,7 @@ Closes the open scene in a channel and records who took part. Called by the bot'
 `truncated` is `true` when the bot stopped reading before the start of the scene. At most 500 participants are stored; more than that also sets `participants_truncated`. `sceneId` (optional) is the id the caller got from `GET /api/plot-scenes/open` before reading history; when it is given, the close is refused if a different scene is open in the channel by then.
 
 **Response 200:** `{ "ok": true, "scene": { … } }` — the `scene` shape above with `status: "closed"`, `end_message_id`, `end_url`, `closed_at`, `closed_by_discord_id` and `participants` set.
-**Response 400:** A missing or non-snowflake `channelId` or `endMessageId`, a non-integer `sceneId`, or a participant without a snowflake `discordId`.
+**Response 400:** A missing or non-snowflake `channelId` or `endMessageId`, a non-integer `sceneId`, or a participant without a snowflake `discordId`. Also when `endMessageId` is older than the open scene's `start_message_id`; the scene stays open.
 **Response 403:** `requesterDiscordId` is not a staff member.
 **Response 404:** No scene is open in that channel.
 **Response 409:** `sceneId` was given and the scene open in the channel is a different one (the caller's scene already closed). The body carries the currently open `scene`.

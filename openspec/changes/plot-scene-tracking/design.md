@@ -112,23 +112,46 @@ the Claim/Reject buttons use (`isStoryteller` in `commands/scene.ts`), moved to
 `setDefaultMemberPermissions`, but that is editable per server in Discord's UI
 and would give the two commands different rules.
 
-Web does not re-check staff status. It trusts the service token, as the scene
-request claim and reject endpoints do.
+Web re-checks staff status on all three write endpoints (start, end, export):
+`_plot_staff_requester` requires `requesterDiscordId` itself to be staff, so the
+write token alone is not enough and test mode cannot stand in for a non-staff
+actor. Reads need only the service token.
 
-### The bot's own reply is the start and end marker in a plain channel
+### The bot's own public message is the start and end marker
 
 `/scene start` replies publicly ("Scene opened — Plot: Drowned-Court"). That
-reply is a real message with an ID, and it becomes `start_message_id`.
-`/scene end` does the same for `end_message_id`. Markers mention no one
-(`allowedMentions: { parse: [] }`), so naming a plot role does not ping it.
+reply is a real message with an ID, and in a plain channel it becomes
+`start_message_id`. Markers mention no one (`allowedMentions: { parse: [] }`),
+so naming a plot role does not ping it.
 
 In a thread, `start_message_id` is the thread's oldest message, fetched with
 `messages.fetch({ after: '0', limit: 1 })`. The marker is still posted so
-players see the scene is being recorded.
+players see the scene is being recorded. If the oldest message cannot be read,
+nothing is recorded: falling back to the marker would silently drop everything
+before it.
 
 Order at start: reply publicly, call web with the reply's ID, then edit the
 reply to the outcome (opened, plot added, already open, or the error). If web
 fails the reply is edited to say nothing was recorded.
+
+Order at end: defer privately, which meets Discord's 3-second acknowledgment;
+read the open scene from web; then post the public marker as a follow-up, whose
+ID becomes `end_message_id`. The close call carries that `sceneId`, so a scene
+that closes or is replaced after the lookup is never the wrong one closed. Web
+also refuses (400) an `end_message_id` older than the scene's start.
+
+*Alternative considered:* a public reply or public defer first, then the lookup.
+Rejected: the marker's ID is fixed when it is created, so a scene opened between
+the marker and the lookup would be closed at a point before it started.
+
+### History needs Read Message History
+
+Without that permission Discord answers a history request with an empty success,
+which looks exactly like a scene nobody posted in. The bot therefore checks its
+effective permission before reading and again after each page, and treats a
+missing or unresolvable permission as a failed read: `/scene end` leaves the
+scene open, `/plot export` marks the scene's text unavailable, and `/scene start`
+in a thread records nothing.
 
 ### Participants are collected once, at end
 
@@ -170,7 +193,8 @@ Page layout: plot name as title; one section per scene, oldest first, with its
 date, channel, participants and jump link, then the messages as
 `**Display Name**: text`. Open scenes are read to the latest message and headed
 "ongoing". A scene whose channel cannot be fetched keeps its heading and
-metadata with "text unavailable".
+metadata with "text unavailable", as does one whose history the bot may not
+read.
 
 A re-export replaces the body. Staff who edit the page by hand lock it; that is
 what `sync_locked` already means for the Discord-to-wiki sync.
@@ -195,7 +219,7 @@ All under the existing bot blueprint, with `require_bot_scope` and, for writes,
 | Method and path | Purpose |
 |---|---|
 | `POST /api/plot-scenes/start` | Open a scene or add plots to the open one. 201 created, 200 merged or unchanged. |
-| `POST /api/plot-scenes/end` | Close the channel's open scene with participants. 404 when none is open. |
+| `POST /api/plot-scenes/end` | Close the channel's open scene with participants. 404 when none is open, 409 when `sceneId` is not the open scene, 400 when the end is older than the start. |
 | `GET /api/plot-scenes/open?channelId=` | The channel's open scene, or null. `/scene end` needs its start. |
 | `GET /api/plots` | Plots with scene counts. |
 | `GET /api/plots/<role_id>/scenes` | A plot's scenes, oldest first, with participants. |
@@ -230,7 +254,10 @@ All under the existing bot blueprint, with `require_bot_scope` and, for writes,
 1. Merge to `main`. CI deploys dev, then prod; the migration only creates
    tables, so the revision already serving is unaffected.
 2. Set the prefix in Settings if `Plot:` is not wanted, and create plot roles.
-3. Bump the bot image pin in `home-automation` to the SHA `build-bot-image.yml`
-   published, and register the slash commands.
+3. Once web is live, bump the bot image pin in `home-automation`
+   (`compose/bots/compose.yaml`) to the SHA `build-bot-image.yml` published; that
+   repo's `scripts/reconcile.sh` applies it. Register the slash commands.
 4. Rollback: revert the bot pin. Web needs no rollback; unused tables and
-   endpoints are inert. `downgrade()` drops the four tables.
+   endpoints are inert. Keep the tables and the migration revision on `main`:
+   removing the revision stops other branches booting on shared dev, and
+   downgrading deletes recorded scenes.

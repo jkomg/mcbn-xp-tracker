@@ -3088,6 +3088,7 @@ def end_plot_scene():
     404 when the channel has no open scene. 409 when `sceneId` is given and
     the scene open in the channel is a different one: the caller read history
     for a scene that has since closed, and must not close its successor.
+    400 when `endMessageId` is older than the open scene's start.
     """
     backend = _require_db()
     if backend:
@@ -3133,6 +3134,9 @@ def end_plot_scene():
             'error': 'That scene has already closed; a different scene is open in this channel now',
             'scene': _plot_scene_to_dict(scene),
         }), 409
+    # Snowflakes increase with time, so a smaller ID is an earlier message.
+    if int(end_message_id) < int(scene.start_message_id):
+        return jsonify({'error': 'endMessageId is older than the start of the open scene'}), 400
 
     scene.status = 'closed'
     scene.end_message_id = end_message_id

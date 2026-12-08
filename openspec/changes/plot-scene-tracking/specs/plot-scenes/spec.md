@@ -51,6 +51,10 @@ The system SHALL open a scene in the channel or thread where staff run
 - **WHEN** staff run `/scene start` in a thread that has no open scene
 - **THEN** the scene starts at the thread's first message, wherever in the thread the command was run
 
+#### Scenario: The thread's history cannot be read
+- **WHEN** staff run `/scene start` in a thread whose first message the bot cannot read
+- **THEN** nothing is recorded and staff are told
+
 #### Scenario: Starting a scene under several plots
 - **WHEN** staff run `/scene start` naming more than one plot
 - **THEN** one scene is opened and it appears under each of those plots
@@ -86,6 +90,14 @@ The system SHALL close the open scene in the channel or thread where staff run
 #### Scenario: Ending with no open scene
 - **WHEN** staff run `/scene end` in a channel with no open scene
 - **THEN** the system says so and changes nothing
+
+#### Scenario: The history cannot be read
+- **WHEN** staff run `/scene end` and the bot cannot read the channel's history
+- **THEN** the scene stays open and staff are told
+
+#### Scenario: The scene is replaced while it is being ended
+- **WHEN** after `/scene end` has looked up and bound an open scene, that scene is closed and a new one opened before the close is recorded
+- **THEN** the new scene stays open and staff are told
 
 #### Scenario: A scene too long to read in full
 - **WHEN** a scene holds more messages than the bot will read at close

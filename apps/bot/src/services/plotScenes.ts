@@ -6,7 +6,7 @@
  * to messages: history is read on demand, once at /scene end for participants
  * and again at /plot export for the text.
  */
-import type { AutocompleteInteraction } from 'discord.js';
+import { PermissionFlagsBits, type AutocompleteInteraction } from 'discord.js';
 import { liveConfig } from '../liveConfig';
 import { sanitizeDiscordMarkdown } from '../scripts/notionSync/wikiSyncHelpers';
 import type { PlotSceneDetails, PlotSceneParticipantInput } from './adapter';
@@ -64,6 +64,8 @@ export type SceneMessage = {
 };
 
 export type SceneChannel = {
+  client: { user: { id: string } | null };
+  permissionsFor(user: { id: string }): { has(permission: bigint): boolean } | null;
   messages: {
     fetch(options: { after: string; limit: number }): Promise<{ values(): Iterable<SceneMessage> }>;
   };
@@ -74,9 +76,24 @@ function displayNameOf(message: SceneMessage): string {
 }
 
 /**
+ * Whether the bot may read this channel's history. Without Read Message History
+ * Discord answers a history request with an empty success, not an error, so an
+ * empty page means nothing unless this is true. Unresolvable counts as no.
+ */
+export function canReadHistory(channel: SceneChannel): boolean {
+  const { user } = channel.client;
+  return Boolean(user && channel.permissionsFor(user)?.has(PermissionFlagsBits.ReadMessageHistory));
+}
+
+function assertCanReadHistory(channel: SceneChannel): void {
+  if (!canReadHistory(channel)) throw new Error('Missing the Read Message History permission');
+}
+
+/**
  * Player-written messages from `startMessageId` (inclusive) to `endMessageId`
  * (inclusive; to the latest message when null), oldest first. Bot and system
  * messages are dropped, which also drops the bot's own start and end markers.
+ * Throws when the history cannot be read.
  */
 export async function readSceneMessages(
   channel: SceneChannel,
@@ -90,10 +107,13 @@ export async function readSceneMessages(
   let cursor = (BigInt(startMessageId) - 1n).toString();
   let read = 0;
 
+  assertCanReadHistory(channel);
   for (;;) {
     const page = [...(await channel.messages.fetch({ after: cursor, limit: PAGE_SIZE })).values()].sort((a, b) =>
       BigInt(a.id) < BigInt(b.id) ? -1 : 1,
     );
+    // Checked again after each page: the permission can be removed mid-read.
+    assertCanReadHistory(channel);
     if (page.length === 0) return { messages, truncated: false };
 
     for (const message of page) {

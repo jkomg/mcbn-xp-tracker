@@ -21,12 +21,14 @@ The role is only a name. Pinging it does nothing, and the bot never pings it.
 Options: `plot` (required), `plot2`, `plot3`, each an autocomplete over the plot roles.
 
 - Opens a scene in the current channel or thread and posts a visible **Scene opened** marker.
-- In a plain channel the scene starts at that marker. In a thread it starts at the thread's first message, wherever the command was run.
+- In a plain channel the scene starts at that marker. In a thread it starts at the thread's first message, wherever the command was run. If the bot cannot read that message, nothing is recorded.
 - A channel or thread holds one open scene. Running `/scene start` again with a different plot adds that plot to the open scene; with the same plot it changes nothing.
 
 ### `/scene end`
 
-Posts a visible **Scene closed** marker, reads the channel history once between the two markers, and records everyone who posted (bots excluded) with their message counts.
+Acknowledges privately, looks up the open scene, then posts a public marker and reads its history. On success that marker becomes **Scene closed**, and everyone who posted is recorded (bots excluded) with their message counts. If another scene replaces the one already looked up, the replacement stays open. A replacement that happened before the lookup is the scene the command binds.
+
+The bot needs **Read Message History** in the channel. If the permission is missing before reading, the scene stays open and only the invoker is told. If history access fails after the public marker was posted, the scene stays open and that marker reports the failure.
 
 The read stops at 5,000 messages. A longer scene still closes; the participant list is flagged as possibly incomplete.
 
@@ -43,7 +45,7 @@ The bot does nothing between start and end, so a restart or redeploy mid-scene l
 - The first export creates a **draft** page (staff-only) in the **Plotlines** category. Publish it from the wiki when it is ready.
 - Exporting again replaces the page body with the current scenes and leaves its draft or published status alone.
 - **Lock the page** to protect hand edits: a locked page is not changed, and the bot says to unlock it.
-- A scene that is still open is exported up to its latest message and headed "ongoing". A scene whose channel has been deleted keeps its date and participants, marked "text unavailable".
+- A scene that is still open is exported up to its latest message and headed "ongoing". A scene whose channel has been deleted, or whose history the bot may not read, keeps its date and participants, marked "text unavailable". That applies to a re-export too: it replaces text exported earlier, so check the bot's permissions first.
 
 ### Settings
 
@@ -58,6 +60,7 @@ New setting **Plot Scenes: plot role prefix** (`BOT_PLOT_ROLE_PREFIX` / env `PLO
 - **A forgotten scene stays open.** Nothing closes it automatically. `/plot timeline` marks open scenes, and an archived thread must be unarchived before `/scene end` can run in it.
 - **A scene's messages are not stored.** Text is read from Discord at export, so messages deleted before an export are simply absent.
 - **Re-export overwrites the page body.** Lock the page first if it has been edited by hand.
+- A thread without **Read Message History** cannot add plots to an already open scene, because the start command checks history before opening or merging.
 - Claimed `/scene request` entries are not linked to the scene they led to.
 
 ---
@@ -88,10 +91,10 @@ The Discord-to-wiki sync does not touch exported pages. It writes plotline pages
 ## Deploy
 
 1. Merge to `main`. CI deploys web to dev, then prod. The migration is additive, so the revision already serving is unaffected.
-2. Bump the bot image pin in `home-automation` (`cluster/k0s/apps/lasombra-bot/`) to the SHA `build-bot-image.yml` published. Web must be live first, or the new commands report an API error.
+2. Bump the bot image pin in `home-automation` (`compose/bots/compose.yaml`) to the SHA `build-bot-image.yml` published, and let that repo's `scripts/reconcile.sh` apply it. Web must be live first, or the new commands report an API error.
 3. Check that `/scene start`, `/scene end` and `/plot` appear in Discord, and that `/scene request` and the other commands are still there. Command registration replaces the whole scope.
 4. Create the plot roles.
 
 ## Rollback
 
-Revert the bot image pin. Web needs no rollback: the tables and endpoints are inert when unused. `flask db downgrade` drops the four tables if they must go.
+Revert the bot image pin. Web needs no rollback: the tables and endpoints are inert when unused. Keep the four tables and migration `5d7e9a1c3b42` on `main`. Reverting web in a way that removes the revision stops other branches booting on shared dev, and `flask db downgrade` deletes recorded scenes.

@@ -37,14 +37,18 @@ function makeGuild() {
 
 type Msg = { id: string; content: string; author: { id: string; username: string; bot?: boolean }; member?: null };
 
-function makeChannel(opts: { thread?: boolean; history?: Msg[] } = {}) {
+function makeChannel(opts: { thread?: boolean; history?: Msg[]; canReadHistory?: () => boolean } = {}) {
   const history = opts.history ?? [];
+  const canRead = opts.canReadHistory ?? (() => true);
   return {
     id: 'channel-1',
     isThread: () => Boolean(opts.thread),
+    client: { user: { id: 'bot' } },
+    permissionsFor: () => ({ has: () => canRead() }),
     messages: {
       fetch: vi.fn(async ({ after, limit }: { after: string; limit: number }) => {
-        const page = history
+        // Without Read Message History, Discord answers with an empty success.
+        const page = (canRead() ? history : [])
           .filter((m) => BigInt(m.id) > BigInt(after))
           .sort((a, b) => Number(a.id) - Number(b.id))
           .slice(0, limit);
@@ -66,11 +70,17 @@ function makeInteraction(
     channel: opts.channel ?? makeChannel(),
     options: { getSubcommand: () => sub, getString: (key: string) => options[key] ?? null },
     reply: vi.fn().mockResolvedValue(undefined),
+    deferReply: vi.fn().mockResolvedValue(undefined),
     fetchReply: vi.fn().mockResolvedValue({ id: opts.markerId ?? '5000' }),
     editReply: vi.fn().mockResolvedValue(undefined),
     deleteReply: vi.fn().mockResolvedValue(undefined),
-    followUp: vi.fn().mockResolvedValue(undefined),
+    followUp: vi.fn().mockResolvedValue({ id: opts.markerId ?? '5000' }),
   };
+}
+
+/** Messages the whole channel can see: a non-ephemeral reply or follow-up. */
+function publicMessages(i: ReturnType<typeof makeInteraction>) {
+  return [...i.reply.mock.calls, ...i.followUp.mock.calls].filter(([options]) => !options.ephemeral);
 }
 
 function openScene(overrides: Record<string, unknown> = {}) {
@@ -189,6 +199,21 @@ describe('/scene start', () => {
     expect(i.deleteReply).toHaveBeenCalled();
   });
 
+  it('records nothing in a thread without Read Message History', async () => {
+    const adapter = makeAdapter();
+    const channel = makeChannel({
+      thread: true,
+      history: [{ id: '4100', content: 'first', author: { id: 'a', username: 'a' } }],
+      canReadHistory: () => false,
+    });
+    const i = makeInteraction('start', { plot: 'role-court' }, { channel });
+    await execute(i as never, ctx(adapter));
+    expect(adapter.startPlotScene).not.toHaveBeenCalled();
+    expect(i.reply.mock.calls).toEqual([
+      [{ content: '⚠️ I need the Read Message History permission here. Nothing was recorded.', ephemeral: true }],
+    ]);
+  });
+
   it('sends several plots once each', async () => {
     const adapter = makeAdapter();
     const i = makeInteraction('start', { plot: 'role-court', plot2: 'role-storm', plot3: 'role-court' });
@@ -279,16 +304,97 @@ describe('/scene end', () => {
         ],
       },
     );
-    expect(lastEdit(i).content).toBe('🎬 **Scene closed** — <@&role-court> · 2 participants');
-    expect(i.followUp).not.toHaveBeenCalled();
+    expect(lastEdit(i)).toEqual({
+      message: '5000',
+      content: '🎬 **Scene closed** — <@&role-court> · 2 participants',
+      allowedMentions: { parse: [] },
+    });
+    expect(i.followUp.mock.calls).toEqual([[{ content: '🎬 Wrapping the scene…', allowedMentions: { parse: [] } }]]);
+    expect(i.deleteReply.mock.calls).toEqual([[]]);
   });
 
-  it('removes its marker and says so when no scene is open here', async () => {
+  it('acknowledges privately, then binds the scene, then posts its public marker', async () => {
+    const adapter = makeAdapter();
+    const i = makeInteraction('end', {}, { channel: makeChannel({ history }) });
+    await execute(i as never, ctx(adapter));
+
+    expect(i.deferReply).toHaveBeenCalledWith({ ephemeral: true });
+    const order = [
+      i.deferReply.mock.invocationCallOrder[0],
+      adapter.getOpenPlotScene.mock.invocationCallOrder[0],
+      // Resolving the deferred reply first is what makes the follow-up a new message.
+      i.editReply.mock.invocationCallOrder[0],
+      i.followUp.mock.invocationCallOrder[0],
+    ];
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(i.reply).not.toHaveBeenCalled();
+  });
+
+  it('never closes a successor that opened after this command marked its own scene', async () => {
+    let open = openScene({ id: 3, start_message_id: '1000' });
+    const closed: number[] = [];
+    const adapter = makeAdapter({
+      getOpenPlotScene: vi.fn(async () => open),
+      endPlotScene: vi.fn(async (_requester: unknown, payload: { sceneId: number }) => {
+        if (payload.sceneId !== open.id) return { ok: false, message: 'That scene has already closed.', stale: true };
+        closed.push(open.id);
+        return { ok: true, message: 'Scene closed.', scene: open };
+      }),
+    });
+    const i = makeInteraction('end', {}, { channel: makeChannel({ history }) });
+    // Our marker is message 5000. As soon as it is posted, someone else closes
+    // scene 3 and opens scene 4 at message 6000.
+    const postMarker = async (options: { ephemeral?: boolean }) => {
+      if (!options.ephemeral) open = openScene({ id: 4, start_message_id: '6000' });
+      return { id: '5000' };
+    };
+    i.reply.mockImplementation(postMarker);
+    i.followUp.mockImplementation(postMarker);
+
+    await execute(i as never, ctx(adapter));
+
+    expect(closed).toEqual([]);
+    expect(adapter.endPlotScene.mock.calls[0][1]).toMatchObject({ sceneId: 3, endMessageId: '5000' });
+    expect(i.deleteReply).toHaveBeenCalledWith('5000');
+    expect(lastEdit(i).content).toBe('That scene was already closed, and a new one has started here since.');
+  });
+
+  it('leaves the scene open, and posts nothing, without Read Message History', async () => {
+    const adapter = makeAdapter();
+    const channel = makeChannel({ history, canReadHistory: () => false });
+    const i = makeInteraction('end', {}, { channel });
+    await execute(i as never, ctx(adapter));
+
+    expect(adapter.endPlotScene).not.toHaveBeenCalled();
+    expect(publicMessages(i)).toEqual([]);
+    expect(lastEdit(i).content).toBe('⚠️ I need the Read Message History permission here. The scene is still open.');
+  });
+
+  it('leaves the scene open when the permission is removed during the read', async () => {
+    const adapter = makeAdapter();
+    let allowed = true;
+    const channel = makeChannel({ history, canReadHistory: () => allowed });
+    const read = channel.messages.fetch.getMockImplementation()!;
+    channel.messages.fetch.mockImplementation(async (options) => {
+      allowed = false;
+      return read(options);
+    });
+    const i = makeInteraction('end', {}, { channel });
+    await execute(i as never, ctx(adapter));
+
+    expect(adapter.endPlotScene).not.toHaveBeenCalled();
+    expect(lastEdit(i)).toMatchObject({
+      message: '5000',
+      content: "⚠️ Could not read this channel's history. The scene is still open.",
+    });
+  });
+
+  it('tells only the invoker, with no marker, when no scene is open here', async () => {
     const adapter = makeAdapter({ getOpenPlotScene: vi.fn().mockResolvedValue(null) });
     const i = makeInteraction('end', {});
     await execute(i as never, ctx(adapter));
-    expect(i.deleteReply).toHaveBeenCalled();
-    expect(i.followUp).toHaveBeenCalledWith({ content: 'No scene is open in this channel.', ephemeral: true });
+    expect(publicMessages(i)).toEqual([]);
+    expect(lastEdit(i).content).toBe('No scene is open in this channel.');
     expect(adapter.endPlotScene).not.toHaveBeenCalled();
   });
 
@@ -297,6 +403,7 @@ describe('/scene end', () => {
     const i = makeInteraction('end', {});
     await execute(i as never, ctx(adapter));
     expect(lastEdit(i).content).toContain('The scene is still open.');
+    expect(publicMessages(i)).toEqual([]);
     expect(adapter.endPlotScene).not.toHaveBeenCalled();
   });
 
@@ -306,11 +413,8 @@ describe('/scene end', () => {
     });
     const i = makeInteraction('end', {}, { channel: makeChannel({ history }) });
     await execute(i as never, ctx(adapter));
-    expect(i.deleteReply).toHaveBeenCalled();
-    expect(i.followUp).toHaveBeenCalledWith({
-      content: 'That scene was already closed, and a new one has started here since.',
-      ephemeral: true,
-    });
+    expect(i.deleteReply).toHaveBeenCalledWith('5000');
+    expect(lastEdit(i).content).toBe('That scene was already closed, and a new one has started here since.');
   });
 
   it('leaves the scene open when closing fails', async () => {
@@ -335,7 +439,8 @@ describe('/scene end', () => {
       participants: [{ discordId: 'a', displayName: 'alice', messageCount: 5000 }],
     });
     expect(lastEdit(i).content).toContain('**Scene closed**');
-    expect(i.followUp.mock.calls[0][0].content).toContain('participant list may be incomplete');
+    expect(i.followUp.mock.calls[1][0]).toMatchObject({ ephemeral: true });
+    expect(i.followUp.mock.calls[1][0].content).toContain('participant list may be incomplete');
   });
 });
 

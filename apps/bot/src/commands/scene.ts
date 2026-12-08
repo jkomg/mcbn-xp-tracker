@@ -6,7 +6,8 @@
  *
  * /scene start, /scene end — staff only. Record the scene running in this
  * channel or thread against one or more plots (roles named "Plot: ..."). The
- * bot's own reply is the start or end marker; nothing is tracked in between.
+ * bot's own public message is the start or end marker; nothing is tracked in
+ * between.
  * Discord permissions attach to the top-level command, and /scene request must
  * stay open to players, so these two are gated by the role check in code.
  */
@@ -34,6 +35,7 @@ import { memberIsStaff, type RoleCheckableMember } from '../services/roleGate';
 import type { SceneRequestDetails } from '../services/adapter';
 import {
   SCENE_MESSAGE_CAP,
+  canReadHistory,
   countParticipants,
   isPlotRoleName,
   plotPrefix,
@@ -94,6 +96,7 @@ export const data = new SlashCommandBuilder()
 
 const PLOT_OPTIONS = ['plot', 'plot2', 'plot3'];
 const NO_MENTIONS = { parse: [] as never[] };
+const NEEDS_HISTORY = 'I need the Read Message History permission here.';
 
 function isStoryteller(interaction: { member: RoleCheckableMember }): boolean {
   return memberIsStaff(interaction.member, config);
@@ -286,6 +289,12 @@ async function handleStart(interaction: ChatInputCommandInteraction, ctx: Comman
     plots.push({ roleId: role.id, name: role.name });
   }
 
+  // A thread scene starts at the thread's first message, which takes history to find.
+  if (channel.isThread() && !canReadHistory(channel as unknown as SceneChannel)) {
+    await interaction.reply({ content: `⚠️ ${NEEDS_HISTORY} Nothing was recorded.`, ephemeral: true });
+    return;
+  }
+
   const mentions = roleMentions(plots.map((p) => p.roleId));
   await interaction.reply({ content: `🎬 Opening a scene — ${mentions}…`, allowedMentions: NO_MENTIONS });
   const marker = await interaction.fetchReply();
@@ -352,22 +361,37 @@ async function handleEnd(interaction: ChatInputCommandInteraction, ctx: CommandC
     return;
   }
 
-  await interaction.reply({ content: '🎬 Wrapping the scene…', allowedMentions: NO_MENTIONS });
-  const marker = await interaction.fetchReply();
-  const stillOpen = (reason: string) =>
-    interaction.editReply({ content: `⚠️ ${reason} The scene is still open.`, allowedMentions: NO_MENTIONS });
+  // Acknowledge privately first. A public defer would create the end marker, and
+  // so fix its ID, before we know which scene it is meant to end.
+  await interaction.deferReply({ ephemeral: true });
+  const tellInvoker = (content: string) => interaction.editReply({ content, allowedMentions: NO_MENTIONS });
 
   let scene;
   try {
     scene = await ctx.adapter.getOpenPlotScene(channel.id);
   } catch (err) {
-    await stillOpen(`Could not reach the tracker (${errorToMessage(err)}).`);
+    await tellInvoker(`⚠️ Could not reach the tracker (${errorToMessage(err)}). The scene is still open.`);
     return;
   }
   if (!scene) {
-    await retractMarker(interaction, 'No scene is open in this channel.');
+    await tellInvoker('No scene is open in this channel.');
     return;
   }
+  if (!canReadHistory(channel as unknown as SceneChannel)) {
+    await tellInvoker(`⚠️ ${NEEDS_HISTORY} The scene is still open.`);
+    return;
+  }
+
+  // Resolve the deferred reply before following up, or Discord turns the first
+  // follow-up into that private reply instead of a new public message.
+  await tellInvoker('Closing the scene…');
+  const marker = await interaction.followUp({ content: '🎬 Wrapping the scene…', allowedMentions: NO_MENTIONS });
+  const editMarker = (content: string) =>
+    interaction.editReply({ message: marker.id, content, allowedMentions: NO_MENTIONS });
+  const stillOpen = async (reason: string) => {
+    await editMarker(`⚠️ ${reason} The scene is still open.`);
+    await interaction.deleteReply().catch(() => undefined);
+  };
 
   let read;
   try {
@@ -384,10 +408,13 @@ async function handleEnd(interaction: ChatInputCommandInteraction, ctx: CommandC
     { sceneId: scene.id, channelId: channel.id, endMessageId: marker.id, truncated: read.truncated, participants },
   );
   if (!result.ok) {
-    if (result.notOpen) {
-      await retractMarker(interaction, 'No scene is open in this channel.');
-    } else if (result.stale) {
-      await retractMarker(interaction, 'That scene was already closed, and a new one has started here since.');
+    if (result.notOpen || result.stale) {
+      await interaction.deleteReply(marker.id).catch(() => undefined);
+      await tellInvoker(
+        result.stale
+          ? 'That scene was already closed, and a new one has started here since.'
+          : 'No scene is open in this channel.',
+      );
     } else {
       await stillOpen(`Could not close the scene: ${result.message}`);
     }
@@ -395,10 +422,10 @@ async function handleEnd(interaction: ChatInputCommandInteraction, ctx: CommandC
   }
 
   const count = participants.length;
-  await interaction.editReply({
-    content: `🎬 **Scene closed** — ${roleMentions(scene.plots.map((p) => p.role_id))} · ${count} participant${count === 1 ? '' : 's'}`,
-    allowedMentions: NO_MENTIONS,
-  });
+  await editMarker(
+    `🎬 **Scene closed** — ${roleMentions(scene.plots.map((p) => p.role_id))} · ${count} participant${count === 1 ? '' : 's'}`,
+  );
+  await interaction.deleteReply().catch(() => undefined);
   if (read.truncated) {
     await interaction.followUp({
       content: `This scene ran past ${SCENE_MESSAGE_CAP} messages, so the participant list may be incomplete.`,

@@ -33,12 +33,15 @@ function makeGuild() {
 
 type Msg = { id: string; content: string; author: { id: string; username: string; bot?: boolean } };
 
-function makeTextChannel(name: string, history: Msg[]) {
+function makeTextChannel(name: string, history: Msg[], canReadHistory = true) {
   return {
     name,
+    client: { user: { id: 'bot' } },
+    permissionsFor: () => ({ has: () => canReadHistory }),
     messages: {
       fetch: vi.fn(async ({ after, limit }: { after: string; limit: number }) => {
-        const page = history
+        // Without Read Message History, Discord answers with an empty success.
+        const page = (canReadHistory ? history : [])
           .filter((m) => BigInt(m.id) > BigInt(after))
           .sort((a, b) => Number(a.id) - Number(b.id))
           .slice(0, limit);
@@ -308,6 +311,22 @@ describe('/plot export', () => {
     await execute(i as never, ctx(adapter));
     const body = adapter.exportPlot.mock.calls[0][2].bodyMarkdown;
     expect(body).toContain('Text unavailable');
+    expect(body).toContain('Participants: Alice, Bob');
+    expect(lastEdit(i)).toContain('1 scene could not be read and is listed without text.');
+  });
+
+  it('marks a scene unavailable, not empty, without Read Message History', async () => {
+    const adapter = makeAdapter();
+    const channel = makeTextChannel(
+      'docks',
+      [{ id: '1100', content: 'The tide comes in.', author: { id: 'a', username: 'alice' } }],
+      false,
+    );
+    const i = makeInteraction('export', { plot: 'role-court' }, { channels: { 'chan-docks': channel } });
+    await execute(i as never, ctx(adapter));
+    const body = adapter.exportPlot.mock.calls[0][2].bodyMarkdown;
+    expect(body).toContain('Text unavailable');
+    expect(body).not.toContain('No messages');
     expect(body).toContain('Participants: Alice, Bob');
     expect(lastEdit(i)).toContain('1 scene could not be read and is listed without text.');
   });

@@ -283,6 +283,35 @@ def test_end_bound_to_the_open_scene_id_closes_it(app_ctx):
     assert res.get_json()['scene']['status'] == 'closed'
 
 
+@pytest.mark.parametrize('bound', [True, False])
+def test_end_refuses_a_marker_older_than_the_scene_start(app_ctx, bound):
+    with app_ctx.test_client() as client:
+        scene_id = _start(client, message='400000000000000200').get_json()['scene']['id']
+        res = client.post('/api/plot-scenes/end', headers=_write_headers(), json={
+            'channelId': CHANNEL, 'endMessageId': '400000000000000199', 'participants': [],
+            **({'sceneId': scene_id} if bound else {}), **_requester(),
+        })
+    assert res.status_code == 400
+    scene = PlotScene.query.one()
+    assert (scene.status, scene.end_message_id) == ('open', None)
+    assert _audit('plot_scene_end') == []
+
+
+def test_end_accepts_a_marker_equal_to_the_scene_start(app_ctx):
+    with app_ctx.test_client() as client:
+        _start(client, message='400000000000000200')
+        res = _end(client, message='400000000000000200')
+    assert res.status_code == 200
+
+
+def test_end_compares_snowflakes_as_numbers_not_text(app_ctx):
+    with app_ctx.test_client() as client:
+        # A 17-digit ID is older than an 18-digit one, though it sorts after it as text.
+        _start(client, message='400000000000000200')
+        res = _end(client, message='90000000000000000')
+    assert res.status_code == 400
+
+
 def test_end_with_no_open_scene_is_404(app_ctx):
     with app_ctx.test_client() as client:
         res = _end(client)
