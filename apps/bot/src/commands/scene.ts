@@ -291,10 +291,26 @@ async function handleStart(interaction: ChatInputCommandInteraction, ctx: Comman
   const marker = await interaction.fetchReply();
 
   // In a thread the scene is the whole thread, wherever the command was run.
+  // The start marks the boundary for every later history read, so a thread
+  // whose first message cannot be read is left unrecorded rather than opened
+  // at the marker: a start that omits the earlier posts would survive retries,
+  // which only merge plots into the open scene.
   let startMessageId = marker.id;
   if (channel.isThread()) {
-    const oldest = await channel.messages.fetch({ after: '0', limit: 1 }).catch(() => null);
-    startMessageId = oldest?.first()?.id ?? marker.id;
+    let oldest;
+    try {
+      oldest = await channel.messages.fetch({ after: '0', limit: 1 });
+    } catch (err) {
+      logEvent('warn', 'plot_scene_thread_start_read_failed', { error: errorToMessage(err), channelId: channel.id });
+      await retractMarker(interaction, "Could not read this thread's first message, so nothing was recorded. Try again.");
+      return;
+    }
+    const first = oldest.first();
+    if (!first) {
+      await retractMarker(interaction, "Could not read this thread's first message, so nothing was recorded. Try again.");
+      return;
+    }
+    startMessageId = first.id;
   }
 
   const result = await ctx.adapter.startPlotScene(

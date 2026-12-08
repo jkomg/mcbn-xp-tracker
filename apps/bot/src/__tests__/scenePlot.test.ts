@@ -167,6 +167,28 @@ describe('/scene start', () => {
     expect(adapter.startPlotScene.mock.calls[0][1].startMessageId).toBe('4100');
   });
 
+  it('records nothing when a thread\'s first message cannot be read', async () => {
+    const adapter = makeAdapter();
+    const channel = makeChannel({ thread: true });
+    channel.messages.fetch.mockRejectedValueOnce(new Error('Missing Access'));
+    const i = makeInteraction('start', { plot: 'role-court' }, { channel });
+    await execute(i as never, ctx(adapter));
+    expect(adapter.startPlotScene).not.toHaveBeenCalled();
+    expect(i.deleteReply).toHaveBeenCalled();
+    expect(i.followUp).toHaveBeenCalledWith({
+      content: "Could not read this thread's first message, so nothing was recorded. Try again.",
+      ephemeral: true,
+    });
+  });
+
+  it('records nothing when a thread reads back empty', async () => {
+    const adapter = makeAdapter();
+    const i = makeInteraction('start', { plot: 'role-court' }, { channel: makeChannel({ thread: true }) });
+    await execute(i as never, ctx(adapter));
+    expect(adapter.startPlotScene).not.toHaveBeenCalled();
+    expect(i.deleteReply).toHaveBeenCalled();
+  });
+
   it('sends several plots once each', async () => {
     const adapter = makeAdapter();
     const i = makeInteraction('start', { plot: 'role-court', plot2: 'role-storm', plot3: 'role-court' });
