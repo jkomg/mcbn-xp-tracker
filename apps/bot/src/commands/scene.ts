@@ -3,6 +3,13 @@
  * configured ST channel with Claim/Reject buttons; Claim/Reject are role-gated
  * to Storytellers (and other staff roles) and notify the requester's cubby
  * channel with the outcome.
+ *
+ * /scene start, /scene end — staff only. Record the scene running in this
+ * channel or thread against one or more plots (roles named "Plot: ..."). The
+ * bot's own public message is the start or end marker; nothing is tracked in
+ * between.
+ * Discord permissions attach to the top-level command, and /scene request must
+ * stay open to players, so these two are gated by the role check in code.
  */
 import {
   ActionRowBuilder,
@@ -24,8 +31,18 @@ import { config } from '../config';
 import { liveConfig } from '../liveConfig';
 import { errorToMessage, logEvent } from '../logger';
 import { resolveOwnedCharacter } from '../services/characterOwnership';
-import { memberHasAnyRole, type RoleCheckableMember } from '../services/roleGate';
+import { memberIsStaff, type RoleCheckableMember } from '../services/roleGate';
 import type { SceneRequestDetails } from '../services/adapter';
+import {
+  SCENE_MESSAGE_CAP,
+  canReadHistory,
+  countParticipants,
+  isPlotRoleName,
+  plotPrefix,
+  readSceneMessages,
+  respondWithPlotRoles,
+  type SceneChannel,
+} from '../services/plotScenes';
 
 const CLAIM_PREFIX = 'SCENE_CLAIM:';
 const REJECT_PREFIX = 'SCENE_REJECT:';
@@ -35,7 +52,7 @@ export const name = 'scene';
 
 export const data = new SlashCommandBuilder()
   .setName('scene')
-  .setDescription('Request a scene with an SPC.')
+  .setDescription('Request a scene with an SPC, or (staff) record a plot scene.')
   .addSubcommand((s) =>
     s
       .setName('request')
@@ -60,16 +77,29 @@ export const data = new SlashCommandBuilder()
           .setRequired(false)
           .setAutocomplete(true),
       ),
+  )
+  .addSubcommand((s) =>
+    s
+      .setName('start')
+      .setDescription('Staff: start recording a plot scene in this channel or thread.')
+      .addStringOption((o) =>
+        o.setName('plot').setDescription('The plot this scene belongs to').setRequired(true).setAutocomplete(true),
+      )
+      .addStringOption((o) =>
+        o.setName('plot2').setDescription('A second plot, if the scene belongs to two').setAutocomplete(true),
+      )
+      .addStringOption((o) => o.setName('plot3').setDescription('A third plot').setAutocomplete(true)),
+  )
+  .addSubcommand((s) =>
+    s.setName('end').setDescription('Staff: close the plot scene running in this channel or thread.'),
   );
 
+const PLOT_OPTIONS = ['plot', 'plot2', 'plot3'];
+const NO_MENTIONS = { parse: [] as never[] };
+const NEEDS_HISTORY = 'I need the Read Message History permission here.';
+
 function isStoryteller(interaction: { member: RoleCheckableMember }): boolean {
-  const roleIds = [
-    config.staffRoleStorytellerId,
-    config.staffRoleSystemHelperId,
-    config.staffRoleModeratorId,
-    config.staffRoleAdministratorId,
-  ].filter((id): id is string => Boolean(id));
-  return memberHasAnyRole(interaction.member, roleIds);
+  return memberIsStaff(interaction.member, config);
 }
 
 function statusColor(status: string): number {
@@ -170,6 +200,15 @@ export async function autocomplete(interaction: AutocompleteInteraction, ctx: Co
   const focused = interaction.options.getFocused(true);
   const query = focused.value.toLowerCase();
 
+  if (PLOT_OPTIONS.includes(focused.name)) {
+    if (!isStoryteller(interaction)) {
+      await interaction.respond([]);
+      return;
+    }
+    await respondWithPlotRoles(interaction).catch(() => interaction.respond([]));
+    return;
+  }
+
   if (focused.name === 'character') {
     try {
       const roster = await ctx.adapter.getActiveRosterWithIds();
@@ -206,6 +245,192 @@ export async function execute(interaction: ChatInputCommandInteraction, ctx: Com
   const sub = interaction.options.getSubcommand();
   if (sub === 'request') {
     await handleRequest(interaction, ctx);
+  } else if (sub === 'start') {
+    await handleStart(interaction, ctx);
+  } else if (sub === 'end') {
+    await handleEnd(interaction, ctx);
+  }
+}
+
+function roleMentions(roleIds: string[]): string {
+  return roleIds.map((id) => `<@&${id}>`).join(', ');
+}
+
+/** Remove the public marker and tell only the invoker, for outcomes that changed nothing. */
+async function retractMarker(interaction: ChatInputCommandInteraction, message: string): Promise<void> {
+  await interaction.deleteReply().catch(() => undefined);
+  await interaction.followUp({ content: message, ephemeral: true });
+}
+
+async function handleStart(interaction: ChatInputCommandInteraction, ctx: CommandContext): Promise<void> {
+  if (!isStoryteller(interaction)) {
+    await interaction.reply({ content: 'Storytellers only.', ephemeral: true });
+    return;
+  }
+  const { guild, channel } = interaction;
+  if (!guild || !channel || !('messages' in channel)) {
+    await interaction.reply({ content: 'Scenes can only be started in a server channel or thread.', ephemeral: true });
+    return;
+  }
+
+  // Autocomplete values can be typed by hand, so the prefix is checked again
+  // here: only a plot role may be recorded, never an arbitrary role.
+  const roleIds = [...new Set(PLOT_OPTIONS.map((key) => interaction.options.getString(key)).filter(Boolean))] as string[];
+  const plots: Array<{ roleId: string; name: string }> = [];
+  for (const roleId of roleIds) {
+    const role = guild.roles.cache.get(roleId);
+    if (!role || !isPlotRoleName(role.name)) {
+      await interaction.reply({
+        content: `Pick a plot from the list. Plots are roles whose names start with "${plotPrefix()}".`,
+        ephemeral: true,
+      });
+      return;
+    }
+    plots.push({ roleId: role.id, name: role.name });
+  }
+
+  // A thread scene starts at the thread's first message, which takes history to find.
+  if (channel.isThread() && !canReadHistory(channel as unknown as SceneChannel)) {
+    await interaction.reply({ content: `⚠️ ${NEEDS_HISTORY} Nothing was recorded.`, ephemeral: true });
+    return;
+  }
+
+  const mentions = roleMentions(plots.map((p) => p.roleId));
+  await interaction.reply({ content: `🎬 Opening a scene — ${mentions}…`, allowedMentions: NO_MENTIONS });
+  const marker = await interaction.fetchReply();
+
+  // In a thread the scene is the whole thread, wherever the command was run.
+  // The start marks the boundary for every later history read, so a thread
+  // whose first message cannot be read is left unrecorded rather than opened
+  // at the marker: a start that omits the earlier posts would survive retries,
+  // which only merge plots into the open scene.
+  let startMessageId = marker.id;
+  if (channel.isThread()) {
+    let oldest;
+    try {
+      oldest = await channel.messages.fetch({ after: '0', limit: 1 });
+    } catch (err) {
+      logEvent('warn', 'plot_scene_thread_start_read_failed', { error: errorToMessage(err), channelId: channel.id });
+      await retractMarker(interaction, "Could not read this thread's first message, so nothing was recorded. Try again.");
+      return;
+    }
+    const first = oldest.first();
+    if (!first) {
+      await retractMarker(interaction, "Could not read this thread's first message, so nothing was recorded. Try again.");
+      return;
+    }
+    startMessageId = first.id;
+  }
+
+  const result = await ctx.adapter.startPlotScene(
+    { requesterDiscordId: interaction.user.id, requesterDiscordName: interaction.user.username },
+    { guildId: guild.id, channelId: channel.id, startMessageId, plots },
+  );
+  if (!result.ok || !result.scene) {
+    await interaction.editReply({
+      content: `⚠️ Could not record this scene: ${result.message} Nothing was recorded.`,
+      allowedMentions: NO_MENTIONS,
+    });
+    return;
+  }
+
+  if (result.created) {
+    await interaction.editReply({ content: `🎬 **Scene opened** — ${mentions}`, allowedMentions: NO_MENTIONS });
+    return;
+  }
+  const added = plots.filter((p) => result.addedPlots?.includes(p.name));
+  if (added.length > 0) {
+    await interaction.editReply({
+      content: `🎬 **Added to this scene** — ${roleMentions(added.map((p) => p.roleId))}`,
+      allowedMentions: NO_MENTIONS,
+    });
+    return;
+  }
+  const current = result.scene.plots.map((p) => p.name).join(', ');
+  await retractMarker(interaction, `A scene is already open here under ${current}. Use \`/scene end\` when it wraps.`);
+}
+
+async function handleEnd(interaction: ChatInputCommandInteraction, ctx: CommandContext): Promise<void> {
+  if (!isStoryteller(interaction)) {
+    await interaction.reply({ content: 'Storytellers only.', ephemeral: true });
+    return;
+  }
+  const { channel } = interaction;
+  if (!interaction.guild || !channel || !('messages' in channel)) {
+    await interaction.reply({ content: 'Scenes can only be ended in a server channel or thread.', ephemeral: true });
+    return;
+  }
+
+  // Acknowledge privately first. A public defer would create the end marker, and
+  // so fix its ID, before we know which scene it is meant to end.
+  await interaction.deferReply({ ephemeral: true });
+  const tellInvoker = (content: string) => interaction.editReply({ content, allowedMentions: NO_MENTIONS });
+
+  let scene;
+  try {
+    scene = await ctx.adapter.getOpenPlotScene(channel.id);
+  } catch (err) {
+    await tellInvoker(`⚠️ Could not reach the tracker (${errorToMessage(err)}). The scene is still open.`);
+    return;
+  }
+  if (!scene) {
+    await tellInvoker('No scene is open in this channel.');
+    return;
+  }
+  if (!canReadHistory(channel as unknown as SceneChannel)) {
+    await tellInvoker(`⚠️ ${NEEDS_HISTORY} The scene is still open.`);
+    return;
+  }
+
+  // Resolve the deferred reply before following up, or Discord turns the first
+  // follow-up into that private reply instead of a new public message.
+  await tellInvoker('Closing the scene…');
+  const marker = await interaction.followUp({ content: '🎬 Wrapping the scene…', allowedMentions: NO_MENTIONS });
+  const editMarker = (content: string) =>
+    interaction.editReply({ message: marker.id, content, allowedMentions: NO_MENTIONS });
+  const stillOpen = async (reason: string) => {
+    await editMarker(`⚠️ ${reason} The scene is still open.`);
+    await interaction.deleteReply().catch(() => undefined);
+  };
+
+  let read;
+  try {
+    read = await readSceneMessages(channel as unknown as SceneChannel, scene.start_message_id, marker.id);
+  } catch (err) {
+    logEvent('warn', 'plot_scene_history_read_failed', { error: errorToMessage(err), sceneId: scene.id });
+    await stillOpen("Could not read this channel's history.");
+    return;
+  }
+
+  const participants = countParticipants(read.messages);
+  const result = await ctx.adapter.endPlotScene(
+    { requesterDiscordId: interaction.user.id, requesterDiscordName: interaction.user.username },
+    { sceneId: scene.id, channelId: channel.id, endMessageId: marker.id, truncated: read.truncated, participants },
+  );
+  if (!result.ok) {
+    if (result.notOpen || result.stale) {
+      await interaction.deleteReply(marker.id).catch(() => undefined);
+      await tellInvoker(
+        result.stale
+          ? 'That scene was already closed, and a new one has started here since.'
+          : 'No scene is open in this channel.',
+      );
+    } else {
+      await stillOpen(`Could not close the scene: ${result.message}`);
+    }
+    return;
+  }
+
+  const count = participants.length;
+  await editMarker(
+    `🎬 **Scene closed** — ${roleMentions(scene.plots.map((p) => p.role_id))} · ${count} participant${count === 1 ? '' : 's'}`,
+  );
+  await interaction.deleteReply().catch(() => undefined);
+  if (read.truncated) {
+    await interaction.followUp({
+      content: `This scene ran past ${SCENE_MESSAGE_CAP} messages, so the participant list may be incomplete.`,
+      ephemeral: true,
+    });
   }
 }
 

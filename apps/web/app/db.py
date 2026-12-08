@@ -619,6 +619,69 @@ class SceneRequest(db.Model):
     requester = db.relationship('DbCharacter', foreign_keys=[requester_character_id])
 
 
+class Plot(db.Model):
+    """A plot thread, identified by its Discord role ("Plot: <Name>")."""
+    __tablename__ = 'plots'
+    id = db.Column(Integer, primary_key=True)
+    # The role ID is the identity: a renamed role keeps its scenes.
+    role_id = db.Column(String(32), nullable=False, unique=True, index=True)
+    name = db.Column(String(200), nullable=False, default='')
+    # Set on first export, so renaming the role does not orphan the wiki page.
+    wiki_slug = db.Column(String(200), nullable=True)
+    created_at = db.Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class PlotScene(db.Model):
+    """A staff-run IC scene in one channel or thread, bounded by two message IDs.
+
+    Only IDs are stored; jump links are derived and message text is read from
+    Discord at export.
+    """
+    __tablename__ = 'plot_scenes'
+    __table_args__ = (
+        # At most one open scene per channel, enforced here rather than by a
+        # check-then-insert in the endpoint, so two simultaneous starts converge.
+        db.Index(
+            'uq_plot_scenes_open_channel',
+            'channel_id',
+            unique=True,
+            sqlite_where=db.text("status = 'open'"),
+        ),
+    )
+    id = db.Column(Integer, primary_key=True)
+    guild_id = db.Column(String(32), nullable=False, default='')
+    channel_id = db.Column(String(32), nullable=False, index=True)  # a thread's ID when in a thread
+    start_message_id = db.Column(String(32), nullable=False, default='')
+    end_message_id = db.Column(String(32), nullable=True)
+    status = db.Column(String(20), nullable=False, default='open', index=True)  # open | closed
+    opened_by_discord_id = db.Column(String(30), default='')
+    opened_at = db.Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
+    closed_by_discord_id = db.Column(String(30), default='')
+    closed_at = db.Column(DateTime, nullable=True)
+    participants_truncated = db.Column(Boolean, nullable=False, default=False)
+
+    plots = db.relationship('Plot', secondary='plot_scene_plots', order_by='Plot.name')
+    participants = db.relationship(
+        'PlotSceneParticipant', cascade='all, delete-orphan', order_by='PlotSceneParticipant.display_name',
+    )
+
+
+class PlotScenePlot(db.Model):
+    """Which plots a scene belongs to; a scene can belong to several."""
+    __tablename__ = 'plot_scene_plots'
+    scene_id = db.Column(Integer, db.ForeignKey('plot_scenes.id'), primary_key=True)
+    plot_id = db.Column(Integer, db.ForeignKey('plots.id'), primary_key=True, index=True)
+
+
+class PlotSceneParticipant(db.Model):
+    """A distinct poster in a scene, collected once when the scene is closed."""
+    __tablename__ = 'plot_scene_participants'
+    scene_id = db.Column(Integer, db.ForeignKey('plot_scenes.id'), primary_key=True)
+    discord_id = db.Column(String(30), primary_key=True)
+    display_name = db.Column(String(100), nullable=False, default='')
+    message_count = db.Column(Integer, nullable=False, default=0)
+
+
 class Rumor(db.Model):
     """A player-submitted rumor, queued for ST approval before it posts to #rumors."""
     __tablename__ = 'rumors'

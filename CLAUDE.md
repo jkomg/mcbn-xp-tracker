@@ -199,7 +199,8 @@ include skipped jobs; read which checks actually ran.
 - `docs/RELEASE_2026-05-20_CHARACTER_APPROVAL_WORKFLOW.md` — character approval workflow: /lasombra approve, edit, update, delete; full roster API
 - `docs/RELEASE_2026-06-18_COTERIE_SYSTEM.md` — full coterie lifecycle: player proposal/formation, background donation, XP spend donation, domain ratings, /coterie status bot command, CC schema v7 backgrounds field
 - `docs/RELEASE_2026-07-10_SETTINGS_CONTROL_PANEL.md` — Settings page control-panel redesign: left sub-nav, cross-section search, grouped channel IDs with "used by" badges, Integrations values + why-change copy
-- `docs/RELEASE_2026-07-10_SCENE_REQUESTS.md` — **latest release notes** (`/scene request` queue: player asks for a scene with an SPC, ST Claim/Reject buttons with atomic claim + cubby-channel outcome notification)
+- `docs/RELEASE_2026-07-10_SCENE_REQUESTS.md` — `/scene request` queue: player asks for a scene with an SPC, ST Claim/Reject buttons with atomic claim + cubby-channel outcome notification
+- `docs/RELEASE_2026-10-11_PLOT_SCENES.md` — **latest release notes** (plot scene tracking: staff `/scene start`/`/scene end` and `/plot` timeline/export)
 
 
 <!-- paddock-crew -->

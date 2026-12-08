@@ -58,6 +58,8 @@ export const liveConfig = {
   correspondenceCobwebChannelId: '',
   correspondenceRumorChannelId: '',
   correspondenceSceneRequestChannelId: '',
+  /** A Discord role whose name starts with this is a plot (/scene start, /plot). Matched without trailing whitespace. */
+  plotRolePrefix: 'Plot:',
   /** When on, /rumor queues for ST approval in the poster's cubby instead of posting to #rumors immediately. */
   rumorApprovalEnabled: false,
 };

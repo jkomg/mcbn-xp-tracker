@@ -123,9 +123,21 @@ BOT_COMMAND_CATALOG = [
     {
         'name': 'scene',
         'label': '/scene',
-        'description': 'Queue a scene request with an SPC for an ST to claim or reject.',
+        'description': 'Scene requests for players; plot scene recording for staff.',
         'subcommands': [
             {'name': 'request', 'label': 'request', 'description': 'Ask an ST to run a scene with an SPC.'},
+            {'name': 'start', 'label': 'start', 'description': 'Staff: start recording a plot scene in this channel or thread.'},
+            {'name': 'end', 'label': 'end', 'description': 'Staff: close the plot scene running in this channel or thread.'},
+        ],
+    },
+    {
+        'name': 'plot',
+        'label': '/plot',
+        'description': 'Staff: plots and the scenes recorded under them.',
+        'subcommands': [
+            {'name': 'list', 'label': 'list', 'description': 'Every plot and how many scenes it has.'},
+            {'name': 'timeline', 'label': 'timeline', 'description': "A plot's scenes in order, with jump links and participants."},
+            {'name': 'export', 'label': 'export', 'description': "Write a plot's scenes, with their text, to its wiki page."},
         ],
     },
 ]
