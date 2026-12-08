@@ -46,7 +46,7 @@ have no characters and no drafts, the landing page shows *Create a Character* /
 2. Work through clan → attributes → skills → predator type → basics →
    disciplines → touchstones → merits.
 3. **Starting XP step** (neonate/ancilla only) — spend on attributes, skills,
-   and loresheets. Watch the sidebar and the step agree on Remaining.
+   specialties, Disciplines, rituals, merits, backgrounds and loresheets. Watch the sidebar and the step agree on Remaining.
 4. **Review & Submit** — the finish line is *Submit for Review*, not a PDF
    download. The draft goes to `submitted`.
 5. As staff: **CC Admin → Drafts** (`/cc-admin/drafts`), open the draft, check

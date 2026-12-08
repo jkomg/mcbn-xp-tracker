@@ -142,6 +142,27 @@ def test_submit_accepts_every_open_creation_path(data):
     assert res.status_code == 200
 
 
+@pytest.mark.parametrize('status', ['draft', 'revision_requested'])
+def test_submit_refuses_a_draft_over_its_starting_xp(status):
+    """Potence 1-2 cost a Brujah 15 XP, but 21 after switching to Toreador."""
+    powers = [{'kind': 'discipline', 'discipline': 'potence', 'name': n} for n in ('P1', 'P2')]
+    data = {'age_category': 'neonate', 'clan': 'Brujah', 'cc_xp_budget': 500,
+            'backgrounds': [{'name': 'Mawla', 'level': 1}],
+            'disciplines': powers, 'cc_xp_purchases': powers}
+    app = _app()
+    client = _player_client(app)
+    ok = _seed_draft(app, status=status, character_data=json.dumps(data))
+    assert client.post(f'/api/cc/characters/{ok}/submit').status_code == 200
+
+    over = _seed_draft(app, status=status, character_data=json.dumps({**data, 'clan': 'Toreador'}))
+    res = client.post(f'/api/cc/characters/{over}/submit')
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'over_xp_budget'
+    assert '6 XP over' in res.get_json()['error']
+    with app.app_context():
+        assert db.session.get(CharacterDraft, over).status == status
+
+
 def test_closing_a_path_does_not_strand_a_draft_already_in_revision():
     app = _app()
     draft_id = _seed_draft(app, status='revision_requested',
@@ -324,6 +345,17 @@ def test_approve_stores_ghoul_as_a_real_age_category():
         ).first()
         assert row.age_category == 'Ghoul'
         assert row.age_category in AGE_CATEGORIES
+
+
+def test_approve_files_a_mortal_under_the_mortal_clan():
+    """Mortals are not asked for a clan, so the draft has none."""
+    app = _app()
+    draft_id = _seed_draft(app, name='Jane Doe', character_data=json.dumps(
+        {'clan': '', 'age_category': 'mortal'}))
+    _staff_client(app).post(f'/cc-admin/drafts/{draft_id}/approve')
+    with app.app_context():
+        row = DbCharacter.query.filter_by(character_name='Jane Doe').first()
+        assert (row.clan, row.age_category) == ('Mortal', 'Mortal')
 
 
 def test_approve_stores_blank_clan_rather_than_an_unmatchable_one():

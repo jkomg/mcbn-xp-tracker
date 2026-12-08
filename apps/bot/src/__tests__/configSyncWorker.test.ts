@@ -15,6 +15,7 @@ vi.mock('../config', () => ({
     webAppApiWriteToken: 'write-token',
     ccTicketMonitorEnabled: false,
     ccTicketCategoryIds: new Set<string>(),
+    cubbyArchiveForumId: 'env-forum',
     activityIcCategoryIds: new Set(['default-ic']),
     activityOocCategoryIds: new Set(['default-ooc']),
     activityRollsCategoryIds: new Set(['default-rolls']),
@@ -30,6 +31,7 @@ vi.mock('../config', () => ({
     testerDiscordIds: new Set<string>(),
     envTesterDiscordIds: new Set<string>(),
     testRequesterDiscordId: undefined,
+    plotRolePrefix: 'Plot:',
   },
 }));
 
@@ -60,6 +62,7 @@ function baseBotConfig(overrides: Partial<BotConfigResponse> = {}): BotConfigRes
     claimReminderIntervalMs: null,
     announcementsChannelId: null,
     ccTicketCategoryIds: null,
+    cubbyArchiveForumId: null,
     activityIcCategoryIds: null,
     activityOocCategoryIds: null,
     activityRollsCategoryIds: null,
@@ -78,6 +81,7 @@ function baseBotConfig(overrides: Partial<BotConfigResponse> = {}): BotConfigRes
     staffDiscordIds: null,
     disabledCommands: null,
     rumorApprovalEnabled: null,
+    plotRolePrefix: null,
     ...overrides,
   };
 }
@@ -99,6 +103,13 @@ describe('ConfigSyncWorker sync orchestration', () => {
     // from a test that short-circuits before calling runWikiSync (e.g. the
     // lock-busy test) silently leaks into whichever test runs next.
     vi.resetAllMocks();
+  });
+
+  it('uses the live archive forum override; blank or reset falls back to the env value', async () => {
+    for (const [override, expected] of [['web-forum', 'web-forum'], ['', 'env-forum'], [null, 'env-forum']] as const) {
+      await new ConfigSyncWorker(makeAdapter(baseBotConfig({ cubbyArchiveForumId: override }))).sync();
+      expect(liveConfig.cubbyArchiveForumId).toBe(expected);
+    }
   });
 
   it('skips manual sync when shared wiki lock is already held', async () => {
@@ -216,5 +227,18 @@ describe('ConfigSyncWorker sync orchestration', () => {
     expect(intervalSpy).toHaveBeenCalledTimes(1);
     expect(intervalSpy).toHaveBeenCalledWith(expect.any(Function), 123_456);
     expect(unref).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ConfigSyncWorker plot role prefix', () => {
+  it('takes the prefix from Settings when one is set', async () => {
+    await new ConfigSyncWorker(makeAdapter(baseBotConfig({ plotRolePrefix: 'Story:' }))).sync();
+    expect(liveConfig.plotRolePrefix).toBe('Story:');
+  });
+
+  it.each([null, '', '   '])('falls back to the default when Settings holds %j', async (value) => {
+    liveConfig.plotRolePrefix = 'Story:';
+    await new ConfigSyncWorker(makeAdapter(baseBotConfig({ plotRolePrefix: value }))).sync();
+    expect(liveConfig.plotRolePrefix).toBe('Plot:');
   });
 });

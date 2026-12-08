@@ -17,6 +17,8 @@ import { trackEvent } from "../../utils/analytics"
 import { Character, containsBloodSorcery, containsOblivion } from "../../data/Character"
 import { Discipline, Power, disciplines, getAvailableDisciplines } from "../../data/Disciplines"
 import { globals } from "../../globals"
+import { CC_XP_BUDGETS } from "../ccXp"
+import { savedFreePowers } from "../savedPowers"
 import { intersection, upcase, updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "../utils"
 import { DisciplineName } from "~/data/NameSchemas"
 import { generatorConfirmButtonStyles } from "./sharedGeneratorConfirmButtonStyles"
@@ -79,8 +81,12 @@ const DisciplinesPicker = ({ character, setCharacter, nextStep }: DisciplinesPic
     }, [])
 
     const phoneScreen = globals.isPhoneScreen
-    const [pickedPowers, setPickedPowers] = useState<Power[]>([])
-    const [pickedPredatorTypePower, setPickedPredatorTypePower] = useState<Power | undefined>()
+    const isGhoul = character.age_category === "ghoul"
+    const [saved] = useState(() => savedFreePowers(character))
+    const [pickedPowers, setPickedPowers] = useState<Power[]>(saved.clanPowers)
+    const [pickedPredatorTypePower, setPickedPredatorTypePower] = useState<Power | undefined>(
+        saved.predatorPower
+    )
     const [hoveredTakeButton, setHoveredTakeButton] = useState<string | null>(null)
 
     let allPickedPowers = pickedPredatorTypePower
@@ -123,8 +129,8 @@ const DisciplinesPicker = ({ character, setCharacter, nextStep }: DisciplinesPic
         )
     }
 
-    const allPowersPicked = () => pickedPowers.length >= 3
-    const confirmDisabled = !(allPowersPicked() && pickedPredatorTypePower)
+    const allPowersPicked = () => pickedPowers.length >= (isGhoul ? 1 : 3)
+    const confirmDisabled = !(allPowersPicked() && (isGhoul || pickedPredatorTypePower))
     const getPickedPowerCountForDiscipline = (disciplineName: string) =>
         allPickedPowers.filter((power) => power.discipline === disciplineName).length
 
@@ -427,7 +433,9 @@ const DisciplinesPicker = ({ character, setCharacter, nextStep }: DisciplinesPic
         const clanPicksInThisDiscipline = pickedPowers.filter(
             (p) => p.discipline === disciplineName
         ).length
-        const levelCeiling = maxReachableLevel(isPredatorType, clanPicksInThisDiscipline)
+        const levelCeiling = isGhoul
+            ? 1
+            : maxReachableLevel(isPredatorType, clanPicksInThisDiscipline)
 
         const columnGroups = [lvl1, lvl2, lvl3].slice(0, levelCeiling)
         const colWidth = phoneScreen ? "100%" : `${Math.floor(100 / columnGroups.length)}%`
@@ -533,7 +541,9 @@ const DisciplinesPicker = ({ character, setCharacter, nextStep }: DisciplinesPic
                     >
                         <b>Thin-bloods</b> do not pick disciplines
                         <br />
-                        you gain them from blood resonance
+                        {isGhoul
+                            ? "so your domitor has none to pass on"
+                            : "you gain them from blood resonance"}
                     </Text>
                     <Button
                         color="red"
@@ -597,14 +607,21 @@ const DisciplinesPicker = ({ character, setCharacter, nextStep }: DisciplinesPic
                                 color: rgba(RAW_GREY, 0.5)
                             }}
                         >
-                            2 powers in one discipline · 1 in another · 1 from your predator type (
-                            {upcase(character.predatorType.pickedDiscipline)})
+                            {isGhoul
+                                ? "1 level 1 power from your domitor's clan"
+                                : `2 powers in one discipline · 1 in another · 1 from your predator type (${upcase(character.predatorType.pickedDiscipline)})`}
                         </Text>
+                        {(CC_XP_BUDGETS[character.age_category ?? ""] ?? 0) > 0 && (
+                            <Text ta="center" size="sm" style={{ color: rgba(RAW_GREY, 0.7) }}>
+                                These are your free powers. You can buy more with XP later, in the
+                                Starting XP step.
+                            </Text>
+                        )}
                     </Stack>
 
                     <Box maw={640} mx="auto" px={phoneScreen ? 4 : 0} pb="xl" w="100%">
                         <GeneratorSectionDivider
-                            label="Clan Disciplines"
+                            label={isGhoul ? "Domitor's Clan Disciplines" : "Clan Disciplines"}
                             lineHeight={1}
                             accentAlpha={0.38}
                             titleSize="0.88rem"
@@ -630,33 +647,37 @@ const DisciplinesPicker = ({ character, setCharacter, nextStep }: DisciplinesPic
                             )}
                         </Accordion>
 
-                        <GeneratorSectionDivider
-                            label={`Predator Type · ${upcase(character.predatorType.pickedDiscipline)}`}
-                            lineHeight={1}
-                            accentAlpha={0.38}
-                            titleSize="0.88rem"
-                            marginY="sm"
-                        />
+                        {!isGhoul && (
+                            <>
+                                <GeneratorSectionDivider
+                                    label={`Predator Type · ${upcase(character.predatorType.pickedDiscipline)}`}
+                                    lineHeight={1}
+                                    accentAlpha={0.38}
+                                    titleSize="0.88rem"
+                                    marginY="sm"
+                                />
 
-                        <Accordion
-                            variant="separated"
-                            styles={{
-                                item: {
-                                    background: rgba(RAW_RED, 0.04),
-                                    border: `1px solid ${rgba(RAW_RED, 0.15)}`,
-                                    borderRadius: 10
-                                },
-                                panel: {
-                                    paddingTop: 4
-                                }
-                            }}
-                        >
-                            {renderDisciplineAccordionItem(
-                                character.predatorType.pickedDiscipline,
-                                predatorTypeDiscipline,
-                                true
-                            )}
-                        </Accordion>
+                                <Accordion
+                                    variant="separated"
+                                    styles={{
+                                        item: {
+                                            background: rgba(RAW_RED, 0.04),
+                                            border: `1px solid ${rgba(RAW_RED, 0.15)}`,
+                                            borderRadius: 10
+                                        },
+                                        panel: {
+                                            paddingTop: 4
+                                        }
+                                    }}
+                                >
+                                    {renderDisciplineAccordionItem(
+                                        character.predatorType.pickedDiscipline,
+                                        predatorTypeDiscipline,
+                                        true
+                                    )}
+                                </Accordion>
+                            </>
+                        )}
 
                         <Group justify="center" mt="xl">
                             <Button

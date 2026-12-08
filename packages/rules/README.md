@@ -5,6 +5,7 @@ Shared rule artifacts used by both `apps/web` and `apps/bot`.
 ## Files
 
 - `xp_costs.json`: canonical XP spend formula definitions.
+- `clan_disciplines.json`: in-clan Disciplines by clan, for pricing Starting XP purchases.
 
 ## Usage
 

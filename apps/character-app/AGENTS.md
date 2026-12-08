@@ -74,6 +74,15 @@ Attribute/skill spend is measured against `cc_base_attributes` /
 onto the character. Keeping that baseline in component state (as it once was)
 means a reload resets it and hands the player their budget back.
 
+Everything else bought on that step (Disciplines, specialties, merits,
+backgrounds, rituals, ceremonies) is on the sheet **and** listed in
+`cc_xp_purchases`; `src/generator/ccPurchases.ts` owns the rules. Steps before
+Starting XP get the sheet without those items and `Generator.tsx` replays them on
+save, so a new step that edits the sheet needs no special handling. A purchase
+that no longer fits is dropped and so refunded. Never store a cost. In-clan
+Disciplines for the server come from `packages/rules/clan_disciplines.json`,
+which a test holds equal to `Clans.ts`.
+
 ## UI and Validation Conventions
 
 - UI components: use Mantine (`@mantine/core`, `@mantine/hooks`, `@mantine/notifications`). Do not introduce custom modal, overlay, or notification implementations when a Mantine primitive exists.

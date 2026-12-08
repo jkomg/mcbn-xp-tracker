@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased
+
+- Staff can use `/lasombra retired-prune` to preview up to ten retired cubbies, then archive their messages and attachments to a staff forum before deleting the channels. Set the forum in Settings → Channel IDs or via `CUBBY_ARCHIVE_FORUM_ID`. Attachments over 9 MiB are listed in the archive.
+
+## [2026-10-11] Plot Scene Tracking
+
+- Staff-only `/scene start` and `/scene end` record scenes in a channel or thread against plot roles. The role prefix defaults to `Plot:` and is configurable in Settings.
+- Staff-only `/plot list`, `/plot timeline` and `/plot export` show recorded scenes and export their text to a draft wiki page. Re-exports preserve publication status and respect page locks.
+- Participants are counted from channel history when a scene ends. Message text is read again only when exporting. Scene end binds the scene before posting its public marker; missing Read Message History leaves scenes open and exports mark their text unavailable. Thread starts abort when the original boundary cannot be read.
+- Adds plot scene tables and API endpoints. Deploy web first, then bump the bot image pin in `home-automation`; see `docs/RELEASE_2026-10-11_PLOT_SCENES.md`.
+
+## [2026-12-03] Character Creation: Going Back and Changing Clan
+
+- The Disciplines step reopens with the saved powers, so one can be swapped
+  without picking them all again.
+- Merits, backgrounds and flaws are kept as they are picked. After Starting XP
+  has been spent on Disciplines, merits or similar, changes still need Confirm.
+- Changing clan removes loresheets the new clan cannot have and returns their XP
+  or dots.
+
+## [2026-12-02] Character Creation: Second Characters and Error Messages
+
+- Opening the creator from a ticket link after submitting starts a new character.
+  It used to reopen the submitted one and save the next character over it. An
+  unfinished draft still resumes.
+- Errors give jay@jkomg.us as the contact instead of the original Progeny
+  author's accounts. When the server turns a request down, players see the
+  reason without a stack trace.
+- Downloads are named `mcbn_<name>` instead of `progeny_<name>`. Progeny is
+  credited on the Review & Submit step.
+
+## [2026-12-02] Character Creation: Mortals and Ghouls
+
+- Mortals are no longer asked for a clan, sire, predator type or Disciplines, and
+  join the roster under the clan **Mortal**.
+- Ghouls are asked for their domitor and their domitor's clan. They choose one
+  level 1 power from that clan, and have no predator type and Blood Potency 0.
+- Switching a draft to Mortal, Ghoul or Fledgling undoes any Starting XP spending.
+  It used to leave the draft over budget with no way to submit it.
+- Starting XP lists a Discipline's highest available powers first and says what
+  the next dot costs. The Disciplines step points there for buying more.
+
 ## [2026-12-02] Character Creation: In Memoriam Closed for Now
 
 - The ancilla **Creation Path** step offers only Standard Ancilla. Mortal,
@@ -18,6 +60,27 @@
   `mcbn-dev-discord-allowed-ids` and `mcbn-dev-settings-admin-ids` instead of the
   production secrets, so production staff can test as players. Production is
   unchanged.
+
+## [2026-12-02] Character Creation: Spend Starting XP on Anything
+
+- Neonates and ancillae can spend Starting XP on Disciplines, specialties,
+  merits, backgrounds, rituals and ceremonies, as well as attributes, skills and
+  loresheets. Prices are the ones used in play.
+- Clan Disciplines and the predator type's Discipline are always open. Any other
+  needs a Mawla background or the Low Clan loresheet dot *Trade Among Equals*,
+  which makes one Low Clan Discipline cost the in-clan price. Low Clans follow
+  the Dark Ages designation: Banu Haqim, Gangrel, Malkavian, Ministry, Nosferatu,
+  Ravnos and Tremere.
+  Thin-bloods can buy only Thin-Blood Alchemy.
+- The staff review page lists what was bought and marks out-of-clan Disciplines
+  for Storyteller review, with what allowed them. It also marks purchases that
+  do not match the sheet.
+- A draft that is over its Starting XP budget can no longer be submitted.
+- Purchases survive a reload and going back to an earlier step. One that no
+  longer fits is refunded. Re-picking attributes or skills after visiting
+  Starting XP no longer charges XP for the new picks.
+- Draft format is now v9 (`cc_xp_purchases`). Older drafts upgrade when opened.
+- The age category step no longer says "Requiem".
 
 ## [2026-11-24] Maintenance: OpenSpec Requirements Synced and Changes Archived
 

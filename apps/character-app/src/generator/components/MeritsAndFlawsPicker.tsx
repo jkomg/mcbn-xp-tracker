@@ -15,7 +15,7 @@ import {
     Tooltip,
     useMantineTheme
 } from "@mantine/core"
-import React, { Dispatch, memo, SetStateAction, useEffect, useMemo, useState } from "react"
+import React, { Dispatch, memo, SetStateAction, useEffect, useMemo, useRef, useState } from "react"
 import ReactGA from "react-ga4"
 import { trackEvent } from "../../utils/analytics"
 import { Character, MeritFlaw } from "../../data/Character"
@@ -511,6 +511,30 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
     const isConfirmDisabled =
         (isThinBlood && remainingThinbloodMeritPoints < 0) ||
         (hasMandatoryFlaws && remainingFlaws > 0)
+
+    const withPicks = (): Character => {
+        const bgNames = getKnownBackgroundNames()
+        return {
+            ...character,
+            backgrounds: pickedMeritsAndFlaws.filter((l) => l.type === "merit" && bgNames.has(l.name)),
+            merits: pickedMeritsAndFlaws.filter((l) => l.type === "merit" && !bgNames.has(l.name)),
+            flaws: pickedMeritsAndFlaws.filter((l) => l.type === "flaw")
+        }
+    }
+
+    // Keep picks as they are made, so leaving the step or reloading does not lose
+    // them. Once Starting XP has been spent on the sheet, wait for Confirm: a
+    // half-finished change could undo a purchase that depends on these picks.
+    const lastSavedPicks = useRef(pickedMeritsAndFlaws)
+    useEffect(() => {
+        if (lastSavedPicks.current === pickedMeritsAndFlaws) return
+        lastSavedPicks.current = pickedMeritsAndFlaws
+        if ((character.cc_xp_purchases ?? []).length > 0) return
+        setCharacter(withPicks())
+        // Only a change of picks is worth saving.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pickedMeritsAndFlaws])
+
     const handleReset = () => {
         const bgNames = getKnownBackgroundNames()
         if (resetTarget === "merit") {
@@ -1057,14 +1081,8 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
                     color="grape"
                     disabled={isConfirmDisabled}
                     onClick={() => {
-                        const bgNames = getKnownBackgroundNames()
                         updateHealthAndWillpowerAndBloodPotencyAndHumanity(character)
-                        setCharacter({
-                            ...character,
-                            backgrounds: pickedMeritsAndFlaws.filter((l) => l.type === "merit" && bgNames.has(l.name)),
-                            merits: pickedMeritsAndFlaws.filter((l) => l.type === "merit" && !bgNames.has(l.name)),
-                            flaws: pickedMeritsAndFlaws.filter((l) => l.type === "flaw")
-                        })
+                        setCharacter(withPicks())
                         trackEvent({
                             action: "merits confirm clicked",
                             category: "merits",
