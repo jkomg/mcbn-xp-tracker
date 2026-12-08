@@ -592,7 +592,7 @@ def superseded_message(env, links):
         else "the branch no longer exists"
     return _message([_embed(
         "⏭️ Dev deploy skipped: superseded",
-        "%s\nNot deployed because %s. No testing is requested for this commit."
+        "%s\nNot deployed because %s. This run concludes with failure to block production promotion. No testing is requested for this commit."
         % (_context_line(env, links), moved),
         COLOR_SKIP)])
 
@@ -639,10 +639,10 @@ def build_message(env, github):
     status = env.get("JOB_STATUS", "")
     if status == "cancelled":
         return failure_message(env, links, cancelled=True)
-    if status != "success":
-        return failure_message(env, links, cancelled=False)
     if env.get("SUPERSEDED") == "true":
         return superseded_message(env, links)
+    if status != "success":
+        return failure_message(env, links, cancelled=False)
     outcomes = [env.get(k) for k in ("DEPLOY_OUTCOME", "VERIFY_OUTCOME", "SMOKE_OUTCOME")]
     if env.get("SUPERSEDED") != "false" or outcomes != ["success"] * 3:
         return _message([_embed(

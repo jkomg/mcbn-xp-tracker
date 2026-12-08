@@ -97,7 +97,7 @@ allowed redirect URI for the bot's OAuth application.
 | What you see | What happened |
 |--------------|---------------|
 | Run **Skipped**, no Discord message | CI failed or was for a fork, or the `main` commit had already been replaced when the run was created. Nothing was deployed and production was not triggered. |
-| Run green, "superseded" in the summary and Discord | The branch moved while the run waited. Nothing was deployed to dev. A successful feature-branch run can still trigger the existing production workflow described below. |
+| Run failed, "superseded" in the summary and Discord | The branch moved or was deleted while the run waited. Nothing was deployed. The resolver deliberately exits nonzero so this run cannot trigger production; Discord stays informational and unmentioned. |
 
 Production (`deploy-web.yml`) is chained after this workflow, but read the limit carefully.
 It runs after **every** automatic dev run that concludes success, including feature-branch

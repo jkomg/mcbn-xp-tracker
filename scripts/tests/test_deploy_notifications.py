@@ -515,11 +515,12 @@ class NotifierTest(unittest.TestCase):
 
     def test_superseded_run_claims_no_deployment_and_requests_nothing(self):
         self.world.pages = [[issue(1)]]
-        skipped = dict(SUPERSEDED="true", DEPLOY_OUTCOME="skipped",
+        skipped = dict(JOB_STATUS="failure", SUPERSEDED="true", DEPLOY_OUTCOME="skipped",
                        VERIFY_OUTCOME="skipped", SMOKE_OUTCOME="skipped")
         message = self.deliver(CURRENT_TIP=sha(3), **skipped)
         self.assert_unmentioned(message)
         self.assertIn("superseded", self.text(message))
+        self.assertIn("block production promotion", self.text(message))
         self.assertIn(sha(3)[:7], self.text(message))
         self.assertNotIn("dev.mcbn", self.text(message))
         self.assertIn("no longer exists", self.text(self.deliver(CURRENT_TIP="", **skipped)))

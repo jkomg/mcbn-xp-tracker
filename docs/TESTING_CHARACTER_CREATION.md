@@ -128,8 +128,8 @@ Then approve and check the roster row:
 - **Health check**: `curl -s -o /dev/null -w '%{http_code}' https://dev.mcbn.jkomg.us/api/health`
 - **Which commit is live**: the dev deploy workflow tags the image with the
   commit SHA, and the latest "Dev web deployed" Discord message names it.
-  `gh run list` does not: a run's `headSha` is `main`'s, and a green run may have
-  deployed nothing (superseded).
+  `gh run list` does not: a run's `headSha` is `main`'s, while a feature-branch
+  run deploys that branch. Superseded runs deploy nothing and conclude with failure.
 - **Secret changes don't apply until redeploy** — Cloud Run pins `secret:latest`
   at deploy time. Run `apps/web/deploy.sh dev` to trigger one.
 

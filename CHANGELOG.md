@@ -7,7 +7,8 @@
   `Staff test plan`, and mentions the staff testing role. Other deploy messages
   mention nobody. See `docs/DEV_ENVIRONMENT.md`.
 - Dev deploys queue one at a time, and a commit that is no longer its branch head
-  is not deployed. This replaces the traffic update that failed when two deploys
+  is not deployed. Runs superseded while waiting conclude with failure so they
+  cannot trigger production, with an informational Discord message. This replaces the traffic update that failed when two deploys
   overlapped with a read-only check of the serving image. Failures on `main` ask
   for investigation instead of saying "do not merge".
 - The Starting XP step has **Reset Starting XP**. After a confirmation it undoes

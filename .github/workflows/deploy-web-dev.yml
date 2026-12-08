@@ -121,6 +121,10 @@ jobs:
               echo "### Skipped: superseded"
               echo "\`$SHA\` is no longer the head of its branch (now: \`${TIP:-branch deleted}\`). Nothing was deployed."
             } >> "$GITHUB_STEP_SUMMARY"
+            # A successful workflow_run triggers production even for a feature
+            # branch. Fail closed: a run with no rollout must not promote main.
+            # Outputs remain available to the always-running notifier.
+            exit 1
           fi
 
       - name: Checkout

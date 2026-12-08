@@ -210,12 +210,13 @@ end
 [['same', 'false'], ['newer', 'true']].each do |tip, expected|
   [dev_steps, prod_job['steps']].each do |steps|
     ok, outputs, = resolve(steps, { 'FAKE_MAIN_TIP' => tip }, sha: 'same', branch: 'main', event: 'workflow_run')
-    check(ok && outputs['superseded'] == expected && outputs['sha'] == 'same', "main tip #{tip}: expected superseded=#{expected}")
+    expected_ok = steps.equal?(dev_steps) ? expected == 'false' : true
+    check(ok == expected_ok && outputs['superseded'] == expected && outputs['sha'] == 'same', "main tip #{tip}: unsafe conclusion for superseded=#{expected}")
   end
 end
 [['same', 'false'], ['newer', 'true'], ['', 'true']].each do |tip, expected|
   ok, outputs, calls, = resolve(dev_steps, { 'FAKE_BRANCH_TIP' => tip }, sha: 'same', branch: 'feat/x', event: 'workflow_run')
-  check(ok && outputs['superseded'] == expected && outputs['tip'] == tip, "branch tip '#{tip}': expected superseded=#{expected}")
+  check(ok == (expected == 'false') && outputs['superseded'] == expected && outputs['tip'] == tip, "branch tip '#{tip}': unsafe promotion signal for superseded=#{expected}")
   check(calls.include?("ref=refs/heads/feat/x\n"), 'branch head must be looked up by full ref')
 end
 %w[main feat/x].each do |branch|
@@ -228,7 +229,7 @@ hostile = 'x$(touch${IFS}pwned)`touch${IFS}pwned`";touch${IFS}pwned;"'
 ok, outputs, calls, _, files = resolve(dev_steps, { 'FAKE_BRANCH_TIP' => 'same' }, sha: 'same', branch: hostile, event: 'workflow_run')
 check(ok && outputs['branch'] == hostile && calls.include?("ref=refs/heads/#{hostile}\n") && !files.include?('pwned'),
       'a branch name must stay data')
-puts 'PASS dev: superseded matches prod on main, handles branches, API errors and manual dispatch'
+puts 'PASS dev: superseded main, moved and deleted branches fail closed; API errors and manual dispatch handled'
 
 def verify(step, service:, revisions:, digests: '')
   Dir.mktmpdir('verify') do |tmp|
@@ -351,7 +352,7 @@ ran = { 'steps.sha.outputs.sha' => 'a' * 40, 'steps.sha.outputs.branch' => 'main
 message = notify(dev_steps, ran)
 check(message.dig('allowed_mentions', 'roles') == ['1168649373731790948'] && message['embeds'].length == 2,
       "verified rollout should request testing: #{message}")
-skipped = ran.merge('steps.sha.outputs.superseded' => 'true', 'steps.sha.outputs.tip' => 'b' * 40,
+skipped = ran.merge('job.status' => 'failure', 'steps.sha.outputs.superseded' => 'true', 'steps.sha.outputs.tip' => 'b' * 40,
                     'steps.deploy.outcome' => 'skipped', 'steps.verify.outcome' => 'skipped', 'steps.smoke.outcome' => 'skipped')
 message = notify(dev_steps, skipped)
 check(message['embeds'].first['title'].include?('superseded') && !message.key?('content'), "superseded message: #{message}")
