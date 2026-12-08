@@ -18,13 +18,14 @@ Dev has no branch filter: it redeploys whenever a CI run completes
 successfully. For a branch that is every passing CI run on an **open PR** — a
 branch pushed with no PR runs no CI and deploys nothing — plus every passing CI
 run on `main`. (A CI run whose jobs were all skipped by path filters still
-completes successfully, so it deploys too.) If behaviour changes mid-session,
+completes successfully, so it deploys too. Forks and commits that are no longer
+their branch head are not deployed.) If behaviour changes mid-session,
 another CI run finished. `gh run list` shows that a dev deploy ran, not which
 commit it built — the run's own `headSha` can be the tip of `main` rather than
 the commit it checked out. The deployed commit is the tag of the image on the
 Cloud Run revision (`gcloud run services describe mcbn-xp-tracker-dev --region
 us-central1 --format='value(spec.template.spec.containers[0].image)'`), and is
-also in the Discord "Dev deployed" notification. See
+also in the Discord "Dev web deployed" notification. See
 [CONTRIBUTING.md](../CONTRIBUTING.md#deploy-paths).
 
 Each set is independent. Sets 1–3 are the core paths; 4–7 are where the recent

@@ -1,11 +1,12 @@
 # Dev Environment Setup
 
-The dev Cloud Run service (`mcbn-xp-tracker-dev`) redeploys on **every CI-passing push, on
-any branch** — not just `main`, and not only when a PR is open. Its isolated Turso DB means
-migration errors and startup crashes surface in dev first.
+The dev Cloud Run service (`mcbn-xp-tracker-dev`) redeploys after **every successful CI
+run, on any branch** — each push to an open PR and each push to `main`. A branch with no open
+PR runs no CI and deploys nothing. Its isolated Turso DB means migration errors and startup
+crashes surface in dev first.
 
-> **Dev is shared.** Because there is no branch filter, pushing a work-in-progress branch
-> replaces whatever is currently deployed to `dev.mcbn.jkomg.us` and pings Discord.
+> **Dev is shared.** Because there is no branch filter, a push to any open PR replaces
+> whatever is currently deployed to `dev.mcbn.jkomg.us` and posts to Discord.
 > Coordinate before pushing if someone else is testing there.
 
 ## One-time setup
@@ -69,15 +70,100 @@ allowed redirect URI for the bot's OAuth application.
 ## How it works
 
 - `deploy-web-dev.yml` triggers after `CI` completes — on **any branch**, deliberately
-  unfiltered so a PR can be tested on real infrastructure before it merges
+  unfiltered so a PR can be tested on real infrastructure before it merges. CI for a fork is
+  never deployed.
+- **One deploy at a time.** All runs share one concurrency group. A running deploy is not
+  cancelled; up to 100 runs wait their turn (`queue: max`). They start in the order they began
+  waiting, which is not necessarily commit order.
+- **Superseded commits are not deployed.** Once a run has its turn, it checks that its commit
+  is still the head of its branch (a deleted branch counts as moved). A manual dispatch skips
+  this check and always deploys the ref you chose.
 - Builds the same Docker image tagged with the commit SHA
 - Deploys to `mcbn-xp-tracker-dev` using `mcbn-dev-database-url` / `mcbn-dev-turso-auth-token`
+- Checks, read-only, that one revision serves 100% of traffic with the image for that SHA.
+  The workflow no longer runs `update-traffic`, so **if someone pins traffic to an old
+  revision by hand, dev deploys fail here** until it is put back:
+
+  ```bash
+  gcloud run services update-traffic mcbn-xp-tracker-dev --region us-central1 --to-latest
+  ```
+
 - Runs a 60s smoke test against `/api/health` — if the app crashes on startup (e.g. missing
-  migration file), the smoke test fails and the Discord webhook posts a warning
-- Prod deploy (`deploy-web.yml`) is **chained after this one, not parallel**: it triggers on
-  `Deploy Web to Cloud Run (Dev)` completing, filtered to `branches: [main]`. So dev acts as
-  a gate — prod only deploys after a dev deploy succeeds on `main`, and a feature-branch dev
-  deploy can never reach prod.
+  migration file), the smoke test fails
+- Posts the outcome to Discord (`scripts/deploy_notifications.py`)
+
+## Skipped runs and the production gate
+
+| What you see | What happened |
+|--------------|---------------|
+| Run **Skipped**, no Discord message | CI failed or was for a fork, or the `main` commit had already been replaced when the run was created. Nothing was deployed and production was not triggered. |
+| Run failed, "superseded" in the summary and Discord | The branch moved or was deleted while the run waited. Nothing was deployed. The resolver deliberately exits nonzero so this run cannot trigger production; Discord stays informational and unmentioned. |
+
+Production (`deploy-web.yml`) is chained after this workflow, but read the limit carefully.
+It runs after **every** automatic dev run that concludes success, including feature-branch
+runs, because GitHub records all of them against `main` (manual dev dispatches from `main`
+count too). It then deploys the tip of `main` as it
+was when that dev run was created (and skips if `main` has moved since). It does **not**
+check which commit dev built. A feature branch's own commit cannot reach production this
+way, but a successful feature-branch dev run can promote a `main` commit that has not been
+through dev yet, or whose own dev deploy failed. A failed or skipped dev run promotes
+nothing. This predates #499 and `deploy-web.yml` is unchanged.
+
+## Staff testing requests
+
+A dev deploy asks staff to test specific issues. It is a request, not a record: nothing
+marks a test as passed.
+
+**To request a test**, give an issue:
+
+1. the label `needs-staff-testing`;
+2. a link to the implementation PR — a closing keyword in the PR (`Fixes #123`, which GitHub
+   only links for PRs into `main`) or a `Testing PR: #456` line inside the plan, one PR per
+   line, this repository only;
+3. one section headed `Staff test plan` (any heading level), with every line below filled
+   in. Labels start at the beginning of the line; bold is allowed.
+
+```markdown
+## Staff test plan
+
+Environment: dev-web
+
+**Where:** page or feature on https://dev.mcbn.jkomg.us
+
+**Steps:**
+1. First step
+2. Second step
+
+**Expected:** what should happen
+
+**Report:** comment on this issue with pass/fail
+```
+
+`Environment` must be exactly `dev-web`. This deploy ships the web app only, so it cannot
+ask for a bot test; the bot is deployed separately from `home-automation`.
+
+**When a request is sent:** after a verified rollout, for each labelled issue, open or
+closed, whose linked PR is in the deployed commit — the merge commit of a merged PR, or the
+head of an open PR from this repository. PRs closed without merging do not count. If only
+some of an issue's PRs are in the build, or any implementation link cannot be checked,
+the issue is listed as incomplete and no test is requested for it.
+
+**The label stays until staff accept the change**, so a request repeats on every later
+deploy that includes it. Closing the issue is not a test result. Remove the label when
+acceptance testing is done, and **also when the change is reverted**: the check is commit
+ancestry, and a revert leaves the original commit in history. A cherry-picked or re-created
+commit is, for the same reason, not recognised.
+
+**Messages:** only the staff testing role is ever mentioned, and only when there is
+something to test. A labelled issue with a missing or unusable plan or no linked PR is
+listed as incomplete. If GitHub cannot be read, the message says the queue is unknown
+rather than empty. Issues beyond Discord's size limit are linked rather than quoted.
+
+**Configuration:** the `DISCORD_DEPLOY_WEBHOOK` secret and the
+`DISCORD_STAFF_TESTING_ROLE_ID` repository variable (see
+[ENV_AND_SECRETS.md](ENV_AND_SECRETS.md)). Tests use a fake webhook, so check on the first
+real request that role members were actually notified. A Discord error shows on the Notify
+step but does not fail the deploy.
 
 ## Staff access on dev
 

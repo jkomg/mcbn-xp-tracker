@@ -92,9 +92,14 @@ second `gcloud run deploy` invocation anywhere.
 Deploys are normally automatic, not run by hand. GitHub Actions chains them:
 CI passing on **any branch** deploys to dev (`deploy-web-dev.yml` has no branch
 filter — dev is shared, and a successful CI run on a feature PR replaces what's
-deployed there). A bare non-main branch push with no PR runs no CI and deploys
-nothing; CI also accepts manual dispatch. A dev deploy succeeding **on `main`**
-then gates prod. The bot does
+deployed there; deploys queue one at a time, and superseded commits and forks are
+not deployed). A bare non-main branch push with no PR runs no CI and deploys
+nothing; CI also accepts manual dispatch. A successful dev run then triggers prod,
+which ships `main` — **including after feature-branch dev runs**, so the gate does
+not prove that `main` commit was on dev
+([details](docs/DEV_ENVIRONMENT.md#skipped-runs-and-the-production-gate)). Staff
+testing requests use the `needs-staff-testing` label
+([format](docs/DEV_ENVIRONMENT.md#staff-testing-requests)). The bot does
 **not** auto-deploy: CI passing on `main` publishes a new image
 (`build-bot-image.yml`), and shipping it is a deliberate second step. See
 [CONTRIBUTING.md](CONTRIBUTING.md#deploy-paths).
@@ -147,7 +152,7 @@ Log retention env vars: `BOT_LOG_MAX_SIZE` (default `25m`), `BOT_LOG_MAX_FILE` (
 | `character-app-test-and-lint` | `apps/character-app/**`, `packages/**` |
 | `contract-tests` | `packages/api-contract/**`, `packages/rules/**` |
 | `docker-and-docs-hygiene` | character app, shared packages, web Dockerfile, compose and historical k8s files, bootstrap/parity scripts, `docs/**`, `README.md` |
-| `deploy-workflow-tests` | `deploy-web*.yml`, `scripts/cloud-run-deploy-retry.sh`, `scripts/test-deploy-workflow-helper.rb` |
+| `deploy-workflow-tests` | `deploy-web*.yml`, `scripts/cloud-run-deploy-retry.sh`, `scripts/test-cloud-run-deploy-retry.sh`, `scripts/test-deploy-workflow-helper.rb`, `scripts/deploy_notifications.py`, `scripts/tests/**` |
 
 Editing `ci.yml` triggers every job. The complete literal path filters and exact
 web, bot and character-app commands are maintained in

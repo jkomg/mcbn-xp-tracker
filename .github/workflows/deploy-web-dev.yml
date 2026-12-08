@@ -14,6 +14,15 @@ on:
         required: false
         default: 'manual trigger'
 
+# One shared dev service, so one deploy at a time. A running deploy is never
+# cancelled; queue: max keeps up to 100 waiting runs instead of dropping all but
+# the newest. Order is by when a run starts waiting, not by commit, which is why
+# each run re-checks that its commit is still current once it gets the slot.
+concurrency:
+  group: deploy-web-dev
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   deploy-dev:
     name: Build & Deploy (Dev)
@@ -21,11 +30,25 @@ jobs:
     # Build (~5 min) plus up to three deploy attempts of ~5 min each, with two
     # 2-min pauses between them (scripts/cloud-run-deploy-retry.sh).
     timeout-minutes: 35
+    # deploy-web.yml promotes whenever this run concludes success, and the SHA it
+    # sees is main's tip when this run was *created*, not the app SHA built here.
+    # So runs that must not promote are skipped at job level (conclusion
+    # "skipped"), not by skipping steps:
+    #   - a main commit that was already superseded when this run was created;
+    #   - CI for a fork, whose code must not run here with deploy secrets.
     if: |
       github.repository == 'jkomg/mcbn-xp-tracker' && (
         github.event_name == 'workflow_dispatch' ||
-        github.event.workflow_run.conclusion == 'success'
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         (github.event.workflow_run.head_branch != 'main' ||
+          github.event.workflow_run.head_sha == github.sha))
       )
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
 
     env:
       REGION: us-central1
@@ -33,22 +56,17 @@ jobs:
       REGISTRY: us-central1-docker.pkg.dev/mcbn-xp-tracker/mcbn-repo/mcbn-xp-tracker
 
     steps:
-      - name: Resolve deploy SHA
-        id: sha
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            echo "sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
-          fi
-
-      # workflow_run may deploy an application SHA older than this helper.
-      # Preserve tooling from the workflow commit before selecting app source.
+      # workflow_run may deploy an application SHA older than these helpers, and
+      # a branch's copy must not run with deploy secrets. Take them from the
+      # workflow commit before selecting app source. Not gated on superseded: the
+      # notifier reports skipped runs and failures too.
       - name: Checkout workflow helper
         uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
-          sparse-checkout: scripts/cloud-run-deploy-retry.sh
+          sparse-checkout: |
+            scripts/cloud-run-deploy-retry.sh
+            scripts/deploy_notifications.py
           sparse-checkout-cone-mode: false
           # Its own directory: sharing the workspace with the app checkout below
           # left the Docker build without apps/ ("lstat apps: no such file or
@@ -56,28 +74,84 @@ jobs:
           path: .deploy-helper
 
       - name: Preserve deploy helper
-        run: install -m 755 .deploy-helper/scripts/cloud-run-deploy-retry.sh "$RUNNER_TEMP/cloud-run-deploy-retry.sh"
+        run: |
+          install -m 755 .deploy-helper/scripts/cloud-run-deploy-retry.sh "$RUNNER_TEMP/cloud-run-deploy-retry.sh"
+          install -m 644 .deploy-helper/scripts/deploy_notifications.py "$RUNNER_TEMP/deploy_notifications.py"
+
+      # Runs once this run holds the deploy slot. An automatic run whose commit
+      # is no longer its branch head deploys nothing; the newer commit has its
+      # own CI run. A manual dispatch is deliberate and always proceeds.
+      # Branch names are untrusted, so they arrive through env only.
+      - name: Resolve deploy SHA
+        id: sha
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+        run: |
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+
+          TIP="$SHA"
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            if [ "$BRANCH" = "main" ]; then
+              # Same lookup and comparison as deploy-web.yml.
+              TIP=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)
+            else
+              # A deleted branch gives an empty tip. API errors fail the step.
+              # The $names in the query are GraphQL variables, not shell ones.
+              # shellcheck disable=SC2016
+              TIP=$(gh api graphql \
+                -f query='query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name){ref(qualifiedName:$ref){target{oid}}}}' \
+                -f owner="${GITHUB_REPOSITORY%/*}" \
+                -f name="${GITHUB_REPOSITORY#*/}" \
+                -f ref="refs/heads/$BRANCH" \
+                --jq '.data.repository.ref.target.oid // ""')
+            fi
+          fi
+          echo "tip=$TIP" >> "$GITHUB_OUTPUT"
+
+          if [ "$SHA" = "$TIP" ]; then
+            echo "superseded=false" >> "$GITHUB_OUTPUT"
+            echo "Deploying $SHA" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Skipped: superseded"
+              echo "\`$SHA\` is no longer the head of its branch (now: \`${TIP:-branch deleted}\`). Nothing was deployed."
+            } >> "$GITHUB_STEP_SUMMARY"
+            # A successful workflow_run triggers production even for a feature
+            # branch. Fail closed: a run with no rollout must not promote main.
+            # Outputs remain available to the always-running notifier.
+            exit 1
+          fi
 
       - name: Checkout
+        if: steps.sha.outputs.superseded == 'false'
         uses: actions/checkout@v7
         with:
           ref: ${{ steps.sha.outputs.sha }}
 
       - name: Authenticate to GCP
+        if: steps.sha.outputs.superseded == 'false'
         uses: google-github-actions/auth@v3
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
 
       - name: Set up gcloud CLI
+        if: steps.sha.outputs.superseded == 'false'
         uses: google-github-actions/setup-gcloud@v3
 
       - name: Configure Docker for Artifact Registry
+        if: steps.sha.outputs.superseded == 'false'
         run: gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
 
       # Re-use the prod image if it was already pushed this run (same SHA).
       # If the prod deploy workflow built it first this is a no-op push.
       # If we run before prod (e.g. manual trigger) we build fresh.
       - name: Build image (linux/amd64)
+        if: steps.sha.outputs.superseded == 'false'
         run: |
           docker build \
             --platform linux/amd64 \
@@ -87,11 +161,14 @@ jobs:
             .
 
       - name: Push image
+        if: steps.sha.outputs.superseded == 'false'
         run: |
           docker push ${{ env.REGISTRY }}:${{ steps.sha.outputs.sha }}
           docker push ${{ env.REGISTRY }}:dev
 
       - name: Deploy to dev Cloud Run service
+        id: deploy
+        if: steps.sha.outputs.superseded == 'false'
         # Retries when the revision fails its startup probe, e.g. Turso is
         # unreachable during startup migrations. See the script for why.
         run: |
@@ -125,13 +202,42 @@ jobs:
             --update-secrets "DATABASE_URL=mcbn-dev-database-url:latest" \
             --update-secrets "TURSO_AUTH_TOKEN=mcbn-dev-turso-auth-token:latest"
 
-      - name: Route 100% traffic to latest revision
+      # `gcloud run deploy` already routes traffic to the new revision. A
+      # separate update-traffic conflicted with the next deploy (#499), and could
+      # not show which build was serving. Check that instead; change nothing.
+      - name: Verify serving revision
+        id: verify
+        if: steps.sha.outputs.superseded == 'false'
+        env:
+          IMAGE: ${{ env.REGISTRY }}:${{ steps.sha.outputs.sha }}
         run: |
-          gcloud run services update-traffic ${{ env.SERVICE_NAME }} \
-            --region ${{ env.REGION }} \
-            --to-latest
+          SERVICE=$(gcloud run services describe ${{ env.SERVICE_NAME }} \
+            --region ${{ env.REGION }} --format=json)
+          # Exactly one revision may receive traffic, and it must receive all of it.
+          REVISION=$(jq -r '
+            .status as $s
+            | [$s.traffic[]? | select((.percent // 0) > 0)]
+            | if length == 1 and .[0].percent == 100
+              then .[0].revisionName // (if .[0].latestRevision then $s.latestReadyRevisionName else null end) // ""
+              else "" end' <<<"$SERVICE")
+          if [ -z "$REVISION" ]; then
+            echo "::error::No single revision is serving 100% of dev traffic."
+            exit 1
+          fi
+          DETAIL=$(gcloud run revisions describe "$REVISION" \
+            --region ${{ env.REGION }} --format=json)
+          SERVING=$(jq -r '.spec.containers[0].image // ""' <<<"$DETAIL")
+          DIGEST=$(jq -r '.status.imageDigest // ""' <<<"$DETAIL")
+          PUSHED=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE")
+          if [ "$SERVING" != "$IMAGE" ] && ! { [ -n "$DIGEST" ] && grep -Fxq -- "$DIGEST" <<<"$PUSHED"; }; then
+            echo "::error::Revision $REVISION serves $SERVING, not $IMAGE. If traffic is pinned to an old revision, see docs/DEV_ENVIRONMENT.md."
+            exit 1
+          fi
+          echo "Revision $REVISION is serving $IMAGE."
 
       - name: Smoke-test dev startup
+        id: smoke
+        if: steps.sha.outputs.superseded == 'false'
         run: |
           DEV_URL=$(gcloud run services describe ${{ env.SERVICE_NAME }} \
             --region ${{ env.REGION }} \
@@ -150,49 +256,24 @@ jobs:
           echo "Dev site did not respond after 60s — possible startup crash (migration error?)"
           exit 1
 
+      # continue-on-error: an undelivered message must not fail a good deploy or
+      # block promotion. The step still shows the error.
       - name: Notify Discord
         if: always()
         continue-on-error: true
+        timeout-minutes: 3
         env:
-          WEBHOOK: ${{ secrets.DISCORD_DEPLOY_WEBHOOK }}
-          STATUS: ${{ job.status }}
-          SHA: ${{ steps.sha.outputs.sha }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          BRANCH: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref_name }}
+          DISCORD_DEPLOY_WEBHOOK: ${{ secrets.DISCORD_DEPLOY_WEBHOOK }}
+          STAFF_TESTING_ROLE_ID: ${{ vars.DISCORD_STAFF_TESTING_ROLE_ID }}
+          GH_TOKEN: ${{ github.token }}
+          JOB_STATUS: ${{ job.status }}
+          TRIGGER: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
-        run: |
-          [ -z "$WEBHOOK" ] && exit 0
-
-          SHORT_SHA="${SHA:0:7}"
-          COMMIT_URL="${{ github.server_url }}/${{ github.repository }}/commit/${SHA}"
-          COMMIT_MSG=$(git log -1 --format="%s" "$SHA")
-          DEV_URL="https://dev.mcbn.jkomg.us"
-
-          if [ -n "$PR_NUMBER" ]; then
-            PR_LINK=" • [PR #${PR_NUMBER}](${{ github.server_url }}/${{ github.repository }}/pull/${PR_NUMBER})"
-          else
-            PR_LINK=""
-          fi
-
-          if [ "$STATUS" = "success" ]; then
-            COLOR=3066993
-            ICON="🔧"
-            TITLE="Dev deployed — please test"
-            BODY="<@101109440702353408> **[\`${BRANCH}\`](${COMMIT_URL})** is ready to test${PR_LINK}\n\n🔗 **[Open dev site](${DEV_URL})**\n\n\`${COMMIT_MSG}\`\n\nMerge the PR when it looks good."
-          else
-            COLOR=15158332
-            ICON="❌"
-            TITLE="Dev deploy failed"
-            BODY="<@101109440702353408> [\`${SHORT_SHA}\`](${COMMIT_URL}) failed on dev — **do not merge**. [View logs](${RUN_URL}).\n\`${COMMIT_MSG}\`"
-          fi
-
-          curl -s -X POST "$WEBHOOK" \
-            -H "Content-Type: application/json" \
-            -d "{
-              \"embeds\": [{
-                \"title\": \"${ICON} ${TITLE}\",
-                \"description\": \"${BODY}\",
-                \"color\": ${COLOR},
-                \"footer\": { \"text\": \"branch: ${BRANCH}\" }
-              }]
-            }"
+          DEPLOY_SHA: ${{ steps.sha.outputs.sha || github.event.workflow_run.head_sha || github.sha }}
+          DEPLOY_BRANCH: ${{ steps.sha.outputs.branch || github.event.workflow_run.head_branch || github.ref_name }}
+          CURRENT_TIP: ${{ steps.sha.outputs.tip }}
+          SUPERSEDED: ${{ steps.sha.outputs.superseded }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+        run: python3 -I "$RUNNER_TEMP/deploy_notifications.py"

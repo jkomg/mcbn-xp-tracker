@@ -101,7 +101,41 @@
         "node --version && cd apps/character-app && npm run test:e2e"
       ],
       "timeout": 600
+    },
+    {
+      "id": "deploy-retry-tests",
+      "kind": "command",
+      "argv": [
+        "bash",
+        "scripts/test-cloud-run-deploy-retry.sh"
+      ],
+      "timeout": 60
+    },
+    {
+      "id": "deploy-workflow-tests",
+      "kind": "command",
+      "argv": [
+        "ruby",
+        "scripts/test-deploy-workflow-helper.rb"
+      ],
+      "timeout": 120
+    },
+    {
+      "id": "deploy-notification-tests",
+      "kind": "command",
+      "argv": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts/tests",
+        "-p",
+        "test_deploy_notifications.py",
+        "-v"
+      ],
+      "timeout": 120
     }
   ],
-  "scope": "Character-app changes: frontend CI gates under Node 22 (version recorded per command), docs parity, whitespace and the existing Paddock syntax/config checks. Test counts and skips must be read from raw logs; command completion alone does not prove tests ran."
+  "scope": "Existing character-app gates retained, plus deployment retry, actual workflow-helper and notification-entrypoint tests for issue499. Raw versions/counts/exit codes must support app claims; Paddock completion is not deployment proof."
 }
