@@ -11,10 +11,12 @@
  * bot price post-creation spends from (Attribute = new rating x5, Skill = new
  * rating x3, Loresheet = purchased dot x3). Keep them in step.
  */
+import { Attributes } from "~/data/Attributes"
 import { Character } from "~/data/Character"
 import { loresheetDotCost } from "~/data/Loresheets"
+import { Skills } from "~/data/Skills"
 import ccXpRules from "~rules/cc_xp.json"
-import { ccPurchasesSpent } from "./ccPurchases"
+import { ccPurchasesSpent, withDerivedStats, withoutCcPurchases } from "./ccPurchases"
 
 /**
  * Starting XP budget by age category, and the most unspent XP a character may
@@ -82,6 +84,30 @@ export function computeCcXpSpent(character: Character): number {
         spentOnTraits(character.cc_base_attributes, character.attributes, attrLevelCost) +
         spentOnTraits(character.cc_base_skills, character.skills, skillLevelCost)
     )
+}
+
+/**
+ * Attribute and skill ratings as they stood before Starting XP raised them. A
+ * rating with no recorded baseline is left alone.
+ */
+export function withBaselineTraits(character: Character): Character {
+    return {
+        ...character,
+        attributes: { ...character.attributes, ...(character.cc_base_attributes as Partial<Attributes>) },
+        skills: { ...character.skills, ...(character.cc_base_skills as Partial<Skills>) },
+    }
+}
+
+/**
+ * Undo everything bought on the Starting XP step. The baselines are kept: the
+ * step only captures them on entry, so without them later raises would be free.
+ */
+export function resetStartingXp(character: Character): Character {
+    return withDerivedStats({
+        ...withBaselineTraits(withoutCcPurchases(character)),
+        cc_xp_purchases: [],
+        loresheet_purchases: [],
+    })
 }
 
 /**
