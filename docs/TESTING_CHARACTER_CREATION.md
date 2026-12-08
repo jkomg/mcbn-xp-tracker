@@ -46,7 +46,9 @@ have no characters and no drafts, the landing page shows *Create a Character* /
 2. Work through clan → attributes → skills → predator type → basics →
    disciplines → touchstones → merits.
 3. **Starting XP step** (neonate/ancilla only) — spend on attributes, skills,
-   specialties, Disciplines, rituals, merits, backgrounds and loresheets. Watch the sidebar and the step agree on Remaining.
+   specialties, Disciplines, rituals, ceremonies, merits, backgrounds and
+   loresheets. Watch the sidebar and the step agree on Remaining. **Reset
+   Starting XP** undoes all of it after a confirmation.
 4. **Review & Submit** — the finish line is *Submit for Review*, not a PDF
    download. The draft goes to `submitted`.
 5. As staff: **CC Admin → Drafts** (`/cc-admin/drafts`), open the draft, check
@@ -67,6 +69,8 @@ These are the behaviors most recently changed. Each has an expected result.
 | In-Memoriam ancilla who spends all era XP (path closed since 2026-12-02; skip) | `creation_xp` = 0, not 5 |
 | **Raise an attribute on the XP step, then hard-reload** | Spent still counts it. Previously reset to 0 and the budget could be spent twice. |
 | Raise an attribute, compare sidebar vs step "Remaining" | Same number in both places |
+| Buy several things, **Reset Starting XP**, then Cancel or press Escape | Nothing changes |
+| Same, but confirm, then hard-reload | Spent is 0, every purchase is gone, health and willpower are back, and choices from earlier steps (including a freebie background raised with XP) are as before |
 | Create a Ministry character | roster clan reads **The Ministry**, appears in clan filters |
 | Create a Thin-blood character | roster clan reads **Thin-Blood** |
 | Create a ghoul | roster age category stays **Ghoul**, not Ancilla |

@@ -82,6 +82,9 @@ export class ConfigSyncWorker {
       liveConfig.correspondenceCobwebChannelId = cfg.correspondenceCobwebChannelId ?? config.correspondenceCobwebChannelId;
       liveConfig.correspondenceRumorChannelId = cfg.correspondenceRumorChannelId ?? config.correspondenceRumorChannelId;
       liveConfig.correspondenceSceneRequestChannelId = cfg.correspondenceSceneRequestChannelId ?? config.correspondenceSceneRequestChannelId;
+      // `||`, not `??`: unlike the channel IDs above, a blank prefix cannot mean
+      // "disabled" (it would make every role a plot), so blank falls back too.
+      liveConfig.plotRolePrefix = cfg.plotRolePrefix?.trim() || config.plotRolePrefix;
       if (cfg.rumorApprovalEnabled !== null) liveConfig.rumorApprovalEnabled = cfg.rumorApprovalEnabled;
       // Rebuild testerDiscordIds each sync so removals are respected:
       // start from the env-seeded snapshot, then union in current DB staff.

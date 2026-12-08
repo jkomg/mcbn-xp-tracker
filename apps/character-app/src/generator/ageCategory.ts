@@ -1,7 +1,5 @@
-import { Attributes } from "~/data/Attributes"
 import { Character, getEmptyCharacter } from "~/data/Character"
-import { Skills } from "~/data/Skills"
-import { CC_XP_BUDGETS } from "./ccXp"
+import { CC_XP_BUDGETS, withBaselineTraits } from "./ccXp"
 import { flawsForClan, meritsForClan } from "./clanMerits"
 
 /**
@@ -19,9 +17,7 @@ export function withAgeCategory(
     // cannot be submitted. (cc_xp_purchases is dropped when the step saves.)
     if (budget === 0) {
         next = {
-            ...next,
-            attributes: { ...next.attributes, ...(next.cc_base_attributes as Partial<Attributes>) },
-            skills: { ...next.skills, ...(next.cc_base_skills as Partial<Skills>) },
+            ...withBaselineTraits(next),
             cc_base_attributes: undefined,
             cc_base_skills: undefined,
             loresheet_purchases: [],

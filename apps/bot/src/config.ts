@@ -223,6 +223,7 @@ const envSchema = z.object({
   CORRESPONDENCE_COBWEB_CHANNEL_ID: z.string().optional(),
   CORRESPONDENCE_RUMOR_CHANNEL_ID: z.string().optional(),
   CORRESPONDENCE_SCENE_REQUEST_CHANNEL_ID: z.string().optional(),
+  PLOT_ROLE_PREFIX: z.string().optional(),
   VERIFIED_MEMBER_ROLE_ID: z.string().optional(),
   PERMISSION_SNAPSHOT_DIR: z.string().optional(),
 });
@@ -568,6 +569,7 @@ export const config = {
   correspondenceCobwebChannelId: env.CORRESPONDENCE_COBWEB_CHANNEL_ID ?? '',
   correspondenceRumorChannelId: env.CORRESPONDENCE_RUMOR_CHANNEL_ID ?? '',
   correspondenceSceneRequestChannelId: env.CORRESPONDENCE_SCENE_REQUEST_CHANNEL_ID ?? '',
+  plotRolePrefix: env.PLOT_ROLE_PREFIX?.trim() || 'Plot:',
 };
 
 if (config.testRequesterDiscordId) {

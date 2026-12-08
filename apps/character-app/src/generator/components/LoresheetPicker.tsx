@@ -5,6 +5,7 @@ import { CcXpPurchase, Character } from "~/data/Character"
 import { AttributesKey } from "~/data/Attributes"
 import { SkillsKey } from "~/data/Skills"
 import { Loresheet, LoresheetDot, LORESHEETS, loresheetDotCost } from "~/data/Loresheets"
+import ConfirmActionModal from "~/components/ConfirmActionModal"
 import { RAW_RED, rgba } from "~/theme/colors"
 import { cc } from "~/utils/api"
 import { revalidateCcPurchases, withDerivedStats } from "../ccPurchases"
@@ -12,6 +13,7 @@ import {
     attrLevelCost,
     computeCcXpSpent,
     cumulativeCost,
+    resetStartingXp,
     skillLevelCost,
 } from "../ccXp"
 import {
@@ -266,6 +268,18 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
         setCharacter(checked)
     }
 
+    const [confirmingReset, setConfirmingReset] = useState(false)
+    const reset = () => {
+        const next = resetStartingXp(character)
+        // The Rituals tab goes if the Discipline behind it was bought here.
+        if (!["attributes", "skills", "loresheets", ...purchaseTabs(next).map(t => t.value)].includes(activeTab ?? "")) {
+            setActiveTab("attributes")
+        }
+        setRefunded([])
+        setCharacter(next)
+        setConfirmingReset(false)
+    }
+
     // Stat setters
     const setAttr = (key: AttributesKey, level: number) =>
         commit({ ...character, attributes: { ...character.attributes, [key]: level } })
@@ -329,8 +343,29 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                             ))}
                         </div>
                     </div>
+                    <div style={{ display: "flex", justifyContent: "center", marginTop: 8 }}>
+                        <Button
+                            data-testid="starting-xp-reset-button"
+                            size="compact-xs"
+                            variant="subtle"
+                            color="gray"
+                            onClick={() => setConfirmingReset(true)}
+                            style={{ fontFamily: FONT_UI, letterSpacing: "0.06em" }}
+                        >
+                            Reset Starting XP
+                        </Button>
+                    </div>
                 </div>
             </div>
+
+            <ConfirmActionModal
+                opened={confirmingReset}
+                onClose={() => setConfirmingReset(false)}
+                onConfirm={reset}
+                title="Reset Starting XP?"
+                body="This undoes everything bought on this step: Attributes, Skills, specialties, Disciplines, merits, backgrounds, rituals, ceremonies and loresheets. Choices from earlier steps stay."
+                confirmLabel="Reset"
+            />
 
             {refunded.length > 0 && (
                 <Text ta="center" size="sm" mb={8} data-testid="starting-xp-refunded" style={{ color: C_GOLD }}>
