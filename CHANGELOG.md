@@ -7,6 +7,13 @@
   loresheets. Choices from earlier steps stay.
 - Staff can use `/lasombra retired-prune` to preview up to ten retired cubbies, then archive their messages and attachments to a staff forum before deleting the channels. Set the forum in Settings → Channel IDs or via `CUBBY_ARCHIVE_FORUM_ID`. Attachments over 9 MiB are listed in the archive.
 
+## [2026-10-11] Plot Scene Tracking
+
+- Staff-only `/scene start` and `/scene end` record scenes in a channel or thread against plot roles. The role prefix defaults to `Plot:` and is configurable in Settings.
+- Staff-only `/plot list`, `/plot timeline` and `/plot export` show recorded scenes and export their text to a draft wiki page. Re-exports preserve publication status and respect page locks.
+- Participants are counted from channel history when a scene ends. Message text is read again only when exporting. Scene end binds the scene before posting its public marker; missing Read Message History leaves scenes open and exports mark their text unavailable. Thread starts abort when the original boundary cannot be read.
+- Adds plot scene tables and API endpoints. Deploy web first, then bump the bot image pin in `home-automation`; see `docs/RELEASE_2026-10-11_PLOT_SCENES.md`.
+
 ## [2026-12-03] Character Creation: Going Back and Changing Clan
 
 - The Disciplines step reopens with the saved powers, so one can be swapped

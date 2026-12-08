@@ -378,5 +378,19 @@ throughout, and it is the reason the traps above are known.
 
 
 <!-- paddock-crew -->
+
+<!-- coding-harness review workflow -->
+## Task and code review
+
+Before accepting substantive task plans or delivering code, follow
+[the review workflow](.review-harness/assets/adversarial-review.md). Preserve all
+existing project checks, approval gates and credential rules. Use deterministic
+checks and a bounded local reviewer first; Mirantis LiteLLM is limited to verified
+Mirantis-authorized work. Personal/IREN work stays local or account-matched.
+Record findings and fixes or rebuttals; at most two automatic repair/review rounds.
+Unexecuted review remains pending. Model agreement does not establish correctness.
+The portable packet helper is `.review-harness/scripts/review.py`; it sends nothing
+until explicitly invoked with `send` after account and content verification.
+<!-- end coding-harness review workflow -->
 Follow .paddock/RULES.md for Paddock coordination and evidence.
 <!-- paddock-crew -->
