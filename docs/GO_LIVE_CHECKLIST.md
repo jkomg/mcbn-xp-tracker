@@ -51,8 +51,10 @@ Authoritative references:
    `pytest -q` is not the gate. Rebase onto `main` first: dev has one shared
    database, so a stale branch can fail to boot it.
 2. **After merge**: CI runs on the `main` push, then the dev deploy, then — if the
-   dev deploy for `main` succeeds — the prod deploy. Look at each run rather
-   than assuming the chain completed:
+   dev run succeeds — the prod deploy. Confirm the dev run for your commit says
+   `Deploying <sha>`: a green prod run
+   [does not prove dev built that commit](DEV_ENVIRONMENT.md#skipped-runs-and-the-production-gate).
+   Look at each run rather than assuming the chain completed:
 
    ```bash
    gh run list --workflow=ci.yml --branch main --limit 3

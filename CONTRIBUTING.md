@@ -157,6 +157,17 @@ validates both JSON files with `python -m json.tool` and runs the web and bot
 contract tests (`apps/web`: `pytest -q tests/test_shared_contract.py`; `apps/bot`:
 `npm run test -- src/__tests__/sharedContract.test.ts`).
 
+### Deploy tooling
+
+When the deploy workflows or their scripts change, CI runs these from the repo
+root. The Ruby test also needs `jq`, `git` and `python3` on `PATH`.
+
+```bash
+bash scripts/test-cloud-run-deploy-retry.sh
+ruby scripts/test-deploy-workflow-helper.rb
+python3 -m unittest discover -s scripts/tests -p 'test_deploy_notifications.py' -v
+```
+
 ### Docs and compose hygiene
 
 When the paths below change, CI validates the four compose files with
@@ -183,7 +194,7 @@ matches no filter is still a green check.
 | `character-app-test-and-lint` | `apps/character-app/**`, `packages/**` |
 | `contract-tests` | `packages/api-contract/**`, `packages/rules/**` |
 | `docker-and-docs-hygiene` | `apps/character-app/**`, `packages/**`, `apps/web/Dockerfile`, `compose.web.yml`, `compose.full.yml`, `apps/web/docker-compose.yml`, `apps/bot/docker-compose.yml`, `apps/bot/k8s/**`, `apps/web/k8s/**`, `scripts/bootstrap-local.sh`, `scripts/check-docs-parity.sh`, `README.md`, `docs/**` |
-| `deploy-workflow-tests` | `.github/workflows/deploy-web.yml`, `.github/workflows/deploy-web-dev.yml`, `scripts/cloud-run-deploy-retry.sh`, `scripts/test-deploy-workflow-helper.rb` |
+| `deploy-workflow-tests` | `.github/workflows/deploy-web.yml`, `.github/workflows/deploy-web-dev.yml`, `scripts/cloud-run-deploy-retry.sh`, `scripts/test-cloud-run-deploy-retry.sh`, `scripts/test-deploy-workflow-helper.rb`, `scripts/deploy_notifications.py`, `scripts/tests/**` |
 
 Editing `.github/workflows/ci.yml` itself triggers every job.
 
@@ -240,8 +251,8 @@ before describing this to anyone.
 
 | Environment | Service | Trigger |
 |------------|---------|---------|
-| **Dev web** | Cloud Run `mcbn-xp-tracker-dev` (`dev.mcbn.jkomg.us`) | A **CI run completing successfully**, on any branch (no branch filter) |
-| **Prod web** | Cloud Run `mcbn-xp-tracker` (`mcbn.jkomg.us`) | A dev deploy run for **`main`** completing successfully |
+| **Dev web** | Cloud Run `mcbn-xp-tracker-dev` (`dev.mcbn.jkomg.us`) | A **CI run completing successfully**, on any branch (no branch filter); not forks or superseded commits |
+| **Prod web** | Cloud Run `mcbn-xp-tracker` (`mcbn.jkomg.us`) | **Any** dev run recorded against `main` completing successfully, which includes feature-branch deploys; ships `main` (see the limit below) |
 | **Bot image** | `ghcr.io/jkomg/lasombra-bot:<sha7>` (published, *not* deployed) | CI completing successfully **on `main`**, when bot-relevant paths changed |
 
 The bot row is not a deploy. `lasombra-bot` runs in Docker Compose on miniplex,
@@ -268,8 +279,12 @@ CI run that passes redeploys the shared dev service and posts a Discord
 notification — before review, on any branch. This is deliberate (it lets you
 test a PR on real infrastructure pre-merge), but it means **dev is shared**:
 coordinate before pushing work-in-progress if someone else is testing there.
-Where [docs/DEV_ENVIRONMENT.md](docs/DEV_ENVIRONMENT.md) differs on whether a
-PR must be open, this section and the workflows are correct.
+
+Dev deploys run one at a time without cancelling each other, and a run whose
+commit is no longer its branch head deploys nothing. After a verified rollout the
+notification asks staff to test labelled issues in that build — see
+[Staff testing requests](docs/DEV_ENVIRONMENT.md#staff-testing-requests) for the
+`needs-staff-testing` label and `Staff test plan` format.
 
 What this does *not* mean is that a bare branch push deploys. `ci.yml` triggers
 on `pull_request`, on `push` to `main` only, and on `workflow_dispatch`. **A
@@ -277,13 +292,18 @@ branch pushed with no open PR runs no CI and deploys nothing** — so it is also
 completely unvalidated. Open the PR. From then on, each push to the PR branch
 runs CI, and each CI run that completes successfully redeploys dev.
 
-On `main`, a passing CI run deploys dev, and a successful dev deploy for `main`
-then triggers the prod workflow. That run builds the SHA it takes from the
-triggering `workflow_run` event (not whatever `main` points at now) and **skips
-itself as "superseded"** when that SHA is no longer the tip of `main`, since the
-newer commit has its own chain. A skipped run is green but ships nothing — check the run summary before
-assuming a green prod workflow means that commit is live. Prod deploys do not
-overlap (`concurrency: deploy-web-prod`).
+On `main`, a passing CI run deploys dev, and a successful dev deploy then
+triggers the prod workflow. The SHA prod takes from that `workflow_run` event is
+**`main`'s tip when the dev run was created**, not the commit dev built. It
+**skips itself as "superseded"** when that SHA is no longer the tip of `main`. A
+skipped run is green but ships nothing — check the run summary before assuming a
+green prod workflow means that commit is live. Prod deploys do not overlap
+(`concurrency: deploy-web-prod`).
+
+**Limit of the dev gate:** feature-branch dev runs also trigger prod, so one that
+succeeds can promote a `main` commit that has not been through dev yet, or whose
+own dev deploy failed. A failed or skipped dev run promotes nothing. Details:
+[docs/DEV_ENVIRONMENT.md](docs/DEV_ENVIRONMENT.md#skipped-runs-and-the-production-gate).
 
 ### Rebase before you push, or dev will fail to boot
 

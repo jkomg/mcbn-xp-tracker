@@ -73,7 +73,10 @@ jobs:
               - '.github/workflows/deploy-web.yml'
               - '.github/workflows/deploy-web-dev.yml'
               - 'scripts/cloud-run-deploy-retry.sh'
+              - 'scripts/test-cloud-run-deploy-retry.sh'
               - 'scripts/test-deploy-workflow-helper.rb'
+              - 'scripts/deploy_notifications.py'
+              - 'scripts/tests/**'
               - '.github/workflows/ci.yml'
 
   deploy-workflow-tests:
@@ -85,8 +88,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Setup Python (deploy notifier)
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Deploy retry regression test
+        run: bash scripts/test-cloud-run-deploy-retry.sh
+
       - name: Deploy helper regression test
         run: ruby scripts/test-deploy-workflow-helper.rb
+
+      - name: Deploy notification tests
+        run: python3 -m unittest discover -s scripts/tests -p 'test_deploy_notifications.py' -v
 
   web-test-and-lint:
     runs-on: ubuntu-latest

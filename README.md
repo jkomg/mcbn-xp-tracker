@@ -48,8 +48,10 @@ Non-Docker alternative: `cd apps/web && python -m flask run --port 5001` / `cd a
 
 ## Production Deploy
 
-Deploys are automatic via GitHub Actions — dev on any CI-passing push, prod
-after a dev deploy succeeds on `main`. The commands below are only for forcing
+Deploys are automatic via GitHub Actions — dev on any CI-passing run, prod
+(from `main`) after a successful dev run; see the
+[limits of that gate](docs/DEV_ENVIRONMENT.md#skipped-runs-and-the-production-gate).
+The commands below are only for forcing
 a redeploy without a new commit (e.g. after rotating a secret):
 
 ```bash

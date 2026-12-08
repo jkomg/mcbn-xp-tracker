@@ -95,6 +95,14 @@ npx playwright install --with-deps chromium && npm run test:e2e
 only and does not type-check. The E2E run needs a Playwright browser installed,
 so it is the slow one; run it before pushing anything touching this app.
 
+**Deploy tooling** (from the repo root, when touching `deploy-web*.yml` or the
+scripts they run):
+```bash
+bash scripts/test-cloud-run-deploy-retry.sh
+ruby scripts/test-deploy-workflow-helper.rb
+python3 -m unittest discover -s scripts/tests -p 'test_deploy_notifications.py' -v
+```
+
 Jobs are path-filtered but roll up into one required `test-and-lint` check.
 **Editing `packages/**` triggers four of them** — `web`, `bot`, `character_app`
 and `docker_docs` all list `packages/**`, because the shared JSON is read by both
@@ -246,9 +254,15 @@ you were editing for.
   your work is untested.
 - **Once a PR is open, every CI pass on it redeploys the shared dev site**
   (`dev.mcbn.jkomg.us`), before review and on any branch. Dev is shared;
-  coordinate.
-- Prod deploys **automatically** only via `main`, gated on the dev deploy
-  succeeding. But `deploy-web.yml` also accepts `workflow_dispatch`
+  coordinate. Deploys queue one at a time; superseded commits and forks are not
+  deployed.
+- **A dev run's own `head_sha`/`head_branch` are `main`'s, not what it deployed**
+  (`workflow_run` runs belong to the default branch). So every successful automatic
+  dev run, feature branches included, triggers prod, which ships `main` without checking
+  that dev ever built that commit. To keep a dev run from promoting, it must not
+  conclude success: skip it with a job-level `if`, not step conditions.
+- Prod deploys **automatically** only code on `main`, after a successful dev run
+  (subject to the limit above). But `deploy-web.yml` also accepts `workflow_dispatch`
   unconditionally and resolves it to `github.sha` with no main-tip check, so a
   manual `gh workflow run ... --ref <branch>` can put a feature branch straight
   into production. Treat manual prod dispatch as main-only by convention; the

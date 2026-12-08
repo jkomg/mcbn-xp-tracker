@@ -6,7 +6,7 @@ How to exercise the character-creation pipeline end to end on
 Dev runs the same code as prod against a **separate Turso database** and
 separate Discord OAuth app. Nothing you do here touches production data.
 
-> **Dev is shared.** Every CI-passing push on *any* branch redeploys it. If you
+> **Dev is shared.** Every CI-passing run on *any* branch redeploys it. If you
 > are mid-test and the page changes under you, someone pushed. Check
 > `gh run list --workflow=deploy-web-dev.yml --limit 3`.
 
@@ -127,8 +127,9 @@ Then approve and check the roster row:
   console, or `gcloud run services logs read mcbn-xp-tracker-dev --region us-central1`.
 - **Health check**: `curl -s -o /dev/null -w '%{http_code}' https://dev.mcbn.jkomg.us/api/health`
 - **Which commit is live**: the dev deploy workflow tags the image with the
-  commit SHA; `gh run list --workflow=deploy-web-dev.yml --limit 3` shows what
-  last shipped.
+  commit SHA, and the latest "Dev web deployed" Discord message names it.
+  `gh run list` does not: a run's `headSha` is `main`'s, and a green run may have
+  deployed nothing (superseded).
 - **Secret changes don't apply until redeploy** — Cloud Run pins `secret:latest`
   at deploy time. Run `apps/web/deploy.sh dev` to trigger one.
 

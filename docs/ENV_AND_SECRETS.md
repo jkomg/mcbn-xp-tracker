@@ -344,6 +344,19 @@ cd apps/web
 
 ---
 
+## GitHub Actions: Dev Deploy Notifications
+
+Set in the repository's GitHub settings, not in any `.env` file.
+
+| Name | Kind | Required | Description |
+|------|------|----------|-------------|
+| `DISCORD_DEPLOY_WEBHOOK` | Actions secret | No | Webhook for deploy messages. Unset means no message is sent. |
+| `DISCORD_STAFF_TESTING_ROLE_ID` | Actions variable | No | Discord role mentioned when a dev deploy requests staff testing. Unset or not a role ID means the request is posted without a ping and says so. |
+
+See [DEV_ENVIRONMENT.md](DEV_ENVIRONMENT.md#staff-testing-requests).
+
+---
+
 ## Docker Notes
 
 In the full-stack Docker profile (`compose.full.yml`), the bot and web app run in the same Docker network. The bot must use the Docker service name to reach the web app:

@@ -21,6 +21,22 @@ body:
     attributes:
       label: Alternatives considered
   - type: textarea
+    id: staff_test_plan
+    attributes:
+      label: Staff test plan
+      description: >-
+        Optional, and usually written once the change exists. Only used when the
+        issue has the `needs-staff-testing` label: a dev web deploy that includes
+        the linked PR then asks staff to run it. Use the lines shown in the grey
+        example. See docs/DEV_ENVIRONMENT.md.
+      placeholder: |
+        Environment: dev-web
+        Where: page or feature on dev.mcbn.jkomg.us
+        Steps:
+        1. ...
+        Expected: what should happen
+        Report: where to record pass/fail, e.g. a comment on this issue
+  - type: textarea
     id: context
     attributes:
       label: Additional context

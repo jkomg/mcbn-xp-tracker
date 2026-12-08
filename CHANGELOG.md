@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Dev deploys now ask staff to test. After a verified rollout, Discord lists each
+  issue labelled `needs-staff-testing` whose linked PR is in that build, with its
+  `Staff test plan`, and mentions the staff testing role. Other deploy messages
+  mention nobody. See `docs/DEV_ENVIRONMENT.md`.
+- Dev deploys queue one at a time, and a commit that is no longer its branch head
+  is not deployed. This replaces the traffic update that failed when two deploys
+  overlapped with a read-only check of the serving image. Failures on `main` ask
+  for investigation instead of saying "do not merge".
 - The Starting XP step has **Reset Starting XP**. After a confirmation it undoes
   every purchase made there, including Attribute and Skill raises and
   loresheets. Choices from earlier steps stay.
