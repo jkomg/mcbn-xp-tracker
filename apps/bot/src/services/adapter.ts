@@ -35,6 +35,7 @@ export interface BotConfigResponse {
   claimReminderIntervalMs: number | null;
   announcementsChannelId: string | null;
   ccTicketCategoryIds: string | null;
+  cubbyArchiveForumId: string | null;
   activityIcCategoryIds: string | null;
   activityOocCategoryIds: string | null;
   activityRollsCategoryIds: string | null;
@@ -64,7 +65,10 @@ export interface BotConfigResponse {
   correspondenceRumorChannelId: string | null;
   correspondenceSceneRequestChannelId: string | null;
   rumorApprovalEnabled: boolean | null;
+  plotRolePrefix: string | null;
 }
+
+const cubbyArchiveForumIdSchema = z.string().trim().nullish().transform((value) => value ?? null);
 
 export interface TrackerAdapter {
   getSummary(characterName: string, requester: RequesterContext, opts?: { includeHistory?: boolean }): Promise<XpSummary | null>;
@@ -250,6 +254,28 @@ export interface TrackerAdapter {
     requester: RequesterContext,
     reason: string,
   ): Promise<{ ok: boolean; message: string; request?: SceneRequestDetails; alreadyResolved?: boolean }>;
+  startPlotScene(
+    requester: RequesterContext,
+    payload: { guildId: string; channelId: string; startMessageId: string; plots: Array<{ roleId: string; name: string }> },
+  ): Promise<{ ok: boolean; message: string; created?: boolean; addedPlots?: string[]; scene?: PlotSceneDetails }>;
+  getOpenPlotScene(channelId: string): Promise<PlotSceneDetails | null>;
+  endPlotScene(
+    requester: RequesterContext,
+    payload: {
+      sceneId: number;
+      channelId: string;
+      endMessageId: string;
+      truncated: boolean;
+      participants: PlotSceneParticipantInput[];
+    },
+  ): Promise<{ ok: boolean; message: string; scene?: PlotSceneDetails; notOpen?: boolean; stale?: boolean }>;
+  listPlots(): Promise<PlotSummary[]>;
+  getPlotScenes(roleId: string): Promise<{ plot: PlotDetails | null; scenes: PlotSceneDetails[] }>;
+  exportPlot(
+    roleId: string,
+    requester: RequesterContext,
+    payload: { title: string; bodyMarkdown: string },
+  ): Promise<{ ok: boolean; message: string; status?: 'created' | 'updated'; slug?: string; pageStatus?: string; locked?: boolean }>;
   createRumor(
     requester: RequesterContext,
     payload: {
@@ -319,6 +345,30 @@ export type SceneRequestDetails = {
   queue_message_id: string | null;
   created_at: string | null;
   resolved_at: string | null;
+};
+
+export type PlotDetails = { role_id: string; name: string; wiki_slug: string | null };
+
+export type PlotSummary = PlotDetails & { scene_count: number; open_scene_count: number };
+
+export type PlotSceneParticipantInput = { discordId: string; displayName: string; messageCount: number };
+
+export type PlotSceneDetails = {
+  id: number;
+  guild_id: string;
+  channel_id: string;
+  start_message_id: string;
+  end_message_id: string | null;
+  start_url: string | null;
+  end_url: string | null;
+  status: 'open' | 'closed';
+  opened_by_discord_id: string;
+  opened_at: string | null;
+  closed_by_discord_id: string;
+  closed_at: string | null;
+  participants_truncated: boolean;
+  plots: PlotDetails[];
+  participants: Array<{ discord_id: string; display_name: string; message_count: number }>;
 };
 
 export type RumorDetails = {
@@ -1218,7 +1268,8 @@ export class WebAppAdapter implements TrackerAdapter {
     const url = `${this.baseUrl}/api/bot-config`;
     const res = await this.fetchWithTimeout(url, { headers: this.readAuthHeaders() });
     if (!res.ok) throw new Error(`bot-config fetch failed: ${res.status}`);
-    return res.json() as Promise<BotConfigResponse>;
+    const body = await res.json() as BotConfigResponse;
+    return { ...body, cubbyArchiveForumId: cubbyArchiveForumIdSchema.parse(body.cubbyArchiveForumId) };
   }
 
   async ackBotRestart(): Promise<void> {
@@ -1923,6 +1974,103 @@ export class WebAppAdapter implements TrackerAdapter {
     if (!resp.ok) return { ok: false, message: await this.errorMessageFrom(resp, `Request failed (${resp.status}).`) };
     const data = await resp.json() as { ok: boolean; request: SceneRequestDetails };
     return { ok: data.ok, message: successMessage, request: data.request };
+  }
+
+  private async plotWrite(path: string, requester: RequesterContext, body: Record<string, unknown>): Promise<Response | null> {
+    return this.fetchWithTimeout(`${this.baseUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Request-Timestamp': Math.floor(Date.now() / 1000).toString(),
+        'X-Request-Nonce': randomUUID(),
+        ...this.writeAuthHeaders(),
+      },
+      body: JSON.stringify({
+        requesterDiscordId: requester.requesterDiscordId,
+        requesterDiscordName: requester.requesterDiscordName,
+        ...body,
+      }),
+    }).catch(() => null);
+  }
+
+  async startPlotScene(
+    requester: RequesterContext,
+    payload: { guildId: string; channelId: string; startMessageId: string; plots: Array<{ roleId: string; name: string }> },
+  ): Promise<{ ok: boolean; message: string; created?: boolean; addedPlots?: string[]; scene?: PlotSceneDetails }> {
+    const resp = await this.plotWrite('/api/plot-scenes/start', requester, payload);
+    if (!resp) return { ok: false, message: 'Unable to reach web app API.' };
+    if (!resp.ok) return { ok: false, message: await this.errorMessageFrom(resp, `Request failed (${resp.status}).`) };
+    const data = await resp.json() as { created: boolean; added_plots: string[]; scene: PlotSceneDetails };
+    return {
+      ok: true,
+      message: data.created ? 'Scene opened.' : 'Scene already open.',
+      created: data.created,
+      addedPlots: data.added_plots ?? [],
+      scene: data.scene,
+    };
+  }
+
+  async getOpenPlotScene(channelId: string): Promise<PlotSceneDetails | null> {
+    const res = await this.fetchWithTimeout(
+      `${this.baseUrl}/api/plot-scenes/open?channelId=${encodeURIComponent(channelId)}`,
+      { headers: this.readAuthHeaders() },
+    );
+    if (!res.ok) throw new Error(`plot-scenes/open GET failed: ${res.status}`);
+    const data = await res.json() as { scene: PlotSceneDetails | null };
+    return data.scene ?? null;
+  }
+
+  async endPlotScene(
+    requester: RequesterContext,
+    payload: {
+      sceneId: number;
+      channelId: string;
+      endMessageId: string;
+      truncated: boolean;
+      participants: PlotSceneParticipantInput[];
+    },
+  ): Promise<{ ok: boolean; message: string; scene?: PlotSceneDetails; notOpen?: boolean; stale?: boolean }> {
+    const resp = await this.plotWrite('/api/plot-scenes/end', requester, payload);
+    if (!resp) return { ok: false, message: 'Unable to reach web app API.' };
+    if (resp.status === 404) return { ok: false, message: 'No scene is open in this channel.', notOpen: true };
+    // The scene this command read history for has closed and another is open
+    // in the channel now; the web app refuses to close the successor.
+    if (resp.status === 409) return { ok: false, message: 'That scene has already closed.', stale: true };
+    if (!resp.ok) return { ok: false, message: await this.errorMessageFrom(resp, `Request failed (${resp.status}).`) };
+    const data = await resp.json() as { scene: PlotSceneDetails };
+    return { ok: true, message: 'Scene closed.', scene: data.scene };
+  }
+
+  async listPlots(): Promise<PlotSummary[]> {
+    const res = await this.fetchWithTimeout(`${this.baseUrl}/api/plots`, { headers: this.readAuthHeaders() });
+    if (!res.ok) throw new Error(`plots GET failed: ${res.status}`);
+    const data = await res.json() as { plots: PlotSummary[] };
+    return data.plots ?? [];
+  }
+
+  async getPlotScenes(roleId: string): Promise<{ plot: PlotDetails | null; scenes: PlotSceneDetails[] }> {
+    const res = await this.fetchWithTimeout(`${this.baseUrl}/api/plots/${encodeURIComponent(roleId)}/scenes`, {
+      headers: this.readAuthHeaders(),
+    });
+    if (!res.ok) throw new Error(`plots/scenes GET failed: ${res.status}`);
+    const data = await res.json() as { plot: PlotDetails | null; scenes: PlotSceneDetails[] };
+    return { plot: data.plot ?? null, scenes: data.scenes ?? [] };
+  }
+
+  async exportPlot(
+    roleId: string,
+    requester: RequesterContext,
+    payload: { title: string; bodyMarkdown: string },
+  ): Promise<{ ok: boolean; message: string; status?: 'created' | 'updated'; slug?: string; pageStatus?: string; locked?: boolean }> {
+    const resp = await this.plotWrite(`/api/plots/${encodeURIComponent(roleId)}/export`, requester, payload);
+    if (!resp) return { ok: false, message: 'Unable to reach web app API.' };
+    if (resp.status === 423) {
+      const body = await resp.json().catch(() => ({})) as { slug?: string };
+      return { ok: false, message: 'The wiki page is locked.', slug: body.slug, locked: true };
+    }
+    if (!resp.ok) return { ok: false, message: await this.errorMessageFrom(resp, `Request failed (${resp.status}).`) };
+    const data = await resp.json() as { status: 'created' | 'updated'; slug: string; page_status: string };
+    return { ok: true, message: 'Exported.', status: data.status, slug: data.slug, pageStatus: data.page_status };
   }
 
   async createRumor(

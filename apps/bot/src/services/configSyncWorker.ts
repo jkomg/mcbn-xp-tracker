@@ -37,6 +37,8 @@ export class ConfigSyncWorker {
       liveConfig.ccTicketCategoryIds = cfg.ccTicketCategoryIds !== null
         ? new Set(cfg.ccTicketCategoryIds.split(',').map(s => s.trim()).filter(Boolean))
         : new Set(config.ccTicketCategoryIds);
+      // Blank in Settings means "use the .env value", as that page says.
+      liveConfig.cubbyArchiveForumId = cfg.cubbyArchiveForumId?.trim() || config.cubbyArchiveForumId;
       // A blank override (an admin clearing the Settings field to restore the
       // built-in default, per that field's own help text) must fall back to
       // the .env/default set, not resolve to an empty Set that silently
@@ -80,6 +82,9 @@ export class ConfigSyncWorker {
       liveConfig.correspondenceCobwebChannelId = cfg.correspondenceCobwebChannelId ?? config.correspondenceCobwebChannelId;
       liveConfig.correspondenceRumorChannelId = cfg.correspondenceRumorChannelId ?? config.correspondenceRumorChannelId;
       liveConfig.correspondenceSceneRequestChannelId = cfg.correspondenceSceneRequestChannelId ?? config.correspondenceSceneRequestChannelId;
+      // `||`, not `??`: unlike the channel IDs above, a blank prefix cannot mean
+      // "disabled" (it would make every role a plot), so blank falls back too.
+      liveConfig.plotRolePrefix = cfg.plotRolePrefix?.trim() || config.plotRolePrefix;
       if (cfg.rumorApprovalEnabled !== null) liveConfig.rumorApprovalEnabled = cfg.rumorApprovalEnabled;
       // Rebuild testerDiscordIds each sync so removals are respected:
       // start from the env-seeded snapshot, then union in current DB staff.
@@ -90,7 +95,13 @@ export class ConfigSyncWorker {
           if (id) config.testerDiscordIds.add(id);
         }
       }
-      logEvent('debug', 'config_sync_done', { liveConfig });
+      // JSON.stringify renders a Set as {}, which hid the live ticket category
+      // IDs from the logs; log Sets as arrays.
+      logEvent('debug', 'config_sync_done', {
+        liveConfig: Object.fromEntries(
+          Object.entries(liveConfig).map(([k, v]) => [k, v instanceof Set ? [...v] : v]),
+        ),
+      });
 
       if (cfg.restartRequested) {
         logEvent('info', 'config_sync_restart_requested', {});

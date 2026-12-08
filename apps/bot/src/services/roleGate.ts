@@ -39,3 +39,22 @@ export function memberHasAnyRole(member: RoleCheckableMember, roleIds: string[])
   }
   return roleIds.some((id) => roles.cache.has(id));
 }
+
+/** True when the member holds a staff role (System Helper, Storyteller, Moderator, Administrator). */
+export function memberIsStaff(
+  member: RoleCheckableMember,
+  config: {
+    staffRoleSystemHelperId?: string | null;
+    staffRoleStorytellerId?: string | null;
+    staffRoleModeratorId?: string | null;
+    staffRoleAdministratorId?: string | null;
+  },
+): boolean {
+  const roleIds = [
+    config.staffRoleStorytellerId,
+    config.staffRoleSystemHelperId,
+    config.staffRoleModeratorId,
+    config.staffRoleAdministratorId,
+  ].filter((id): id is string => Boolean(id));
+  return memberHasAnyRole(member, roleIds);
+}

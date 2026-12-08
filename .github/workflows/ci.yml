@@ -151,7 +151,9 @@ jobs:
         run: cd apps/bot && npm run check
 
   character-app-test-and-lint:
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: that is now 26.04, which Playwright 1.60 cannot install
+    # a browser on. Unpin once Playwright is upgraded to a version that can.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: detect-changes
     if: needs.detect-changes.outputs.character_app == 'true'

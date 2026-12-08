@@ -25,9 +25,10 @@ separate Discord OAuth app. Nothing you do here touches production data.
 1. Go to `https://dev.mcbn.jkomg.us` and sign in with Discord. Dev uses its own
    OAuth app (`mcbn-dev-discord-client-id`), so you will be asked to authorize
    separately from prod.
-2. Staff access is controlled by `ALLOWED_DISCORD_IDS` / `SETTINGS_ADMIN_DISCORD_IDS`
-   in Secret Manager — the same values as prod, so if you are staff in prod you
-   are staff in dev.
+2. Staff access is controlled by `ALLOWED_DISCORD_IDS` / `SETTINGS_ADMIN_DISCORD_IDS`,
+   which on dev come from dev-only secrets, plus staff added in Settings. Being
+   staff in prod does not make you staff on dev. See
+   [DEV_ENVIRONMENT.md](DEV_ENVIRONMENT.md#staff-access-on-dev).
 3. To test as a *player* without a second Discord account, use **View As** from
    the staff dashboard. Staff see extra UI on the player pages otherwise (the
    full character search), which hides the empty-state paths new players hit.
@@ -45,7 +46,7 @@ have no characters and no drafts, the landing page shows *Create a Character* /
 2. Work through clan → attributes → skills → predator type → basics →
    disciplines → touchstones → merits.
 3. **Starting XP step** (neonate/ancilla only) — spend on attributes, skills,
-   and loresheets. Watch the sidebar and the step agree on Remaining.
+   specialties, Disciplines, rituals, merits, backgrounds and loresheets. Watch the sidebar and the step agree on Remaining.
 4. **Review & Submit** — the finish line is *Submit for Review*, not a PDF
    download. The draft goes to `submitted`.
 5. As staff: **CC Admin → Drafts** (`/cc-admin/drafts`), open the draft, check
@@ -63,7 +64,7 @@ These are the behaviors most recently changed. Each has an expected result.
 | Neonate spends nothing, submit, approve | `creation_xp` = 5 (capped, not 15) |
 | Neonate spends all 15 | `creation_xp` = 0 |
 | Ghoul / Mortal / Fledgling, any path | `creation_xp` = 0 |
-| In-Memoriam ancilla who spends all era XP | `creation_xp` = 0, not 5 |
+| In-Memoriam ancilla who spends all era XP (path closed since 2026-12-02; skip) | `creation_xp` = 0, not 5 |
 | **Raise an attribute on the XP step, then hard-reload** | Spent still counts it. Previously reset to 0 and the budget could be spent twice. |
 | Raise an attribute, compare sidebar vs step "Remaining" | Same number in both places |
 | Create a Ministry character | roster clan reads **The Ministry**, appears in clan filters |

@@ -1,5 +1,123 @@
 # Changelog
 
+## Unreleased
+
+- Staff can use `/lasombra retired-prune` to preview up to ten retired cubbies, then archive their messages and attachments to a staff forum before deleting the channels. Set the forum in Settings → Channel IDs or via `CUBBY_ARCHIVE_FORUM_ID`. Attachments over 9 MiB are listed in the archive.
+
+## [2026-10-11] Plot Scene Tracking
+
+- Staff-only `/scene start` and `/scene end` record scenes in a channel or thread against plot roles. The role prefix defaults to `Plot:` and is configurable in Settings.
+- Staff-only `/plot list`, `/plot timeline` and `/plot export` show recorded scenes and export their text to a draft wiki page. Re-exports preserve publication status and respect page locks.
+- Participants are counted from channel history when a scene ends. Message text is read again only when exporting. Scene end binds the scene before posting its public marker; missing Read Message History leaves scenes open and exports mark their text unavailable. Thread starts abort when the original boundary cannot be read.
+- Adds plot scene tables and API endpoints. Deploy web first, then bump the bot image pin in `home-automation`; see `docs/RELEASE_2026-10-11_PLOT_SCENES.md`.
+
+## [2026-12-03] Character Creation: Going Back and Changing Clan
+
+- The Disciplines step reopens with the saved powers, so one can be swapped
+  without picking them all again.
+- Merits, backgrounds and flaws are kept as they are picked. After Starting XP
+  has been spent on Disciplines, merits or similar, changes still need Confirm.
+- Changing clan removes loresheets the new clan cannot have and returns their XP
+  or dots.
+
+## [2026-12-02] Character Creation: Second Characters and Error Messages
+
+- Opening the creator from a ticket link after submitting starts a new character.
+  It used to reopen the submitted one and save the next character over it. An
+  unfinished draft still resumes.
+- Errors give jay@jkomg.us as the contact instead of the original Progeny
+  author's accounts. When the server turns a request down, players see the
+  reason without a stack trace.
+- Downloads are named `mcbn_<name>` instead of `progeny_<name>`. Progeny is
+  credited on the Review & Submit step.
+
+## [2026-12-02] Character Creation: Mortals and Ghouls
+
+- Mortals are no longer asked for a clan, sire, predator type or Disciplines, and
+  join the roster under the clan **Mortal**.
+- Ghouls are asked for their domitor and their domitor's clan. They choose one
+  level 1 power from that clan, and have no predator type and Blood Potency 0.
+- Switching a draft to Mortal, Ghoul or Fledgling undoes any Starting XP spending.
+  It used to leave the draft over budget with no way to submit it.
+- Starting XP lists a Discipline's highest available powers first and says what
+  the next dot costs. The Disciplines step points there for buying more.
+
+## [2026-12-02] Character Creation: In Memoriam Closed for Now
+
+- The ancilla **Creation Path** step offers only Standard Ancilla. Mortal,
+  Fledgling, Ghoul and Neonate are unchanged.
+- The server refuses to submit a new In Memoriam draft, so one already in
+  progress in a browser cannot slip through, and a player cannot switch a draft
+  to In Memoriam once it is in review. In Memoriam drafts already in review can
+  still be edited and resubmitted, and existing characters are unaffected.
+- To reopen it, set `IN_MEMORIAM_OPEN` to true in both
+  `apps/character-app/src/generator/creationPaths.ts` and
+  `apps/web/app/cc_access.py`, and un-skip the In-Memoriam live e2e test.
+
+## [2026-12-02] Dev: Separate Staff Allowlists
+
+- The dev web service reads its staff and settings-admin allowlists from
+  `mcbn-dev-discord-allowed-ids` and `mcbn-dev-settings-admin-ids` instead of the
+  production secrets, so production staff can test as players. Production is
+  unchanged.
+
+## [2026-12-02] Character Creation: Spend Starting XP on Anything
+
+- Neonates and ancillae can spend Starting XP on Disciplines, specialties,
+  merits, backgrounds, rituals and ceremonies, as well as attributes, skills and
+  loresheets. Prices are the ones used in play.
+- Clan Disciplines and the predator type's Discipline are always open. Any other
+  needs a Mawla background or the Low Clan loresheet dot *Trade Among Equals*,
+  which makes one Low Clan Discipline cost the in-clan price. Low Clans follow
+  the Dark Ages designation: Banu Haqim, Gangrel, Malkavian, Ministry, Nosferatu,
+  Ravnos and Tremere.
+  Thin-bloods can buy only Thin-Blood Alchemy.
+- The staff review page lists what was bought and marks out-of-clan Disciplines
+  for Storyteller review, with what allowed them. It also marks purchases that
+  do not match the sheet.
+- A draft that is over its Starting XP budget can no longer be submitted.
+- Purchases survive a reload and going back to an earlier step. One that no
+  longer fits is refunded. Re-picking attributes or skills after visiting
+  Starting XP no longer charges XP for the new picks.
+- Draft format is now v9 (`cc_xp_purchases`). Older drafts upgrade when opened.
+- The age category step no longer says "Requiem".
+
+## [2026-11-24] Maintenance: OpenSpec Requirements Synced and Changes Archived
+
+Specification housekeeping only; no application, workflow or schema change and no
+rule changed.
+
+- New main specs `openspec/specs/background-blanking/` and
+  `openspec/specs/skill-specialty-editing/` now hold the requirements that had
+  only existed as change deltas: the calendar/dashboard, per-blank release and
+  single-authority blank-state requirements, and the skill-specialty requirements
+  restored from their earlier archive. Requirement and scenario text is carried
+  over unchanged.
+- The completed `background-blanking-timing-and-dashboard` and
+  `per-blank-background-release` changes moved to `openspec/changes/archive/`
+  with a `2026-11-24-` prefix.
+- Migration `8a3e5c7d9b21` still has a docstring pointing at the old
+  `openspec/changes/per-blank-background-release/design.md` path; it was left
+  as is, and the design now lives under the archive path above.
+
+## [2026-11-18] Docs: Deploy and Verification Claims Match the Workflows
+
+Documentation only; no application, workflow or schema change.
+
+- `CONTRIBUTING.md` said a pushed branch deploys to dev "with or without an open
+  PR". It does not: CI runs on a PR, on `main`, or by manual dispatch, so a bare
+  branch push runs no CI and deploys nothing. It also gains the blocking
+  `compileall` step, the character-app commands, and the current CI path
+  triggers, and no longer says the bot "redeploys".
+- `docs/REGRESSION_HYGIENE_CHECKLIST.md` told people to run a bare `pytest -q`;
+  it now lists the coverage-gated command, `ruff` and `compileall`.
+- `docs/MANUAL_TEST_PLAN_CHARACTER_CREATION.md` describes when dev redeploys
+  and how to find the deployed commit.
+- `docs/GO_LIVE_CHECKLIST.md` is marked as the historical March 2026 migration
+  record (its checkboxes are unchanged and are not open work) and now has current
+  release-verification guidance, including the Compose-on-miniplex bot path.
+- New `docs/PADDOCK.md` describes how Paddock is used in this repo.
+
 ## [2026-11-03] Character Approval Can't Overwrite Another Player's Character
 
 **A draft could overwrite someone else's backgrounds.** Approving a draft whose
@@ -154,7 +272,7 @@ surfaced as an unhandled 500 and a recurring
   revision while the deploy is cutting over is written only to the old columns
   and **will not exist afterwards**. The player can simply blank again. This was
   accepted instead of a three-release dual-write; see
-  `openspec/changes/per-blank-background-release/design.md`. If a player reports
+  `openspec/changes/archive/2026-11-24-per-blank-background-release/design.md`. If a player reports
   a blank that vanished around deploy time, this is why.
 - Two migrations, `8a3e5c7d9b21` then `c4e1a9f27b58`. Rolling back needs
   `flask db downgrade 3f81c22ad5e7`, not only a code revert.

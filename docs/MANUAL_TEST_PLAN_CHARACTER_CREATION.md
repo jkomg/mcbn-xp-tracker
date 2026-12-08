@@ -14,8 +14,18 @@ gh run list --workflow=deploy-web-dev.yml --limit 3
 curl -s -o /dev/null -w '%{http_code}\n' https://dev.mcbn.jkomg.us/api/health
 ```
 
-Dev redeploys on every CI-passing push on any branch. If behaviour changes
-mid-session, someone pushed.
+Dev has no branch filter: it redeploys whenever a CI run completes
+successfully. For a branch that is every passing CI run on an **open PR** — a
+branch pushed with no PR runs no CI and deploys nothing — plus every passing CI
+run on `main`. (A CI run whose jobs were all skipped by path filters still
+completes successfully, so it deploys too.) If behaviour changes mid-session,
+another CI run finished. `gh run list` shows that a dev deploy ran, not which
+commit it built — the run's own `headSha` can be the tip of `main` rather than
+the commit it checked out. The deployed commit is the tag of the image on the
+Cloud Run revision (`gcloud run services describe mcbn-xp-tracker-dev --region
+us-central1 --format='value(spec.template.spec.containers[0].image)'`), and is
+also in the Discord "Dev deployed" notification. See
+[CONTRIBUTING.md](../CONTRIBUTING.md#deploy-paths).
 
 Each set is independent. Sets 1–3 are the core paths; 4–7 are where the recent
 bugs lived and where new ones are most likely.
@@ -66,6 +76,10 @@ The most common path. Budget is **15 XP**.
 | 2.11 | **Starting XP** — spend 12 of 15 on loresheets | Sidebar and step both show **3 remaining** |
 | 2.12 | Raise an attribute | Both figures drop by the same amount, and agree |
 | 2.13 | **Hard-reload the page** | Spent still counts the raise. Budget does **not** reset |
+| 2.13a | **Disciplines** tab: buy a clan Discipline's next dot | Costs new rating × 5. Your predator type's Discipline is also open (× 7 if it is not in clan) |
+| 2.13b | Open any other Discipline | Blocked until you have a Mawla (× 7) or the Low Clan loresheet dot *Trade Among Equals* (× 5, for the first Low Clan Discipline you buy only). A note says a Storyteller will review it |
+| 2.13c | Undo the Mawla (or loresheet dot) that allowed it | The Discipline is refunded too, and the page says so |
+| 2.13d | Buy a background, go back to **Freebies**, Confirm | The background is still there and did not use freebie dots. Spent is unchanged |
 | 2.14 | Continue | Advances to Review & Submit — the button does something |
 | 2.15 | Submit for Review | Draft becomes `submitted`; appears under Pending Drafts |
 
@@ -87,6 +101,7 @@ The most common path. Budget is **15 XP**.
 | 3.7 | Check its XP | `creation_xp` equals the banked figure from 3.3 |
 | 3.8 | Approve a draft whose name matches the same player's roster character | Links to it — no duplicate row, existing XP untouched |
 | 3.8a | Approve a draft whose name matches another player's or an unlinked roster character | Refused with an error — draft stays submitted, that character untouched |
+| 3.9 | Review a draft with an out-of-clan Discipline bought with Starting XP | **Bought with Starting XP** lists it with its cost, an *ST Review Required* badge, and what allowed it (or that nothing does) |
 
 ---
 
@@ -104,6 +119,10 @@ The most common path. Budget is **15 XP**.
 ---
 
 ## Set 5 — In-Memoriam ancilla
+
+> **Closed since 2026-12-02.** The Creation Path step offers only Standard
+> Ancilla and the server refuses new In Memoriam submissions. Skip this set until
+> `IN_MEMORIAM_OPEN` is turned back on.
 
 The least-covered path. Automation stops at the neonate walk; this is all
 manual. Budget is **era-derived**, not the flat 35.
@@ -135,6 +154,9 @@ manual. Budget is **era-derived**, not the flat 35.
 | 6.3 | Create a **Thin-blood**, approve | Roster clan reads **Thin-Blood** |
 | 6.4 | Create a **Ghoul**, approve | Age category stays **Ghoul**, not Ancilla |
 | 6.5 | Ghoul's XP | `creation_xp` = 0 |
+| 6.6 | Start a **Ghoul** | The clan step asks what clan your domitor is, and Basics asks for a domitor, not a sire. No Predator Type step; Disciplines allows one level 1 power |
+| 6.7 | Create a **Mortal**, approve | No Clan, Predator Type or Disciplines steps. Roster clan and age category both read **Mortal** |
+| 6.8 | Spend Starting XP as a neonate, then switch to **Mortal** | The spending is undone and the draft can be submitted |
 
 > The creator and roster spelled these differently. Mis-normalised characters
 > are invisible to clan filters and rejected by the bot's own roster endpoint.
@@ -200,7 +222,7 @@ Worth noting for anything that fails:
 
 - Which set and step
 - What you expected vs. what happened
-- The commit deployed (`gh run list --workflow=deploy-web-dev.yml --limit 1`)
+- The commit deployed (the dev revision's image tag, as above — not the `gh run list` row alone)
 - Draft id, and character name if one was created
 - Browser console errors — several past bugs were silent in the UI and visible
   only there

@@ -9,7 +9,7 @@ import {
     generatorScrollableShellStyle,
 } from "./sharedGeneratorScrollableLayout"
 import { nightfallScrollAreaStyles, nightfallScrollbarSize } from "./sharedScrollAreaStyles"
-import { CC_XP_BUDGETS } from "../ccXp"
+import { withAgeCategory } from "../ageCategory"
 
 type AgeCategoryPickerProps = {
     character: Character
@@ -40,7 +40,7 @@ const AGE_CATEGORIES: AgeCategory[] = [
         id: "fledgling",
         label: "Fledgling",
         description:
-            "Newly embraced and still under your sire's wing. The Requiem is terrifyingly new.",
+            "Newly embraced and still under your sire's wing. Unlife is terrifyingly new.",
         xpBudget: 0,
         xpLabel: "Standard creation",
         requiresEligibility: false,
@@ -67,7 +67,7 @@ const AGE_CATEGORIES: AgeCategory[] = [
         id: "ancilla",
         label: "Ancilla",
         description:
-            "A decade or more of Requiem behind you. Established, capable — and marked by the weight of years. Requires 2+ months on-server.",
+            "A decade or more of unlife behind you. Established, capable — and marked by the weight of years. Requires 2+ months on-server.",
         xpBudget: 35,
         xpLabel: "35 XP to spend",
         requiresEligibility: true,
@@ -108,11 +108,7 @@ export default function AgeCategoryPicker({
 
     const handlePick = (cat: AgeCategory) => {
         if (cat.requiresEligibility && !eligibility?.eligible) return
-        const updated = {
-            ...character,
-            age_category: cat.id,
-            cc_xp_budget: CC_XP_BUDGETS[cat.id] ?? 0,
-        }
+        const updated = withAgeCategory(character, cat.id)
         setCharacter(updated)
         nextStep(updated)
     }
@@ -161,7 +157,7 @@ export default function AgeCategoryPicker({
                             }}
                         >
                             Your age defines your starting resources, XP budget, and the shape of
-                            your Requiem.
+                            your unlife.
                         </Text>
                     </Stack>
 

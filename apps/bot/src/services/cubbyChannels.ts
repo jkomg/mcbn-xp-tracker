@@ -200,6 +200,9 @@ export async function getChannelsInCubbyCategories(guild: Guild): Promise<Array<
  */
 export const CATEGORY_CHANNEL_LIMIT = 50;
 
+/** Warn staff before a retired category fills, so there is time to make room. */
+export const RETIRED_CATEGORY_WARN_AT = 45;
+
 type ChannelLike = { id: string; name: string; type: ChannelType; parentId: string | null } | null;
 type ChannelCollection = Iterable<ChannelLike> | { values: () => Iterable<ChannelLike> };
 

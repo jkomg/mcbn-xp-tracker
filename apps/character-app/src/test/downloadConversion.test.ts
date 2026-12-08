@@ -214,7 +214,7 @@ describe("Download Conversion Logic", () => {
             await downloadCharacterSheet(mockCharacter)
 
             expect(mockAnchor.click).toHaveBeenCalled()
-            expect(mockAnchor.download).toBe("progeny_Test Vampire.pdf")
+            expect(mockAnchor.download).toBe("mcbn_Test Vampire.pdf")
         })
 
         it("should handle testTemplate function", async () => {

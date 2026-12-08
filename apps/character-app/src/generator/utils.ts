@@ -60,7 +60,7 @@ export const downloadJson = async (character: Character) => {
     const link = document.createElement("a")
 
     link.href = window.URL.createObjectURL(blob)
-    link.download = `progeny_${character.name}.json`
+    link.download = `mcbn_${character.name}.json`
     link.click()
     // Clean up the object URL to prevent memory leaks
     setTimeout(() => {

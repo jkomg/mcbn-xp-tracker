@@ -1,12 +1,13 @@
 import { Button, ScrollArea, Stack, Tabs, Text, TextInput, Title } from "@mantine/core"
 import { IconCheck } from "@tabler/icons-react"
 import { useEffect, useState } from "react"
-import { Character } from "~/data/Character"
+import { CcXpPurchase, Character } from "~/data/Character"
 import { AttributesKey } from "~/data/Attributes"
 import { SkillsKey } from "~/data/Skills"
 import { Loresheet, LoresheetDot, LORESHEETS, loresheetDotCost } from "~/data/Loresheets"
 import { RAW_RED, rgba } from "~/theme/colors"
 import { cc } from "~/utils/api"
+import { revalidateCcPurchases, withDerivedStats } from "../ccPurchases"
 import {
     attrLevelCost,
     computeCcXpSpent,
@@ -18,6 +19,7 @@ import {
     generatorScrollableContentStyle,
     generatorScrollableShellStyle,
 } from "./sharedGeneratorScrollableLayout"
+import StartingXpPurchases, { purchaseTabs } from "./StartingXpPurchases"
 import { nightfallScrollAreaStyles, nightfallScrollbarSize } from "./sharedScrollAreaStyles"
 
 // XP cost functions and spend maths live in ../ccXp so the sidebar and this
@@ -250,11 +252,25 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
 
     const [activeTab, setActiveTab] = useState<string | null>("attributes")
 
+    // Lowering a skill or dropping a loresheet can take away what another
+    // purchase depended on, so every change re-checks them all.
+    const [refunded, setRefunded] = useState<string[]>([])
+    const commit = (next: Character, undone?: CcXpPurchase) => {
+        const checked = withDerivedStats(revalidateCcPurchases(next))
+        const kept = (checked.cc_xp_purchases ?? []).map(p => p.name)
+        setRefunded(
+            (character.cc_xp_purchases ?? [])
+                .map(p => p.name)
+                .filter(name => !kept.includes(name) && name !== undone?.name)
+        )
+        setCharacter(checked)
+    }
+
     // Stat setters
     const setAttr = (key: AttributesKey, level: number) =>
-        setCharacter({ ...character, attributes: { ...character.attributes, [key]: level } })
+        commit({ ...character, attributes: { ...character.attributes, [key]: level } })
     const setSkill = (key: SkillsKey, level: number) =>
-        setCharacter({ ...character, skills: { ...character.skills, [key]: level } })
+        commit({ ...character, skills: { ...character.skills, [key]: level } })
 
     // ── Render ──────────────────────────────────────────────────────────────
     return (
@@ -274,7 +290,7 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                             </Text>
                         </Title>
                         <Text ta="center" maw={560} style={{ fontFamily: FONT_BODY, fontSize: "1.05rem", color: C_MUTED }}>
-                            Use the XP table to raise attributes, skills, or purchase loresheets.
+                            Raise attributes and skills, or buy specialties, Disciplines, merits, backgrounds and loresheets.
                         </Text>
                     </Stack>
 
@@ -315,6 +331,12 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                     </div>
                 </div>
             </div>
+
+            {refunded.length > 0 && (
+                <Text ta="center" size="sm" mb={8} data-testid="starting-xp-refunded" style={{ color: C_GOLD }}>
+                    Also refunded, because it depended on that: {refunded.join(", ")}
+                </Text>
+            )}
 
             {/* ── Tabs ── */}
             <Tabs
@@ -357,6 +379,16 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                     <Tabs.Tab data-testid="starting-xp-skills-tab" value="skills" style={activeTab === "skills" ? activeTabStyle : undefined}>
                         Skills
                     </Tabs.Tab>
+                    {purchaseTabs(character).map(tab => (
+                        <Tabs.Tab
+                            key={tab.value}
+                            data-testid={`starting-xp-${tab.value}-tab`}
+                            value={tab.value}
+                            style={activeTab === tab.value ? activeTabStyle : undefined}
+                        >
+                            {tab.label}
+                        </Tabs.Tab>
+                    ))}
                     <Tabs.Tab data-testid="starting-xp-loresheets-tab" value="loresheets" style={activeTab === "loresheets" ? activeTabStyle : undefined}>
                         Loresheets
                     </Tabs.Tab>
@@ -399,6 +431,28 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                         </div>
                     </ScrollArea>
                 </Tabs.Panel>
+
+                {purchaseTabs(character).map(tab => (
+                    <Tabs.Panel key={tab.value} value={tab.value}>
+                        <ScrollArea
+                            style={{ flex: 1 }}
+                            px={20}
+                            pb={40}
+                            scrollbarSize={nightfallScrollbarSize}
+                            type="always"
+                            styles={nightfallScrollAreaStyles}
+                        >
+                            <div style={generatorScrollableContentStyle}>
+                                <StartingXpPurchases
+                                    tab={tab.value}
+                                    character={character}
+                                    onChange={commit}
+                                    remaining={remaining}
+                                />
+                            </div>
+                        </ScrollArea>
+                    </Tabs.Panel>
+                ))}
 
                 {/* ── Skills panel ── */}
                 <Tabs.Panel value="skills">
@@ -505,7 +559,7 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                                                         return (
                                                             <button
                                                                 key={dotEntry.dot}
-                                                                onClick={() => { if (available) setCharacter(togglePurchase(character, loresheet.id, dotEntry.dot)) }}
+                                                                onClick={() => { if (available) commit(togglePurchase(character, loresheet.id, dotEntry.dot)) }}
                                                                 disabled={!available || (!purchased && !canAfford)}
                                                                 style={{ display: "flex", alignItems: "flex-start", gap: 14, width: "100%", padding: "10px 18px", background: purchased ? rgba(RAW_RED, 0.07) : "transparent", border: "none", borderBottom: "1px solid rgba(125,91,72,0.12)", cursor: available ? "pointer" : "not-allowed", textAlign: "left", fontFamily: "inherit", transition: "background 150ms ease", opacity: available && (purchased || canAfford) ? 1 : 0.38 }}
                                                             >

@@ -65,6 +65,7 @@ BOT_COMMAND_CATALOG = [
             {'name': 'retainer-update', 'label': 'retainer-update', 'description': 'Post a retainer sheet update to #player-retainer-sheets.'},
             {'name': 'edit', 'label': 'edit', 'description': "Edit a character's clan/sect/age."},
             {'name': 'delete', 'label': 'delete', 'description': 'Hard-delete a character with no history.'},
+            {'name': 'retired-prune', 'label': 'retired-prune', 'description': 'Archive and delete the oldest retired cubbies.'},
             {'name': 'broadcast', 'label': 'broadcast', 'description': 'Send a staff message to cubbies/announcements/a channel.'},
             {'name': 'sync-cubbies', 'label': 'sync-cubbies', 'description': 'Scan cubby channels, backfill IDs, retire missing cubbies.'},
             {'name': 'scan-activity', 'label': 'scan-activity', 'description': 'Backfill Discord post counts for IC nights.'},
@@ -122,9 +123,21 @@ BOT_COMMAND_CATALOG = [
     {
         'name': 'scene',
         'label': '/scene',
-        'description': 'Queue a scene request with an SPC for an ST to claim or reject.',
+        'description': 'Scene requests for players; plot scene recording for staff.',
         'subcommands': [
             {'name': 'request', 'label': 'request', 'description': 'Ask an ST to run a scene with an SPC.'},
+            {'name': 'start', 'label': 'start', 'description': 'Staff: start recording a plot scene in this channel or thread.'},
+            {'name': 'end', 'label': 'end', 'description': 'Staff: close the plot scene running in this channel or thread.'},
+        ],
+    },
+    {
+        'name': 'plot',
+        'label': '/plot',
+        'description': 'Staff: plots and the scenes recorded under them.',
+        'subcommands': [
+            {'name': 'list', 'label': 'list', 'description': 'Every plot and how many scenes it has.'},
+            {'name': 'timeline', 'label': 'timeline', 'description': "A plot's scenes in order, with jump links and participants."},
+            {'name': 'export', 'label': 'export', 'description': "Write a plot's scenes, with their text, to its wiki page."},
         ],
     },
 ]

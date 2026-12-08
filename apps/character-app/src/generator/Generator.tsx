@@ -19,6 +19,7 @@ import PredatorTypePicker from "./components/PredatorTypePicker"
 import RitualsPicker from "./components/RitualsPicker"
 import SkillsPicker from "./components/SkillsPicker"
 import TouchstonePicker from "./components/TouchstonePicker"
+import { earlierStepView } from "./ccPurchases"
 import { GeneratorStepId, getNextGeneratorStepId } from "./steps"
 
 export type GeneratorProps = {
@@ -34,7 +35,16 @@ export type GeneratorProps = {
     onReset?: () => void
 }
 
-const Generator = ({ character, setCharacter, selectedStep, setSelectedStep, draftId, onFlushSave, onReset }: GeneratorProps) => {
+const Generator = ({ character: fullCharacter, setCharacter: saveCharacter, selectedStep, setSelectedStep, draftId, onFlushSave, onReset }: GeneratorProps) => {
+    // Steps before Starting XP rebuild parts of the sheet from scratch, so they
+    // work on the sheet without XP purchases and those are replayed on save.
+    const seesPurchases = selectedStep === "loresheet" || selectedStep === "final"
+    const earlier = seesPurchases ? null : earlierStepView(selectedStep, fullCharacter)
+    const character = earlier ? earlier.view : fullCharacter
+    const setCharacter = earlier
+        ? (saved: Character) => saveCharacter(earlier.save(saved))
+        : saveCharacter
+
     const nextStep = (characterOverride?: Character) => {
         // Ignore anything that is not actually a Character. `onClick={nextStep}`
         // is a natural thing to write, and React then hands the MouseEvent in

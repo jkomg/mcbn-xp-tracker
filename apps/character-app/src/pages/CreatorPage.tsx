@@ -71,8 +71,14 @@ export default function CreatorPage() {
     // write what is on screen now rather than what was there when they were set up.
     const characterRef = useRef(character)
     const enqueueSave = useRef(createSaveQueue<string>()).current
-    // True from mount until a ?draft= load settles. See the auto-save effect.
-    const draftLoadPendingRef = useRef(new URLSearchParams(window.location.search).has("draft"))
+    // True from mount until a ?draft= load, or the check that the stored draft
+    // is still the player's to work on, settles. See the auto-save effect.
+    const draftLoadPendingRef = useRef(
+        new URLSearchParams(window.location.search).has("draft") || !!draftIdRef.current
+    )
+
+    // Set once a ?draft= link is being opened; that effect strips the parameter.
+    const openedDraftRef = useRef(false)
 
     // Ticket channel ID from ?ticket= URL param (set by Lasombra's welcome message link).
     // Captured once on mount; stored in a ref so it's available when the first draft is created.
@@ -197,6 +203,7 @@ export default function CreatorPage() {
         const params = new URLSearchParams(window.location.search)
         const requestedDraftId = params.get("draft")
         if (!requestedDraftId) return
+        openedDraftRef.current = true
 
         params.delete("draft")
         const query = params.toString()
@@ -250,6 +257,45 @@ export default function CreatorPage() {
             `${window.location.pathname}${query ? `?${query}` : ""}`
         )
         // Mount only: re-running would discard work in progress.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+
+    // ---------------------------------------------------------------------------
+    // Stored draft already submitted — start fresh
+    // ---------------------------------------------------------------------------
+    // The ticket link Lasombra posts has no ?new=1, because it must resume an
+    // unfinished draft. Once that draft is submitted, resuming it would autosave
+    // the player's next character over the one the STs are reviewing.
+    useEffect(() => {
+        const storedId = draftIdRef.current
+        // ?draft= settles the flag itself; ?new=1 has already cleared the id.
+        if (openedDraftRef.current) return
+        if (!storedId) {
+            draftLoadPendingRef.current = false
+            return
+        }
+
+        const restored = characterRef.current
+        void cc
+            .getDraft(storedId)
+            .then((draft) => {
+                if (draftIdRef.current !== storedId) return
+                if (draft.status === "submitted" || draft.status === "approved") {
+                    void handleNewCharacter()
+                }
+            })
+            // Offline or similar: keep what the browser has, as before.
+            .catch((e) => console.warn("Could not check the stored draft:", e))
+            .finally(() => {
+                draftLoadPendingRef.current = false
+                // An edit made during the check was not scheduled for saving.
+                if (draftIdRef.current === storedId && characterRef.current !== restored) {
+                    void runSave(characterRef.current).catch((e) =>
+                        console.warn("Auto-save failed:", e)
+                    )
+                }
+            })
+        // Mount only: later submissions are handled on the next visit.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 

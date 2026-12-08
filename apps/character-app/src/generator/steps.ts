@@ -2,6 +2,13 @@ import { Character, containsBloodSorcery, containsOblivion, InMemoriamEraType } 
 
 const XP_ONLY_AGE_CATEGORIES = new Set(["neonate", "ancilla"])
 
+// Mortals have no clan, do not hunt for blood and have no Disciplines.
+const KINDRED_STEPS = new Set<GeneratorStepId>([
+    "clan", "predator-type", "disciplines", "rituals", "ceremonies",
+])
+// Ghouls get one level 1 power from their domitor's clan and nothing else.
+const VAMPIRE_STEPS = new Set<GeneratorStepId>(["predator-type", "rituals", "ceremonies"])
+
 const ERA_XP_BY_TYPE: Record<InMemoriamEraType, { base: number; gambit: number }> = {
     adversity: { base: 12, gambit: 10 },
     calm:      { base: 6,  gambit: 3  },
@@ -84,6 +91,12 @@ const isImAncilla = (character: Character) =>
     !character.in_memoriam.use_standard
 
 const isStepAvailable = (character: Character, stepId: GeneratorStepId) => {
+    if (character.age_category === "mortal" && KINDRED_STEPS.has(stepId)) {
+        return false
+    }
+    if (character.age_category === "ghoul" && VAMPIRE_STEPS.has(stepId)) {
+        return false
+    }
     if (stepId === "ancilla-mode") {
         return character.age_category === "ancilla"
     }
@@ -108,8 +121,14 @@ const isStepAvailable = (character: Character, stepId: GeneratorStepId) => {
     return true
 }
 
-export const getVisibleGeneratorSteps = (character: Character) =>
-    allGeneratorSteps.filter((step) => isStepAvailable(character, step.id))
+export const getVisibleGeneratorSteps = (character: Character): GeneratorStep[] =>
+    allGeneratorSteps
+        .filter((step) => isStepAvailable(character, step.id))
+        .map((step) =>
+            step.id === "clan" && character.age_category === "ghoul"
+                ? { ...step, label: "Domitor's Clan" }
+                : step
+        )
 
 export const isGeneratorStepId = (value: string): value is GeneratorStepId => {
     return allGeneratorSteps.some((step) => step.id === value)

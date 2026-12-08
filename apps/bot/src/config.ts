@@ -166,6 +166,7 @@ const envSchema = z.object({
   APPROVE_SHEET_IN_PROGRESS_ROLE_ID: z.string().optional(),
   CC_CREATION_RULES_URL: z.string().transform(v => v || undefined).pipe(z.string().url().optional()),
   CC_TICKET_CATEGORY_IDS: z.string().optional(),
+  CUBBY_ARCHIVE_FORUM_ID: z.string().trim().optional(),
   ACTIVITY_IC_CATEGORY_IDS: z.string().optional(),
   ACTIVITY_OOC_CATEGORY_IDS: z.string().optional(),
   ACTIVITY_ROLLS_CATEGORY_IDS: z.string().optional(),
@@ -222,6 +223,7 @@ const envSchema = z.object({
   CORRESPONDENCE_COBWEB_CHANNEL_ID: z.string().optional(),
   CORRESPONDENCE_RUMOR_CHANNEL_ID: z.string().optional(),
   CORRESPONDENCE_SCENE_REQUEST_CHANNEL_ID: z.string().optional(),
+  PLOT_ROLE_PREFIX: z.string().optional(),
   VERIFIED_MEMBER_ROLE_ID: z.string().optional(),
   PERMISSION_SNAPSHOT_DIR: z.string().optional(),
 });
@@ -456,6 +458,7 @@ export const config = {
   approveSheetInProgressRoleId: env.APPROVE_SHEET_IN_PROGRESS_ROLE_ID ?? '',
   ccCreationRulesUrl: env.CC_CREATION_RULES_URL,
   ccTicketCategoryIds: parseCsvIds(env.CC_TICKET_CATEGORY_IDS),
+  cubbyArchiveForumId: env.CUBBY_ARCHIVE_FORUM_ID ?? '',
   /** IC/OOC/Rolls activity-tracking category IDs. Default to the historical hardcoded set; overridable via env or web Settings (DB override wins, see configSyncWorker.ts). */
   activityIcCategoryIds: parseCsvIdsWithDefault(env.ACTIVITY_IC_CATEGORY_IDS, DEFAULT_IC_CATEGORY_IDS),
   activityOocCategoryIds: parseCsvIdsWithDefault(env.ACTIVITY_OOC_CATEGORY_IDS, DEFAULT_OOC_CATEGORY_IDS),
@@ -566,6 +569,7 @@ export const config = {
   correspondenceCobwebChannelId: env.CORRESPONDENCE_COBWEB_CHANNEL_ID ?? '',
   correspondenceRumorChannelId: env.CORRESPONDENCE_RUMOR_CHANNEL_ID ?? '',
   correspondenceSceneRequestChannelId: env.CORRESPONDENCE_SCENE_REQUEST_CHANNEL_ID ?? '',
+  plotRolePrefix: env.PLOT_ROLE_PREFIX?.trim() || 'Plot:',
 };
 
 if (config.testRequesterDiscordId) {

@@ -234,44 +234,25 @@ export default function LandingPage() {
                             </Group>
                             <Stack gap={4} mt="lg" align="center">
                                 <Text size="sm" className="landing-page__hero-meta">
-                                    Feedback, requests or questions? Reach out to Odin on{" "}
+                                    Feedback, requests or questions? Email{" "}
                                     <Anchor
-                                        href={CONTACT_LINKS.reddit.href}
-                                        target="_blank"
-                                        rel="noreferrer"
+                                        href={CONTACT_LINKS.email.href}
                                         className="landing-page__hero-meta-link"
                                     >
-                                        {CONTACT_LINKS.reddit.label}
-                                    </Anchor>
-                                    {", "}
-                                    <Anchor
-                                        href={CONTACT_LINKS.bluesky.href}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="landing-page__hero-meta-link"
-                                    >
-                                        {CONTACT_LINKS.bluesky.label}
-                                    </Anchor>
-                                    {" or "}
-                                    <Anchor
-                                        href={CONTACT_LINKS.kofi.href}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="landing-page__hero-meta-link"
-                                    >
-                                        {CONTACT_LINKS.kofi.label}
+                                        {CONTACT_LINKS.email.label}
                                     </Anchor>
                                 </Text>
                                 <Text size="sm" className="landing-page__hero-meta">
-                                    Find source code on{" "}
+                                    Based on{" "}
                                     <Anchor
-                                        href={CONTACT_LINKS.github.href}
+                                        href={CONTACT_LINKS.progeny.href}
                                         target="_blank"
                                         rel="noreferrer"
                                         className="landing-page__hero-meta-link"
                                     >
-                                        {CONTACT_LINKS.github.label}
-                                    </Anchor>
+                                        {CONTACT_LINKS.progeny.label}
+                                    </Anchor>{" "}
+                                    by Odin
                                 </Text>
                             </Stack>
                         </Stack>
@@ -439,51 +420,13 @@ export default function LandingPage() {
                         </Stack>
 
                         <Group gap="lg" className="landing-page__footer-links">
-                            <Text className="landing-page__link">Contact me:</Text>
+                            <Text className="landing-page__link">Contact:</Text>
                             <Anchor
-                                href={CONTACT_LINKS.reddit.href}
-                                target="_blank"
-                                rel="noreferrer"
+                                href={CONTACT_LINKS.email.href}
                                 underline="never"
                                 className="landing-page__link"
                             >
-                                {CONTACT_LINKS.reddit.label}
-                            </Anchor>
-                            <Anchor
-                                href={CONTACT_LINKS.bluesky.href}
-                                target="_blank"
-                                rel="noreferrer"
-                                underline="never"
-                                className="landing-page__link"
-                            >
-                                {CONTACT_LINKS.bluesky.label}
-                            </Anchor>
-                            <Anchor
-                                href={CONTACT_LINKS.github.href}
-                                target="_blank"
-                                rel="noreferrer"
-                                underline="never"
-                                className="landing-page__link"
-                            >
-                                {CONTACT_LINKS.github.label}
-                            </Anchor>
-                            <Anchor
-                                href={CONTACT_LINKS.kofi.href}
-                                target="_blank"
-                                rel="noreferrer"
-                                underline="never"
-                                className="landing-page__link"
-                            >
-                                {CONTACT_LINKS.kofi.label}
-                            </Anchor>
-                            <Anchor
-                                href={CONTACT_LINKS.website.href}
-                                target="_blank"
-                                rel="noreferrer"
-                                underline="never"
-                                className="landing-page__link"
-                            >
-                                {CONTACT_LINKS.website.label}
+                                {CONTACT_LINKS.email.label}
                             </Anchor>
                         </Group>
                     </Group>

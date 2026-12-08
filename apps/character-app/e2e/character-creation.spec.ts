@@ -1,10 +1,12 @@
 import { expect, test, type Page } from "@playwright/test"
 import {
-    dismissCookieBanner,
+    NEONATE_ATTRIBUTES,
+    NEONATE_SKILLS,
     pickAttributes,
     pickSkills,
     takeFlaw,
     takePower,
+    walkNeonateToStartingXp,
 } from "./wizard"
 
 /**
@@ -139,7 +141,6 @@ test("builds a neonate through every step and submits for review", async ({ page
     await stubCharacterCreatorApi(page, capture)
 
     await page.goto("/create")
-    await dismissCookieBanner(page)
 
     // ── Age category ────────────────────────────────────────────────────────
     // 15 XP budget. Ancilla is disabled by the eligibility stub above.
@@ -241,7 +242,6 @@ test("?draft= opens that draft with nothing in localStorage", async ({ page }) =
     await stubCharacterCreatorApi(page, capture)
 
     await page.goto("/create")
-    await dismissCookieBanner(page)
     await page.getByTestId("age-category-neonate-card").click()
     await page.getByTestId("clan-brujah-card").click()
     await expect.poll(() => capture.draftBody !== null, { timeout: 15_000 }).toBe(true)
@@ -266,7 +266,6 @@ test("blocks the Freebies step until the flaw budget is spent", async ({ page })
     await stubCharacterCreatorApi(page, capture)
 
     await page.goto("/create")
-    await dismissCookieBanner(page)
     await page.getByTestId("age-category-neonate-card").click()
     await page.getByTestId("clan-brujah-card").click()
     await pickAttributes(page, ["Strength", "Manipulation", "Dexterity", "Charisma", "Wits"])
@@ -297,3 +296,221 @@ test("blocks the Freebies step until the flaw budget is spent", async ({ page })
     await expect(meritsConfirm).toBeEnabled()
 })
 
+test("reopened steps keep earlier picks, and one power can be swapped", async ({ page }) => {
+    const capture: SubmitCapture = { submitted: false, draftBody: null }
+    await stubCharacterCreatorApi(page, capture)
+    await page.goto("/create")
+    await walkNeonateToStartingXp(page, CHARACTER_NAME)
+    const goTo = (step: string) => page.evaluate((s) => { location.hash = `#${s}` }, step)
+    const stored = () =>
+        page.evaluate(() => JSON.parse(localStorage.getItem("character") ?? "{}"))
+
+    // Unconfirmed merits survive leaving the step.
+    await goTo("merits")
+    const contacts = page.getByTestId("merit-contacts-level-1-button")
+    await contacts.scrollIntoViewIfNeeded()
+    await contacts.click()
+    await goTo("touchstones")
+    await expect(page.getByTestId("touchstones-confirm-button")).toBeVisible()
+    expect((await stored()).backgrounds).toContainEqual(
+        expect.objectContaining({ name: "Contacts", level: 1 })
+    )
+    expect((await stored()).flaws).toHaveLength(2)
+
+    await goTo("disciplines")
+    await expect(page.getByTestId("disciplines-confirm-button")).toBeEnabled()
+    const before = (await stored()).disciplines.map((p: { name: string }) => p.name)
+    expect(before).toHaveLength(4)
+    await page.getByTestId("discipline-celerity-accordion").click()
+    await page.getByTestId("power-card-cat's-grace").getByRole("button", { name: "Undo" }).click()
+    await expect(page.getByTestId("disciplines-confirm-button")).toBeDisabled()
+    await page.getByTestId("take-power-rapid-reflexes-button").click()
+    await page.getByTestId("disciplines-confirm-button").click()
+    await expect
+        .poll(async () => (await stored()).disciplines.map((p: { name: string }) => p.name))
+        .toEqual(before.map((n: string) => (n === "Cat's Grace" ? "Rapid Reflexes" : n)))
+})
+
+
+test("spends Starting XP on Disciplines and backgrounds, and keeps them when going back", async ({ page }) => {
+    const capture: SubmitCapture = { submitted: false, draftBody: null }
+    await stubCharacterCreatorApi(page, capture)
+    await page.goto("/create")
+    await walkNeonateToStartingXp(page, CHARACTER_NAME)
+
+    const spent = page.getByTestId("starting-xp-spent")
+    await page.getByTestId("starting-xp-disciplines-tab").click()
+
+    // The new level's powers come first, so they are not hidden below the fold.
+    await page.getByTestId("starting-xp-discipline-potence").click()
+    await expect(page.getByTestId("starting-xp-next-dot")).toContainText("Potence 3 costs 15 XP")
+    await expect(page.getByText(/\(level \d\)/).first()).toContainText("(level 3)")
+
+    // In clan: first dot of Presence for a Brujah, new rating 1 x 5.
+    await page.getByTestId("starting-xp-discipline-presence").click()
+    await page.getByTestId("starting-xp-buy-awe").click()
+    await expect(spent).toHaveText("-5 XP")
+
+    // Out of clan is closed until there is a Mawla to teach it.
+    await page.getByTestId("starting-xp-discipline-obfuscate").click()
+    await expect(page.getByTestId("starting-xp-discipline-blocked")).toContainText("Mawla")
+    await page.getByTestId("starting-xp-advantages-tab").click()
+    await page.getByTestId("starting-xp-advantage-search").fill("mawla")
+    await page.getByTestId("starting-xp-buy-mawla-1").click()
+    await page.getByTestId("starting-xp-disciplines-tab").click()
+    await page.getByTestId("starting-xp-discipline-obfuscate").click()
+    await page.getByTestId("starting-xp-buy-cloak-of-shadows").click()
+    await expect(spent).toHaveText("-15 XP")
+    await page.screenshot({ path: test.info().outputPath("disciplines.png") })
+
+    // Freebies must not lose them, nor count the Mawla against its own dots.
+    await page.getByText("Freebies", { exact: true }).first().click()
+    await page.getByTestId("merits-confirm-button").click()
+    await expect(spent).toHaveText("-15 XP")
+
+    // Undoing the Mawla refunds the Discipline that needed it, and says so.
+    await page.getByTestId("starting-xp-advantages-tab").click()
+    await page.getByTestId("starting-xp-undo-mawla").click()
+    await expect(spent).toHaveText("-5 XP")
+    await expect(page.getByTestId("starting-xp-refunded")).toContainText("Cloak of Shadows")
+    await page.screenshot({ path: test.info().outputPath("advantages.png") })
+
+    await page.getByTestId("starting-xp-specialties-tab").click()
+    await page.getByTestId("starting-xp-specialty-skill").click()
+    await page.getByRole("option", { name: /^Brawl/ }).click()
+    await page.getByTestId("starting-xp-specialty-name").fill("Grappling")
+    await page.getByTestId("starting-xp-buy-specialty").click()
+    await expect(spent).toHaveText("-8 XP")
+    await page.screenshot({ path: test.info().outputPath("specialties.png") })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByTestId("starting-xp-disciplines-tab").click()
+    await page.screenshot({ path: test.info().outputPath("phone.png") })
+    await page.getByTestId("starting-xp-continue-button").click()
+
+    await expect
+        .poll(() => {
+            const body = capture.draftBody as { character_data?: { cc_xp_purchases?: unknown[] } } | null
+            return body?.character_data?.cc_xp_purchases
+        }, { timeout: 15_000 })
+        .toEqual([
+            { kind: "discipline", discipline: "presence", name: "Awe" },
+            { kind: "specialty", skill: "brawl", name: "grappling" },
+        ])
+})
+
+test("builds a mortal without a clan, predator type or Disciplines", async ({ page }) => {
+    const capture: SubmitCapture = { submitted: false, draftBody: null }
+    await stubCharacterCreatorApi(page, capture)
+    await page.goto("/create")
+
+    await page.getByTestId("age-category-mortal-card").click()
+    await pickAttributes(page, NEONATE_ATTRIBUTES)
+    await page.getByTestId("skill-distribution-balanced-button").click()
+    await pickSkills(page, NEONATE_SKILLS)
+    await page.getByTestId("skill-specialty-confirm-button").click()
+
+    await page.getByTestId("basic-full-name-input").fill(CHARACTER_NAME)
+    await expect(page.getByTestId("basic-sire-input")).toHaveCount(0)
+    await page.getByTestId("basics-confirm-button").click()
+
+    await page.getByTestId("touchstone-0-name-input").fill("Jonah Reyes")
+    await page.getByTestId("touchstone-0-conviction-input").fill("Never abandon the vulnerable")
+    await page.getByTestId("touchstone-0-description-input").fill("A street medic.")
+    await page.getByTestId("touchstones-confirm-button").click()
+
+    await takeFlaw(page, "Adversary", 1)
+    await takeFlaw(page, "Creepy", 1)
+    await page.getByTestId("merits-confirm-button").click()
+
+    await expect(page.getByTestId("final-character-name")).toHaveText(CHARACTER_NAME)
+    await page.getByTestId("final-submit-button").click()
+    await expect.poll(() => capture.submitted, { timeout: 10_000 }).toBe(true)
+
+    const data = (capture.draftBody as { character_data: Record<string, unknown> }).character_data
+    expect(data).toMatchObject({ age_category: "mortal", clan: "", disciplines: [], bloodPotency: 0 })
+    expect(data.maxHealth).toBeGreaterThan(3)
+    expect(data.humanity).toBe(7)
+})
+
+test("gives a ghoul one level 1 power from their domitor's clan", async ({ page }) => {
+    await stubCharacterCreatorApi(page, { submitted: false, draftBody: null })
+    await page.goto("/create")
+
+    await page.getByTestId("age-category-ghoul-card").click()
+    await expect(page.getByText("What clan is your Domitor?")).toBeVisible()
+    await page.getByTestId("clan-brujah-card").click()
+    await pickAttributes(page, NEONATE_ATTRIBUTES)
+    await page.getByTestId("skill-distribution-balanced-button").click()
+    await pickSkills(page, NEONATE_SKILLS)
+    await page.getByTestId("skill-specialty-confirm-button").click()
+
+    // No predator type: Skills leads straight to Basics.
+    await page.getByTestId("basic-full-name-input").fill(CHARACTER_NAME)
+    await expect(page.getByLabel("Domitor")).toBeVisible()
+    await page.getByTestId("basics-confirm-button").click()
+
+    await expect(page.getByTestId("disciplines-confirm-button")).toBeDisabled()
+    await expect(page.getByText(/^Predator Type ·/)).toHaveCount(0)
+    await page.getByTestId("discipline-celerity-accordion").click()
+    await expect(page.getByTestId("power-card-fleetness")).toHaveCount(0)
+    await page.getByTestId("take-power-rapid-reflexes-button").click()
+    await expect(page.getByTestId("take-power-cat's-grace-button")).toBeDisabled()
+    await page.getByTestId("disciplines-confirm-button").click()
+    await expect(page.getByTestId("touchstone-0-name-input")).toBeVisible()
+})
+
+for (const { status, resumes } of [
+    { status: "submitted", resumes: false },
+    { status: "draft", resumes: true },
+]) {
+    test(`the ticket link ${resumes ? "resumes an unfinished" : "does not reopen a submitted"} draft`, async ({ page }) => {
+        const capture: SubmitCapture = { submitted: false, draftBody: null }
+        await stubCharacterCreatorApi(page, capture)
+        await page.goto("/create")
+        await page.getByTestId("age-category-neonate-card").click()
+        await page.getByTestId("clan-brujah-card").click()
+        await expect.poll(() => capture.draftBody !== null, { timeout: 15_000 }).toBe(true)
+        const stored = (capture.draftBody as { character_data: unknown }).character_data
+
+        // What the browser still holds when the player comes back.
+        await page.addInitScript((character) => {
+            localStorage.setItem("character", JSON.stringify(character))
+            localStorage.setItem("cc-draft-id", "draft-1")
+        }, stored)
+        const writes: string[] = []
+        await page.route("**/api/cc/characters/draft-1", async (route) => {
+            if (route.request().method() === "PUT") writes.push("PUT draft-1")
+            await route.fulfill({ status: 200, json: { id: "draft-1", status, character_data: stored } })
+        })
+        await page.route("**/api/cc/characters", async (route) => {
+            if (route.request().method() === "POST") {
+                writes.push(`POST ${route.request().postDataJSON().ticket_channel_id}`)
+            }
+            await route.fulfill({ status: 201, json: { id: "draft-2", status: "draft" } })
+        })
+
+        await page.goto("/create?ticket=123")
+        const clan = () =>
+            page.evaluate(() => JSON.parse(localStorage.getItem("character") ?? "{}").clan)
+        if (!resumes) await expect.poll(clan).toBe("")
+        await page.getByTestId("age-category-ghoul-card").click()
+        await expect.poll(() => writes.length, { timeout: 10_000 }).toBeGreaterThan(0)
+        expect(writes[0]).toBe(resumes ? "PUT draft-1" : "POST 123")
+        expect(await clan()).toBe(resumes ? "Brujah" : "")
+    })
+}
+
+test("a refused submit shows the reason and the MCbN contact", async ({ page }) => {
+    await stubCharacterCreatorApi(page, { submitted: false, draftBody: null })
+    await page.route("**/api/cc/characters/*/submit", (route) =>
+        route.fulfill({ status: 422, json: { error: "You are 3 XP over your Starting XP budget." } })
+    )
+    await page.goto("/create")
+    await page.getByTestId("age-category-mortal-card").click()
+    await expect(page.getByTestId("attribute-strength-button")).toBeVisible()
+    await page.evaluate(() => { location.hash = "#final" })
+    await page.getByTestId("final-submit-button").click()
+    await expect(page.getByText("You are 3 XP over your Starting XP budget.", { exact: true })).toBeVisible()
+    await expect(page.getByRole("link", { name: "jay@jkomg.us" })).toHaveAttribute("href", "mailto:jay@jkomg.us")
+    await expect(page.getByText(/api\.ts/)).toHaveCount(0)
+})

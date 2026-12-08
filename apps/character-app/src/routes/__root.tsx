@@ -8,7 +8,6 @@ import posthog from "posthog-js"
 import { PostHogProvider } from "posthog-js/react"
 import { globals } from "~/globals"
 import BrokenSaveModal from "~/components/BrokenSaveModal"
-import { CookiesBanner } from "~/components/CookiesBanner"
 import RenderProfiler from "~/components/RenderProfiler"
 import { inputFocusTheme } from "~/theme/inputFocus"
 import { AUTH_UNAUTHORIZED_EVENT, type ApiError } from "~/utils/api"
@@ -124,7 +123,6 @@ export const Route = createRootRoute({
                     <Notifications position="bottom-center" zIndex={3000} />
                     <AuthUnauthorizedHandler />
                     <BrokenSaveModal />
-                    <CookiesBanner />
                     <RenderProfiler id="RouteOutlet">
                         <Outlet />
                     </RenderProfiler>

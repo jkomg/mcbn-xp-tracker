@@ -23,6 +23,7 @@ export const liveConfig = {
   ccTicketMonitorEnabled: true,
   /** Category IDs to restrict the CC ticket monitor to. Seeded from .env in index.ts, then updated by ConfigSyncWorker. */
   ccTicketCategoryIds: new Set<string>(),
+  cubbyArchiveForumId: '',
   /** IC/OOC/Rolls activity-tracking category IDs. Seeded from .env in index.ts, then updated by ConfigSyncWorker. */
   activityIcCategoryIds: new Set<string>(),
   activityOocCategoryIds: new Set<string>(),
@@ -57,6 +58,8 @@ export const liveConfig = {
   correspondenceCobwebChannelId: '',
   correspondenceRumorChannelId: '',
   correspondenceSceneRequestChannelId: '',
+  /** A Discord role whose name starts with this is a plot (/scene start, /plot). Matched without trailing whitespace. */
+  plotRolePrefix: 'Plot:',
   /** When on, /rumor queues for ST approval in the poster's cubby instead of posting to #rumors immediately. */
   rumorApprovalEnabled: false,
 };
