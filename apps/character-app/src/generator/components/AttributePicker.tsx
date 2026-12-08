@@ -7,6 +7,7 @@ import { AttributesKey, attributeDescriptions, attributesKeySchema } from "../..
 import { Character } from "../../data/Character"
 import { globals } from "../../globals"
 import { upcase, updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "../utils"
+import HuntingPoolPreview from "~/components/HuntingPoolPreview"
 import { GeneratorPhasePrompt, GeneratorSectionDivider } from "./sharedGeneratorUi"
 
 type AttributePickerProps = {
@@ -228,6 +229,8 @@ const AttributePicker = ({ character, setCharacter, nextStep }: AttributePickerP
                 phoneScreen={phoneScreen}
                 footerText="Remaining attributes will be lvl 2"
             />
+
+            <HuntingPoolPreview character={character} />
 
             <GeneratorSectionDivider label="Attributes" />
 

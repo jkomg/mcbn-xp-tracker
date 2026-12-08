@@ -514,3 +514,134 @@ test("a refused submit shows the reason and the MCbN contact", async ({ page }) 
     await expect(page.getByRole("link", { name: "jay@jkomg.us" })).toHaveAttribute("href", "mailto:jay@jkomg.us")
     await expect(page.getByText(/api\.ts/)).toHaveCount(0)
 })
+
+test("shows a long hunting pool on a phone, and going back keeps picks and step order", async ({ page }) => {
+    // Before the app loads: it chooses its phone layout from the viewport.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await stubCharacterCreatorApi(page, { submitted: false, draftBody: null })
+    await page.goto("/create")
+    await page.getByTestId("age-category-neonate-card").click()
+    await page.getByTestId("clan-brujah-card").click()
+    // Nothing may stick out sideways: not the element, not any box it sits in,
+    // not its text, and not the page.
+    const sidewaysOverflow = (testId: string) =>
+        page.getByTestId(testId).evaluate((element) => {
+            const problems: string[] = []
+            const { left, right } = element.getBoundingClientRect()
+            if (left < 0 || right > window.innerWidth) problems.push(`spans ${left}-${right}`)
+            for (let box: Element | null = element; box; box = box.parentElement) {
+                if (box.clientWidth && box.scrollWidth > box.clientWidth) {
+                    problems.push(`${box.tagName}.${box.className} ${box.scrollWidth}>${box.clientWidth}`)
+                }
+            }
+            for (const text of element.querySelectorAll("p")) {
+                const rect = text.getBoundingClientRect()
+                if (rect.left < left || rect.right > right + 0.5) problems.push(`text ${text.textContent}`)
+            }
+            return problems
+        })
+
+    const stored = () =>
+        page.evaluate(() => JSON.parse(localStorage.getItem("character") ?? "{}"))
+    const preview = page.getByTestId("hunting-preview")
+    const toggle = page.getByTestId("hunting-preview-toggle")
+    const browse = async (name: string, screenshot: string) => {
+        await expect(toggle).toBeInViewport({ ratio: 1 })
+        await toggle.click()
+        await page.getByTestId("hunting-preview-select").selectOption(name)
+        await expect(preview).toContainText("Players Guide, p. 109")
+        await expect(preview).toContainText("Charisma + Stealth to lure in guests")
+        // Let the opening transition finish before measuring.
+        await expect(page.getByRole("dialog")).toHaveCSS("opacity", "1")
+        await expect(preview).toBeInViewport({ ratio: 1 })
+        expect(await sidewaysOverflow("hunting-preview")).toEqual([])
+        await page.screenshot({ path: test.info().outputPath(screenshot) })
+        // Keyboard focus follows the panel in, and Escape hands it back.
+        await expect(page.getByTestId("hunting-preview-select")).toBeFocused()
+        await page.keyboard.press("Escape")
+        await expect(preview).toHaveCount(0)
+        await expect(toggle).toBeFocused()
+    }
+
+    // Attributes: look before spending a dot, and again part way through.
+    await expect(page.getByTestId("attribute-strength-button")).toBeVisible()
+    await browse("Trapdoor", "hunting-preview-attributes-phone.png")
+    await pickAttributes(page, NEONATE_ATTRIBUTES.slice(0, 2))
+    await toggle.click()
+    await page.getByTestId("hunting-preview-select").selectOption("Sandman")
+    await expect(preview).toContainText("Dexterity + Stealth")
+    await toggle.click()
+    expect((await stored()).predatorType.name).toBe("")
+    await pickAttributes(page, NEONATE_ATTRIBUTES.slice(2))
+
+    // Skills: the same, before choosing a distribution and part way through.
+    await expect(page.getByTestId("skill-distribution-balanced-button")).toBeVisible()
+    await browse("Trapdoor", "hunting-preview-skills-phone.png")
+    await page.getByTestId("skill-distribution-balanced-button").click()
+    await pickSkills(page, NEONATE_SKILLS.slice(0, 7))
+    await browse("Trapdoor", "hunting-preview-skills-picking-phone.png")
+    expect((await stored()).predatorType.name).toBe("")
+    await pickSkills(page, NEONATE_SKILLS.slice(7))
+    await page.getByTestId("skill-specialty-confirm-button").click()
+
+    // The half-made picks survived the browsing.
+    await expect
+        .poll(async () => (await stored()).attributes)
+        .toMatchObject({ strength: 4, manipulation: 1, dexterity: 3, charisma: 3, wits: 3 })
+    expect((await stored()).skills).toMatchObject({ athletics: 3, melee: 2, technology: 1 })
+    expect((await stored()).predatorType.name).toBe("")
+
+    const rowPools = page.getByTestId("predator-type-trapdoor-hunting")
+    await rowPools.scrollIntoViewIfNeeded()
+    await expect(rowPools).toContainText("Charisma + Stealth to lure in guests")
+    await expect(rowPools).toContainText("Wits + Awareness + Haven dots")
+    await expect(rowPools).toContainText("Players Guide, p. 109")
+    expect(await sidewaysOverflow("predator-type-trapdoor-hunting")).toEqual([])
+    await page.screenshot({ path: test.info().outputPath("hunting-row-phone.png") })
+
+    await page.getByTestId("predator-type-trapdoor-card").click()
+    const modalPools = page.getByRole("dialog").getByTestId("predator-type-modal-hunting")
+    await expect(modalPools).toBeInViewport()
+    await expect(modalPools).toContainText("Dexterity + Stealth to feed on intruders")
+    await expect(modalPools).toContainText("Wits + Awareness + Haven dots")
+    // Let the opening transition finish before measuring.
+    await expect(page.getByRole("dialog")).toHaveCSS("opacity", "1")
+    expect(await sidewaysOverflow("predator-type-modal-hunting")).toEqual([])
+    await page.screenshot({ path: test.info().outputPath("hunting-modal-phone.png") })
+    await page.getByTestId("predator-type-confirm-button").click()
+    await expect(page.getByTestId("basic-full-name-input")).toBeVisible()
+
+    const picks = await stored()
+    expect(picks.predatorType.name).toBe("Trapdoor")
+
+    const stages = page.getByRole("complementary")
+    // Button text is the stage's number or tick followed by its name.
+    const stageNames = async () =>
+        (await stages.getByRole("button").allInnerTexts()).map((text) => text.replace(/^[\d\s]+/, ""))
+    const goTo = async (name: string) => {
+        await page.getByRole("button", { name: "Open side bar" }).click()
+        await stages.getByRole("button", { name: new RegExp(`${name}$`) }).click()
+        await page.getByRole("button", { name: "Close side bar" }).click()
+        await expect(stages).toHaveCount(0)
+    }
+    await page.getByRole("button", { name: "Open side bar" }).click()
+    const order = await stageNames()
+    expect(order.slice(0, 6)).toEqual([
+        "Age Category", "Clan", "Attributes", "Skills", "Predator Type", "Basics",
+    ])
+    await page.getByRole("button", { name: "Close side bar" }).click()
+
+    await goTo("Attributes")
+    await expect(page.getByTestId("attribute-strength-button")).toBeVisible()
+    await toggle.click()
+    await expect(page.getByTestId("hunting-preview-select")).toHaveValue("Trapdoor")
+    await toggle.click()
+    await goTo("Skills")
+    await expect(page.getByTestId("skill-distribution-balanced-button")).toBeVisible()
+    await goTo("Predator Type")
+    await expect(rowPools).toBeAttached()
+
+    expect(await stored()).toEqual(picks)
+    await page.getByRole("button", { name: "Open side bar" }).click()
+    expect(await stageNames()).toEqual(order)
+})
