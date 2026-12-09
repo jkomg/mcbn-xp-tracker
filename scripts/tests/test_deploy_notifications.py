@@ -26,6 +26,8 @@ REPO = "jkomg/mcbn-xp-tracker"
 ROLE = "1168649373731790948"
 TOKEN = "fixture-github-token"
 SECRET_PATH = "/webhook/123/fixture-webhook-secret"
+IMAGE = ("us-central1-docker.pkg.dev/mcbn-xp-tracker/mcbn-repo/mcbn-xp-tracker@sha256:"
+         "f2c215c494a4c3b8bebd06d4f7a8e0744bd100d4fb2d5848a39abec3b134c1a7")
 
 
 def sha(n):
@@ -223,6 +225,7 @@ class NotifierTest(unittest.TestCase):
             "DEPLOY_OUTCOME": "success",
             "VERIFY_OUTCOME": "success",
             "SMOKE_OUTCOME": "success",
+            "EXPECTED_IMAGE": IMAGE,
         }
         env.update(overrides)
         return env
@@ -493,8 +496,6 @@ class NotifierTest(unittest.TestCase):
             (("skipped", "skipped", "skipped"), "before the Cloud Run deploy", "did not start"),
             (("", "", ""), "before the Cloud Run deploy", "did not start"),
             (("failure", "skipped", "skipped"), "Cloud Run deploy", "did not complete"),
-            (("success", "failure", "skipped"), "serving revision check", "may be serving"),
-            (("success", "success", "failure"), "health check", "was serving this commit"),
         ]
         for outcomes, stage, state in cases:
             with self.subTest(outcomes=outcomes):
@@ -528,13 +529,132 @@ class NotifierTest(unittest.TestCase):
 
     def test_success_without_every_verified_step_is_not_ready_for_testing(self):
         self.world.pages = [[issue(1)]]
-        for overrides in ({"VERIFY_OUTCOME": "skipped"}, {"SMOKE_OUTCOME": ""},
-                          {"DEPLOY_OUTCOME": "failure"}, {"SUPERSEDED": ""}):
+        for overrides in ({"DEPLOY_OUTCOME": "failure"}, {"SUPERSEDED": ""}):
             with self.subTest(overrides=overrides):
                 message = self.deliver(**overrides)
                 self.assert_unmentioned(message)
                 self.assertIn("not confirmed", self.text(message))
         self.assert_no_queue_lookup()
+
+    # --- Health check requests -----------------------------------------------
+
+    def assert_health_request(self, message):
+        self.assertEqual(message["allowed_mentions"], {"parse": [], "roles": [ROLE]})
+        self.assertEqual(message["content"],
+                         "<@&%s> please check dev web health: the latest deploy was not verified." % ROLE)
+        self.assertEqual(len(message["embeds"]), 1)
+        text = self.text(message)
+        for phrase in ("https://dev.mcbn.jkomg.us", "actions/runs/42", "Expected: Branch",
+                       DEPLOYED[:7], "`%s`" % IMAGE, "no version display",
+                       "maintainer with Cloud Run access", "No feature testing is requested",
+                       "sign in"):
+            self.assertIn(phrase, text)
+        self.assertNotIn("Add a reset button", text)
+        self.assertNotIn("#502", text)
+        self.assertNotIn("issues/502", text)
+        # Nothing is read from GitHub: not the queue, not even the commit title.
+        self.assertEqual([r[1] for r in self.world.requests], [SECRET_PATH])
+        self.world.requests.clear()
+
+    def health(self, verify, smoke, **overrides):
+        overrides.setdefault("JOB_STATUS", "failure")
+        message = self.deliver(VERIFY_OUTCOME=verify, SMOKE_OUTCOME=smoke, **overrides)
+        self.assert_health_request(message)
+        return self.text(message)
+
+    def test_unconfirmed_image_after_a_successful_deploy_requests_a_health_check(self):
+        self.world.pages = [[issue(1)]]
+        for verify, smoke in (("failure", "skipped"), ("skipped", "skipped"), ("", "")):
+            with self.subTest(verify=verify, smoke=smoke):
+                text = self.health(verify, smoke)
+                self.assertIn("serving image NOT confirmed", text)
+                self.assertIn("Stopped at: serving revision check", text)
+                self.assertIn("may be serving this commit or another build", text)
+                self.assertNotIn("matched the expected image", text)
+                self.assertNotIn("health check did not pass", text)
+
+    def test_confirmed_image_with_unpassed_health_check_says_so(self):
+        for smoke in ("failure", "skipped", ""):
+            with self.subTest(smoke=smoke):
+                text = self.health("success", smoke)
+                self.assertIn("image confirmed, health check not passed", text)
+                self.assertIn("Stopped at: health check", text)
+                self.assertIn("matched the expected image", text)
+                self.assertNotIn("NOT confirmed", text)
+                self.assertNotIn("was not confirmed", text)
+
+    def test_health_request_is_reported_on_the_pr_or_a_new_issue(self):
+        text = self.health("failure", "skipped")
+        self.assertIn("on [PR #496](https://github.com/%s/pull/496)" % REPO, text)
+        self.assertNotIn("issues/new", text)
+        for number in ("", "496; rm"):
+            with self.subTest(number=number):
+                text = self.health("failure", "skipped", PR_NUMBER=number)
+                self.assertIn("in a [new issue](https://github.com/%s/issues/new) that links "
+                              "[this workflow run](https://github.com/%s/actions/runs/42)" % (REPO, REPO),
+                              text)
+                self.assertNotIn("/pull/", text)
+
+    def test_health_request_keeps_promotion_and_merge_advice(self):
+        main = self.health("failure", "skipped")
+        self.assertIn("promotion from this run is blocked", main)
+        self.assertIn("already on `main`: investigate", main)
+        branch = self.health("success", "failure", DEPLOY_BRANCH="feat/thing")
+        self.assertIn("**Do not merge**", branch)
+        self.assertNotIn("promotion", branch)
+        # A run that claims success cannot also claim promotion was blocked.
+        odd = self.health("skipped", "skipped", JOB_STATUS="success")
+        self.assertIn("reported success without a verified rollout", odd)
+        self.assertNotIn("blocked", odd)
+
+    def test_health_request_shows_only_a_well_formed_expected_image(self):
+        digest = "sha256:" + "a" * 64
+        for image in ("", "@everyone", "registry/app:dev", "registry/app@sha256:abc",
+                      "registry/app@%s\n@everyone" % digest, "[x](https://evil.example)@" + digest):
+            with self.subTest(image=image):
+                message = self.deliver(JOB_STATUS="failure", VERIFY_OUTCOME="failure",
+                                       EXPECTED_IMAGE=image)
+                text = self.text(message)
+                self.assertIn("Expected image: not available", text)
+                self.assertNotIn("@everyone", text)
+                self.assertNotIn("evil.example", text)
+
+    def test_health_request_without_a_usable_role_pings_nobody_and_says_so(self):
+        for role in ("", "@everyone", "123"):
+            with self.subTest(role=role):
+                message = self.deliver(JOB_STATUS="failure", VERIFY_OUTCOME="failure",
+                                       STAFF_TESTING_ROLE_ID=role)
+                self.assert_unmentioned(message)
+                self.assertIn("serving image NOT confirmed", self.text(message))
+                self.assertIn("nobody was pinged", self.text(message))
+                self.assertIn("::warning::", self.output)
+
+    def test_no_health_request_when_cancelled_superseded_or_not_deployed(self):
+        self.world.pages = [[issue(1)]]
+        unverified = {"VERIFY_OUTCOME": "failure", "SMOKE_OUTCOME": "skipped"}
+        cases = {
+            "cancelled after the deploy": dict(unverified, JOB_STATUS="cancelled"),
+            "cancelled during verification": dict(JOB_STATUS="cancelled", VERIFY_OUTCOME="cancelled",
+                                                  SMOKE_OUTCOME="skipped"),
+            "superseded": dict(unverified, JOB_STATUS="failure", SUPERSEDED="true"),
+            "failed before resolving": dict(unverified, JOB_STATUS="failure", SUPERSEDED="",
+                                            DEPLOY_OUTCOME=""),
+            "failed before deploying": dict(unverified, JOB_STATUS="failure", DEPLOY_OUTCOME="skipped"),
+            "deploy command failed": dict(unverified, JOB_STATUS="failure", DEPLOY_OUTCOME="failure"),
+        }
+        for label, overrides in cases.items():
+            with self.subTest(label):
+                message = self.deliver(**overrides)
+                self.assert_unmentioned(message)
+                self.assertNotIn("please check", self.text(message))
+                self.assertNotIn("Check dev web", self.text(message))
+        self.assert_no_queue_lookup()
+
+    def test_undelivered_health_request_is_observable(self):
+        self.world.webhook_status = 500
+        self.assertEqual(self.run_main(JOB_STATUS="failure", VERIFY_OUTCOME="failure"), 1)
+        self.assertIn("::error::", self.output)
+        self.assert_no_secrets_logged()
 
     def test_manual_dispatch_does_not_claim_ci(self):
         text = self.text(self.deliver(TRIGGER="workflow_dispatch", PR_NUMBER=""))

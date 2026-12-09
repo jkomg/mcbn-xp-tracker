@@ -11,6 +11,10 @@ labelled needs-staff-testing, has a complete "Staff test plan" for dev-web and
 has a linked pull request whose commit is contained in the deployed SHA. The
 format is documented in docs/DEV_ENVIRONMENT.md.
 
+When the deploy command succeeded but the serving image or the health check was
+not verified, staff are asked to check the site instead. That message makes no
+GitHub lookups and names no feature to test.
+
 Exit status is 1 when Discord did not accept the message. The workflow step is
 continue-on-error, so that is visible without failing the deployment.
 """
@@ -48,6 +52,7 @@ COLOR_FAIL = 15158332
 COLOR_SKIP = 9807270
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+IMAGE_RE = re.compile(r"[a-z0-9.-]+(?:/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}")
 ROLE_RE = re.compile(r"^[0-9]{15,25}$")
 
 
@@ -615,23 +620,76 @@ def _dev_state(env):
     return ("before the Cloud Run deploy", "This run did not start a rollout.")
 
 
-def failure_message(env, links, cancelled):
-    stage, state = _dev_state(env)
-    main = env.get("DEPLOY_BRANCH") == "main"
-    if main:
+def _advice(env, cancelled):
+    if env.get("DEPLOY_BRANCH") == "main":
         # Only "from this run": any other successful dev run still triggers the
         # production workflow, which takes main's tip.
         advice = "Production promotion from this run is blocked; other successful dev runs " \
                  "can still redeploy `main`."
         if not cancelled:
             advice = "This commit is already on `main`: investigate. " + advice
-    else:
-        advice = "This commit was not validated on dev." if cancelled \
-            else "**Do not merge** until this is resolved."
+        return advice
+    return "This commit was not validated on dev." if cancelled \
+        else "**Do not merge** until this is resolved."
+
+
+def failure_message(env, links, cancelled):
+    stage, state = _dev_state(env)
+    advice = _advice(env, cancelled)
     heading = "🚫 Dev deploy cancelled or timed out" if cancelled else "❌ Dev deploy failed"
     body = "%s\nStopped at: %s. %s\n%s\nNo testing is requested. [Workflow logs](%s)" % (
         _context_line(env, links), stage, state, advice, links.run)
     return _message([_embed(heading, body, COLOR_SKIP if cancelled else COLOR_FAIL)])
+
+
+def health_check_message(env, links, role):
+    """The deploy command succeeded but the rollout was not verified."""
+    verify = env.get("VERIFY_OUTCOME") or "not run"
+    smoke = env.get("SMOKE_OUTCOME") or "not run"
+    if verify == "success":
+        heading = "🩺 Check dev web: image confirmed, health check not passed"
+        stage = "health check"
+        warning = ("⚠️ **The health check did not pass.** The serving revision matched the "
+                   "expected image when it was checked, so this build may be broken.")
+    else:
+        heading = "🩺 Check dev web: serving image NOT confirmed"
+        stage = "serving revision check"
+        warning = ("⚠️ **The serving image was not confirmed.** The deploy command succeeded, "
+                   "but dev may be serving this commit or another build.")
+
+    image = env.get("EXPECTED_IMAGE", "")
+    number = env.get("PR_NUMBER", "")
+    if number.isdigit():
+        report = "on [PR #%s](%s/pull/%s)" % (number, links.repo, number)
+    else:
+        report = "in a [new issue](%s/issues/new) that links [this workflow run](%s)" % (
+            links.repo, links.run)
+    # A run that claims success was not blocked from promoting anything.
+    advice = "The run reported success without a verified rollout." \
+        if env.get("JOB_STATUS") == "success" else _advice(env, cancelled=False)
+
+    lines = [
+        "Expected: " + _context_line(env, links),
+        "Stopped at: %s (serving revision check: %s, health check: %s)" % (stage, verify, smoke),
+        warning,
+        "Expected image: " + ("`%s`" % image if IMAGE_RE.fullmatch(image) else "not available"),
+        "\n**Please check:**",
+        "1. Open [the dev site](%s) and sign in." % DEV_URL,
+        "2. Check that your usual pages load and basic actions work.",
+        "3. Read the [workflow logs](%s) for what the checks saw." % links.run,
+        "The site has no version display, so it cannot show which build is running. "
+        "Confirming the exact image needs a maintainer with Cloud Run access.",
+        "**Report** what you find %s." % report,
+        "\n%s No feature testing is requested." % advice,
+    ]
+    mention = role if ROLE_RE.match(role) else None
+    content = None
+    if mention:
+        content = "<@&%s> please check dev web health: the latest deploy was not verified." % mention
+    else:
+        print("::warning::DISCORD_STAFF_TESTING_ROLE_ID is missing or invalid; nobody was pinged.")
+        lines.append("⚠️ The staff testing role is not configured, so nobody was pinged.")
+    return _message([_embed(heading, "\n".join(lines), COLOR_FAIL)], mention, content)
 
 
 def build_message(env, github):
@@ -641,16 +699,21 @@ def build_message(env, github):
         return failure_message(env, links, cancelled=True)
     if env.get("SUPERSEDED") == "true":
         return superseded_message(env, links)
+    role = env.get("STAFF_TESTING_ROLE_ID", "").strip()
+    outcomes = [env.get(k) for k in ("DEPLOY_OUTCOME", "VERIFY_OUTCOME", "SMOKE_OUTCOME")]
+    # The deploy went through, but nothing shows dev is right: ask someone to look.
+    if env.get("SUPERSEDED") == "false" and outcomes[0] == "success" \
+            and outcomes[1:] != ["success"] * 2:
+        return health_check_message(env, links, role)
     if status != "success":
         return failure_message(env, links, cancelled=False)
-    outcomes = [env.get(k) for k in ("DEPLOY_OUTCOME", "VERIFY_OUTCOME", "SMOKE_OUTCOME")]
     if env.get("SUPERSEDED") != "false" or outcomes != ["success"] * 3:
         return _message([_embed(
             "⚠️ Dev deploy outcome not confirmed",
             "%s\nThe run reported success without a verified rollout. No testing is requested. "
             "[Workflow logs](%s)" % (_context_line(env, links), links.run),
             COLOR_WARN)])
-    return success_message(env, links, github, env.get("STAFF_TESTING_ROLE_ID", "").strip())
+    return success_message(env, links, github, role)
 
 
 def send(webhook, message):

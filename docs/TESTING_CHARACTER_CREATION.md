@@ -126,10 +126,13 @@ Then approve and check the roster row:
 - **Cloud Run logs**: filter the `mcbn-xp-tracker-dev` service in the GCP
   console, or `gcloud run services logs read mcbn-xp-tracker-dev --region us-central1`.
 - **Health check**: `curl -s -o /dev/null -w '%{http_code}' https://dev.mcbn.jkomg.us/api/health`
-- **Which commit is live**: the dev deploy workflow tags the image with the
-  commit SHA, and the latest "Dev web deployed" Discord message names it.
-  `gh run list` does not: a run's `headSha` is `main`'s, while a feature-branch
-  run deploys that branch. Superseded runs deploy nothing and conclude with failure.
+- **Which commit is live**: the latest "Dev web deployed" Discord message names
+  the last verified one. A later health check request or failed deploy means dev
+  may be running something else. The site shows no version, and `gh run list`
+  does not help: a run's `headSha` is `main`'s, while a feature-branch run
+  deploys that branch. With Cloud Run access, see
+  [Which image is deployed](DEV_ENVIRONMENT.md#which-image-is-deployed).
+  Superseded runs deploy nothing and conclude with failure.
 - **Secret changes don't apply until redeploy** — Cloud Run pins `secret:latest`
   at deploy time. Run `apps/web/deploy.sh dev` to trigger one.
 

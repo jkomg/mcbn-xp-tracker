@@ -22,10 +22,13 @@ completes successfully, so it deploys too. Forks and commits that are no longer
 their branch head are not deployed.) If behaviour changes mid-session,
 another CI run finished. `gh run list` shows that a dev deploy ran, not which
 commit it built — the run's own `headSha` can be the tip of `main` rather than
-the commit it checked out. The deployed commit is the tag of the image on the
-Cloud Run revision (`gcloud run services describe mcbn-xp-tracker-dev --region
-us-central1 --format='value(spec.template.spec.containers[0].image)'`), and is
-also in the Discord "Dev web deployed" notification. See
+the commit it checked out. The last verified commit is in the latest Discord
+"Dev web deployed" notification; a later health check request or failed deploy
+means dev may be running something else. With Cloud Run access, the image is a
+digest (`gcloud run services describe mcbn-xp-tracker-dev --region us-central1
+--format='value(spec.template.spec.containers[0].image)'`), matched to a commit
+as described in
+[Which image is deployed](DEV_ENVIRONMENT.md#which-image-is-deployed). See also
 [CONTRIBUTING.md](../CONTRIBUTING.md#deploy-paths).
 
 Each set is independent. Sets 1–3 are the core paths; 4–7 are where the recent
@@ -223,7 +226,7 @@ Worth noting for anything that fails:
 
 - Which set and step
 - What you expected vs. what happened
-- The commit deployed (the dev revision's image tag, as above — not the `gh run list` row alone)
+- The commit deployed (found as above — not the `gh run list` row alone)
 - Draft id, and character name if one was created
 - Browser console errors — several past bugs were silent in the UI and visible
   only there
