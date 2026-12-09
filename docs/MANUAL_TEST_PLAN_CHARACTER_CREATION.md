@@ -70,6 +70,10 @@ The most common path. Budget is **15 XP**.
 | 2.1 | Age category → **Neonate** | Ancilla is disabled unless you have a roster character 60+ days old |
 | 2.2 | Clan → **Toreador** | Advances to attributes |
 | 2.3 | Attributes, skills, predator type, basics | Each advances; nothing lets you continue under-allocated |
+| 2.3a | On **Predator Type**, read the list, then open a type | Row and details window show the same hunting pool and book page. Blood Leech and Roadside Killer show a Storyteller note, not a formula. A type your clan cannot take shows no pool and does not open |
+| 2.3b | On a phone, find **Trapdoor** and **Bagger**; then use the menu button to open **Attributes**, **Skills**, and **Predator Type** again without re-picking | Pool text is not cut off sideways. Saved dots, predator type and the order of stages are unchanged |
+| 2.3c | On **Attributes** and again on **Skills**, pick some dots, open **Browse hunting pools**, change the type shown, close it, then finish the picks | The pool and book page show. The dots picked before opening it are still picked, and no predator type is chosen by looking |
+| 2.3d | Open **Browse hunting pools** as a **Ventrue**; then check a Mortal, a Ghoul and a Thin-blood | Ventrue is not offered Bagger or Farmer. The other three have no button |
 | 2.4 | Disciplines: 2 dots in one clan discipline, 1 in another | Level 2 powers unlock only after a level 1 in the *same* discipline |
 | 2.5 | Look at the **Predator Type** section | Only levels you can actually take are shown. No greyed-out TAKE buttons for levels above your dots |
 | 2.6 | Put your 2 clan dots into the **same** discipline your predator type grants | Level 3 opens up in the PT section |

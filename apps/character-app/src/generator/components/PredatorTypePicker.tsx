@@ -8,6 +8,7 @@ import { Character } from "../../data/Character"
 import { PredatorTypes } from "../../data/PredatorType"
 import { globals } from "../../globals"
 import PredatorTypeModal from "../../components/PredatorTypeModal"
+import PredatorHuntingInfo from "~/components/PredatorHuntingInfo"
 import { PredatorTypeName } from "~/data/NameSchemas"
 import { clans } from "~/data/Clans"
 import { generatorConfirmButtonStyles } from "./sharedGeneratorConfirmButtonStyles"
@@ -106,10 +107,11 @@ const PredatorTypePicker = ({ character, setCharacter, nextStep }: PredatorTypeP
         const isDisabled = clanDisabled || isThinBlood
         const isSelected = character.predatorType.name === predatorTypeName
         const predatorType = PredatorTypes[predatorTypeName]
+        const slug = predatorTypeName.toLowerCase().replace(/\s+/g, "-")
 
         return (
             <div
-                data-testid={`predator-type-${predatorTypeName.toLowerCase().replace(/\s+/g, "-")}-card`}
+                data-testid={`predator-type-${slug}-card`}
                 key={predatorTypeName}
                 onClick={() => {
                     if (isDisabled) return
@@ -128,9 +130,6 @@ const PredatorTypePicker = ({ character, setCharacter, nextStep }: PredatorTypeP
                     e.currentTarget.style.background = isSelected ? meta.bgActiveColor : "transparent"
                 }}
                 style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 14,
                     padding: "9px 14px 9px 12px",
                     borderRadius: 7,
                     borderLeft: `3px solid ${isSelected ? meta.accentColor : "transparent"}`,
@@ -142,66 +141,79 @@ const PredatorTypePicker = ({ character, setCharacter, nextStep }: PredatorTypeP
                     marginBottom: 4,
                 }}
             >
-                {/* Name */}
-                <div style={{ flex: "0 0 auto", minWidth: phoneScreen ? 100 : 130 }}>
-                    <Text
-                        style={{
-                            fontFamily: "Cinzel, Georgia, serif",
-                            fontSize: "0.88rem",
-                            fontWeight: 700,
-                            letterSpacing: "0.03em",
-                            color: isSelected ? meta.accentColor : "rgba(244, 236, 232, 0.95)",
-                        }}
-                    >
-                        {predatorTypeName}
-                    </Text>
-                    {clanDisabled && (
+                <div style={{ display: "flex", alignItems: "center", gap: 14, rowGap: 6, flexWrap: phoneScreen ? "wrap" : undefined }}>
+                    {/* Name */}
+                    <div style={{ flex: "0 0 auto", minWidth: phoneScreen ? 100 : 130 }}>
                         <Text
                             style={{
-                                fontSize: "0.72rem",
-                                color: "rgba(244, 236, 232, 0.35)",
-                                fontFamily: "Inter, sans-serif",
-                            }}
-                        >
-                            excluded for {character.clan}
-                        </Text>
-                    )}
-                </div>
-
-                {/* Summary */}
-                <Text
-                    style={{
-                        flex: 1,
-                        fontFamily: "Crimson Text, Georgia, serif",
-                        fontSize: "0.88rem",
-                        color: rgba(RAW_GREY, 0.75),
-                        lineHeight: 1.35,
-                    }}
-                >
-                    {predatorType.summary}
-                </Text>
-
-                {/* Discipline pills */}
-                <div style={{ flexShrink: 0, display: "flex", gap: 4, flexWrap: "wrap" as const, justifyContent: "flex-end" }}>
-                    {predatorType.disciplineOptions.map((disc) => (
-                        <span
-                            key={disc.name}
-                            style={{
-                                fontSize: "0.68rem",
-                                fontFamily: "Inter, Segoe UI, sans-serif",
-                                padding: "2px 7px",
-                                borderRadius: "999px",
-                                background: meta.pillColor,
-                                border: `1px solid ${meta.borderColor}`,
+                                fontFamily: "Cinzel, Georgia, serif",
+                                fontSize: "0.88rem",
+                                fontWeight: 700,
                                 letterSpacing: "0.03em",
-                                color: "rgba(244, 236, 232, 0.85)",
-                                whiteSpace: "nowrap" as const,
+                                color: isSelected ? meta.accentColor : "rgba(244, 236, 232, 0.95)",
                             }}
                         >
-                            {titleCase(disc.name)}
-                        </span>
-                    ))}
+                            {predatorTypeName}
+                        </Text>
+                        {clanDisabled && (
+                            <Text
+                                style={{
+                                    fontSize: "0.72rem",
+                                    color: "rgba(244, 236, 232, 0.35)",
+                                    fontFamily: "Inter, sans-serif",
+                                }}
+                            >
+                                excluded for {character.clan}
+                            </Text>
+                        )}
+                    </div>
+
+                    {/* Summary */}
+                    <Text
+                        style={{
+                            flex: phoneScreen ? "1 1 100%" : 1,
+                            order: phoneScreen ? 1 : undefined,
+                            fontFamily: "Crimson Text, Georgia, serif",
+                            fontSize: "0.88rem",
+                            color: rgba(RAW_GREY, 0.75),
+                            lineHeight: 1.35,
+                        }}
+                    >
+                        {predatorType.summary}
+                    </Text>
+
+                    {/* Discipline pills */}
+                    {/* Must be able to shrink: three pills would otherwise widen the whole list on a phone. */}
+                    <div style={{ flex: phoneScreen ? "1 1 0" : undefined, display: "flex", gap: 4, flexWrap: "wrap" as const, justifyContent: "flex-end" }}>
+                        {predatorType.disciplineOptions.map((disc) => (
+                            <span
+                                key={disc.name}
+                                style={{
+                                    fontSize: "0.68rem",
+                                    fontFamily: "Inter, Segoe UI, sans-serif",
+                                    padding: "2px 7px",
+                                    borderRadius: "999px",
+                                    background: meta.pillColor,
+                                    border: `1px solid ${meta.borderColor}`,
+                                    letterSpacing: "0.03em",
+                                    color: "rgba(244, 236, 232, 0.85)",
+                                    whiteSpace: "nowrap" as const,
+                                }}
+                            >
+                                {titleCase(disc.name)}
+                            </span>
+                        ))}
+                    </div>
                 </div>
+
+                {!isDisabled && (
+                    <Box mt={6}>
+                        <PredatorHuntingInfo
+                            predatorTypeName={predatorTypeName}
+                            testId={`predator-type-${slug}-hunting`}
+                        />
+                    </Box>
+                )}
             </div>
         )
     }
@@ -212,6 +224,7 @@ const PredatorTypePicker = ({ character, setCharacter, nextStep }: PredatorTypeP
                 leadText="Pick your"
                 accentText="Predator Type"
                 description="Choose a predator type that defines your feeding habits"
+                secondaryDescription="Hunting pools use your Attribute and Skill dots. To change them, open Attributes or Skills in the Stages list (on smaller screens, use the menu button at the top). Saved dots stay until you finish a new set of picks."
                 marginBottom={phoneScreen ? 18 : 26}
             />
 

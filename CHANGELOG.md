@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The Predator Type step shows each type's hunting pool, with the book and page,
+  in the list and in the details window. Blood Leech and Roadside Killer have no
+  fixed pool and say to settle it with your Storyteller. The step also says how
+  to get back to Attributes and Skills. Nothing about the character, its exports
+  or the sheet changes. On phones, a row with three Disciplines no longer pushes
+  the list off the side of the screen.
+- Attributes and Skills have a **Browse hunting pools** button, so you can plan
+  before spending dots. Looking up a type there does not choose it, and dots you
+  have part-picked stay as they are. Going back to a finished Attributes or
+  Skills step still means making that set of picks again to change it.
 - Fixed dev deploys failing verification after a good rollout. Dev now deploys the
   `linux/amd64` image digest from the run's own push and checks that exact digest.
 - If a dev deploy goes through but the serving image or health check is not

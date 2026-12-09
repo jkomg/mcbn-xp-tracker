@@ -2,6 +2,7 @@ import { faChevronLeft } from "@fortawesome/free-solid-svg-icons"
 import { RAW_GREY, RAW_RED, rgba } from "~/theme/colors"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import {
+    Box,
     Button,
     Group,
     Modal,
@@ -20,6 +21,7 @@ import { upcase, updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "../g
 import { globals } from "../globals"
 import usePointStates from "../hooks/usePointStates"
 import PointPicker from "./PointPicker"
+import PredatorHuntingInfo from "./PredatorHuntingInfo"
 import Tally from "./Tally"
 import { useEffect, useState } from "react"
 import { DisciplineName, disciplineNameSchema, PredatorTypeName } from "~/data/NameSchemas"
@@ -284,6 +286,21 @@ const PredatorTypeModal = ({
 
             {/* Body */}
             <Stack gap="md" p="xl" pt="lg">
+                {/* Hunting pool */}
+                <div>
+                    <SectionDivider
+                        label="Hunting Pool"
+                        color={cat.accentColor}
+                        lineColor="rgba(80, 80, 90, 0.4)"
+                    />
+                    <Box ta="center">
+                        <PredatorHuntingInfo
+                            predatorTypeName={pickedPredatorType}
+                            testId="predator-type-modal-hunting"
+                        />
+                    </Box>
+                </div>
+
                 {/* Stat changes */}
                 {hasStatChanges && (
                     <div>

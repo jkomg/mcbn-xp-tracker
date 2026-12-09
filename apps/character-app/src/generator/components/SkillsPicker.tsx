@@ -15,6 +15,7 @@ import {
 import { globals } from "../../globals"
 import { upcase } from "../utils"
 import { SpecialtyModal } from "./SkillSpecialtyModal"
+import HuntingPoolPreview from "~/components/HuntingPoolPreview"
 import {
     GeneratorPhasePrompt,
     GeneratorSectionDivider,
@@ -407,7 +408,8 @@ const SkillsPicker = ({ character, setCharacter, nextStep }: SkillsPickerProps) 
                             </Tooltip>
                         ))}
                     </div>
-                    <Space h="xl" />
+                    {/* One spacer, not two: this screen already overflows a phone
+                        and the hunting pool button below needs the room. */}
                     <Space h="xl" />
                 </>
             ) : (
@@ -418,6 +420,8 @@ const SkillsPicker = ({ character, setCharacter, nextStep }: SkillsPickerProps) 
                     caption={pickedDistribution}
                 />
             )}
+
+            <HuntingPoolPreview character={character} />
 
             <GeneratorSectionDivider label="Skills" />
 

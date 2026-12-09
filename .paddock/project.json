@@ -43,12 +43,22 @@
       "timeout": 60
     },
     {
+      "id": "character-install",
+      "kind": "command",
+      "argv": [
+        "bash",
+        "-c",
+        "node --version && node -e 'if (+process.versions.node.split(\".\")[0] !== 22) process.exit(1)' && cd apps/character-app && npm ci"
+      ],
+      "timeout": 300
+    },
+    {
       "id": "character-lint",
       "kind": "command",
       "argv": [
         "bash",
         "-c",
-        "node --version && cd apps/character-app && npm run lint"
+        "node --version && node -e 'if (+process.versions.node.split(\".\")[0] !== 22) process.exit(1)' && cd apps/character-app && npm run lint"
       ],
       "timeout": 120
     },
@@ -58,7 +68,7 @@
       "argv": [
         "bash",
         "-c",
-        "node --version && cd apps/character-app && npm run test:run"
+        "node --version && node -e 'if (+process.versions.node.split(\".\")[0] !== 22) process.exit(1)' && cd apps/character-app && npm run test:run"
       ],
       "timeout": 240
     },
@@ -68,7 +78,7 @@
       "argv": [
         "bash",
         "-c",
-        "node --version && cd apps/character-app && npm run typecheck"
+        "node --version && node -e 'if (+process.versions.node.split(\".\")[0] !== 22) process.exit(1)' && cd apps/character-app && npm run typecheck"
       ],
       "timeout": 180
     },
@@ -78,7 +88,7 @@
       "argv": [
         "bash",
         "-c",
-        "node --version && cd apps/character-app && npm run build"
+        "node --version && node -e 'if (+process.versions.node.split(\".\")[0] !== 22) process.exit(1)' && cd apps/character-app && npm run build"
       ],
       "timeout": 240
     },
@@ -88,7 +98,7 @@
       "argv": [
         "bash",
         "-c",
-        "node --version && cd apps/character-app && npx playwright install --with-deps chromium"
+        "node --version && node -e 'if (+process.versions.node.split(\".\")[0] !== 22) process.exit(1)' && cd apps/character-app && npx playwright install --with-deps chromium"
       ],
       "timeout": 300
     },
@@ -98,7 +108,7 @@
       "argv": [
         "bash",
         "-c",
-        "node --version && cd apps/character-app && npm run test:e2e"
+        "node --version && node -e 'if (+process.versions.node.split(\".\")[0] !== 22) process.exit(1)' && cd apps/character-app && npm run test:e2e"
       ],
       "timeout": 600
     },
@@ -137,5 +147,5 @@
       "timeout": 120
     }
   ],
-  "scope": "Existing character-app gates retained, plus deployment retry, actual workflow-helper and notification-entrypoint tests for issue499. Raw versions/counts/exit codes must support app claims; Paddock completion is not deployment proof."
+  "scope": "Preserve all main Paddock/docs/deploy-tool checks; character-app gates assert and log Node22 and install locked dependencies before lint/tests/typecheck/build/E2E. Counts and raw logs determine test evidence; checks are not deployment proof."
 }
