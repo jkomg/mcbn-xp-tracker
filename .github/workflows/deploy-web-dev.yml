@@ -147,9 +147,6 @@ jobs:
         if: steps.sha.outputs.superseded == 'false'
         run: gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
 
-      # Re-use the prod image if it was already pushed this run (same SHA).
-      # If the prod deploy workflow built it first this is a no-op push.
-      # If we run before prod (e.g. manual trigger) we build fresh.
       - name: Build image (linux/amd64)
         if: steps.sha.outputs.superseded == 'false'
         run: |
@@ -160,11 +157,111 @@ jobs:
             -t ${{ env.REGISTRY }}:dev \
             .
 
+      # Record the root digest from this run's own push output. The SHA and dev
+      # tags are mutable (deploy-web.yml pushes the same SHA tag), so neither is
+      # looked up in the registry afterwards. The default `run` shell has no
+      # pipefail: set it, so a failed push cannot hide behind tee.
       - name: Push image
+        id: push
         if: steps.sha.outputs.superseded == 'false'
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
         run: |
-          docker push ${{ env.REGISTRY }}:${{ steps.sha.outputs.sha }}
-          docker push ${{ env.REGISTRY }}:dev
+          set -o pipefail
+          ROOT=""
+          for TAG in "$SHA" dev; do
+            docker push "$REGISTRY:$TAG" | tee "$RUNNER_TEMP/docker-push.log"
+            # Exactly one digest line, in docker's own format, for this tag.
+            LINE=$(grep -F 'digest:' "$RUNNER_TEMP/docker-push.log" || true)
+            PATTERN="^$TAG: digest: (sha256:[0-9a-f]{64}) size: [0-9]+\$"
+            if ! [[ "$LINE" =~ $PATTERN ]]; then
+              echo "::error::docker push of $REGISTRY:$TAG did not report exactly one sha256 digest."
+              exit 1
+            fi
+            if [ -n "$ROOT" ] && [ "${BASH_REMATCH[1]}" != "$ROOT" ]; then
+              echo "::error::The two pushes reported different digests: $ROOT and ${BASH_REMATCH[1]}."
+              exit 1
+            fi
+            ROOT="${BASH_REMATCH[1]}"
+          done
+          echo "Pushed $REGISTRY@$ROOT"
+          echo "root=$ROOT" >> "$GITHUB_OUTPUT"
+
+      # docker push reports the index BuildKit wraps around the image and its
+      # attestation, but Cloud Run records the platform image it runs (#502).
+      # Read the pushed root by digest, take its one linux/amd64 image and deploy
+      # that exact digest, so verification is a plain comparison. Anything
+      # unexpected stops here, before a deploy.
+      - name: Resolve runtime image
+        id: image
+        if: steps.sha.outputs.superseded == 'false'
+        env:
+          ROOT: ${{ steps.push.outputs.root }}
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          if ! [[ "$ROOT" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No pushed digest to resolve."
+            exit 1
+          fi
+          if ! MANIFEST=$(docker buildx imagetools inspect --raw "$REGISTRY@$ROOT"); then
+            echo "::error::Could not read $REGISTRY@$ROOT from the registry."
+            exit 1
+          fi
+          # Prints "index <image digest>" or "manifest <config digest>".
+          if ! RESOLVED=$(jq -ers '
+            def sha256: type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
+            def index_type: . == "application/vnd.oci.image.index.v1+json"
+              or . == "application/vnd.docker.distribution.manifest.list.v2+json";
+            def image_type: . == "application/vnd.oci.image.manifest.v1+json"
+              or . == "application/vnd.docker.distribution.manifest.v2+json";
+            def descriptor: type == "object"
+              and (.digest | sha256)
+              and (.mediaType | type) == "string"
+              and (.platform | type) == "object"
+              and (.platform.os | type) == "string"
+              and (.platform.architecture | type) == "string"
+              and (.annotations | . == null or type == "object");
+
+            if length != 1 then error("expected one JSON document") else .[0] end
+            | if type != "object" or .schemaVersion != 2 then error("not a schema 2 manifest")
+              elif (.mediaType | index_type) then
+                if has("config") or (.manifests | type) != "array" then error("malformed index")
+                elif all(.manifests[]; descriptor) | not then error("malformed index entry")
+                else
+                  [.manifests[]
+                   | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest"
+                            and .platform.os == "linux" and .platform.architecture == "amd64")]
+                  | if length != 1 then error("need exactly one linux/amd64 image, found \(length)")
+                    elif (.[0].platform | has("variant") and .variant != "") then error("unsupported platform variant")
+                    elif (.[0].mediaType | image_type) | not then error("linux/amd64 entry is not an image manifest")
+                    else "index \(.[0].digest)" end
+                end
+              elif (.mediaType | image_type) then
+                if has("manifests") or (.layers | type) != "array" or (.config | type) != "object"
+                   or (.config.digest | sha256 | not) then error("malformed image manifest")
+                else "manifest \(.config.digest)" end
+              else error("unknown manifest type") end
+          ' <<<"$MANIFEST"); then
+            echo "::error::Unsupported or malformed manifest at $REGISTRY@$ROOT."
+            exit 1
+          fi
+          read -r KIND DIGEST <<<"$RESOLVED"
+          if [ "$KIND" = "manifest" ]; then
+            # A manifest without an index is accepted only if its config is the
+            # image built here. That holds for Docker's classic image store,
+            # where the image ID is the config digest. The containerd store uses
+            # another ID, so such a push fails closed there.
+            LOCAL=$(docker image inspect "$REGISTRY:$SHA")
+            if ! jq -e --arg config "$DIGEST" '.[0] | .Id == $config and .Os == "linux"
+                 and .Architecture == "amd64" and (.Variant // "") == ""' <<<"$LOCAL" > /dev/null; then
+              echo "::error::The manifest at $REGISTRY@$ROOT is not the linux/amd64 image built by this run."
+              exit 1
+            fi
+            DIGEST="$ROOT"
+          fi
+          echo "Pushed root: $REGISTRY@$ROOT"
+          echo "Commit $SHA runs as $REGISTRY@$DIGEST"
+          echo "ref=$REGISTRY@$DIGEST" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to dev Cloud Run service
         id: deploy
@@ -173,7 +270,7 @@ jobs:
         # unreachable during startup migrations. See the script for why.
         run: |
           "$RUNNER_TEMP/cloud-run-deploy-retry.sh" gcloud run deploy ${{ env.SERVICE_NAME }} \
-            --image ${{ env.REGISTRY }}:${{ steps.sha.outputs.sha }} \
+            --image ${{ steps.image.outputs.ref }} \
             --region ${{ env.REGION }} \
             --platform managed \
             --allow-unauthenticated \
@@ -209,8 +306,12 @@ jobs:
         id: verify
         if: steps.sha.outputs.superseded == 'false'
         env:
-          IMAGE: ${{ env.REGISTRY }}:${{ steps.sha.outputs.sha }}
+          IMAGE: ${{ steps.image.outputs.ref }}
         run: |
+          if ! [[ "$IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No expected image digest to verify against."
+            exit 1
+          fi
           SERVICE=$(gcloud run services describe ${{ env.SERVICE_NAME }} \
             --region ${{ env.REGION }} --format=json)
           # Exactly one revision may receive traffic, and it must receive all of it.
@@ -227,13 +328,18 @@ jobs:
           DETAIL=$(gcloud run revisions describe "$REVISION" \
             --region ${{ env.REGION }} --format=json)
           SERVING=$(jq -r '.spec.containers[0].image // ""' <<<"$DETAIL")
-          DIGEST=$(jq -r '.status.imageDigest // ""' <<<"$DETAIL")
-          PUSHED=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE")
-          if [ "$SERVING" != "$IMAGE" ] && ! { [ -n "$DIGEST" ] && grep -Fxq -- "$DIGEST" <<<"$PUSHED"; }; then
-            echo "::error::Revision $REVISION serves $SERVING, not $IMAGE. If traffic is pinned to an old revision, see docs/DEV_ENVIRONMENT.md."
+          # Cloud Run may omit status.imageDigest; when present it must agree.
+          DIGEST=$(jq -r '.status.imageDigest
+            | if . == null then "" elif type == "string" then . else error("imageDigest is not a string") end' <<<"$DETAIL")
+          echo "Revision: $REVISION"
+          echo "Served image: ${SERVING:-<none>}"
+          echo "Served image digest: ${DIGEST:-<not reported>}"
+          echo "Expected image: $IMAGE"
+          if [ "$SERVING" != "$IMAGE" ] || { [ -n "$DIGEST" ] && [ "$DIGEST" != "$IMAGE" ]; }; then
+            echo "::error::Revision $REVISION is not serving the expected image. If traffic is pinned to an old revision, see docs/DEV_ENVIRONMENT.md."
             exit 1
           fi
-          echo "Revision $REVISION is serving $IMAGE."
+          echo "Revision $REVISION is serving the expected image."
 
       - name: Smoke-test dev startup
         id: smoke
@@ -276,4 +382,5 @@ jobs:
           DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
           VERIFY_OUTCOME: ${{ steps.verify.outcome }}
           SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+          EXPECTED_IMAGE: ${{ steps.image.outputs.ref }}
         run: python3 -I "$RUNNER_TEMP/deploy_notifications.py"

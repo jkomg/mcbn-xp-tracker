@@ -2,10 +2,17 @@
 
 ## Unreleased
 
+- Fixed dev deploys failing verification after a good rollout. Dev now deploys the
+  `linux/amd64` image digest from the run's own push and checks that exact digest.
+- If a dev deploy goes through but the serving image or health check is not
+  verified, Discord now asks the staff testing role to check the site. The run
+  still fails and production is not promoted from it. See
+  `docs/DEV_ENVIRONMENT.md`.
 - Dev deploys now ask staff to test. After a verified rollout, Discord lists each
   issue labelled `needs-staff-testing` whose linked PR is in that build, with its
-  `Staff test plan`, and mentions the staff testing role. Other deploy messages
-  mention nobody. See `docs/DEV_ENVIRONMENT.md`.
+  `Staff test plan`, and mentions the staff testing role. Apart from the health
+  check requests above, other deploy messages mention nobody. See
+  `docs/DEV_ENVIRONMENT.md`.
 - Dev deploys queue one at a time, and a commit that is no longer its branch head
   is not deployed. Runs superseded while waiting conclude with failure so they
   cannot trigger production, with an informational Discord message. This replaces the traffic update that failed when two deploys

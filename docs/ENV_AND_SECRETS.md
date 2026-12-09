@@ -351,9 +351,10 @@ Set in the repository's GitHub settings, not in any `.env` file.
 | Name | Kind | Required | Description |
 |------|------|----------|-------------|
 | `DISCORD_DEPLOY_WEBHOOK` | Actions secret | No | Webhook for deploy messages. Unset means no message is sent. |
-| `DISCORD_STAFF_TESTING_ROLE_ID` | Actions variable | No | Discord role mentioned when a dev deploy requests staff testing. Unset or not a role ID means the request is posted without a ping and says so. |
+| `DISCORD_STAFF_TESTING_ROLE_ID` | Actions variable | No | Discord role mentioned when a dev deploy requests staff testing, or a health check after an unverified rollout. Unset or not a role ID means the request is posted without a ping and says so. |
 
-See [DEV_ENVIRONMENT.md](DEV_ENVIRONMENT.md#staff-testing-requests).
+See [staff testing requests](DEV_ENVIRONMENT.md#staff-testing-requests) and
+[health check requests](DEV_ENVIRONMENT.md#health-check-requests).
 
 ---
 

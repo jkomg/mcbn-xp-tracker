@@ -78,9 +78,10 @@ allowed redirect URI for the bot's OAuth application.
 - **Superseded commits are not deployed.** Once a run has its turn, it checks that its commit
   is still the head of its branch (a deleted branch counts as moved). A manual dispatch skips
   this check and always deploys the ref you chose.
-- Builds the same Docker image tagged with the commit SHA
-- Deploys to `mcbn-xp-tracker-dev` using `mcbn-dev-database-url` / `mcbn-dev-turso-auth-token`
-- Checks, read-only, that one revision serves 100% of traffic with the image for that SHA.
+- Builds the same Docker image and pushes it tagged with the commit SHA and `dev`
+- Deploys to `mcbn-xp-tracker-dev` using `mcbn-dev-database-url` / `mcbn-dev-turso-auth-token`.
+  It deploys by **digest**, not tag — see [Which image is deployed](#which-image-is-deployed)
+- Checks, read-only, that one revision serves 100% of traffic with exactly that digest.
   The workflow no longer runs `update-traffic`, so **if someone pins traffic to an old
   revision by hand, dev deploys fail here** until it is put back:
 
@@ -91,6 +92,27 @@ allowed redirect URI for the bot's OAuth application.
 - Runs a 60s smoke test against `/api/health` — if the app crashes on startup (e.g. missing
   migration file), the smoke test fails
 - Posts the outcome to Discord (`scripts/deploy_notifications.py`)
+
+## Which image is deployed
+
+What `docker push` reports is normally an *index*: a list holding the `linux/amd64` image
+and BuildKit's build attestation. Cloud Run records the image inside it, so the two digests
+differ (#502). The workflow therefore:
+
+1. takes the digest from this run's own two push outputs, which must agree. The tags are
+   never looked up afterwards, because another workflow can move them;
+2. reads that digest from the registry and picks its one `linux/amd64` image;
+3. deploys `…/mcbn-xp-tracker@sha256:<that image>` and later requires the serving revision
+   to report exactly that (and the same `status.imageDigest`, when Cloud Run reports one).
+
+Anything else — an unknown manifest type, no or several `linux/amd64` images, a platform
+variant, a registry error — stops the run **before** the deploy. A push without an index is
+accepted only when its config is the image just built. That comparison works on Docker's
+classic image store only; with the containerd store such a push is refused. The build log of
+the run that showed the problem points to the containerd store and an index.
+
+The run's **Resolve runtime image** step logs `Commit <sha> runs as <image>`, which is how
+to match an image on Cloud Run back to a commit. The site itself shows no version.
 
 ## Skipped runs and the production gate
 
@@ -154,9 +176,9 @@ acceptance testing is done, and **also when the change is reverted**: the check 
 ancestry, and a revert leaves the original commit in history. A cherry-picked or re-created
 commit is, for the same reason, not recognised.
 
-**Messages:** only the staff testing role is ever mentioned, and only when there is
-something to test. A labelled issue with a missing or unusable plan or no linked PR is
-listed as incomplete. If GitHub cannot be read, the message says the queue is unknown
+**Messages:** only the staff testing role is ever mentioned: when there is something to
+test, or for a [health check](#health-check-requests). A labelled issue with a missing or
+unusable plan or no linked PR is listed as incomplete. If GitHub cannot be read, the message says the queue is unknown
 rather than empty. Issues beyond Discord's size limit are linked rather than quoted.
 
 **Configuration:** the `DISCORD_DEPLOY_WEBHOOK` secret and the
@@ -164,6 +186,25 @@ rather than empty. Issues beyond Discord's size limit are linked rather than quo
 [ENV_AND_SECRETS.md](ENV_AND_SECRETS.md)). Tests use a fake webhook, so check on the first
 real request that role members were actually notified. A Discord error shows on the Notify
 step but does not fail the deploy.
+
+## Health check requests
+
+If the deploy command succeeded but the serving image or the health check was not verified,
+nothing shows that dev is right. Discord then asks the staff testing role to look at the
+site. This applies to feature-branch deploys too.
+
+- **Serving image NOT confirmed:** dev may be running the expected commit or another build.
+- **Image confirmed, health check not passed:** the expected image was serving, and may be
+  broken.
+
+The message gives the expected commit, branch and image digest and links the workflow run.
+Open the site, sign in, check that your usual pages load, and report on the PR the message
+names, or in a new issue linking the run. The site has no version display: confirming which
+image is running needs a maintainer with Cloud Run access.
+
+The run still fails, so it promotes nothing to production, and no feature testing is
+requested. Cancelled or superseded runs and failed deploy commands send no health check
+request.
 
 ## Staff access on dev
 

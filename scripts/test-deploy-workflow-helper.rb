@@ -3,6 +3,8 @@
 # Ruby standard library only; the dev steps also need bash, git, jq and python3.
 # Exercise the actual workflow shell steps after checking out an older app commit,
 # then the dev workflow's own gates with fake gh, gcloud, docker and webhook.
+# The fakes show how the steps treat what a registry or Cloud Run might answer;
+# they are not evidence of what those services do answer.
 require 'yaml'
 require 'json'
 require 'socket'
@@ -33,9 +35,11 @@ def render(value, context)
   end
 end
 
+# `bash -e` is what Actions uses for a `run` step without `shell:`. No pipefail
+# unless the step sets it.
 def run_step(step, context, env, directory)
   step_env = (step['env'] || {}).map { |key, value| [key, render(value, context)] }.to_h
-  Open3.capture2e(env.merge(step_env), 'bash', '-e', '-o', 'pipefail', '-c',
+  Open3.capture2e(env.merge(step_env), 'bash', '-e', '-c',
                   render(step.fetch('run'), context), chdir: directory)
 end
 
@@ -98,12 +102,18 @@ end
     File.write(File.join(bin, 'gcloud'), "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" > \"$DEPLOY_ARGS\"\n")
     FileUtils.chmod(0755, File.join(bin, 'gcloud'))
     # Render expressions to inert values; no credentials or live gcloud calls.
+    resolved = "fixture-value@sha256:#{'e' * 64}"
+    values = { 'steps.sha.outputs.sha' => old_sha, 'steps.image.outputs.ref' => resolved }
     command = deploy.fetch('run').gsub(/\$\{\{\s*(.*?)\s*\}\}/) do
-      Regexp.last_match(1).strip == 'steps.sha.outputs.sha' ? old_sha : 'fixture-value'
+      values.fetch(Regexp.last_match(1).strip, 'fixture-value')
     end
     run!(env, command, app)
     args = File.readlines(env.fetch('DEPLOY_ARGS'), chomp: true)
-    raise 'Deployment did not use requested historical image' unless args.include?("fixture-value:#{old_sha}")
+    if name == 'deploy-web.yml'
+      raise 'Deployment did not use requested historical image' unless args.include?("fixture-value:#{old_sha}")
+    else
+      check(args.each_cons(2).include?(['--image', resolved]), 'dev must deploy the resolved runtime image digest')
+    end
     raise 'Application checkout changed' unless run!(env, 'git rev-parse HEAD', app).strip == old_sha
     puts "PASS #{name}: deploys historical app with preserved workflow helper"
   end
@@ -130,7 +140,7 @@ puts 'PASS dev: one queued deploy slot, read-only permissions'
 
 order = ['Checkout workflow helper', 'Preserve deploy helper', 'Resolve deploy SHA', 'Checkout',
          'Authenticate to GCP', 'Set up gcloud CLI', 'Configure Docker for Artifact Registry',
-         'Build image (linux/amd64)', 'Push image', 'Deploy to dev Cloud Run service',
+         'Build image (linux/amd64)', 'Push image', 'Resolve runtime image', 'Deploy to dev Cloud Run service',
          'Verify serving revision', 'Smoke-test dev startup', 'Notify Discord']
 check(dev_steps.map { |s| s['name'] } == order, 'dev step list changed; review the superseded gates')
 order[3..-2].each do |name|
@@ -231,59 +241,290 @@ check(ok && outputs['branch'] == hostile && calls.include?("ref=refs/heads/#{hos
       'a branch name must stay data')
 puts 'PASS dev: superseded main, moved and deleted branches fail closed; API errors and manual dispatch handled'
 
-def verify(step, service:, revisions:, digests: '')
-  Dir.mktmpdir('verify') do |tmp|
-    fake(tmp, 'gcloud', <<~'SH')
-      printf '%s\n' "$*" >> "$FAKE/calls"
-      case "$1 $2 $3" in
-        "run services describe") cat "$FAKE/service.json" ;;
-        "run revisions describe") cat "$FAKE/revision-$4.json" ;;
-        *) echo "unexpected gcloud call: $*" >&2; exit 99 ;;
-      esac
-    SH
-    fake(tmp, 'docker', "[ \"$1 $2\" = 'image inspect' ] && cat \"$FAKE/digests\"\n")
-    File.write(File.join(tmp, 'service.json'), service.is_a?(String) ? service : JSON.generate(service)) if service
-    revisions.each do |name, (image, digest)|
-      File.write(File.join(tmp, "revision-#{name}.json"),
-                 JSON.generate('spec' => { 'containers' => [{ 'image' => image }] }, 'status' => { 'imageDigest' => digest }))
+# --- What is deployed and verified (#502) ------------------------------------
+
+def digest(hex)
+  "sha256:#{hex.ljust(64, '0')}"
+end
+
+APP = dev_job.fetch('env').fetch('REGISTRY')
+APP_SHA = 'a' * 40
+# The digests of the failed run of e3f1fc3: the pushed index, the image inside it
+# that Cloud Run reported, BuildKit's attestation, and the image config.
+ROOT_DIGEST = 'sha256:438ec7b4cb89ced0b2db20ff93148283ad13247bd032f572ccb49314128fe8ea'
+CHILD = 'sha256:f2c215c494a4c3b8bebd06d4f7a8e0744bd100d4fb2d5848a39abec3b134c1a7'
+ATTESTATION = 'sha256:c9a3f1cf2dbddd07d3dc24074cdc0564d1fbc8989e85e703d0229756ffcdb203'
+CONFIG = 'sha256:2862f7430afa067271c65aeb830c70375ec753ad5be83d4cf84c3265caa334f0'
+RUNTIME = "#{APP}@#{CHILD}"
+OCI_INDEX = 'application/vnd.oci.image.index.v1+json'
+OCI_IMAGE = 'application/vnd.oci.image.manifest.v1+json'
+DOCKER_LIST = 'application/vnd.docker.distribution.manifest.list.v2+json'
+DOCKER_IMAGE = 'application/vnd.docker.distribution.manifest.v2+json'
+
+def entry(hex_digest, os: 'linux', arch: 'amd64', type: OCI_IMAGE, **platform)
+  { 'mediaType' => type, 'digest' => hex_digest, 'size' => 1,
+    'platform' => { 'architecture' => arch, 'os' => os }.merge(platform.transform_keys(&:to_s)) }
+end
+
+def attestation(os: 'unknown', arch: 'unknown')
+  entry(ATTESTATION, os: os, arch: arch).merge(
+    'annotations' => { 'vnd.docker.reference.type' => 'attestation-manifest', 'vnd.docker.reference.digest' => CHILD })
+end
+
+def index(*entries, type: OCI_INDEX)
+  { 'schemaVersion' => 2, 'mediaType' => type, 'manifests' => entries }
+end
+
+def plain(config = CONFIG, type: OCI_IMAGE)
+  { 'schemaVersion' => 2, 'mediaType' => type, 'config' => { 'digest' => config }, 'layers' => [] }
+end
+
+def pushed(tag, root = ROOT_DIGEST)
+  "The push refers to repository [#{APP}]\nabc123: Pushed\n#{tag}: digest: #{root} size: 856\n"
+end
+
+BUILT = [{ 'Id' => CONFIG, 'Os' => 'linux', 'Architecture' => 'amd64' }].freeze
+FULL_TRAFFIC = { 'revisionName' => 'r2', 'percent' => 100, 'latestRevision' => true }.freeze
+
+def service_with(*traffic)
+  { 'status' => { 'latestReadyRevisionName' => 'r2', 'traffic' => traffic } }
+end
+
+def revision(image, image_digest = image)
+  detail = { 'spec' => { 'containers' => [{ 'image' => image }] }, 'status' => {} }
+  detail['status']['imageDigest'] = image_digest unless image_digest == :absent
+  detail
+end
+
+def write_fixture(path, value)
+  File.write(path, value.is_a?(String) ? value : JSON.generate(value)) unless value.nil?
+end
+
+def fake_cloud(tmp)
+  fake(tmp, 'gcloud', <<~'SH')
+    printf '%s\n' "$*" >> "$FAKE/gcloud-calls"
+    case "$1 $2 $3" in
+      "run services describe") cat "$FAKE/service.json" ;;
+      "run revisions describe") cat "$FAKE/revision-$4.json" ;;
+      "run deploy "*) printf '%s\n' "$@" > "$FAKE/deploy-args" ;;
+      *) echo "unexpected gcloud call: $*" >&2; exit 99 ;;
+    esac
+  SH
+  # Only the SHA and dev tags can be pushed. The registry answers by digest from
+  # the fixture; by tag it answers with whatever another workflow put there.
+  fake(tmp, 'docker', <<~'SH')
+    printf '%s\n' "$*" >> "$FAKE/docker-calls"
+    case "$1 $2" in
+      "push "*) tag="${2##*:}"; cat "$FAKE/push-$tag"; exit "$(cat "$FAKE/push-$tag.status")" ;;
+      "buildx imagetools")
+        [ "$3 $4" = "inspect --raw" ] || exit 99
+        case "$5" in
+          *@sha256:*) cat "$FAKE/manifest-${5##*@sha256:}" ;;
+          *) cat "$FAKE/manifest-by-tag" ;;
+        esac ;;
+      "image inspect") cat "$FAKE/local.json" ;;
+      *) echo "unexpected docker call: $*" >&2; exit 99 ;;
+    esac
+  SH
+end
+
+def outputs_of(file)
+  File.readlines(file, chomp: true).map { |line| line.split('=', 2) }.to_h
+end
+
+IMAGE_STEPS = { 'Push image' => 'push', 'Resolve runtime image' => 'image',
+                'Deploy to dev Cloud Run service' => 'deploy', 'Verify serving revision' => 'verify' }.freeze
+
+# Run the real steps in order, passing each one's outputs on, and stop at the
+# first failure as the job would.
+def pipeline(dev_steps, manifest: index(entry(CHILD), attestation), pushes: {}, local: BUILT,
+             served: revision(RUNTIME), traffic: [FULL_TRAFFIC])
+  Dir.mktmpdir('pipeline') do |tmp|
+    fake_cloud(tmp)
+    FileUtils.cp(File.join(ROOT, 'scripts/cloud-run-deploy-retry.sh'), tmp)
+    [APP_SHA, 'dev'].each do |tag|
+      output, status = pushes.fetch(tag, [pushed(tag), 0])
+      File.write(File.join(tmp, "push-#{tag}"), output)
+      File.write(File.join(tmp, "push-#{tag}.status"), status.to_s)
     end
-    File.write(File.join(tmp, 'digests'), digests)
-    FileUtils.touch(File.join(tmp, 'calls'))
-    context = { 'env.REGISTRY' => 'registry/app', 'env.SERVICE_NAME' => 'svc', 'env.REGION' => 'region',
-                'steps.sha.outputs.sha' => 'abc' }
+    write_fixture(File.join(tmp, "manifest-#{ROOT_DIGEST.split(':').last}"), manifest)
+    write_fixture(File.join(tmp, 'manifest-by-tag'), index(entry(digest('bad'))))
+    write_fixture(File.join(tmp, 'local.json'), local)
+    write_fixture(File.join(tmp, 'service.json'), service_with(*traffic))
+    write_fixture(File.join(tmp, 'revision-r2.json'), served)
+    output_file = File.join(tmp, 'output')
+    [output_file, File.join(tmp, 'docker-calls'), File.join(tmp, 'gcloud-calls')].each { |f| FileUtils.touch(f) }
+    env = { 'PATH' => "#{tmp}:#{ENV.fetch('PATH')}", 'FAKE' => tmp, 'RUNNER_TEMP' => tmp,
+            'GITHUB_OUTPUT' => output_file, 'REGISTRY' => APP }
+    context = { 'env.REGISTRY' => APP, 'env.SERVICE_NAME' => 'svc', 'env.REGION' => 'region',
+                'steps.sha.outputs.sha' => APP_SHA, 'steps.push.outputs.root' => '', 'steps.image.outputs.ref' => '' }
+    result = { failed: nil, log: '' }
+    IMAGE_STEPS.each do |name, id|
+      File.write(output_file, '')
+      log, status = run_step(step_named(dev_steps, name), context, env, tmp)
+      result[:log] += log
+      unless status.success?
+        result[:failed] = name
+        break
+      end
+      outputs_of(output_file).each { |key, value| context["steps.#{id}.outputs.#{key}"] = value }
+    end
+    deploy_args = File.join(tmp, 'deploy-args')
+    result.merge(ref: context['steps.image.outputs.ref'],
+                 deployed: File.exist?(deploy_args) ? File.readlines(deploy_args, chomp: true) : nil,
+                 docker: File.readlines(File.join(tmp, 'docker-calls'), chomp: true))
+  end
+end
+
+check(step_named(dev_steps, 'Push image')['id'] == 'push' && step_named(dev_steps, 'Resolve runtime image')['id'] == 'image',
+      'dev image steps need the ids their outputs are read by')
+
+# The registry's tags point somewhere else throughout: only digests are read.
+run = pipeline(dev_steps)
+check(run[:failed].nil?, "the pushed index with a different serving image digest must verify:\n#{run[:log]}")
+check(run[:ref] == RUNTIME && run[:deployed].each_cons(2).include?(['--image', RUNTIME]),
+      "dev must deploy the linux/amd64 image inside the pushed index: #{run[:deployed]}")
+check(run[:docker].grep(/^buildx/) == ["buildx imagetools inspect --raw #{APP}@#{ROOT_DIGEST}"],
+      "the registry must be read by the pushed digest only: #{run[:docker]}")
+["Revision: r2", "Served image: #{RUNTIME}", "Expected image: #{RUNTIME}"].each do |line|
+  check(run[:log].include?(line), "verification must log #{line.inspect}:\n#{run[:log]}")
+end
+
+{
+  'Docker manifest list' => { manifest: index(entry(CHILD, type: DOCKER_IMAGE), type: DOCKER_LIST) },
+  'other architectures and attestations' => { manifest: index(entry(digest('a1'), arch: 'arm64'), entry(CHILD),
+                                                              entry(digest('a2'), os: 'windows'), attestation) },
+  'attestation labelled linux/amd64' => { manifest: index(attestation(os: 'linux', arch: 'amd64'), entry(CHILD)) },
+  'empty variant' => { manifest: index(entry(CHILD, variant: '')) },
+  'imageDigest not reported' => { served: revision(RUNTIME, :absent) }
+}.each do |label, fixture|
+  run = pipeline(dev_steps, **fixture)
+  check(run[:failed].nil? && run[:ref] == RUNTIME, "#{label} must verify #{RUNTIME}:\n#{run[:log]}")
+end
+
+[OCI_IMAGE, DOCKER_IMAGE].each do |type|
+  run = pipeline(dev_steps, manifest: plain(type: type), served: revision("#{APP}@#{ROOT_DIGEST}"))
+  check(run[:failed].nil? && run[:ref] == "#{APP}@#{ROOT_DIGEST}",
+        "a plain manifest of the built image must deploy the pushed digest:\n#{run[:log]}")
+end
+
+both = ->(sha_output, dev_output = sha_output.sub(/^#{APP_SHA}:/, 'dev:')) { { APP_SHA => [sha_output, 0], 'dev' => [dev_output, 0] } }
+{
+  'first push fails after printing a digest' => { APP_SHA => [pushed(APP_SHA), 1] },
+  'second push fails' => { 'dev' => ['denied', 1] },
+  'no digest reported' => both.call("The push refers to repository [#{APP}]\n"),
+  'two digest lines' => both.call(pushed(APP_SHA) + "#{APP_SHA}: digest: #{digest('b1')} size: 1\n",
+                                  pushed('dev')),
+  'short digest' => both.call("#{APP_SHA}: digest: sha256:438ec7 size: 856\n"),
+  'overlong digest' => both.call(pushed(APP_SHA, "#{ROOT_DIGEST}0")),
+  'uppercase digest' => both.call(pushed(APP_SHA, "sha256:#{'A' * 64}")),
+  'two digests on one line' => both.call("#{APP_SHA}: digest: #{ROOT_DIGEST} digest: #{CHILD} size: 856\n",
+                                         pushed('dev')),
+  'digest reported for another tag' => { APP_SHA => [pushed('latest'), 0] },
+  'tag only ending in the pushed tag' => { 'dev' => [pushed('old-dev'), 0] },
+  'text after the digest line' => { 'dev' => [pushed('dev').chomp + " (cached)\n", 0] },
+  'pushes report different digests' => { 'dev' => [pushed('dev', digest('b2')), 0] }
+}.each do |label, pushes|
+  run = pipeline(dev_steps, pushes: pushes)
+  check(run[:failed] == 'Push image' && run[:deployed].nil?, "#{label}: must stop before deploying:\n#{run[:log]}")
+end
+
+{
+  'registry read fails' => { manifest: nil },
+  'empty response' => { manifest: '' },
+  'not JSON' => { manifest: 'Name: something' },
+  'two documents' => { manifest: JSON.generate(index(entry(CHILD))) * 2 },
+  'not an object' => { manifest: '[]' },
+  'schema 1' => { manifest: index(entry(CHILD)).merge('schemaVersion' => 1) },
+  'no media type' => { manifest: index(entry(CHILD)).reject { |key, _| key == 'mediaType' } },
+  'unknown media type' => { manifest: index(entry(CHILD), type: 'application/vnd.example+json') },
+  'index without manifests' => { manifest: index.reject { |key, _| key == 'manifests' } },
+  'empty index' => { manifest: index },
+  'index with a config' => { manifest: index(entry(CHILD)).merge('config' => {}) },
+  'only an attestation' => { manifest: index(attestation(os: 'linux', arch: 'amd64')) },
+  'no linux/amd64 image' => { manifest: index(entry(CHILD, arch: 'arm64'), attestation) },
+  'two linux/amd64 images' => { manifest: index(entry(CHILD), entry(digest('c1'))) },
+  'plain and variant linux/amd64' => { manifest: index(entry(CHILD), entry(digest('c2'), variant: 'v3')) },
+  'variant only' => { manifest: index(entry(CHILD, variant: 'v3')) },
+  'null variant' => { manifest: index(entry(CHILD, variant: nil)) },
+  'nested index' => { manifest: index(entry(CHILD, type: OCI_INDEX)) },
+  'malformed image digest' => { manifest: index(entry('sha256:f2c215')) },
+  'digest with a newline' => { manifest: index(entry("#{CHILD}\n")) },
+  'malformed other entry' => { manifest: index(entry(CHILD), entry('latest', arch: 'arm64')) },
+  'entry without a platform' => { manifest: index(entry(CHILD), entry(digest('c3')).reject { |key, _| key == 'platform' }) },
+  'entry with bad annotations' => { manifest: index(entry(CHILD).merge('annotations' => 'x')) },
+  'plain manifest of another image' => { manifest: plain(digest('d1')) },
+  'plain manifest, containerd image ID' => { manifest: plain, local: [BUILT[0].merge('Id' => ROOT_DIGEST)] },
+  'plain manifest, built for arm64' => { manifest: plain, local: [BUILT[0].merge('Architecture' => 'arm64')] },
+  'plain manifest, built with a variant' => { manifest: plain, local: [BUILT[0].merge('Variant' => 'v3')] },
+  'plain manifest, no local image' => { manifest: plain, local: [] },
+  'plain manifest, local inspect fails' => { manifest: plain, local: nil },
+  'plain manifest, malformed config' => { manifest: plain('sha256:28'), local: [BUILT[0].merge('Id' => 'sha256:28')] },
+  'plain manifest without layers' => { manifest: plain.reject { |key, _| key == 'layers' } }
+}.each do |label, fixture|
+  run = pipeline(dev_steps, **fixture)
+  check(run[:failed] == 'Resolve runtime image' && run[:deployed].nil?, "#{label}: must stop before deploying:\n#{run[:log]}")
+end
+puts 'PASS dev: deploys the linux/amd64 digest of this run\'s own push; anything ambiguous stops before deploy'
+
+{
+  'the pushed index digest instead of the image' => revision("#{APP}@#{ROOT_DIGEST}"),
+  'a tag' => revision("#{APP}:#{APP_SHA}", :absent),
+  'a tag with the right digest field' => revision("#{APP}:#{APP_SHA}", RUNTIME),
+  'another image' => revision("#{APP}@#{digest('e1')}"),
+  'another repository' => revision("elsewhere/app@#{CHILD}"),
+  'imageDigest disagrees' => revision(RUNTIME, "#{APP}@#{digest('e2')}"),
+  'imageDigest not a string' => revision(RUNTIME, 7),
+  'no image' => { 'spec' => { 'containers' => [] }, 'status' => { 'imageDigest' => RUNTIME } },
+  'malformed revision' => 'not json',
+  'revision lookup fails' => nil
+}.each do |label, served|
+  run = pipeline(dev_steps, served: served)
+  check(run[:failed] == 'Verify serving revision', "#{label}: verification must fail:\n#{run[:log]}")
+end
+run = pipeline(dev_steps, served: revision("#{APP}@#{digest('e1')}"))
+["Revision: r2", "Served image: #{APP}@#{digest('e1')}", "Expected image: #{RUNTIME}"].each do |line|
+  check(run[:log].include?(line), "a mismatch must log #{line.inspect}:\n#{run[:log]}")
+end
+
+def verify(step, service:, revisions:, image: RUNTIME)
+  Dir.mktmpdir('verify') do |tmp|
+    fake_cloud(tmp)
+    write_fixture(File.join(tmp, 'service.json'), service)
+    revisions.each { |name, detail| write_fixture(File.join(tmp, "revision-#{name}.json"), detail) }
+    [File.join(tmp, 'gcloud-calls'), File.join(tmp, 'docker-calls')].each { |f| FileUtils.touch(f) }
+    context = { 'env.SERVICE_NAME' => 'svc', 'env.REGION' => 'region', 'steps.image.outputs.ref' => image }
     log, status = run_step(step, context, { 'PATH' => "#{tmp}:#{ENV.fetch('PATH')}", 'FAKE' => tmp }, tmp)
-    calls = File.readlines(File.join(tmp, 'calls'))
+    calls = File.readlines(File.join(tmp, 'gcloud-calls'))
     check(calls.all? { |c| c.match?(/^run (services|revisions) describe /) }, "verification must only read: #{calls}")
+    check(File.size(File.join(tmp, 'docker-calls')).zero?, 'verification must not fall back to local image data')
     [status.success?, log]
   end
 end
 
 verify_step = step_named(dev_steps, 'Verify serving revision')
-serving = ->(*traffic, ready: 'r2') { { 'status' => { 'latestReadyRevisionName' => ready, 'traffic' => traffic } } }
-full = { 'revisionName' => 'r2', 'percent' => 100, 'latestRevision' => true }
-good = { 'r1' => ['registry/app:old', 'registry/app@sha256:old'], 'r2' => ['registry/app:abc', 'registry/app@sha256:new'] }
+good = { 'r1' => revision("#{APP}@#{digest('01d')}"), 'r2' => revision(RUNTIME) }
 {
-  'new revision serving' => [{ service: serving.call(full), revisions: good }, true],
-  'LATEST without a name' => [{ service: serving.call({ 'latestRevision' => true, 'percent' => 100 }), revisions: good }, true],
-  'tagged zero-percent entry' => [{ service: serving.call(full, { 'revisionName' => 'r1', 'tag' => 'x' }), revisions: good }, true],
-  'image reported by pushed digest' => [{ service: serving.call(full), revisions: { 'r2' => ['registry/app@sha256:new', 'registry/app@sha256:new'] },
-                                          digests: "registry/app@sha256:new\n" }, true],
-  'traffic pinned to the old revision' => [{ service: serving.call({ 'revisionName' => 'r1', 'percent' => 100 }), revisions: good }, false],
-  'split traffic' => [{ service: serving.call({ 'revisionName' => 'r2', 'percent' => 50 }, { 'revisionName' => 'r1', 'percent' => 50 }), revisions: good }, false],
-  'old image' => [{ service: serving.call(full), revisions: { 'r2' => good['r1'] }, digests: "registry/app@sha256:new\n" }, false],
-  'no digest and wrong image' => [{ service: serving.call(full), revisions: { 'r2' => ['registry/app:old', ''] }, digests: "\n" }, false],
-  'no traffic' => [{ service: serving.call, revisions: good }, false],
+  'new revision serving' => [{ service: service_with(FULL_TRAFFIC), revisions: good }, true],
+  'LATEST without a name' => [{ service: service_with({ 'latestRevision' => true, 'percent' => 100 }), revisions: good }, true],
+  'tagged zero-percent entry' => [{ service: service_with(FULL_TRAFFIC, { 'revisionName' => 'r1', 'tag' => 'x' }), revisions: good }, true],
+  'traffic pinned to the old revision' => [{ service: service_with({ 'revisionName' => 'r1', 'percent' => 100 }), revisions: good }, false],
+  'split traffic' => [{ service: service_with({ 'revisionName' => 'r2', 'percent' => 50 }, { 'revisionName' => 'r1', 'percent' => 50 }), revisions: good }, false],
+  'partial traffic' => [{ service: service_with({ 'revisionName' => 'r2', 'percent' => 99 }), revisions: good }, false],
+  'no traffic' => [{ service: service_with, revisions: good }, false],
   'service lookup fails' => [{ service: nil, revisions: good }, false],
+  'empty service' => [{ service: '', revisions: good }, false],
   'malformed service' => [{ service: 'not json', revisions: good }, false],
-  'revision lookup fails' => [{ service: serving.call(full), revisions: {} }, false]
+  'no expected image' => [{ service: service_with(FULL_TRAFFIC), revisions: { 'r2' => revision('', :absent) }, image: '' }, false],
+  'expected image is a tag' => [{ service: service_with(FULL_TRAFFIC), revisions: { 'r2' => revision("#{APP}:dev", :absent) }, image: "#{APP}:dev" }, false]
 }.each do |label, (fixture, expected)|
   ok, log = verify(verify_step, **fixture)
   check(ok == expected, "serving verification wrong for #{label}:\n#{log}")
 end
-puts 'PASS dev: only a revision serving the requested image passes verification, read only'
+puts 'PASS dev: only one revision serving the exact expected digest passes verification, read only'
 
 # The Notify step as written, from the preserved helper, after an old app checkout.
-def notify(dev_steps, changes)
+def notify(dev_steps, changes, requested = [])
   server = TCPServer.new('127.0.0.1', 0)
   posted = []
   thread = Thread.new do
@@ -295,6 +536,7 @@ def notify(dev_steps, changes)
         length = line.split(':', 2)[1].to_i if line.downcase.start_with?('content-length:')
       end
       body = client.read(length)
+      requested << path
       reply = if path == '/hook'
                 posted << JSON.parse(body)
                 ''
@@ -348,7 +590,7 @@ check(notify_step['if'] == 'always()' && notify_step['continue-on-error'] == tru
       'notification must always run and never decide the job result')
 ran = { 'steps.sha.outputs.sha' => 'a' * 40, 'steps.sha.outputs.branch' => 'main', 'steps.sha.outputs.tip' => 'a' * 40,
         'steps.sha.outputs.superseded' => 'false', 'steps.deploy.outcome' => 'success',
-        'steps.verify.outcome' => 'success', 'steps.smoke.outcome' => 'success' }
+        'steps.verify.outcome' => 'success', 'steps.smoke.outcome' => 'success', 'steps.image.outputs.ref' => RUNTIME }
 message = notify(dev_steps, ran)
 check(message.dig('allowed_mentions', 'roles') == ['1168649373731790948'] && message['embeds'].length == 2,
       "verified rollout should request testing: #{message}")
@@ -356,8 +598,22 @@ skipped = ran.merge('job.status' => 'failure', 'steps.sha.outputs.superseded' =>
                     'steps.deploy.outcome' => 'skipped', 'steps.verify.outcome' => 'skipped', 'steps.smoke.outcome' => 'skipped')
 message = notify(dev_steps, skipped)
 check(message['embeds'].first['title'].include?('superseded') && !message.key?('content'), "superseded message: #{message}")
-message = notify(dev_steps, ran.merge('job.status' => 'failure', 'steps.verify.outcome' => 'failure', 'steps.smoke.outcome' => 'skipped'))
-check(message['embeds'].first['title'].include?('failed') && !message.key?('content'), "verify failure message: #{message}")
+unverified = ran.merge('job.status' => 'failure', 'steps.verify.outcome' => 'failure', 'steps.smoke.outcome' => 'skipped')
+unhealthy = ran.merge('job.status' => 'failure', 'steps.smoke.outcome' => 'failure')
+{ unverified => ['NOT confirmed', 'was not confirmed'], unhealthy => ['image confirmed', 'health check did not pass'] }.each do |changes, phrases|
+  requested = []
+  message = notify(dev_steps, changes, requested)
+  text = "#{message['embeds'].first['title']}\n#{message['embeds'].first['description']}"
+  check(message.dig('allowed_mentions', 'roles') == ['1168649373731790948'] &&
+        message['content'].to_s.start_with?('<@&1168649373731790948> please check dev web health') &&
+        message['embeds'].length == 1 && phrases.all? { |phrase| text.include?(phrase) } && text.include?("`#{RUNTIME}`"),
+        "unverified rollout should request a health check: #{message}")
+  check(requested == ['/hook'], "a health check request must not read the testing queue: #{requested}")
+end
+message = notify(dev_steps, unverified.merge('job.status' => 'cancelled'))
+check(message['embeds'].first['title'].include?('cancelled') && !message.key?('content'), "cancelled after deploy: #{message}")
+message = notify(dev_steps, unverified.merge('steps.deploy.outcome' => 'failure', 'steps.verify.outcome' => 'skipped'))
+check(message['embeds'].first['title'].include?('failed') && !message.key?('content'), "deploy failure message: #{message}")
 # Failure before SHA resolution still names the commit and branch from the event.
 none = ran.keys.map { |key| [key, ''] }.to_h.merge('job.status' => 'failure', 'steps.sha.outputs.sha' => '')
 message = notify(dev_steps, none)
