@@ -110,6 +110,7 @@ The most common path. Budget is **15 XP**.
 | 3.8 | Approve a draft whose name matches the same player's roster character | Links to it — no duplicate row, existing XP untouched |
 | 3.8a | Approve a draft whose name matches another player's or an unlinked roster character | Refused with an error — draft stays submitted, that character untouched |
 | 3.9 | Review a draft with an out-of-clan Discipline bought with Starting XP | **Bought with Starting XP** lists it with its cost, an *ST Review Required* badge, and what allowed it (or that nothing does) |
+| 3.10 | Review a draft holding loresheet dots its clan cannot take (7.8 makes one) | A warning lists each one, from Freebies or Starting XP, and the clan or clans it is open to. Those rows show *Not open to clan*. **Approve** still works |
 
 ---
 
@@ -165,9 +166,16 @@ manual. Budget is **era-derived**, not the flat 35.
 | 6.6 | Start a **Ghoul** | The clan step asks what clan your domitor is, and Basics asks for a domitor, not a sire. No Predator Type step; Disciplines allows one level 1 power |
 | 6.7 | Create a **Mortal**, approve | No Clan, Predator Type or Disciplines steps. Roster clan and age category both read **Mortal** |
 | 6.8 | Spend Starting XP as a neonate, then switch to **Mortal** | The spending is undone and the draft can be submitted |
+| 6.9 | As a **Toreador** neonate, take a **Descendant of Helena** dot (Toreador only) and a **Theo Bell** dot (any clan) on the Loresheets tab of **Freebies**, and buy one of each on the Loresheets tab of **Starting XP**. Go back to **Clan** and pick **Toreador** again | Nothing is removed and no *Removed* notice appears. Advantage Points and Spent are unchanged |
+| 6.10 | Now pick **Brujah** | *Removed Loresheet Merits* names the Freebies Helena dot and the Advantage Points it frees. *Removed Loresheets* names the Starting XP Helena dot and the XP it frees. Both Theo Bell dots stay. Advantage Points on Freebies and Spent on Starting XP change by exactly those amounts |
+| 6.11 | Hard-reload | Still Brujah, still without either Helena dot |
 
 > The creator and roster spelled these differently. Mis-normalised characters
 > are invisible to clan filters and rejected by the bot's own roster endpoint.
+>
+> 6.9–6.11: the clan step also resets Disciplines, as before. Starting XP
+> Disciplines that are no longer in clan can drop out when the purchases are
+> replayed, without a notice of their own.
 
 ---
 
@@ -186,6 +194,7 @@ approve.
 | 7.5 | `age_category: "methuselah"` | Falls back to Neonate |
 | 7.6 | Corrupt the JSON entirely | `/cc-admin/drafts` still lists every other draft; the player's own draft list returns that one with `character_data: null` rather than a 500 |
 | 7.7 | A draft written before the current schema | Review screen warns "older character-creator format" and lists what it missed |
+| 7.8 | On a Brujah, add `"Descendant of Helena: Skin-Deep"` to `merits`, or `{"loresheet_id": "descendant-of-helena", "dot": 1}` to `loresheet_purchases` | Review warns that it is not open to Brujah (Toreador only); approval still works. A `loresheet_id` that does not exist is listed as *could not be checked*, not passed |
 
 ---
 

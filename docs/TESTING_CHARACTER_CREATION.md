@@ -73,6 +73,8 @@ These are the behaviors most recently changed. Each has an expected result.
 | Same, but confirm, then hard-reload | Spent is 0, every purchase is gone, health and willpower are back, and choices from earlier steps (including a freebie background raised with XP) are as before |
 | Create a Ministry character | roster clan reads **The Ministry**, appears in clan filters |
 | Create a Thin-blood character | roster clan reads **Thin-Blood** |
+| Take a Toreador-only loresheet dot on Freebies and on Starting XP, then change clan to Brujah | Both are removed, with notices naming each one and the Advantage Points and Starting XP freed. Loresheets open to every clan stay |
+| Pick the clan you already have again | Nothing is removed and no notice appears |
 | Create a ghoul | roster age category stays **Ghoul**, not Ancilla |
 | Request revision, then resubmit | status returns to `submitted`, staff notes still visible |
 | Approve a draft whose name matches the same player's roster character | links to it, no duplicate row, existing XP untouched |
@@ -115,6 +117,10 @@ Then approve and check the roster row:
   that draft with `character_data: null` rather than 500.
 - Open a draft written before the current schema → the review screen shows an
   "older character-creator format" warning listing what it missed.
+- Put a loresheet dot the clan cannot take into a draft (tamper as above) → the
+  review screen warns about it and approval still works. If
+  `loresheet-catalog.json` is missing, damaged, empty or built before #476, the
+  screen says the loresheet picks could not be checked instead of saying nothing.
 
 ## When something looks wrong
 

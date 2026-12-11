@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Changing clan in the character creator removes loresheet dots the new clan
+  cannot take, whether the whole loresheet or one dot is restricted, from both
+  Freebies and Starting XP. A notice names what was removed and the Advantage
+  Points or Starting XP it frees. Picking the clan you already have removes
+  nothing. Loresheets open to every clan are kept.
+- The staff draft review page warns about loresheet dots the draft's clan cannot
+  take, from either Freebies or Starting XP, including drafts saved before this
+  change. It is a warning only: approval is not blocked and the draft is not
+  changed. If the loresheet catalogue is missing or out of date, the page says
+  the picks could not be checked. The catalogue the creator's build writes now
+  includes clan restrictions and dot names.
 - The Predator Type step shows each type's hunting pool, with the book and page,
   in the list and in the details window. Blood Leech and Roadside Killer have no
   fixed pool and say to settle it with your Storyteller. The step also says how

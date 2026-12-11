@@ -398,6 +398,44 @@ test("spends Starting XP on Disciplines and backgrounds, and keeps them when goi
         ])
 })
 
+test("changing clan removes a loresheet the new clan cannot take and refunds it", async ({ page }) => {
+    // #476, through the real wizard: the clan step works on the sheet without
+    // Starting XP purchases and Generator replays them on save. The API is
+    // stubbed as for every test here; the autosaved body is the draft.
+    const capture: SubmitCapture = { submitted: false, draftBody: null }
+    await stubCharacterCreatorApi(page, capture)
+    await page.goto("/create")
+    await walkNeonateToStartingXp(page, CHARACTER_NAME)
+
+    const spent = page.getByTestId("starting-xp-spent")
+    // Descendant of Tyler is Brujah only; Theo Bell is open to every clan.
+    await page.getByTestId("starting-xp-loresheets-tab").click()
+    for (const [sheet, dot] of [["Descendant of Tyler", "Instigator"], ["Theo Bell", "Rebel Cell"]]) {
+        await page.getByPlaceholder("Search loresheets…").fill(sheet)
+        await page.getByRole("button", { name: new RegExp(`^${sheet}`) }).click()
+        await page.getByRole("button", { name: new RegExp(dot) }).click()
+    }
+    await expect(spent).toHaveText("-6 XP")
+
+    await page.getByText("Clan", { exact: true }).first().click()
+    await page.getByTestId("clan-toreador-card").click()
+    const notice = page.getByText("Removed Loresheets").locator("..")
+    await expect(notice).toContainText("Not open to Toreador: Descendant of Tyler • Instigator.")
+    await expect(notice).toContainText("Their 3 Starting XP is available again.")
+
+    await page.getByText("Starting XP", { exact: true }).first().click()
+    await expect(spent).toHaveText("-3 XP")
+
+    await expect
+        .poll(() => {
+            const body = capture.draftBody as {
+                character_data?: { clan?: string; loresheet_purchases?: unknown[] }
+            } | null
+            return [body?.character_data?.clan, body?.character_data?.loresheet_purchases]
+        }, { timeout: 15_000 })
+        .toEqual(["Toreador", [{ loresheet_id: "theo-bell", dot: 1 }]])
+})
+
 test("builds a mortal without a clan, predator type or Disciplines", async ({ page }) => {
     const capture: SubmitCapture = { submitted: false, draftBody: null }
     await stubCharacterCreatorApi(page, capture)
