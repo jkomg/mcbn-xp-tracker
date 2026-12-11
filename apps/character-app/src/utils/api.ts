@@ -170,7 +170,11 @@ export const api = {
             data: draft.character_data,
         })),
 
-    // These are no-ops; the CC auto-save handles persistence instead.
+    // These are no-ops; the CC auto-save handles persistence instead. They
+    // resolve as if they had saved, so never call them where a player is told
+    // their character was saved: LandingPage did, and reported success while
+    // nothing was written. Their only remaining caller is MePage, which is no
+    // longer routed. Save through `cc` (see utils/ccDraftSave.ts) instead.
     createCharacter: (_data: unknown) => Promise.resolve({ id: "" }),
     updateCharacter: (_id: string, _data: unknown) => Promise.resolve({ id: _id }),
     deleteCharacter: (id: string) => cc.deleteDraft(id),
@@ -181,7 +185,9 @@ export const api = {
     // system in the Flask app (apps/web/app/blueprints/coteries.py), which
     // this SPA does not talk to. The hooks in src/hooks/useCoteries.tsx and
     // useShares.tsx still call these, so MePage's coterie and sharing panes
-    // are non-functional.
+    // are non-functional. MePage is no longer routed (/me sends players to the
+    // Flask player portal) and the sheet no longer mounts ChatWindow, so no
+    // reachable UI offers these any more.
     //
     // Declared explicitly so the calls type-check against something real and
     // fail with a message that says what is going on, instead of the bare

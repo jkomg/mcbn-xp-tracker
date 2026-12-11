@@ -33,6 +33,56 @@ separate Discord OAuth app. Nothing you do here touches production data.
    the staff dashboard. Staff see extra UI on the player pages otherwise (the
    full character search), which hides the empty-state paths new players hit.
 
+## Giving a tester access
+
+The creator's sign-in and access gate do not read Discord roles. Sign-in asks Discord only for
+`identify`, so any Discord account can sign in to dev as a player. Who may create
+characters is decided by the creation mode plus staff and pilot IDs
+(`apps/web/app/cc_access.py`), never by role membership.
+
+To let someone create characters on dev while the mode is `staff`:
+
+1. Get their Discord user ID (Developer Mode, then right-click their name and
+   **Copy User ID**).
+2. On **dev**, add it to **Settings → Web App · Flags & Tuning → Character
+   Creation → Pilot Discord IDs**. No redeploy is needed, and dev's settings are
+   separate from production's.
+3. They sign in at `https://dev.mcbn.jkomg.us` and use **My Characters → Create a
+   new character**.
+
+Take the ID out again when they are done.
+
+A Discord role for testers is a label, so it needs **no server-wide
+permissions**. If testers get a private channel, allow the role there to **View
+Channel**, **Read Message History** and **Send Messages**, and **Attach Files**
+or the thread permissions only if they will need them. It needs no Administrator,
+manage permissions (roles, channels, webhooks, server), moderation permissions,
+or **Mention @everyone, @here and All Roles**. Leave **Allow anyone to @mention
+this role** off. See Discord's
+[Channel Permissions Settings 101](https://support.discord.com/hc/en-us/articles/10543994968087-Channel-Permissions-Settings-101).
+
+The bot's staff gate checks its configured staff-role ID; a new Tester role does
+not grant that access. Other features use configured role IDs or names (plot
+roles, for example, have a configured prefix). Use a plain **Tester** name and
+do not reuse staff, verification, exemption or plot-role configuration. It is also not
+the staff testing role that dev deploy messages mention
+(the `DISCORD_STAFF_TESTING_ROLE_ID` Actions variable, see
+[DEV_ENVIRONMENT.md](DEV_ENVIRONMENT.md#staff-testing-requests)).
+Leave that setting as it is unless testers should be pinged on every deploy.
+
+## Help, credits and legal in the creator
+
+The **About** button in the creator's top bar is on every step. It has the
+contact address (jay@jkomg.us), links to the player portal, coteries, wiki and
+all campaigns (gaming.jkomg.us), the Dark Pack notice as the wiki shows it, and
+credits.
+
+The creator's own landing page and local sheet have it too. Staff can reach them
+through the draft editor's sheet menu; the player wizard has no such entry.
+Staff can also open **Sheet menu → About & legal** directly in that editor.
+What was kept from the upstream template, and which pages can be loaded directly, is in
+[CHARACTER_CREATOR_AUDIT.md](CHARACTER_CREATOR_AUDIT.md).
+
 ## The happy path
 
 Entry point: **My Characters → Create a new character** (`/player/new`). If you

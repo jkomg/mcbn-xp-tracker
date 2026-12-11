@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- The character creator has an **About** button in its top bar on every step. It
+  gives the contact address (jay@jkomg.us), links to the player portal,
+  coteries, wiki and all campaigns (gaming.jkomg.us), the wiki's Dark Pack logo
+  and notice, and credits. The Progeny credit moved there from Review & Submit.
+  On phones it is an icon, and nothing is pinned over the steps.
+- Removed what was left of the upstream Progeny template from the creator's own
+  landing page and sheet: its name, the free cloud account, sharing and session
+  chat it promised, and its disclaimer. Account links go to the player portal.
+  Staff can reach these pages through the draft editor's sheet menu; they have
+  no player-wizard entry or direct-load route. See `docs/CHARACTER_CREATOR_AUDIT.md`.
+- The creator landing page's **Save and start new** saved nothing, said it had,
+  and then let the next character autosave over the old draft. It now saves the
+  draft first and starts a new one only after the save succeeds. A draft already
+  submitted or approved is not overwritten, and on any error everything stays as
+  it was. While saving, the dialog stays open; a late response after navigation
+  or newer browser edits cannot reset that newer work.
+- `docs/TESTING_CHARACTER_CREATION.md` explains how to let a tester create
+  characters on dev (the pilot Discord ID list) and what permissions a tester
+  role needs in Discord: none server-wide. Creator access does not check role membership.
 - The Predator Type step shows each type's hunting pool, with the book and page,
   in the list and in the details window. Blood Leech and Roadside Killer have no
   fixed pool and say to settle it with your Storyteller. The step also says how
