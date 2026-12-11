@@ -66,10 +66,17 @@ The tests use Vite and stubbed APIs; they do not prove Flask authorization.
 The stored draft id is localStorage `cc-draft-id` (the character's own `id` is
 never a draft id). Before writing, the landing page reads that draft:
 
-- `draft` or `revision_requested`: updated in place (`PUT`).
+- `draft` or `revision_requested`: updated in place (`PUT`), sending the status
+  it just read as `expected_status`. The server applies the save only if the
+  draft still has that status, in the `UPDATE`'s `WHERE` clause. If a submission
+  landed between the read and the write, the answer is `409`
+  (`draft_status_conflict`): nothing is written, the player is told the saved
+  copy was not overwritten, and the character and id stay in the browser.
 - `submitted` or `approved`: **not written**. The player is told why, and the
-  character and id stay in the browser. The server would accept a `PUT` to a
-  submitted draft, since STs edit during review, so this rule is the client's.
+  character and id stay in the browser. The server still accepts an
+  unconditioned `PUT` to a submitted draft, since STs edit during review and the
+  creator autosaves without a condition, so for a draft already read as
+  submitted this rule is the client's.
 - `404`, or no stored id: a new draft (`POST`), still behind
   `require_character_creation`.
 - `403`, `401`, `5xx` or offline: an error is shown and the browser keeps
@@ -81,6 +88,24 @@ never a draft id). Before writing, the landing page reads that draft:
 Only after a successful save does it load `/player/new?new=1`, the same
 fresh-draft entry My Characters uses. Server authorization and the saved
 character format are unchanged.
+
+Before the `expected_status` condition existed, the gap between the status read
+and the write was open: the `PUT` had no precondition, so a draft submitted in
+that window was overwritten. That was a defect, not a design. The condition is
+now checked by the database as above. The ownership, status and closed-path checks
+run first, in their old order, and a request with an invalid `expected_status`
+is a `400`.
+An expected status different from the loaded status is rejected with `409`
+before state-dependent validation. This prevents a predicted future status
+from bypassing the approved lock or closed-path checks; the SQL predicate
+still protects against transitions after that initial comparison.
+
+Every successful save through this `PUT` writes one `cc_draft_save` audit row,
+including autosaves and staff edits; see
+[TESTING_CHARACTER_CREATION.md](TESTING_CHARACTER_CREATION.md#saving-drafts-the-conditional-put-and-its-audit-row)
+for the volume and the failure behavior. Local tests run on SQLite; the
+production database (Turso) was not exercised, and its row-count behavior rests
+on the same single-statement pattern other routes already use.
 
 While saving, the dialog cannot be dismissed with Escape, its close button or
 the overlay, and its inputs/actions are disabled. Browser history can still leave

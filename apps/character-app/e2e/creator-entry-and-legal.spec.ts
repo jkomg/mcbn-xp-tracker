@@ -31,6 +31,12 @@ type Api = {
     staff?: boolean
     /** Hold a write response to exercise navigation while saving. */
     putBarrier?: Promise<void>
+    /**
+     * The status the server's row has right now. When set, a PUT that names a
+     * different `expected_status` is answered 409, as the real UPDATE predicate
+     * does; a PUT naming none is accepted, as the unconditioned save is.
+     */
+    serverStatus?: string
 }
 
 const CC = "/api/cc/characters"
@@ -63,6 +69,18 @@ async function stubApi(page: Page, api: Api) {
         }
         if (method === "PUT") {
             if (api.putBarrier) await api.putBarrier
+            const expected = (request.postDataJSON() as { expected_status?: string }).expected_status
+            if (api.serverStatus && expected !== undefined && expected !== api.serverStatus) {
+                await route.fulfill({
+                    status: 409,
+                    json: {
+                        error: "raw server conflict text",
+                        code: "draft_status_conflict",
+                        status: api.serverStatus
+                    }
+                })
+                return
+            }
             if (api.putStatus) {
                 await route.fulfill({ status: api.putStatus, json: { error: "Server fell over" } })
                 return
@@ -196,7 +214,8 @@ test.describe("landing page: save the current character and start a new one", ()
             .toEqual([`PUT ${CC}/old-draft`])
         expect(writesSince(api, beforeSave)[0].body).toMatchObject({
             character_name: "Old Draft",
-            character_data: { name: "Old Draft", age_category: "neonate" }
+            character_data: { name: "Old Draft", age_category: "neonate" },
+            expected_status: "draft"
         })
 
         // The fresh-draft entry Flask serves, with ?new=1 consumed on load.
@@ -236,6 +255,54 @@ test.describe("landing page: save the current character and start a new one", ()
             character_name: "Never Saved"
         })
         expect(writesSince(api, beforeSave).filter((r) => r.method === "PUT")).toEqual([])
+    })
+
+    test("a submission landing while the save is in flight is a conflict that keeps everything", async ({ page }) => {
+        const api: Api = { log: [], storedStatus: "draft", serverStatus: "draft" }
+        await stubApi(page, api)
+        await startCharacterInCreator(page, api)
+
+        await page.goto("/")
+        const before = await stored(page)
+        let release!: () => void
+        api.putBarrier = new Promise<void>((resolve) => { release = resolve })
+        const mark = api.log.length
+        try {
+            await page.getByRole("button", { name: /embrace a new character/i }).click()
+            const dialog = page.getByRole("dialog", { name: /start a new character/i })
+            await dialog.getByLabel("Current character name").fill("Kept")
+            await dialog.getByRole("button", { name: /save and start new/i }).click()
+            await expect.poll(() => writesSince(api, mark).some((r) => r.method === "PUT")).toBe(true)
+            // The draft is read as editable; the Storytellers' submission lands
+            // before the held PUT reaches the server.
+            api.serverStatus = "submitted"
+            release()
+
+            await expect(page.getByText("Character not saved")).toBeVisible()
+            await expect(page.getByText(/was not overwritten/)).toBeVisible()
+            await expect(page.getByText("raw server conflict text")).toHaveCount(0)
+            await expect(page.getByText("Character saved", { exact: true })).toHaveCount(0)
+            await expect(page).toHaveURL(/\/$/)
+        } finally { release() }
+
+        const writes = writesSince(api, mark)
+        expect(writes.map((r) => `${r.method} ${r.path}`)).toEqual([`PUT ${CC}/old-draft`])
+        expect(writes[0].body).toMatchObject({ expected_status: "draft" })
+        expect(await stored(page)).toEqual(before)
+    })
+
+    test("creator autosaves carry no expected_status", async ({ page }) => {
+        const api: Api = { log: [], storedStatus: "draft" }
+        await stubApi(page, api)
+        await startCharacterInCreator(page, api)
+        const mark = api.log.length
+        await page.getByTestId("clan-brujah-card").click()
+        await expect
+            .poll(() => writesSince(api, mark).filter((r) => r.method === "PUT").length)
+            .toBeGreaterThan(0)
+        for (const write of writesSince(api, mark)) {
+            expect(write.body).not.toHaveProperty("expected_status")
+        }
     })
 
     for (const refusal of [

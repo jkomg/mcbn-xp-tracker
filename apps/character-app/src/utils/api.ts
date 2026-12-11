@@ -116,8 +116,17 @@ export const cc = {
     getDraft: (id: string) =>
         apiRequest<CharacterDraft>(`/cc/characters/${id}`),
 
-    saveDraft: (id: string, data: { character_name?: string; character_data?: unknown }) =>
-        apiRequest<CharacterDraft>(`/cc/characters/${id}`, { method: "PUT", body: data }),
+    // `expected_status` is optional. Only "Save and start new" sends it, so the
+    // server writes only if the draft is still in the status that was just read
+    // (409 otherwise). Autosave and the staff editor leave it out.
+    saveDraft: (
+        id: string,
+        data: {
+            character_name?: string
+            character_data?: unknown
+            expected_status?: CharacterDraft["status"]
+        }
+    ) => apiRequest<CharacterDraft>(`/cc/characters/${id}`, { method: "PUT", body: data }),
 
     submitDraft: (id: string) =>
         apiRequest<CharacterDraft>(`/cc/characters/${id}/submit`, { method: "POST" }),

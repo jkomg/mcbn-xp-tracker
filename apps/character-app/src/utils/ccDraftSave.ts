@@ -38,14 +38,32 @@ export class DraftNotEditableError extends Error {
 }
 
 /**
+ * The server refused the write because the stored draft's status changed after
+ * it was read (409), typically a submission landing in between. Nothing was
+ * written; the browser's character is untouched.
+ */
+export class DraftStatusChangedError extends Error {
+    constructor() {
+        super(
+            "The saved copy of this character changed while it was being saved (it may have just been submitted for review), so it was not overwritten. Your character is still in this browser."
+        )
+        this.name = "DraftStatusChangedError"
+    }
+}
+
+/**
  * Save the browser's character to the player's CC drafts, the way
  * CreatorPage's autosave would, and resolve only once the server has
  * acknowledged the write.
  *
  *  - A stored draft id whose draft is still `draft` or `revision_requested`
  *    is updated in place (PUT).
+ *    The PUT names the status just read as `expected_status`, and the server
+ *    applies it only if the draft still has that status. If a submission landed
+ *    after the read, the server answers 409, nothing is written, and this throws
+ *    DraftStatusChangedError.
  *  - A stored draft that is `submitted` or `approved` is left alone and this
- *    throws DraftNotEditableError. The server would accept a PUT to a
+ *    throws DraftNotEditableError. The server accepts an unconditioned PUT to a
  *    submitted draft (STs edit during review), so the client has to refuse:
  *    writing here would replace what the STs are reviewing.
  *  - A stored id the server no longer has (404), or no stored id, creates a
@@ -76,7 +94,12 @@ export const saveCharacterAsDraft = async (
         }
 
         if (status === "draft" || status === "revision_requested") {
-            await cc.saveDraft(storedId, payload)
+            try {
+                await cc.saveDraft(storedId, { ...payload, expected_status: status })
+            } catch (error) {
+                if ((error as ApiError).status === 409) throw new DraftStatusChangedError()
+                throw error
+            }
             return { draftId: storedId, created: false }
         }
         if (status !== null) {

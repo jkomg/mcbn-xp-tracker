@@ -260,6 +260,65 @@ describe("LandingPage: save the current character and start a new one", () => {
         expect(navigate).not.toHaveBeenCalledWith(expect.objectContaining({ to: "/create" }))
     })
 
+    it.each(["draft", "revision_requested"])(
+        "sends the %s status it read as expected_status on the PUT",
+        async (status) => {
+            seed("old-draft")
+            handlers["GET /api/cc/characters/old-draft"] = () => ({
+                status: 200,
+                body: { id: "old-draft", status }
+            })
+            handlers["PUT /api/cc/characters/old-draft"] = () => ({
+                status: 200,
+                body: { id: "old-draft", status }
+            })
+
+            await saveAndStartNew()
+
+            await waitFor(() => expect(loadPage).toHaveBeenCalledWith("/player/new?new=1"))
+            expect(writes()).toHaveLength(1)
+            expect(writes()[0]).toMatchObject({
+                method: "PUT",
+                path: "/api/cc/characters/old-draft",
+                body: { expected_status: status }
+            })
+        }
+    )
+
+    it("keeps everything when the server refuses the save because the draft changed", async () => {
+        seed("old-draft")
+        handlers["GET /api/cc/characters/old-draft"] = () => ({
+            status: 200,
+            body: { id: "old-draft", status: "draft" }
+        })
+        // The server's answer to a PUT whose expected_status no longer matches.
+        handlers["PUT /api/cc/characters/old-draft"] = (body) =>
+            (body as { expected_status?: string }).expected_status === "draft"
+                ? {
+                      status: 409,
+                      body: {
+                          error: "raw server conflict text",
+                          code: "draft_status_conflict",
+                          status: "submitted"
+                      }
+                  }
+                : { status: 200, body: { id: "old-draft", status: "submitted" } }
+
+        const before = await saveAndStartNew()
+
+        expect(await screen.findByText("Character not saved")).toBeInTheDocument()
+        expect(await screen.findByText(/was not overwritten/)).toBeInTheDocument()
+        expect(screen.queryByText("raw server conflict text")).toBeNull()
+        expect(screen.queryByText("Character saved")).toBeNull()
+        expect(writes()).toHaveLength(1)
+        expect(writes()[0].body).toMatchObject({ expected_status: "draft" })
+        expect(loadPage).not.toHaveBeenCalled()
+        expect(navigate).not.toHaveBeenCalled()
+        expect(localStorage.getItem("character")).toBe(before.character)
+        expect(localStorage.getItem("cc-draft-id")).toBe("old-draft")
+        expect(storedCharacter().name).toBe(NAME)
+    })
+
     it("creates a draft for a character that was never saved", async () => {
         seed(null)
         handlers["POST /api/cc/characters"] = () => ({
