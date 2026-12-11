@@ -1,5 +1,14 @@
 import { Anchor, Box, Burger, Button, Container, Group, Text } from "@mantine/core"
-import { IconBrandDiscord, IconBook, IconLogout, IconUserCircle } from "@tabler/icons-react"
+import { useDisclosure, useMediaQuery } from "@mantine/hooks"
+import {
+    IconBrandDiscord,
+    IconBook,
+    IconInfoCircle,
+    IconLogout,
+    IconUserCircle
+} from "@tabler/icons-react"
+import AboutLegalModal from "~/components/AboutLegalModal"
+import { SITE_LINKS } from "~/constants/contactLinks"
 import { useAuth } from "~/hooks/useAuth"
 import { globals } from "~/globals"
 
@@ -14,8 +23,15 @@ const NAV_MUTED = "#9898b0"
 const NAV_HOVER = "#e0e0e0"
 
 const AppTopbar = ({ asideBar }: AppTopbarProps) => {
-    const smallScreen = globals.isSmallScreen
+    // Measured here, not read from globals: only CreatorPage sets
+    // globals.isSmallScreen, so on the landing page and the sheet the bar laid
+    // itself out for a desktop and pushed its last buttons off a phone screen.
+    const smallScreen =
+        useMediaQuery(`(max-width: ${globals.smallScreenW}px)`, globals.isSmallScreen, {
+            getInitialValueInEffect: false
+        }) ?? false
     const { user, isAuthenticated, signIn, signOut } = useAuth()
+    const [aboutOpened, { open: openAbout, close: closeAbout }] = useDisclosure(false)
 
     const navLinkStyle = {
         fontFamily: "Inter, Segoe UI, sans-serif",
@@ -78,7 +94,7 @@ const AppTopbar = ({ asideBar }: AppTopbarProps) => {
 
                                 {/* Player Portal */}
                                 <Anchor
-                                    href="/player"
+                                    href={SITE_LINKS.playerPortal.href}
                                     underline="never"
                                     style={navLinkStyle}
                                     onMouseEnter={(e) => {
@@ -96,7 +112,7 @@ const AppTopbar = ({ asideBar }: AppTopbarProps) => {
 
                                 {/* Wiki */}
                                 <Anchor
-                                    href="/wiki/"
+                                    href={SITE_LINKS.wiki.href}
                                     underline="never"
                                     style={navLinkStyle}
                                     onMouseEnter={(e) => {
@@ -146,6 +162,31 @@ const AppTopbar = ({ asideBar }: AppTopbarProps) => {
                             </Button>
                         )}
 
+                        {/* About & legal: contact, campaigns, Dark Pack notice, credits.
+                            A button in the bar rather than a footer, so it is on every
+                            creator step without taking height from the pickers. */}
+                        <Anchor
+                            component="button"
+                            type="button"
+                            underline="never"
+                            onClick={openAbout}
+                            style={navLinkStyle}
+                            aria-label="About, contact and legal"
+                            title="About, contact and legal"
+                            data-testid="about-legal-button"
+                            onMouseEnter={(e) => {
+                                e.currentTarget.style.color = NAV_HOVER
+                                e.currentTarget.style.background = "rgba(255,255,255,0.06)"
+                            }}
+                            onMouseLeave={(e) => {
+                                e.currentTarget.style.color = NAV_MUTED
+                                e.currentTarget.style.background = "transparent"
+                            }}
+                        >
+                            <IconInfoCircle size={15} />
+                            {!smallScreen && "About"}
+                        </Anchor>
+
                         {/* Aside bar toggle on mobile */}
                         {asideBar && smallScreen && (
                             <Burger
@@ -160,6 +201,7 @@ const AppTopbar = ({ asideBar }: AppTopbarProps) => {
                     </Group>
                 </Group>
             </Container>
+            <AboutLegalModal opened={aboutOpened} onClose={closeAbout} />
         </Box>
     )
 }

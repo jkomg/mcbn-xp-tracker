@@ -33,6 +33,56 @@ separate Discord OAuth app. Nothing you do here touches production data.
    the staff dashboard. Staff see extra UI on the player pages otherwise (the
    full character search), which hides the empty-state paths new players hit.
 
+## Giving a tester access
+
+The creator's sign-in and access gate do not read Discord roles. Sign-in asks Discord only for
+`identify`, so any Discord account can sign in to dev as a player. Who may create
+characters is decided by the creation mode plus staff and pilot IDs
+(`apps/web/app/cc_access.py`), never by role membership.
+
+To let someone create characters on dev while the mode is `staff`:
+
+1. Get their Discord user ID (Developer Mode, then right-click their name and
+   **Copy User ID**).
+2. On **dev**, add it to **Settings → Web App · Flags & Tuning → Character
+   Creation → Pilot Discord IDs**. No redeploy is needed, and dev's settings are
+   separate from production's.
+3. They sign in at `https://dev.mcbn.jkomg.us` and use **My Characters → Create a
+   new character**.
+
+Take the ID out again when they are done.
+
+A Discord role for testers is a label, so it needs **no server-wide
+permissions**. If testers get a private channel, allow the role there to **View
+Channel**, **Read Message History** and **Send Messages**, and **Attach Files**
+or the thread permissions only if they will need them. It needs no Administrator,
+manage permissions (roles, channels, webhooks, server), moderation permissions,
+or **Mention @everyone, @here and All Roles**. Leave **Allow anyone to @mention
+this role** off. See Discord's
+[Channel Permissions Settings 101](https://support.discord.com/hc/en-us/articles/10543994968087-Channel-Permissions-Settings-101).
+
+The bot's staff gate checks its configured staff-role ID; a new Tester role does
+not grant that access. Other features use configured role IDs or names (plot
+roles, for example, have a configured prefix). Use a plain **Tester** name and
+do not reuse staff, verification, exemption or plot-role configuration. It is also not
+the staff testing role that dev deploy messages mention
+(the `DISCORD_STAFF_TESTING_ROLE_ID` Actions variable, see
+[DEV_ENVIRONMENT.md](DEV_ENVIRONMENT.md#staff-testing-requests)).
+Leave that setting as it is unless testers should be pinged on every deploy.
+
+## Help, credits and legal in the creator
+
+The **About** button in the creator's top bar is on every step. It has the
+contact address (jay@jkomg.us), links to the player portal, coteries, wiki and
+all campaigns (gaming.jkomg.us), the Dark Pack notice as the wiki shows it, and
+credits.
+
+The creator's own landing page and local sheet have it too. Staff can reach them
+through the draft editor's sheet menu; the player wizard has no such entry.
+Staff can also open **Sheet menu → About & legal** directly in that editor.
+What was kept from the upstream template, and which pages can be loaded directly, is in
+[CHARACTER_CREATOR_AUDIT.md](CHARACTER_CREATOR_AUDIT.md).
+
 ## The happy path
 
 Entry point: **My Characters → Create a new character** (`/player/new`). If you
@@ -115,6 +165,74 @@ Then approve and check the roster row:
   that draft with `character_data: null` rather than 500.
 - Open a draft written before the current schema → the review screen shows an
   "older character-creator format" warning listing what it missed.
+
+## Saving drafts: the conditional PUT and its audit row
+
+`PUT /api/cc/characters/<draft_id>` saves a draft. Body fields: `character_name`,
+`character_data` and an optional `expected_status`.
+
+- **Without `expected_status`** (the creator's autosave, the staff draft editor
+  at `/st/draft/<id>`, and the `curl` in *Tampering checks*): the save works as
+  it always has, on a draft that is `draft`, `submitted` or `revision_requested`.
+  Staff can still edit a submitted draft this way.
+- **With `expected_status`** (only the landing page's *Save and start new* sends
+  it): the save is one `UPDATE ... WHERE id = ... AND status = <expected_status>`.
+  If the row has that status the save is applied. If not (a submission landed
+  after the status was read) nothing changes and the answer is `409`:
+
+  ```json
+  {"error": "This draft changed while you were saving ...",
+   "code": "draft_status_conflict", "status": "submitted"}
+  ```
+
+  `status` is the draft's current status. A value that is not a string, or not
+  one of `draft`, `submitted`, `revision_requested`, `approved`, is `400`
+  (`invalid_expected_status`). Order of checks: `404` unknown draft, `403` not
+  yours (and you are not staff), `422` status not editable (an approved draft),
+  `400` invalid condition, `409` condition differs from the loaded status,
+  `422` closed creation path, then the write. The initial status comparison
+  ensures these checks describe the state named in the condition: a caller
+  cannot name a future `approved` or `submitted` status to bypass them. The SQL
+  predicate still rejects a transition that happens after the comparison.
+  `expected_status` is never stored in `character_data`.
+
+Try the conflict by hand, as the draft's owner, with a draft that is already
+`submitted`:
+
+```bash
+curl -X PUT "https://dev.mcbn.jkomg.us/api/cc/characters/<draft_id>" \
+  -H "Content-Type: application/json" -b "session=<your session cookie>" \
+  -d '{"expected_status": "draft", "character_name": "Should Not Save"}'
+# 409, and GET shows the draft unchanged
+```
+
+**Audit log.** Every successful save through this route writes one `audit_log`
+row with action type `cc_draft_save`, written after the save commits: the actor
+is the signed-in Discord display name (the Discord ID if there is none), the
+target is the character name (or the draft id when unnamed), and the details are
+the draft id, its status and `expected_status=<status>` when a condition was
+sent. They never contain the character. Rejected saves (`400`, `403`, `404`,
+`409`, `422`) write no row. Consequences to know about:
+
+- **Volume.** Autosaves count. The creator saves 1.5 seconds after the last edit,
+  so an editing session adds a row per pause, and each staff edit adds one. The
+  audit page shows only the newest 500 rows, so a busy creator can push other
+  entries off it.
+- **Sheets.** Drafts have no Sheets representation, so the route makes no mirror
+  call. Sheets reconciliation still copies audit-log rows from the database into
+  the Sheets audit tab, so these rows grow that tab too.
+- **Uncertain outcome.** The audit row is a second commit. If it fails after the
+  save committed, the request returns an error although the draft was saved:
+  treat that as unknown, not as an unsaved draft.
+
+Automated coverage: `apps/web/tests/test_cc_draft_atomic_save.py` builds drafts
+through the real routes and, for the race, changes the row's status after the
+route's checks and just before its `UPDATE`, so only a guard in the `UPDATE`'s
+`WHERE` clause passes. It runs on SQLite; Turso is not exercised. The browser side
+is `src/test/ccDraftSave.test.ts`, `src/test/landingSaveAndStartNew.test.tsx` and
+`e2e/creator-entry-and-legal.spec.ts` (the in-flight submission test). They assert
+that the `PUT` carries `expected_status` and that a `409` leaves the character,
+`cc-draft-id` and the page alone.
 
 ## When something looks wrong
 

@@ -23,8 +23,7 @@ import AsideBar from "~/sidebar/AsideBar"
 import Sidebar from "~/sidebar/Sidebar"
 import Topbar from "~/topbar/Topbar"
 import { cc } from "~/utils/api"
-
-const DRAFT_ID_KEY = "cc-draft-id"
+import { CC_DRAFT_ID_KEY as DRAFT_ID_KEY } from "~/utils/ccDraftSave"
 
 export default function CreatorPage() {
     const navigate = useNavigate()

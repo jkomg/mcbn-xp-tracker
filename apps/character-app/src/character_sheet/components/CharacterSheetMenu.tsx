@@ -20,6 +20,7 @@ import { Buffer } from "buffer"
 import { AnimatePresence, motion } from "framer-motion"
 import { useRef, useState } from "react"
 import { z } from "zod"
+import AboutLegalModal from "~/components/AboutLegalModal"
 import ErrorDetails from "~/components/ErrorDetails"
 import ConfirmActionModal from "~/components/ConfirmActionModal"
 import { loadCharacterFromJson } from "~/components/LoadModal"
@@ -32,6 +33,7 @@ import {
     updateHealthAndWillpowerAndBloodPotencyAndHumanity
 } from "~/generator/utils"
 import { SheetOptions } from "../CharacterSheet"
+import { SITE_LINKS } from "~/constants/contactLinks"
 import { useAuth } from "~/hooks/useAuth"
 import PreferencesContent from "./PreferencesModal"
 
@@ -227,6 +229,7 @@ const CharacterSheetMenu = ({ options }: CharacterSheetMenuProps) => {
                 color={primaryColor}
                 radius="xl"
                 onClick={openMenu}
+                aria-label="Sheet menu"
                 style={{
                     position: "fixed",
                     bottom: "2rem",
@@ -345,14 +348,14 @@ const CharacterSheetMenu = ({ options }: CharacterSheetMenuProps) => {
                                             </Button>
                                         ) : (
                                             <Button
-                                                component={Link}
-                                                to="/me"
+                                                component="a"
+                                                href={SITE_LINKS.playerPortal.href}
                                                 size="lg"
                                                 color="grape"
                                                 variant="outline"
                                                 leftSection={<IconArrowRight size={18} />}
                                             >
-                                                Account
+                                                {SITE_LINKS.playerPortal.label}
                                             </Button>
                                         )}
                                     </Group>
@@ -375,10 +378,15 @@ const CharacterSheetMenu = ({ options }: CharacterSheetMenuProps) => {
                                         size="sm"
                                         color="gray"
                                         variant="subtle"
-                                        onClick={() => openDisclaimer()}
+                                        onClick={() => {
+                                            // One dialog at a time: stacked over the menu,
+                                            // Escape closed neither of them.
+                                            handleMenuClose()
+                                            openDisclaimer()
+                                        }}
                                         fullWidth
                                     >
-                                        Disclaimer
+                                        About & legal
                                     </Button>
                                 </Stack>
                             ) : (
@@ -466,48 +474,9 @@ const CharacterSheetMenu = ({ options }: CharacterSheetMenuProps) => {
                 </Stack>
             </Modal>
 
-            <Modal
-                opened={disclaimerOpened}
-                onClose={closeDisclaimer}
-                title="Disclaimer"
-                centered
-                size="lg"
-            >
-                <Stack gap="md">
-                    <Text>
-                        This is an independent production and is not affiliated with or endorsed by
-                        World of Darkness, Paradox Interactive, or any of their subsidiaries.
-                    </Text>
-                    <Text>
-                        This tool is created under the{" "}
-                        <a
-                            href="https://www.worldofdarkness.com/dark-pack"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ color: "#9c36b5" }}
-                        >
-                            Dark Pack License
-                        </a>
-                        .
-                    </Text>
-                    <Text>
-                        Vampire: The Masquerade and World of Darkness are trademarks of Paradox
-                        Interactive. All rights reserved.
-                    </Text>
-                    <Text c="dimmed" size="sm">
-                        The PDF template used for exporting is kindly provided by{" "}
-                        <a
-                            href="https://linktr.ee/nerdbert"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ color: "#9c36b5" }}
-                        >
-                            Nerdbert
-                        </a>
-                        .
-                    </Text>
-                </Stack>
-            </Modal>
+            {/* The same notice as the wiki footer and the top bar's About dialog.
+                It replaced an upstream disclaimer with wording the wiki does not use. */}
+            <AboutLegalModal opened={disclaimerOpened} onClose={closeDisclaimer} />
 
             <ConfirmActionModal
                 opened={loadModalOpened}

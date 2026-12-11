@@ -4,7 +4,6 @@ import { useDisclosure } from "@mantine/hooks"
 import { useState } from "react"
 import { RAW_RED, RAW_GOLD, RAW_GREY, rgba } from "~/theme/colors"
 import ErrorDetails from "~/components/ErrorDetails"
-import { CONTACT_LINKS } from "~/constants/contactLinks"
 import ResetModal from "../../components/ResetModal"
 import { Character, InMemoriamEra } from "../../data/Character"
 import { cc } from "../../utils/api"
@@ -605,27 +604,6 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                         Start over
                     </button>
                 </div>
-
-                <p
-                    style={{
-                        margin: 0,
-                        textAlign: "center",
-                        fontFamily: FONT_UI,
-                        fontSize: 12,
-                        color: rgba(RAW_GREY, 0.5),
-                    }}
-                >
-                    Based on{" "}
-                    <a
-                        href={CONTACT_LINKS.progeny.href}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{ color: "inherit" }}
-                    >
-                        {CONTACT_LINKS.progeny.label}
-                    </a>{" "}
-                    by Odin
-                </p>
             </div>
 
             <ResetModal

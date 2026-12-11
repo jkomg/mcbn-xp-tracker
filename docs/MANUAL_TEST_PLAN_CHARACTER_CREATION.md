@@ -32,7 +32,8 @@ as described in
 [CONTRIBUTING.md](../CONTRIBUTING.md#deploy-paths).
 
 Each set is independent. Sets 1–3 are the core paths; 4–7 are where the recent
-bugs lived and where new ones are most likely.
+bugs lived and where new ones are most likely. Set 9 covers the landing page's
+*Save and start new*.
 
 `npm run e2e:live` automates much of Sets 2–7 against a real deployment; see
 [its README](../apps/character-app/e2e-live/README.md) for what it does and does
@@ -175,7 +176,7 @@ manual. Budget is **era-derived**, not the flat 35.
 
 The server no longer trusts the draft's budget. Edit `character_data` via
 `PUT /api/cc/characters/<draft_id>` (see TESTING_CHARACTER_CREATION.md), then
-approve.
+approve. Each of those saves writes a `cc_draft_save` audit row.
 
 | # | Tamper | Expected |
 |---|--------|----------|
@@ -221,6 +222,31 @@ characters that have claim or spend history.
 | 8.3 | Load CC Admin → Drafts with many drafts | Lists without a 500 |
 | 8.4 | Approve one generated character | Normal behaviour under load |
 | 8.5 | `--cleanup` | Only `ZZTest_` and `ZZLive_` records removed; nothing else touched |
+
+---
+
+## Set 9 — Save and start new
+
+On the creator's landing page (reached through the staff draft editor's sheet
+menu; see [CHARACTER_CREATOR_AUDIT.md](CHARACTER_CREATOR_AUDIT.md)), with a
+character in progress and its draft saved. Keep the browser's Network tab open.
+Technical detail and the audit row:
+[TESTING_CHARACTER_CREATION.md](TESTING_CHARACTER_CREATION.md#saving-drafts-the-conditional-put-and-its-audit-row).
+
+| # | Step | Expected |
+|---|------|----------|
+| 9.1 | Draft is `draft`. **Embrace a new character**, name it, **Save and start new** | A `GET` of the draft, then a `PUT` whose request body has `"expected_status": "draft"`. "Character saved", then a fresh wizard. The old draft has the new name and data |
+| 9.2 | Same, with a draft staff sent back (`revision_requested`) | The `PUT` has `"expected_status": "revision_requested"`; saved, fresh wizard, status still `revision_requested` |
+| 9.3 | The draft is already `submitted` or `approved` | "Character not saved". No `PUT` is sent. The character and draft id stay in the browser |
+| 9.4 | **A submission lands mid-save.** In Chrome DevTools → Sources → XHR/fetch breakpoints, add `/api/cc/characters/`. Press **Save and start new**; resume the paused `GET`; at the paused `PUT`, submit that draft from a second tab (My Characters → **Edit**, then **Submit for Review**), then resume. The creator's own autosave `PUT`s match the breakpoint too; just resume them | `409` in Network. "Character not saved" says the saved copy was not overwritten and the character is still in the browser. No new wizard loads, and "Character saved" never shows. Staff see the draft exactly as the player submitted it |
+| 9.5 | After 9.4, reload the landing page | The same character is still there, with its draft id |
+| 9.6 | Staff: open a `submitted` draft in the ST editor (`/st/draft/<id>`), change something, **Save** | Saved. Staff can still edit a draft under review. This request has no `expected_status` |
+| 9.7 | Open **Audit** after 9.1, 9.2 and 9.6 | One `cc_draft_save` row per successful save, including each creator autosave in between, naming the draft id and its status. None for 9.3 or the 9.4 conflict |
+
+> 9.4 is the only manual way to reach the `409` from the page: the gap between
+> the read and the write is milliseconds, so the breakpoint holds it open. The
+> automated tests produce it by changing the row between the checks and the
+> `UPDATE`.
 
 ---
 
