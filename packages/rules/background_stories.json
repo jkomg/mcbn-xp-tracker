@@ -1,0 +1,156 @@
+{
+  "_comment": "Write-ups the character creator asks for (issue #494). Each group names the creator merit/flaw names it covers (exact names from the creator's Merits & Flaws data). A character with any of those names on its sheet must give that group a write-up before submitting; groups with \"sphere\": true also need an influence sphere from influence_spheres.json. \"level_questions\" replace \"questions\" when the picked dot rating has an entry. Read by apps/character-app and apps/web/app/cc_background_stories.py.",
+  "groups": [
+    {
+      "key": "Allies",
+      "names": ["Allies: Effectiveness", "Allies: Reliability"],
+      "kind": "background",
+      "sphere": true,
+      "questions": ["Who are the allies?", "How did your character gain them?", "How do they keep them loyal?"]
+    },
+    {
+      "key": "Contacts",
+      "names": ["Contacts"],
+      "kind": "background",
+      "sphere": true,
+      "questions": ["Who is the contact, and how does your character know them?", "What is their area of expertise?", "How does your character repay them?"]
+    },
+    {
+      "key": "Fame",
+      "names": ["Fame"],
+      "kind": "background",
+      "questions": ["How is your character famous?", "How long have they been famous?", "How did the Embrace affect that?"]
+    },
+    {
+      "key": "Influence",
+      "names": ["Influence"],
+      "kind": "background",
+      "sphere": true,
+      "questions": ["What community does your character have influence over?", "How did they gain it?", "How do they maintain it?"]
+    },
+    {
+      "key": "Haven",
+      "names": ["Haven"],
+      "kind": "background",
+      "questions": ["Where is it?", "How did your character get it?", "Any decorations or defenses of note? (Discuss with your ST.)", "Which Haven merits are included, and what are they?"]
+    },
+    {
+      "key": "Herd",
+      "names": ["Herd"],
+      "kind": "background",
+      "questions": ["What group is your herd from?", "How did you gain their trust?", "How do you maintain the relationship?"]
+    },
+    {
+      "key": "Mask",
+      "names": ["Mask"],
+      "kind": "background",
+      "questions": ["What is the identity?", "When did your character create it, and why?", "What is attached to it?"]
+    },
+    {
+      "key": "Mawla",
+      "names": ["Mawla"],
+      "kind": "background",
+      "questions": ["Who is the mawla?", "How does your character know them?", "How does your character maintain the relationship?"]
+    },
+    {
+      "key": "Resources",
+      "names": ["Resources"],
+      "kind": "background",
+      "questions": ["How does your character make this money?"]
+    },
+    {
+      "key": "Retainers",
+      "names": ["Retainer"],
+      "kind": "background",
+      "questions": ["Who are they?", "How did your character meet them?", "How does your character maintain the relationship?"]
+    },
+    {
+      "key": "Status",
+      "names": ["Status"],
+      "kind": "background",
+      "questions": ["How did your character gain this reputation?", "How do they maintain it?"]
+    },
+    {
+      "key": "Enemies",
+      "names": ["Enemy"],
+      "kind": "flaw",
+      "questions": ["Who are the enemies?", "How did your character make them?", "What keeps them hostile?"]
+    },
+    {
+      "key": "Infamy",
+      "names": ["Infamy"],
+      "kind": "flaw",
+      "questions": ["What is your character infamous for?", "How long have they been infamous?", "How did the Embrace affect that?"]
+    },
+    {
+      "key": "Dark Secret",
+      "names": ["Dark Secret"],
+      "kind": "flaw",
+      "questions": ["What is the secret, and how did it come about?"],
+      "level_questions": {
+        "1": ["What is the debt, and to whom is it owed?"],
+        "2": ["How did this come about? (Cleaver, Masquerade breacher, blood hunt, or something else?)"]
+      }
+    },
+    {
+      "key": "Disliked",
+      "names": ["Disliked"],
+      "kind": "flaw",
+      "questions": ["Which community dislikes your character?", "How did your character earn it?", "What keeps it going?"]
+    },
+    {
+      "key": "Despised",
+      "names": ["Despised"],
+      "kind": "flaw",
+      "questions": ["Which community despises your character?", "What did your character do to earn it?", "What keeps that hatred alive?"]
+    },
+    {
+      "key": "No Haven",
+      "names": ["No Haven"],
+      "kind": "flaw",
+      "questions": ["Why does your character have no haven?"]
+    },
+    {
+      "key": "Known Corpse",
+      "names": ["Known Corpse"],
+      "kind": "flaw",
+      "questions": ["What happened?"]
+    },
+    {
+      "key": "Known Blankbody",
+      "names": ["Known Blankbody"],
+      "kind": "flaw",
+      "questions": ["What happened?"]
+    },
+    {
+      "key": "Adversary",
+      "names": ["Adversary"],
+      "kind": "flaw",
+      "questions": ["Who is the adversary?", "How does your character know them?", "What keeps the enmity going?"]
+    },
+    {
+      "key": "Destitute",
+      "names": ["Destitute"],
+      "kind": "flaw",
+      "questions": ["Why is your character destitute?"]
+    },
+    {
+      "key": "Stalkers",
+      "names": ["Stalkers"],
+      "kind": "flaw",
+      "questions": ["Who are they?", "How did your character meet them?", "Why won't they leave your character alone?"]
+    },
+    {
+      "key": "Suspect",
+      "names": ["Suspect"],
+      "kind": "flaw",
+      "questions": ["What did your character do, and to which sect?"]
+    },
+    {
+      "key": "Shunned",
+      "names": ["Shunned"],
+      "kind": "flaw",
+      "questions": ["Who shuns your character?", "What did your character do to end up this badly off with them?"]
+    }
+  ]
+}

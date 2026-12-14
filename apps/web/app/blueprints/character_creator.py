@@ -19,6 +19,7 @@ from app.cc_access import (
     require_character_creation_or_staff,
     require_character_creation_page,
 )
+from app.cc_background_stories import missing_stories
 from app.cc_xp import compute_budget, compute_spent
 from app.date_utils import parse_date_added
 from app.db import CharacterDraft, DbCharacter, db
@@ -366,6 +367,18 @@ def cc_submit_draft(draft_id):
                          'Go back to Starting XP and undo something, then submit again.',
                 'code': 'over_xp_budget',
             }), 422
+
+    # Backgrounds and flaws with a story prompt need a write-up (and Allies,
+    # Contacts and Influence a sphere) before staff review them (#494).
+    missing = missing_stories(char_data)
+    if missing:
+        return jsonify({
+            'error': 'Some backgrounds and flaws still need their story: '
+                     f'{", ".join(missing)}. Fill them in on the Background Stories step, '
+                     'then submit again.',
+            'code': 'missing_background_stories',
+            'missing': missing,
+        }), 422
 
     draft.status = 'submitted'
     draft.submitted_at = datetime.now(timezone.utc)

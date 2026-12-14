@@ -10,6 +10,7 @@ Status updates (approve/deny) are NOT mirrored to Sheets in this phase.
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import date as _date_type, datetime, timedelta
 from typing import Optional
@@ -135,7 +136,19 @@ def _row_to_character(row: DbCharacter) -> Character:
         notes=row.notes or '',
         ticket_channel_id=row.ticket_channel_id or None,
         consent_level=row.consent_level or '',
+        background_stories=_load_background_stories(row.background_stories),
     )
+
+
+def _load_background_stories(raw) -> list:
+    """The stored write-ups, or [] when absent or unreadable."""
+    if not raw:
+        return []
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    return [s for s in value if isinstance(s, dict)] if isinstance(value, list) else []
 
 
 def _row_to_period(row: DbPlayPeriod) -> PlayPeriod:

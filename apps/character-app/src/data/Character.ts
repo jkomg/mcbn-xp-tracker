@@ -69,6 +69,14 @@ export const meritFlawSchema = z.object({
 
 export type MeritFlaw = z.infer<typeof meritFlawSchema>;
 
+export const backgroundStorySchema = z.object({
+  text: z.string().optional().default(""),
+  // Influence sphere (influence_spheres.json) for Allies, Contacts and Influence.
+  sphere: z.string().optional().default(""),
+});
+
+export type BackgroundStory = z.infer<typeof backgroundStorySchema>;
+
 export const touchstoneSchema = z.object({
   name: z.string(),
   description: z.string(),
@@ -142,6 +150,12 @@ export const characterSchema = z.object({
   merits: meritFlawSchema.array(),
   flaws: meritFlawSchema.array(),
   backgrounds: meritFlawSchema.array().optional().default([]),
+  // Write-ups for backgrounds and flaws, keyed by the group key in
+  // packages/rules/background_stories.json (#494). Required before submission.
+  background_stories: z
+    .record(z.string(), backgroundStorySchema)
+    .optional()
+    .default({}),
 
   notes: z.string().optional().default(""),
 
@@ -263,6 +277,7 @@ export const getEmptyCharacter = (): Character => {
     humanity: 0,
 
     backgrounds: [],
+    background_stories: {},
     merits: [],
     flaws: [],
 

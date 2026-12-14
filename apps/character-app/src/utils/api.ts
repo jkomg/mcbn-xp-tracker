@@ -1,3 +1,5 @@
+import { withPredatorTypeGrants } from "../data/predatorTypeGrants"
+
 // All API calls go through /api — proxied to Flask in dev, same-origin in prod.
 const API_URL = "/api"
 
@@ -111,7 +113,10 @@ export const cc = {
         ticket_channel_id?: string
         is_spc?: boolean
     }) =>
-        apiRequest<CharacterDraft>("/cc/characters", { method: "POST", body: data }),
+        apiRequest<CharacterDraft>("/cc/characters", {
+            method: "POST",
+            body: { ...data, character_data: withPredatorTypeGrants(data.character_data) },
+        }),
 
     getDraft: (id: string) =>
         apiRequest<CharacterDraft>(`/cc/characters/${id}`),
@@ -126,7 +131,13 @@ export const cc = {
             character_data?: unknown
             expected_status?: CharacterDraft["status"]
         }
-    ) => apiRequest<CharacterDraft>(`/cc/characters/${id}`, { method: "PUT", body: data }),
+    ) =>
+        apiRequest<CharacterDraft>(`/cc/characters/${id}`, {
+            method: "PUT",
+            // Every save path (autosave, Save and start new, the staff editor)
+            // goes through here, so the server always sees current grants.
+            body: { ...data, character_data: withPredatorTypeGrants(data.character_data) },
+        }),
 
     submitDraft: (id: string) =>
         apiRequest<CharacterDraft>(`/cc/characters/${id}/submit`, { method: "POST" }),

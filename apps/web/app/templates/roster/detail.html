@@ -146,6 +146,30 @@
   </div>
 </div>
 
+<!-- ═══ Background Stories (from character creation, #494) ═══ -->
+{% if char.background_stories %}
+<div class="dp-section-label" style="margin-bottom:8px;">Background Stories</div>
+<div data-testid="roster-background-stories" style="background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:16px 18px;margin-bottom:20px;font-size:13px;">
+  {% for story in char.background_stories %}
+  <div style="{% if not loop.last %}margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--border);{% endif %}">
+    <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;">
+      <strong style="color:var(--text);">{{ story.get('key', '') }}</strong>
+      <span style="color:var(--text-faint);font-size:12px;">
+        {% for p in story.get('picks') or [] %}{{ p.get('name', '') }}{% if p.get('level') %} {{ '•' * p.get('level') }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}
+      </span>
+      {% if story.get('kind') == 'flaw' %}<span class="dp-pill dp-pill--neutral">Flaw</span>{% endif %}
+      {% if story.get('sphere') %}<span class="dp-pill dp-pill--blue">{{ story.get('sphere') }}</span>{% endif %}
+    </div>
+    {% if story.get('text') %}
+    <div style="color:var(--text-body);margin-top:4px;white-space:pre-wrap;">{{ story.get('text') }}</div>
+    {% else %}
+    <div style="color:var(--text-faint);margin-top:4px;">No write-up.</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
 <!-- ═══ Spend History ═══ -->
 <div class="dp-section-label" style="margin-bottom:8px;">Spend History</div>
 {% if spends %}

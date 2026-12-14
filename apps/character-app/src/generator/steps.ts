@@ -1,4 +1,5 @@
 import { Character, containsBloodSorcery, containsOblivion, InMemoriamEraType } from "~/data/Character"
+import { getRequiredStories } from "~/data/backgroundStories"
 
 const XP_ONLY_AGE_CATEGORIES = new Set(["neonate", "ancilla"])
 
@@ -55,6 +56,7 @@ export type GeneratorStepId =
     | "loresheet"
     | "in-memoriam"
     | "era-xp"
+    | "background-stories"
     | "final"
 
 export type GeneratorStep = {
@@ -80,6 +82,7 @@ const allGeneratorSteps: GeneratorStep[] = [
     { id: "era-xp", label: "Era XP" },
     { id: "merits", label: "Freebies", progressKey: "merits" },
     { id: "loresheet", label: "Starting XP" },
+    { id: "background-stories", label: "Background Stories" },
     { id: "final", label: "Review & Submit" },
 ]
 
@@ -114,6 +117,9 @@ const isStepAvailable = (character: Character, stepId: GeneratorStepId) => {
     }
     if (stepId === "in-memoriam") {
         return isImAncilla(character)
+    }
+    if (stepId === "background-stories") {
+        return getRequiredStories(character).length > 0
     }
     if (stepId === "era-xp") {
         return isImAncilla(character) && computeErasXpTotal(character) > 0

@@ -52,6 +52,9 @@ class DbCharacter(db.Model):
     notes = db.Column(Text, default='')
     ticket_channel_id = db.Column(String(32), nullable=True)
     consent_level = db.Column(String(40), default='', server_default='')
+    # Background/flaw write-ups from the approved creator draft (#494): a JSON
+    # list of {key, kind, picks, sphere, text}. Replaced on each approval.
+    background_stories = db.Column(Text, nullable=True)
 
 
 class DbPlayPeriod(db.Model):

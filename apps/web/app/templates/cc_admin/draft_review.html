@@ -242,13 +242,17 @@
 
   {# ── Backgrounds ── #}
   {% set backgrounds = char_data.get('backgrounds', []) %}
-  {% if backgrounds %}
+  {% if backgrounds or predator_type_grants %}
   <div class="card mb-3">
     <div class="card-header py-2 fw-semibold">Backgrounds</div>
     <div class="card-body">
       <ul class="mb-0 ps-3">
         {% for b in backgrounds %}
           <li>{{ b.get('name', '?') }} (•{{ b.get('level', '') }})</li>
+        {% endfor %}
+        {% for g in predator_type_grants %}
+          <li data-testid="predator-type-grant">{{ g.name }} (•{{ g.level }})
+            <span class="badge bg-secondary">From predator type{% if g.type == 'flaw' %} · flaw{% endif %}</span></li>
         {% endfor %}
       </ul>
     </div>
@@ -288,6 +292,48 @@
         </div>
         {% endif %}
       </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {# ── Background stories (#494): required for submission, reviewed here ── #}
+  {% if background_stories %}
+  {% set stories_missing = background_stories | selectattr('missing') | list %}
+  <div class="card mb-3 {% if stories_missing %}border-warning{% endif %}" data-testid="background-stories">
+    <div class="card-header py-2 fw-semibold d-flex align-items-center gap-2">
+      Background Stories
+      <span class="badge bg-info text-dark">ST review</span>
+      {% if stories_missing %}
+      <span class="badge bg-warning text-dark" data-testid="background-stories-missing">{{ stories_missing | length }} missing</span>
+      {% endif %}
+    </div>
+    <div class="card-body">
+      {% for row in background_stories %}
+      <div class="{% if not loop.last %}mb-3 pb-3 border-bottom{% endif %}">
+        <div class="d-flex flex-wrap align-items-baseline gap-2">
+          <strong>{{ row.key }}</strong>
+          <span class="text-muted small">
+            {% for p in row.picks %}{{ p.name }}{% if p.level %} (•{{ p.level }}){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}
+          </span>
+          {% if row.kind == 'flaw' %}<span class="badge bg-secondary">Flaw</span>{% endif %}
+          {% if row.missing %}<span class="badge bg-warning text-dark">Missing {{ row.missing }}</span>{% endif %}
+        </div>
+        <div class="text-muted small fst-italic">{{ row.questions | join(' ') }}</div>
+        {% if row.needs_sphere %}
+        <div class="small mt-1">
+          Sphere: <strong>{{ row.sphere or '—' }}</strong>{% if row.sphere and not row.sphere_known %} <span class="badge bg-warning text-dark">Unknown sphere</span>{% endif %}
+          {% if row.sphere_abilities %}
+          <ol class="mb-0 mt-1 small text-muted">
+            {% for ability in row.sphere_abilities %}<li>{{ ability }}</li>{% endfor %}
+          </ol>
+          {% endif %}
+        </div>
+        {% endif %}
+        {% if row.text %}
+        <div class="mt-1" style="white-space: pre-wrap;">{{ row.text }}</div>
+        {% endif %}
+      </div>
+      {% endfor %}
     </div>
   </div>
   {% endif %}
