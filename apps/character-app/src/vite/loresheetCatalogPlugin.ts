@@ -1,0 +1,40 @@
+import * as fs from "fs"
+import * as path from "path"
+import type { Plugin } from "vite"
+import { buildLoresheetCatalog } from "../data/loresheetCatalog"
+import { LORESHEETS } from "../data/Loresheets"
+
+/** Where Flask's CC admin reads the catalogue from (copied in by the Dockerfile). */
+export const DEFAULT_LORESHEET_CATALOG_PATH = path.resolve(
+    __dirname,
+    "../../../web/app/static/character-app/loresheet-catalog.json"
+)
+
+export const LORESHEET_CATALOG_PLUGIN_NAME = "loresheet-catalog"
+
+/**
+ * Emits loresheet-catalog.json at the end of the build so Flask's CC admin can
+ * read loresheet names, clan restrictions and dot names without the TypeScript
+ * source. It used to pull id/name/source out of Loresheets.ts with a regex,
+ * which could not see restrictions; it now serialises LORESHEETS itself.
+ */
+export function loresheetCatalogPlugin(outPath: string = DEFAULT_LORESHEET_CATALOG_PATH): Plugin {
+    return {
+        name: LORESHEET_CATALOG_PLUGIN_NAME,
+        closeBundle() {
+            try {
+                const entries = buildLoresheetCatalog(LORESHEETS)
+                // Serialise before touching the file, so a failure leaves any
+                // previous catalogue in place rather than an empty one.
+                const json = JSON.stringify(entries, null, 2)
+                fs.mkdirSync(path.dirname(outPath), { recursive: true })
+                fs.writeFileSync(outPath, json)
+                console.log(
+                    `[loresheet-catalog] Wrote ${entries.length} entries to ${path.basename(outPath)}`
+                )
+            } catch (e) {
+                console.warn("[loresheet-catalog] Failed to generate catalog:", e)
+            }
+        },
+    }
+}

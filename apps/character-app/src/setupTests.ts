@@ -16,12 +16,16 @@ Object.defineProperty(URL, "revokeObjectURL", {
     value: vi.fn()
 })
 
-Object.defineProperty(window.URL, "createObjectURL", {
-    writable: true,
-    value: vi.fn(() => "blob:mock-url")
-})
+// A test file may opt into the node environment (loresheetCatalog.test.ts
+// loads vite.config.ts, which esbuild will not do under jsdom); it has no window.
+if (typeof window !== "undefined") {
+    Object.defineProperty(window.URL, "createObjectURL", {
+        writable: true,
+        value: vi.fn(() => "blob:mock-url")
+    })
 
-Object.defineProperty(window.URL, "revokeObjectURL", {
-    writable: true,
-    value: vi.fn()
-})
+    Object.defineProperty(window.URL, "revokeObjectURL", {
+        writable: true,
+        value: vi.fn()
+    })
+}

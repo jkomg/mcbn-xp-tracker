@@ -33,6 +33,7 @@ from app.cc_schema import (
     is_outdated,
     schema_changes_since,
 )
+from app.cc_loresheets import loresheet_clan_check, read_catalog
 from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows
 from app.db import CharacterDraft, CcRestriction, DbCharacter, DbCharacterBackground, db
 from app import db_service, sheets_sync
@@ -151,17 +152,24 @@ _SOURCE_LABELS = {
 
 
 @lru_cache(maxsize=1)
+def _read_loresheet_catalog():
+    """loresheet-catalog.json as ``(entries, problem)``; see cc_loresheets.read_catalog.
+
+    Cached for the life of the process: the file only changes with a deploy.
+    """
+    return read_catalog(_CATALOG_JSON)
+
+
 def _load_loresheet_catalog():
-    """Load id/name/source from loresheet-catalog.json (generated at SPA build time)."""
-    try:
-        with open(_CATALOG_JSON, encoding='utf-8') as f:
-            entries = json.load(f)
-    except OSError:
-        return []
+    """Catalogue entries (generated at SPA build time) with a source label.
+
+    Empty when the file is missing or unreadable. That used to raise on invalid
+    JSON, taking the loresheet list and draft review pages down with it.
+    """
+    entries, _problem = _read_loresheet_catalog()
     return [
-        {**e, 'source_label': _SOURCE_LABELS.get(e.get('source', ''), e.get('source', ''))}
+        {**e, 'source_label': _SOURCE_LABELS.get(e['source'], e['source'])}
         for e in entries
-        if 'id' in e and 'name' in e and 'source' in e
     ]
 
 bp = Blueprint('cc_admin', __name__)
@@ -335,8 +343,12 @@ def draft_review(draft_id):
     draft = db.session.get(CharacterDraft, draft_id)
     if draft is None:
         abort(404)
-    catalog_by_id = {e['id']: e for e in _load_loresheet_catalog()}
+    catalog = _load_loresheet_catalog()
+    catalog_by_id = {e['id']: e for e in catalog}
     char_data = _safe_char_data(draft)
+    # Read-only: flags loresheet dots the clan cannot take. Approval is not
+    # blocked on it, and the draft is not changed.
+    loresheet_check = loresheet_clan_check(char_data, catalog, _read_loresheet_catalog()[1])
     # Computed server-side with the same maths approval uses, so the figure
     # staff sign off on is the figure that lands on the roster.
     cc_xp_budget = compute_budget(char_data)
@@ -346,6 +358,7 @@ def draft_review(draft_id):
         draft=draft,
         char_data=char_data,
         catalog_by_id=catalog_by_id,
+        loresheet_check=loresheet_check,
         cc_xp_budget=cc_xp_budget,
         cc_xp_spent=cc_xp_spent,
         xp_purchases=purchase_rows(char_data),

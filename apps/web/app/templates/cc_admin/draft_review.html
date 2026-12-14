@@ -52,6 +52,37 @@
   </div>
   {% endif %}
 
+  {# ── Loresheet clan check (#476): read-only, never blocks approval ── #}
+  {% set ls_check = loresheet_check %}
+  {% if ls_check.incompatible %}
+  <div class="alert alert-warning py-2 small" data-testid="loresheet-clan-warning">
+    <strong>{{ ls_check.incompatible | length }} loresheet
+      pick{{ '' if ls_check.incompatible | length == 1 else 's' }} not open to
+      {{ ls_check.clan or 'a character with no clan' }}.</strong>
+    Changing clan in the creator removes these, but this draft still has them.
+    This is a warning only: it does not block approval or change the draft.
+    <ul class="mb-0 mt-1">
+      {% for item in ls_check.incompatible %}
+        <li>{{ item.where }}: <strong>{{ item.pick }}</strong> — {{ item.reason }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% if ls_check.unchecked %}
+  <div class="alert alert-secondary py-2 small" data-testid="loresheet-clan-unchecked">
+    <strong>{{ ls_check.unchecked | length }} loresheet
+      pick{{ '' if ls_check.unchecked | length == 1 else 's' }} could not be checked
+      against the clan.</strong>
+    {% if ls_check.catalog_problem %}{{ ls_check.catalog_problem }}{% endif %}
+    Check {{ 'it' if ls_check.unchecked | length == 1 else 'them' }} by hand.
+    <ul class="mb-0 mt-1">
+      {% for item in ls_check.unchecked %}
+        <li>{{ item.where }}: <strong>{{ item.pick }}</strong> — {{ item.reason }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
   {# ── Character overview ── #}
   <div class="card mb-3">
     <div class="card-body">
@@ -237,7 +268,11 @@
           <div class="text-muted small mb-1">Merits</div>
           <ul class="mb-0 ps-3">
             {% for m in merits %}
-              <li>{{ m.get('name', '?') }} (•{{ m.get('level', '') }})</li>
+              <li>{{ m.get('name', '?') }} (•{{ m.get('level', '') }})
+                {%- set flag = ls_check.merit_flags.get(loop.index0) %}
+                {% if flag == 'incompatible' %}<span class="badge bg-warning text-dark">Not open to clan</span>
+                {% elif flag == 'unchecked' %}<span class="badge bg-secondary">Clan not checked</span>{% endif %}
+              </li>
             {% endfor %}
           </ul>
         </div>
@@ -373,8 +408,12 @@
               ({{ (p.get('dot', 0) * 3) }} XP)
               {% if ls.get('source_label') %}· {{ ls.get('source_label') }}{% endif %}
             </span>
-            {% if p.get('dot_name') %}
-              <br><span class="small fw-semibold">{{ p.get('dot_name') }}</span>
+            {% set flag = ls_check.purchase_flags.get(loop.index0) %}
+            {% if flag == 'incompatible' %}<span class="badge bg-warning text-dark">Not open to clan</span>
+            {% elif flag == 'unchecked' %}<span class="badge bg-secondary">Clan not checked</span>{% endif %}
+            {% set dot_name = p.get('dot_name') or ls_check.dot_names.get(loop.index0) %}
+            {% if dot_name %}
+              <br><span class="small fw-semibold">{{ dot_name }}</span>
             {% endif %}
             {% if p.get('description') %}
               <br><span class="text-muted small">{{ p.get('description') }}</span>

@@ -8,7 +8,7 @@ import { ClanName, clanNameSchema } from "~/data/NameSchemas"
 import { Character, getEmptyCharacter } from "../../data/Character"
 import { clans } from "../../data/Clans"
 import { globals } from "../../globals"
-import { flawsForClan, loresheetPurchasesForClan, meritsForClan } from "../clanMerits"
+import { ClanChange, clanChange, describeLoresheetPurchase } from "../clanMerits"
 import { notDefault } from "../utils"
 import {
     generatorScrollableAreaStyle,
@@ -32,18 +32,11 @@ const ClanPicker = ({ character, setCharacter, nextStep }: ClanPickerProps) => {
     const isGhoul = character.age_category === "ghoul"
 
     const handleClanClick = (clan: ClanName) => {
-        const newMerits =
-            clan === character.clan ? character.merits : getNewMerits(clan, character)
-        const loresheets = loresheetPurchasesForClan(clan, character)
-        if (loresheets.length < (character.loresheet_purchases ?? []).length) {
-            notifications.show({
-                title: "Removed Loresheets",
-                message: `Not open to ${clan}. Their Starting XP is available again`,
-                autoClose: 7000,
-                color: "yellow"
-            })
-        }
-        const newFlaws = flawsForClan(clan, character)
+        const change = clanChange(clan, character)
+        notifyRemovals(clan, change)
+        const newMerits = change.merits
+        const newFlaws = change.flaws
+        const loresheets = change.loresheet_purchases
 
         if (
             (notDefault(character, "disciplines") || notDefault(character, "predatorType")) &&
@@ -259,10 +252,21 @@ const CategoryHeading = ({ label }: { label: string }) => (
     </Box>
 )
 
-const getNewMerits = (newClan: ClanName, character: Character) => {
-    const newMerits = meritsForClan(newClan, character)
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
-    if (newMerits.length < character.merits.length) {
+/** Tell the player what the new clan took away, and what it gave back. */
+const notifyRemovals = (clan: ClanName, change: ClanChange) => {
+    if (change.removedLoresheetMerits.length > 0) {
+        notifications.show({
+            title: "Removed Loresheet Merits",
+            message:
+                `Not open to ${clan}: ${change.removedLoresheetMerits.map((m) => m.name).join(", ")}. ` +
+                `${plural(change.freedAdvantagePoints, "Advantage Point")} can be spent again on the Freebies step.`,
+            autoClose: 7000,
+            color: "yellow"
+        })
+    }
+    if (change.removedOtherMerits.length > 0) {
         notifications.show({
             title: "Reset (some) Merits",
             message: "Because you changed your clan",
@@ -270,8 +274,16 @@ const getNewMerits = (newClan: ClanName, character: Character) => {
             color: "yellow"
         })
     }
-
-    return newMerits
+    if (change.removedPurchases.length > 0) {
+        notifications.show({
+            title: "Removed Loresheets",
+            message:
+                `Not open to ${clan}: ${change.removedPurchases.map(describeLoresheetPurchase).join(", ")}. ` +
+                `Their ${change.freedStartingXp} Starting XP is available again.`,
+            autoClose: 7000,
+            color: "yellow"
+        })
+    }
 }
 
 export default ClanPicker

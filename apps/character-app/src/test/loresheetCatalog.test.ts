@@ -1,0 +1,109 @@
+// @vitest-environment node
+// Node, not jsdom: this loads vite.config.ts, and esbuild refuses jsdom.
+import * as fs from "fs"
+import * as os from "os"
+import * as path from "path"
+import { afterEach, describe, expect, it } from "vitest"
+import {
+    DEFAULT_LORESHEET_CATALOG_PATH,
+    LORESHEET_CATALOG_PLUGIN_NAME,
+    loresheetCatalogPlugin,
+} from "~/vite/loresheetCatalogPlugin"
+import { LoresheetCatalogEntry } from "~/data/loresheetCatalog"
+import { LORESHEETS } from "~/data/Loresheets"
+import type { UserConfig } from "vite"
+
+// Staff review (apps/web cc_admin.py) checks loresheet picks against the clan
+// restrictions in this file. A hand-written fixture there would pass even if
+// the build dropped them, so this runs the real build plugin over the real
+// LORESHEETS and compares every entry, sheet and dot.
+
+const tempDirs: string[] = []
+afterEach(() => {
+    for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
+})
+
+/** Run the plugin's build hook into a temp file and read back what it wrote. */
+const generate = (): LoresheetCatalogEntry[] => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "loresheet-catalog-"))
+    tempDirs.push(dir)
+    const out = path.join(dir, "nested", "loresheet-catalog.json")
+    const hook = loresheetCatalogPlugin(out).closeBundle as () => void
+    hook()
+    return JSON.parse(fs.readFileSync(out, "utf8"))
+}
+
+const restriction = (clans?: string[]) => (clans?.length ? clans : null)
+
+describe("loresheet-catalog.json", () => {
+    it("is written by the plugin the Vite build runs, next to the bundle Flask serves", async () => {
+        // By path: vite.config.ts belongs to tsconfig.node.json, so a static
+        // import fails typecheck (TS6305) although vitest would load it.
+        const configPath = path.resolve(__dirname, "../../vite.config.ts")
+        const viteConfig = ((await import(/* @vite-ignore */ configPath)) as { default: UserConfig })
+            .default
+        const plugins = (viteConfig.plugins ?? []).flat() as { name?: string }[]
+        expect(plugins.map((p) => p?.name)).toContain(LORESHEET_CATALOG_PLUGIN_NAME)
+        const outDir = path.resolve(__dirname, "../..", viteConfig.build!.outDir!)
+        expect(DEFAULT_LORESHEET_CATALOG_PATH).toBe(path.join(outDir, "loresheet-catalog.json"))
+    })
+
+    it("matches every canonical loresheet, restriction and dot exactly", () => {
+        const catalog = generate()
+        expect(catalog).toHaveLength(LORESHEETS.length)
+        expect(catalog).toEqual(
+            LORESHEETS.map((sheet) => ({
+                id: sheet.id,
+                name: sheet.name,
+                source: sheet.source,
+                clanRestriction: restriction(sheet.clanRestriction),
+                dots: sheet.dots.map((dot) => ({
+                    dot: dot.dot,
+                    name: dot.name,
+                    clanRestriction: restriction(dot.clanRestriction),
+                })),
+            }))
+        )
+    })
+
+    it("carries every sheet- and dot-level restriction in the source", () => {
+        const catalog = generate()
+        const sheetLevel = catalog.filter((e) => e.clanRestriction)
+        const dotLevel = catalog.flatMap((e) => e.dots.filter((d) => d.clanRestriction))
+        expect(sheetLevel).toHaveLength(LORESHEETS.filter((s) => s.clanRestriction?.length).length)
+        expect(dotLevel).toHaveLength(
+            LORESHEETS.flatMap((s) => s.dots.filter((d) => d.clanRestriction?.length)).length
+        )
+        // Counted again from the source text, independently of the import.
+        const src = fs.readFileSync(path.resolve(__dirname, "../data/Loresheets.ts"), "utf8")
+        const written = src.match(/clanRestriction: \[/g) ?? []
+        expect(sheetLevel.length).toBeGreaterThan(0)
+        expect(dotLevel.length).toBeGreaterThan(0)
+        expect(sheetLevel.length + dotLevel.length).toBe(written.length)
+        // Every entry says explicitly whether it is restricted, so the web app
+        // can tell an unrestricted sheet from one built without the data.
+        for (const entry of catalog) {
+            expect(entry).toHaveProperty("clanRestriction")
+            for (const dot of entry.dots) expect(dot).toHaveProperty("clanRestriction")
+        }
+    })
+
+    it("keeps the spelling the source uses, without normalising it", () => {
+        // Two sheets say "Thin-Blood"; the clan is "Thin-blood". The creator
+        // matches exactly, so staff review must see the same strings. Reported
+        // for an owner decision in #476, not reinterpreted here.
+        const byId = new Map(generate().map((e) => [e.id, e]))
+        expect(byId.get("student-of-kirin-taunk")?.clanRestriction).toEqual(["Thin-Blood"])
+        expect(byId.get("ashfinders")?.clanRestriction).toEqual(["Thin-Blood"])
+    })
+
+    it("still has everything the old regex extractor gave the admin pages", () => {
+        // Before #476 the plugin pulled id/name/source out of Loresheets.ts with
+        // this regex; the loresheet list and review page read those fields.
+        const src = fs.readFileSync(path.resolve(__dirname, "../data/Loresheets.ts"), "utf8")
+        const pattern = /\{\s*\n\s+id:\s*"([^"]+)",\s*\n\s+name:\s*"([^"]+)",\s*\n\s+source:\s*"([^"]+)"/g
+        const old = [...src.matchAll(pattern)].map((m) => ({ id: m[1], name: m[2], source: m[3] }))
+        expect(old.length).toBeGreaterThan(0)
+        expect(generate().map(({ id, name, source }) => ({ id, name, source }))).toEqual(old)
+    })
+})
