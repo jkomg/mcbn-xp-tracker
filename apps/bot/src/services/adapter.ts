@@ -147,13 +147,14 @@ export interface TrackerAdapter {
     clan: string;
     ageCategory: string;
     sect: string;
+    consentLevel?: string;
     requesterDiscordId: string;
     requesterDiscordName: string;
   }): Promise<{ ok: boolean; message: string; characterName?: string }>;
   getCharacterDetails(name: string): Promise<CharacterDetails | null>;
   updateCharacter(
     name: string,
-    updates: { clan?: string; ageCategory?: string; sect?: string },
+    updates: { clan?: string; ageCategory?: string; sect?: string; consentLevel?: string },
     requester: { requesterDiscordId: string; requesterDiscordName: string },
   ): Promise<{ ok: boolean; message: string }>;
   renameCharacter(
@@ -412,6 +413,8 @@ export type CharacterDetails = {
   clan: string;
   age_category: string;
   sect: string;
+  /** '' when not recorded; absent from older web builds. */
+  consent_level?: string;
   active: boolean;
 };
 
@@ -1371,6 +1374,7 @@ export class WebAppAdapter implements TrackerAdapter {
     clan: string;
     ageCategory: string;
     sect: string;
+    consentLevel?: string;
     requesterDiscordId: string;
     requesterDiscordName: string;
   }): Promise<{ ok: boolean; message: string; characterName?: string }> {
@@ -1384,6 +1388,7 @@ export class WebAppAdapter implements TrackerAdapter {
         clan: payload.clan,
         age_category: payload.ageCategory,
         sect: payload.sect,
+        consent_level: payload.consentLevel ?? '',
         requesterDiscordId: payload.requesterDiscordId,
         requesterDiscordName: payload.requesterDiscordName,
       }),
@@ -1415,7 +1420,7 @@ export class WebAppAdapter implements TrackerAdapter {
 
   async updateCharacter(
     name: string,
-    updates: { clan?: string; ageCategory?: string; sect?: string },
+    updates: { clan?: string; ageCategory?: string; sect?: string; consentLevel?: string },
     requester: { requesterDiscordId: string; requesterDiscordName: string },
   ): Promise<{ ok: boolean; message: string }> {
     const body: Record<string, string> = {
@@ -1425,6 +1430,7 @@ export class WebAppAdapter implements TrackerAdapter {
     if (updates.clan !== undefined) body.clan = updates.clan;
     if (updates.ageCategory !== undefined) body.age_category = updates.ageCategory;
     if (updates.sect !== undefined) body.sect = updates.sect;
+    if (updates.consentLevel !== undefined) body.consent_level = updates.consentLevel;
 
     const resp = await this.fetchWithTimeout(
       `${this.baseUrl}/api/roster/character/${encodeURIComponent(name)}`,

@@ -51,6 +51,7 @@ class DbCharacter(db.Model):
     date_added = db.Column(String(20), default='')
     notes = db.Column(Text, default='')
     ticket_channel_id = db.Column(String(32), nullable=True)
+    consent_level = db.Column(String(40), default='', server_default='')
 
 
 class DbPlayPeriod(db.Model):

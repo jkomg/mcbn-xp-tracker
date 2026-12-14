@@ -11,7 +11,9 @@ from flask import (
 )
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
-from app.models import Character, CLANS, AGE_CATEGORIES, SECTS
+from app.models import (
+    Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
+)
 from app.db import CharacterDraft, DbCharacter, db
 from app.retirement_automation import enqueue_retirement_job
 
@@ -228,6 +230,7 @@ def add_form():
         clans=CLANS,
         age_categories=AGE_CATEGORIES,
         sects=SECTS,
+        consent_levels=CONSENT_LEVELS,
     )
 
 
@@ -252,6 +255,11 @@ def add():
         flash('Creation / Audit XP must be a whole number.', 'danger')
         return redirect(url_for('roster.add_form'))
 
+    consent_level = request.form.get('consent_level', '').strip()
+    if consent_level and consent_level not in CONSENT_LEVELS:
+        flash(f'Unknown consent level: {consent_level}', 'danger')
+        return redirect(url_for('roster.add_form'))
+
     char = Character(
         character_name=name,
         player_discord=request.form.get('player_discord', '').strip(),
@@ -259,6 +267,7 @@ def add():
         clan=request.form.get('clan', ''),
         age_category=request.form.get('age_category', ''),
         sect=request.form.get('sect', ''),
+        consent_level=consent_level,
         active=True,
         creation_xp=creation_xp,
         enemy=request.form.get('enemy', '').strip(),
@@ -331,6 +340,8 @@ def detail(name):
         total_spends=xp['total_spends'] + xp['ledger_spent'],
         available_xp=xp['available_xp'],
         ledger=ledger,
+        consent_descriptions=CONSENT_LEVEL_DESCRIPTIONS,
+        consent_baseline=CONSENT_BASELINE,
     )
 
 
@@ -498,6 +509,7 @@ def edit_form(name):
         clans=CLANS,
         age_categories=AGE_CATEGORIES,
         sects=SECTS,
+        consent_levels=CONSENT_LEVELS,
     )
 
 
@@ -511,7 +523,7 @@ def edit(name):
 
     updates = {}
     for field in ['player_discord', 'player_discord_name', 'clan',
-                  'age_category', 'sect', 'enemy', 'notes', 'ticket_channel_id']:
+                  'age_category', 'sect', 'consent_level', 'enemy', 'notes', 'ticket_channel_id']:
         val = request.form.get(field, '').strip()
         # Nullable fields: compare and store as None rather than empty string
         if field == 'ticket_channel_id':
@@ -521,6 +533,10 @@ def edit(name):
             current = getattr(char, field, '') or ''
         if val != current:
             updates[field] = val
+
+    if updates.get('consent_level') and updates['consent_level'] not in CONSENT_LEVELS:
+        flash(f'Unknown consent level: {updates["consent_level"]}', 'danger')
+        return redirect(url_for('roster.edit_form', name=name))
 
     try:
         creation_xp = _parse_creation_xp(request.form.get('creation_xp'))

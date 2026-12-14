@@ -19,6 +19,7 @@ class Character:
     date_added: str = ''
     notes: str = ''
     ticket_channel_id: str | None = None
+    consent_level: str = ''  # PvP consent: one of CONSENT_LEVELS values, '' = not recorded
 
     # Computed fields (not stored in Roster sheet)
     earned_xp: int = 0
@@ -178,5 +179,15 @@ CLANS = [
 AGE_CATEGORIES = ['Fledgling', 'Neonate', 'Ancilla', 'Elder', 'Mortal', 'Ghoul']
 
 SECTS = ['Camarilla', 'Anarch', 'Hecata', 'Autarkis', 'NA']
+
+# PvP consent levels (house rule "Consent and Table Standards"). Shared with the
+# bot's /lasombra approve and edit wizards through packages/api-contract.
+# "No Consent Required" is the baseline every character is under, not a level a
+# character can hold; only the levels below are stored.
+_CONSENT_CONTRACT = load_json('packages/api-contract/consent_levels.json')
+CONSENT_BASELINE = _CONSENT_CONTRACT['baseline']
+CONSENT_LEVEL_DETAILS = _CONSENT_CONTRACT['levels']
+CONSENT_LEVELS = [level['value'] for level in CONSENT_LEVEL_DETAILS]
+CONSENT_LEVEL_DESCRIPTIONS = {level['value']: level['description'] for level in CONSENT_LEVEL_DETAILS}
 
 SPEND_CATEGORIES = load_json('packages/api-contract/spend_categories.json')

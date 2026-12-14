@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- `/lasombra approve` now asks four things, and grants the Discord roles itself:
+  **Type** (Mortal, Ghoul, or Kindred with its age — also picks the cubby category),
+  **Sect** (Camarilla, Anarch, Hecata → Family, Autarkis, or NA), **Clan** (Kindred
+  only; mortals and ghouls have none), and **PvP consent level** (Level 1 or
+  Level 2). The separate "roles to add" menu is gone. Roles are matched by name on
+  the server; a role that is missing is reported in the result instead of silently
+  skipped. Ghouls are now stored with the `Ghoul` age category and go to the mortal
+  cubbies.
+- Characters have a **PvP consent level**, Level 1 or Level 2
+  (`packages/api-contract/consent_levels.json`). "No Consent Required" is the
+  baseline every character is under: the staff character page explains it, but it
+  is not a level to pick. The level is set at approval, shown on the staff
+  character page with its rule text and the Level 2 exceptions, and can be changed
+  from the roster **Edit** form, the **Add** form, or `/lasombra edit`. Existing
+  characters show "Not recorded" until staff set it. Migration `a6c2e8f4b1d3` adds
+  `characters.consent_level`.
 - Changing clan in the character creator removes loresheet dots the new clan
   cannot take, whether the whole loresheet or one dot is restricted, from both
   Freebies and Starting XP. A notice names what was removed and the Advantage

@@ -29,3 +29,23 @@ export const SPEND_CATEGORY_CHOICES = SPEND_CATEGORIES.map((category) => ({
   name: category,
   value: category,
 }));
+
+export type ConsentLevel = {
+  /** Stored roster value, e.g. "Level 2". */
+  value: string;
+  /** One line (at most 100 characters) for Discord select descriptions. */
+  short: string;
+  /** Full house-rule wording. */
+  description: string;
+};
+
+type ConsentContract = {
+  /** "No Consent Required": applies to every character; not a selectable level. */
+  baseline: { value: string; description: string };
+  levels: ConsentLevel[];
+};
+
+const CONSENT_CONTRACT = loadJson<ConsentContract>('packages/api-contract/consent_levels.json');
+export const CONSENT_BASELINE = CONSENT_CONTRACT.baseline;
+/** Levels staff can record for a character: Level 1 and Level 2. */
+export const CONSENT_LEVELS = CONSENT_CONTRACT.levels;

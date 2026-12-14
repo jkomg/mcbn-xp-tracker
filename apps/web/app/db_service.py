@@ -134,6 +134,7 @@ def _row_to_character(row: DbCharacter) -> Character:
         date_added=row.date_added or '',
         notes=row.notes or '',
         ticket_channel_id=row.ticket_channel_id or None,
+        consent_level=row.consent_level or '',
     )
 
 
@@ -256,6 +257,7 @@ class DBService:
             enemy=char.enemy or '',
             date_added=char.date_added or _now_str(),
             notes=char.notes or '',
+            consent_level=char.consent_level or '',
         )
         db.session.add(row)
         if commit:

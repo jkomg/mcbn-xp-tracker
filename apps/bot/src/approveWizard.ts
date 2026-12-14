@@ -15,33 +15,18 @@ import type { CommandContext } from './discord';
 import { config } from './config';
 import { errorToMessage, logEvent } from './logger';
 import { isCubbyCategoryName } from './services/cubbyChannels';
+import {
+  CHARACTER_TYPES,
+  CONSENT_LEVELS,
+  CONSENT_LEVEL_2_RULE,
+  KINDRED_CLANS,
+  SECTS,
+  approvalRoleNames,
+  findCharacterType,
+  findConsentLevel,
+} from './characterOnboarding';
 
 // ── Constants ──────────────────────────────────────────────────────────────
-
-const CLANS = [
-  'Brujah', 'Gangrel', 'Hecata', 'Lasombra', 'Malkavian',
-  'Nosferatu', 'Ravnos', 'Salubri', 'Toreador', 'Tremere',
-  'Tzimisce', 'Ventrue', 'Banu Haqim', 'The Ministry',
-  'Thin-Blood', 'Caitiff', 'Mortal', 'Ghoul',
-];
-
-const AGE_OPTIONS = ['Mortal', 'Fledgling', 'Neonate', 'Ancilla'];
-
-const SECT_OPTIONS = ['Camarilla', 'Anarch', 'Hecata', 'Autarkis', 'NA'];
-
-const AGE_TO_CUBBY: Record<string, string> = {
-  mortal: 'mortal character cubbies',
-  fledgling: 'fledgeling character cubbies',
-  neonate: 'neonate character cubbies',
-  ancilla: 'ancilla character cubbies',
-};
-
-const APPROVAL_ROLE_NAMES = [
-  'Kindred', 'Ghouls', 'Mortals', 'Camarilla', 'Anarch', 'Family', 'Autarkis',
-  'Banu Haqim', 'Brujah', 'Clanless', 'Gangrel', 'Lasombra', 'Malkavian',
-  'Ministry', 'Nosferatu', 'Ravnos', 'Salubri', 'Toreador', 'Tremere',
-  'Tzimisce', 'Ventrue',
-];
 
 const WELCOME_CHANNEL_CHILDREN_OF_THE_NIGHT = '1168655581486252042'; // #children-of-the-night
 const WELCOME_CHANNEL_STANDARD_ROLLS         = '1170108585146056744'; // #standard-rolls
@@ -105,10 +90,10 @@ export function isDefaultTicketName(name: string): boolean {
   return /^ticket/i.test(name);
 }
 
-export const APPROVE_AGE_SELECT_ID = 'approve:age:select';
-export const APPROVE_CLAN_SELECT_ID = 'approve:clan:select';
+export const APPROVE_TYPE_SELECT_ID = 'approve:type:select';
 export const APPROVE_SECT_SELECT_ID = 'approve:sect:select';
-export const APPROVE_ROLES_SELECT_ID = 'approve:roles:select';
+export const APPROVE_CLAN_SELECT_ID = 'approve:clan:select';
+export const APPROVE_CONSENT_SELECT_ID = 'approve:consent:select';
 export const APPROVE_CONFIRM_ID = 'approve:confirm';
 export const APPROVE_CANCEL_ID = 'approve:cancel';
 
@@ -121,11 +106,13 @@ type ApproveState = {
   playerId: string | null;
   pdfUrl: string | null;
   pdfFilename: string | null;
-  age: string | null;
-  clan: string | null;
+  /** CHARACTER_TYPES value: mortal | ghoul | fledgling | neonate | ancilla. */
+  type: string | null;
   sect: string | null;
-  roleIds: string[];
-  availableRoles: { id: string; name: string }[];
+  clan: string | null;
+  consentLevel: string | null;
+  /** Guild roles found by name, keyed by lowercased role name. */
+  guildRoles: Map<string, { id: string; name: string }>;
 };
 
 // keyed by staffUserId — one wizard per staff member at a time
@@ -182,29 +169,22 @@ export async function findLatestPdf(
   return null;
 }
 
-function buildComponents(state: ApproveState) {
-  const ageRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-    new StringSelectMenuBuilder()
-      .setCustomId(APPROVE_AGE_SELECT_ID)
-      .setPlaceholder('Select age category')
-      .addOptions(
-        AGE_OPTIONS.map((a) => ({
-          label: a,
-          value: a.toLowerCase(),
-          default: state.age === a.toLowerCase(),
-        })),
-      ),
-  );
+export function isApproveReady(state: Pick<ApproveState, 'type' | 'sect' | 'clan' | 'consentLevel'>): boolean {
+  return Boolean(state.type && state.sect && state.clan && state.consentLevel);
+}
 
-  const clanRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+function buildComponents(state: ApproveState) {
+  const type = findCharacterType(state.type);
+
+  const typeRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder()
-      .setCustomId(APPROVE_CLAN_SELECT_ID)
-      .setPlaceholder('Select clan')
+      .setCustomId(APPROVE_TYPE_SELECT_ID)
+      .setPlaceholder('Mortal, Ghoul or Kindred (and age)')
       .addOptions(
-        CLANS.map((c) => ({
-          label: c,
-          value: c,
-          default: state.clan === c,
+        CHARACTER_TYPES.map((t) => ({
+          label: t.label,
+          value: t.value,
+          default: state.type === t.value,
         })),
       ),
   );
@@ -212,71 +192,129 @@ function buildComponents(state: ApproveState) {
   const sectRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(APPROVE_SECT_SELECT_ID)
-      .setPlaceholder('Select sect')
+      .setPlaceholder('Sect')
       .addOptions(
-        SECT_OPTIONS.map((s) => ({
-          label: s,
-          value: s,
-          default: state.sect === s,
+        SECTS.map((s) => ({
+          label: s.label,
+          value: s.value,
+          default: state.sect === s.value,
         })),
       ),
   );
 
-  const rolesRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+  // Mortals and ghouls have their clan fixed by the type; the menu is shown
+  // disabled so the row layout stays the same.
+  const clanMenu = new StringSelectMenuBuilder().setCustomId(APPROVE_CLAN_SELECT_ID);
+  if (type?.fixedClan) {
+    clanMenu
+      .setPlaceholder(`Clan: none (${type.label})`)
+      .setDisabled(true)
+      .addOptions([{ label: type.fixedClan, value: type.fixedClan }]);
+  } else {
+    clanMenu.setPlaceholder('Clan').addOptions(
+      KINDRED_CLANS.map((c) => ({
+        label: c,
+        value: c,
+        default: state.clan === c,
+      })),
+    );
+  }
+  const clanRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(clanMenu);
+
+  const consentRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder()
-      .setCustomId(APPROVE_ROLES_SELECT_ID)
-      .setPlaceholder('Select roles to assign (Kindred, Camarilla, etc.)')
-      .setMinValues(0)
-      .setMaxValues(Math.max(1, state.availableRoles.length))
+      .setCustomId(APPROVE_CONSENT_SELECT_ID)
+      .setPlaceholder('PvP consent level')
       .addOptions(
-        state.availableRoles.length > 0
-          ? state.availableRoles.map((r) => ({
-              label: r.name,
-              value: r.id,
-              default: state.roleIds.includes(r.id),
-            }))
-          : [{ label: '(no roles found)', value: 'none', default: false }],
+        CONSENT_LEVELS.map((c) => ({
+          label: c.value,
+          value: c.value,
+          description: c.short,
+          default: state.consentLevel === c.value,
+        })),
       ),
   );
 
-  const canConfirm = Boolean(state.age && state.clan && state.sect);
   const buttonRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(APPROVE_CONFIRM_ID)
       .setLabel('Confirm & Onboard')
       .setStyle(ButtonStyle.Success)
-      .setDisabled(!canConfirm),
+      .setDisabled(!isApproveReady(state)),
     new ButtonBuilder()
       .setCustomId(APPROVE_CANCEL_ID)
       .setLabel('Cancel')
       .setStyle(ButtonStyle.Secondary),
   );
 
-  return [ageRow, clanRow, sectRow, rolesRow, buttonRow];
+  // Discord allows at most five action rows per message.
+  return [typeRow, sectRow, clanRow, consentRow, buttonRow];
+}
+
+/** Split the roles for the current selection into ones found in the guild and ones missing. */
+export function resolveApprovalRoles(
+  state: Pick<ApproveState, 'type' | 'sect' | 'clan' | 'guildRoles'>,
+): { found: { id: string; name: string }[]; missing: string[] } {
+  const found: { id: string; name: string }[] = [];
+  const missing: string[] = [];
+  for (const name of approvalRoleNames(state)) {
+    const role = state.guildRoles.get(name.toLowerCase());
+    if (role) found.push(role);
+    else missing.push(name);
+  }
+  return { found, missing };
 }
 
 function buildStatusContent(state: ApproveState): string {
-  const roleList =
-    state.roleIds.length > 0
-      ? state.roleIds.map((id) => `<@&${id}>`).join(' ')
-      : '*(none selected)*';
+  const type = findCharacterType(state.type);
+  const consent = findConsentLevel(state.consentLevel);
+  const { found, missing } = resolveApprovalRoles(state);
+  const roleList = found.length > 0 ? found.map((r) => `<@&${r.id}>`).join(' ') : '*(none yet)*';
+  const missingNote = missing.length > 0 ? `  ⚠️ not found on server: ${missing.join(', ')}` : '';
 
   return [
     `**Approve character: ${state.characterName}**`,
     `Player: ${state.playerId ? `<@${state.playerId}>` : '⚠️ could not detect — confirm manually'}`,
     `Sheet: ${state.pdfUrl ? `✅ found (\`${state.pdfFilename}\`)` : '⚠️ no PDF found in channel'}`,
-    `Age: **${state.age ?? '—'}**  |  Clan: **${state.clan ?? '—'}**  |  Sect: **${state.sect ?? '—'}**`,
-    `Roles to add: ${roleList}`,
+    `Type: **${type?.label ?? '—'}**  |  Sect: **${state.sect ?? '—'}**  |  Clan: **${state.clan ?? '—'}**`,
+    `Consent: **${consent?.value ?? '—'}**${consent ? ` — ${consent.description}` : ''}`,
+    `Roles to add: ${roleList}${missingNote}`,
+    `-# ${CONSENT_LEVEL_2_RULE}`,
     '',
     canConfirmStatus(state),
   ].join('\n');
 }
 
 function canConfirmStatus(state: ApproveState): string {
-  if (state.age && state.clan && state.sect) {
+  if (isApproveReady(state)) {
     return '*All required fields set — hit **Confirm & Onboard** to execute.*';
   }
-  return '*Select Age, Clan, and Sect to enable confirm.*';
+  return '*Select Type, Sect, Clan and Consent level to enable confirm.*';
+}
+
+/** Apply one select-menu choice to the wizard state. */
+export function applyApproveSelection(
+  state: Pick<ApproveState, 'type' | 'sect' | 'clan' | 'consentLevel'>,
+  customId: string,
+  value: string | null,
+): void {
+  if (customId === APPROVE_TYPE_SELECT_ID) {
+    const previous = findCharacterType(state.type);
+    const next = findCharacterType(value);
+    state.type = next?.value ?? null;
+    if (next?.fixedClan) {
+      state.clan = next.fixedClan;
+    } else if (previous?.fixedClan && state.clan === previous.fixedClan) {
+      // Switching from Mortal/Ghoul to Kindred: the forced clan no longer applies.
+      state.clan = null;
+    }
+  } else if (customId === APPROVE_SECT_SELECT_ID) {
+    state.sect = value;
+  } else if (customId === APPROVE_CLAN_SELECT_ID) {
+    if (!findCharacterType(state.type)?.fixedClan) state.clan = value;
+  } else if (customId === APPROVE_CONSENT_SELECT_ID) {
+    state.consentLevel = findConsentLevel(value)?.value ?? null;
+  }
 }
 
 // ── Entry point ────────────────────────────────────────────────────────────
@@ -334,12 +372,21 @@ export async function startApproveWizard(
     interaction.guild!.roles.fetch(),
   ]);
 
-  const availableRoles = APPROVAL_ROLE_NAMES
-    .map((name) => {
-      const role = guildRoles.find((r) => r.name.toLowerCase() === name.toLowerCase());
-      return role ? { id: role.id, name: role.name } : null;
-    })
-    .filter((r): r is { id: string; name: string } => r !== null);
+  // Only the curated role names in characterOnboarding are ever looked up.
+  const wanted = new Set(
+    [
+      ...CHARACTER_TYPES.map((t) => t.roleName),
+      ...SECTS.map((s) => s.roleName),
+      ...KINDRED_CLANS.flatMap((c) => approvalRoleNames({ type: null, sect: null, clan: c })),
+    ]
+      .filter((n): n is string => Boolean(n))
+      .map((n) => n.toLowerCase()),
+  );
+  const roleMap = new Map<string, { id: string; name: string }>();
+  for (const role of guildRoles.values()) {
+    const key = role.name.toLowerCase();
+    if (wanted.has(key) && !roleMap.has(key)) roleMap.set(key, { id: role.id, name: role.name });
+  }
 
   const state: ApproveState = {
     channelId: channel.id,
@@ -347,11 +394,11 @@ export async function startApproveWizard(
     playerId,
     pdfUrl: pdf?.url ?? null,
     pdfFilename: pdf?.name ?? null,
-    age: null,
-    clan: null,
+    type: null,
     sect: null,
-    roleIds: [],
-    availableRoles,
+    clan: null,
+    consentLevel: null,
+    guildRoles: roleMap,
   };
 
   pending.set(interaction.user.id, state);
@@ -362,14 +409,14 @@ export async function startApproveWizard(
   });
 }
 
-// ── String select handler (age / clan / sect) ──────────────────────────────
+// ── String select handler (type / sect / clan / consent) ───────────────────
 
 export function isApproveWizardStringSelect(customId: string): boolean {
   return (
-    customId === APPROVE_AGE_SELECT_ID ||
-    customId === APPROVE_CLAN_SELECT_ID ||
+    customId === APPROVE_TYPE_SELECT_ID ||
     customId === APPROVE_SECT_SELECT_ID ||
-    customId === APPROVE_ROLES_SELECT_ID
+    customId === APPROVE_CLAN_SELECT_ID ||
+    customId === APPROVE_CONSENT_SELECT_ID
   );
 }
 
@@ -384,10 +431,7 @@ export async function handleApproveWizardStringSelect(
     return true;
   }
 
-  if (interaction.customId === APPROVE_AGE_SELECT_ID) state.age = interaction.values[0] ?? null;
-  else if (interaction.customId === APPROVE_CLAN_SELECT_ID) state.clan = interaction.values[0] ?? null;
-  else if (interaction.customId === APPROVE_SECT_SELECT_ID) state.sect = interaction.values[0] ?? null;
-  else if (interaction.customId === APPROVE_ROLES_SELECT_ID) state.roleIds = interaction.values.filter((v) => v !== 'none');
+  applyApproveSelection(state, interaction.customId, interaction.values[0] ?? null);
 
   await interaction.update({
     content: buildStatusContent(state),
@@ -423,9 +467,10 @@ export async function handleApproveWizardButton(
     return true;
   }
 
-  if (!state.age || !state.clan || !state.sect) {
+  const characterType = findCharacterType(state.type);
+  if (!characterType || !state.clan || !state.sect || !state.consentLevel) {
     await interaction.update({
-      content: '⚠️ Age, Clan, and Sect are all required.',
+      content: '⚠️ Type, Sect, Clan and Consent level are all required.',
       components: buildComponents(state),
     });
     return true;
@@ -442,7 +487,7 @@ export async function handleApproveWizardButton(
   const results: string[] = [`**Onboarding: ${state.characterName}**`, ''];
 
   // ── 1. Move channel to cubbie ──────────────────────────────────────────
-  const targetCubbyName = AGE_TO_CUBBY[state.age];
+  const targetCubbyName = characterType.cubbyCategory;
   let channelMoved = false;
   try {
     const allChannels = await guild.channels.fetch();
@@ -480,18 +525,20 @@ export async function handleApproveWizardButton(
     results.push('⚠️ No player detected — roles not assigned.');
   }
 
+  const { found: rolesToAdd, missing: missingRoles } = resolveApprovalRoles(state);
   if (playerMember) {
-    if (state.roleIds.length > 0) {
+    const added: string[] = [];
+    for (const role of rolesToAdd) {
       try {
-        for (const roleId of state.roleIds) {
-          await playerMember.roles.add(roleId, `Character approved: ${state.characterName}`);
-        }
-        results.push(`✅ Added ${state.roleIds.length} role(s) to <@${state.playerId}>.`);
+        await playerMember.roles.add(role.id, `Character approved: ${state.characterName}`);
+        added.push(`<@&${role.id}>`);
       } catch (err) {
-        results.push(`⚠️ Role assignment failed: ${errorToMessage(err)}`);
+        results.push(`⚠️ Could not add role **${role.name}**: ${errorToMessage(err)}`);
       }
-    } else {
-      results.push('ℹ️ No roles selected — none added.');
+    }
+    if (added.length > 0) results.push(`✅ Added role(s) to <@${state.playerId}>: ${added.join(' ')}`);
+    if (missingRoles.length > 0) {
+      results.push(`⚠️ Role(s) not found on server — add manually: ${missingRoles.join(', ')}`);
     }
 
     // ── 3. Remove Sheet in Progress role ────────────────────────────────
@@ -514,15 +561,15 @@ export async function handleApproveWizardButton(
 
   // ── 4. Create roster entry ─────────────────────────────────────────────
   let rosterCreated = false;
-  const ageForRoster = state.age.charAt(0).toUpperCase() + state.age.slice(1);
   try {
     const result = await ctx.adapter.createCharacter({
       characterName: state.characterName,
       playerDiscord: state.playerId ?? '',
       playerDiscordName: playerMember?.user.username ?? '',
       clan: state.clan,
-      ageCategory: ageForRoster,
+      ageCategory: characterType.ageCategory,
       sect: state.sect,
+      consentLevel: state.consentLevel,
       requesterDiscordId: interaction.user.id,
       requesterDiscordName: interaction.user.username,
     });
@@ -581,10 +628,13 @@ export async function handleApproveWizardButton(
   logEvent('info', 'character_approved', {
     characterName: state.characterName,
     playerId: state.playerId,
-    age: state.age,
+    type: characterType.value,
+    age: characterType.ageCategory,
     clan: state.clan,
     sect: state.sect,
-    roleIds: state.roleIds,
+    consentLevel: state.consentLevel,
+    roleNames: rolesToAdd.map((r) => r.name),
+    missingRoleNames: missingRoles,
     staffId: interaction.user.id,
     rosterCreated,
     channelMoved,
