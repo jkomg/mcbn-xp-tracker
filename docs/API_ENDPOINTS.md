@@ -959,9 +959,12 @@ Returns current details for a character. Used by `/lasombra edit` to pre-fill th
   "clan": "Gangrel",
   "age_category": "Neonate",
   "sect": "Camarilla",
+  "consent_level": "Level 1",
   "active": true
 }
 ```
+
+`consent_level` is `""` when none has been recorded.
 
 **Response 404:** Character not found.
 
@@ -971,7 +974,7 @@ Returns current details for a character. Used by `/lasombra edit` to pre-fill th
 
 **Scope:** write | **Rate limit:** 60/hour
 
-Updates clan, age_category, and/or sect for an existing character.
+Updates clan, age_category, sect, consent_level and/or ticket_channel_id for an existing character.
 
 **Body:**
 ```json
@@ -979,12 +982,13 @@ Updates clan, age_category, and/or sect for an existing character.
   "clan": "Toreador",
   "age_category": "Ancilla",
   "sect": "Camarilla",
+  "consent_level": "Level 2",
   "requesterDiscordId": "111111111111111111",
   "requesterDiscordName": "StaffMember"
 }
 ```
 
-All fields are optional. At least one of `clan`, `age_category`, `sect` is required.
+All fields are optional. At least one of `clan`, `age_category`, `sect`, `consent_level`, `ticket_channel_id` is required. `consent_level` must be `Level 1` or `Level 2` (the `levels` in `packages/api-contract/consent_levels.json`), or `""` to clear it.
 
 **Response 200:** `{ "ok": true, "character_name": "Astrid" }`
 **Response 400:** No updatable fields or invalid value.
@@ -1029,6 +1033,7 @@ Creates a new character roster entry. Called by the bot during `/lasombra approv
   "clan": "Gangrel",
   "age_category": "Neonate",
   "sect": "Camarilla",
+  "consent_level": "Level 1",
   "requesterDiscordId": "111111111111111111",
   "requesterDiscordName": "StaffMember"
 }
@@ -1038,8 +1043,9 @@ Creates a new character roster entry. Called by the bot during `/lasombra approv
 |-------|----------|-------|
 | `character_name` | Yes | Must be unique (case-insensitive) |
 | `clan` | No | Must match CLANS list if provided |
-| `age_category` | No | Fledgling / Neonate / Ancilla / Elder / Mortal |
+| `age_category` | No | Fledgling / Neonate / Ancilla / Elder / Mortal / Ghoul |
 | `sect` | No | Camarilla / Anarch / Hecata / Autarkis / NA |
+| `consent_level` | No | PvP consent: Level 1 / Level 2 (`packages/api-contract/consent_levels.json`). "No Consent Required" is the baseline and is rejected here |
 | `player_discord` | No | Discord snowflake |
 | `player_discord_name` | No | Discord username |
 

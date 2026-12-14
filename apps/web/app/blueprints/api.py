@@ -1711,6 +1711,7 @@ def get_character_api(name):
         'clan': char.clan or '',
         'age_category': char.age_category or '',
         'sect': char.sect or '',
+        'consent_level': char.consent_level or '',
         'active': char.active,
     }), 200
 
@@ -1719,8 +1720,8 @@ def get_character_api(name):
 @require_bot_scope('write')
 @_limit('60 per hour')
 def update_character_api(name):
-    """Update clan, age_category, sect, and/or ticket_channel_id for an existing character."""
-    from app.models import CLANS, AGE_CATEGORIES, SECTS
+    """Update clan, age_category, sect, consent_level and/or ticket_channel_id for an existing character."""
+    from app.models import CLANS, AGE_CATEGORIES, SECTS, CONSENT_LEVELS
 
     char = db_service.get_character(name)
     if not char:
@@ -1728,7 +1729,7 @@ def update_character_api(name):
 
     data = request.get_json(silent=True) or {}
     updates = {}
-    for field in ('clan', 'age_category', 'sect'):
+    for field in ('clan', 'age_category', 'sect', 'consent_level'):
         if field in data:
             updates[field] = (data[field] or '').strip()
     if 'ticket_channel_id' in data:
@@ -1743,6 +1744,8 @@ def update_character_api(name):
         return jsonify({'error': f'Invalid age_category: {updates["age_category"]}'}), 400
     if 'sect' in updates and updates['sect'] and updates['sect'] not in SECTS:
         return jsonify({'error': f'Invalid sect: {updates["sect"]}'}), 400
+    if 'consent_level' in updates and updates['consent_level'] and updates['consent_level'] not in CONSENT_LEVELS:
+        return jsonify({'error': f'Invalid consent_level: {updates["consent_level"]}'}), 400
 
     db_service.update_character(name, updates)
     requester_name = (data.get('requesterDiscordName') or 'bot').strip()
@@ -1799,10 +1802,11 @@ def create_character():
       clan                 string, must match CLANS list
       age_category         string, must match AGE_CATEGORIES list
       sect                 string, must match SECTS list
+      consent_level        string, must match CONSENT_LEVELS list, optional
       requesterDiscordId   string, for audit log
       requesterDiscordName string, for audit log
     """
-    from app.models import Character, CLANS, AGE_CATEGORIES, SECTS
+    from app.models import Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_LEVELS
 
     data = request.get_json(silent=True) or {}
     character_name = (data.get('character_name') or '').strip()
@@ -1812,6 +1816,7 @@ def create_character():
     clan = (data.get('clan') or '').strip()
     age_category = (data.get('age_category') or '').strip()
     sect = (data.get('sect') or '').strip()
+    consent_level = (data.get('consent_level') or '').strip()
     player_discord = (data.get('player_discord') or '').strip()
     player_discord_name = (data.get('player_discord_name') or '').strip()
     requester_name = (data.get('requesterDiscordName') or 'bot').strip()
@@ -1822,6 +1827,8 @@ def create_character():
         return jsonify({'error': f'Invalid age_category: {age_category}'}), 400
     if sect and sect not in SECTS:
         return jsonify({'error': f'Invalid sect: {sect}'}), 400
+    if consent_level and consent_level not in CONSENT_LEVELS:
+        return jsonify({'error': f'Invalid consent_level: {consent_level}'}), 400
 
     existing = db_service.get_character(character_name)
     if existing:
@@ -1834,6 +1841,7 @@ def create_character():
         clan=clan,
         age_category=age_category,
         sect=sect,
+        consent_level=consent_level,
         active=True,
         creation_xp=0,
     )

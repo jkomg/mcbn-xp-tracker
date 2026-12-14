@@ -113,6 +113,23 @@
       </div>
       {% endif %}
     </div>
+    {% set consent = char.consent_level %}
+    {% set consent_pill = {'Level 2': 'dp-pill--red', 'Level 1': 'dp-pill--amber'}.get(consent, 'dp-pill--neutral') %}
+    <div class="character-consent" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);font-size:13px;">
+      <div class="dp-detail-label" style="margin-bottom:4px;">PvP Consent</div>
+      <span class="dp-pill {{ consent_pill }}">{{ consent or 'Not recorded' }}</span>
+      {% if consent and consent_descriptions.get(consent) %}
+      <div style="color:var(--text-body);font-size:12.5px;margin-top:6px;">{{ consent_descriptions[consent] }}</div>
+      {% elif not consent %}
+      <div style="color:var(--text-faint);font-size:12.5px;margin-top:6px;">Set it with ✎ Edit or <code>/lasombra edit</code>.</div>
+      {% endif %}
+      <div style="color:var(--text-faint);font-size:11.5px;margin-top:6px;">
+        Baseline for everyone ({{ consent_baseline.value }}): {{ consent_baseline.description }}
+      </div>
+      <div style="color:var(--text-faint);font-size:11.5px;margin-top:4px;">
+        Characters with 3+ dots of Status, characters who have directly ended another character's play, and Shunned characters (against the sect or clan that shuns them) cannot refuse Level 2.
+      </div>
+    </div>
   </div>
   <div style="background:{{ 'rgba(226,165,61,.08)' if (pending_claims_count > 0 or pending_spends_count > 0) else 'var(--surface)' }};border:1px solid {{ 'rgba(226,165,61,.3)' if (pending_claims_count > 0 or pending_spends_count > 0) else 'var(--border)' }};border-radius:var(--r-card);padding:16px 18px;">
     {% if pending_claims_count > 0 or pending_spends_count > 0 %}

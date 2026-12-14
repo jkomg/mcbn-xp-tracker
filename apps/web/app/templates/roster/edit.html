@@ -58,6 +58,15 @@
                     </select>
                 </div>
                 <div class="col-md-4">
+                    <label for="consent_level" class="form-label">PvP Consent Level</label>
+                    <select class="form-select" id="consent_level" name="consent_level">
+                        <option value="">Not recorded</option>
+                        {% for level in consent_levels %}
+                        <option value="{{ level }}" {% if char.consent_level == level %}selected{% endif %}>{{ level }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-4">
                     <label for="creation_xp" class="form-label">Creation / Audit XP</label>
                     <input type="number" class="form-control" id="creation_xp" name="creation_xp"
                            value="{{ char.creation_xp }}">

@@ -1,0 +1,18 @@
+{
+  "baseline": {
+    "value": "No Consent Required",
+    "description": "Background destruction, and social humiliation of the character, barring requests to censor."
+  },
+  "levels": [
+    {
+      "value": "Level 1",
+      "short": "Physical and social damage; no blood bond enslavement or removal from play.",
+      "description": "Both physical and social damage are possible, but not enslavement via blood bond or other removal from play. If torpor ensues, the character responsible must act within reasonable time limits to shorten the torpor period."
+    },
+    {
+      "value": "Level 2",
+      "short": "Removal from play via torpor or final death; enslavement via blood bond.",
+      "description": "Removal from play via torpor or final death is possible, as is enslavement via the blood bond."
+    }
+  ]
+}

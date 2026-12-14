@@ -17,31 +17,24 @@ import type { CommandContext } from './discord';
 import { config } from './config';
 import { normalizeChannelName } from './services/cubbyChannels';
 import { errorToMessage, logEvent } from './logger';
+import {
+  ALL_CLANS,
+  CHARACTER_TYPES,
+  CONSENT_LEVELS,
+  SECTS,
+  cubbyCategoryForAge,
+  findCharacterType,
+  findConsentLevel,
+} from './characterOnboarding';
 
 // ── Constants ──────────────────────────────────────────────────────────────
-
-const CLANS = [
-  'Brujah', 'Gangrel', 'Hecata', 'Lasombra', 'Malkavian',
-  'Nosferatu', 'Ravnos', 'Salubri', 'Toreador', 'Tremere',
-  'Tzimisce', 'Ventrue', 'Banu Haqim', 'The Ministry',
-  'Thin-Blood', 'Caitiff', 'Mortal', 'Ghoul',
-];
-
-const AGE_OPTIONS = ['Mortal', 'Fledgling', 'Neonate', 'Ancilla'];
-const SECT_OPTIONS = ['Camarilla', 'Anarch', 'Hecata', 'Autarkis', 'NA'];
-
-const AGE_TO_CUBBY: Record<string, string> = {
-  mortal: 'mortal character cubbies',
-  fledgling: 'fledgeling character cubbies',
-  neonate: 'neonate character cubbies',
-  ancilla: 'ancilla character cubbies',
-};
 
 // ── Custom IDs ─────────────────────────────────────────────────────────────
 
 export const EDIT_AGE_SELECT_ID = 'edit:age:select';
 export const EDIT_CLAN_SELECT_ID = 'edit:clan:select';
 export const EDIT_SECT_SELECT_ID = 'edit:sect:select';
+export const EDIT_CONSENT_SELECT_ID = 'edit:consent:select';
 export const EDIT_SAVE_ID = 'edit:save';
 export const EDIT_RENAME_ID = 'edit:rename';
 export const EDIT_CANCEL_ID = 'edit:cancel';
@@ -56,6 +49,7 @@ type EditState = {
   age: string;
   clan: string;
   sect: string;
+  consentLevel: string;
 };
 
 // keyed by staffUserId
@@ -69,10 +63,10 @@ function buildComponents(state: EditState) {
       .setCustomId(EDIT_AGE_SELECT_ID)
       .setPlaceholder('Age category')
       .addOptions(
-        AGE_OPTIONS.map((a) => ({
-          label: a,
-          value: a.toLowerCase(),
-          default: state.age === a.toLowerCase(),
+        CHARACTER_TYPES.map((t) => ({
+          label: t.label,
+          value: t.value,
+          default: state.age === t.value,
         })),
       ),
   );
@@ -82,7 +76,7 @@ function buildComponents(state: EditState) {
       .setCustomId(EDIT_CLAN_SELECT_ID)
       .setPlaceholder('Clan')
       .addOptions(
-        CLANS.map((c) => ({
+        ALL_CLANS.map((c) => ({
           label: c,
           value: c,
           default: state.clan === c,
@@ -95,10 +89,24 @@ function buildComponents(state: EditState) {
       .setCustomId(EDIT_SECT_SELECT_ID)
       .setPlaceholder('Sect')
       .addOptions(
-        SECT_OPTIONS.map((s) => ({
-          label: s,
-          value: s,
-          default: state.sect === s,
+        SECTS.map((s) => ({
+          label: s.label,
+          value: s.value,
+          default: state.sect === s.value,
+        })),
+      ),
+  );
+
+  const consentRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId(EDIT_CONSENT_SELECT_ID)
+      .setPlaceholder('PvP consent level')
+      .addOptions(
+        CONSENT_LEVELS.map((c) => ({
+          label: c.value,
+          value: c.value,
+          description: c.short,
+          default: state.consentLevel === c.value,
         })),
       ),
   );
@@ -118,7 +126,7 @@ function buildComponents(state: EditState) {
       .setStyle(ButtonStyle.Secondary),
   );
 
-  return [ageRow, clanRow, sectRow, buttonRow];
+  return [ageRow, clanRow, sectRow, consentRow, buttonRow];
 }
 
 function buildStatusContent(state: EditState): string {
@@ -126,7 +134,7 @@ function buildStatusContent(state: EditState): string {
   return [
     `**Edit character: ${state.characterName}**`,
     `Age: **${state.age || '—'}**${ageDirty ? ` *(was ${state.originalAge || '—'}, cubby will move)*` : ''}`,
-    `Clan: **${state.clan || '—'}**  |  Sect: **${state.sect || '—'}**`,
+    `Clan: **${state.clan || '—'}**  |  Sect: **${state.sect || '—'}**  |  Consent: **${state.consentLevel || 'not recorded'}**`,
     '',
     '*Adjust fields above, then hit **Save Changes**. Use **Rename Character** to fix the name.*',
   ].join('\n');
@@ -188,6 +196,7 @@ export async function startEditWizard(
     age,
     clan: charDetails.clan,
     sect: charDetails.sect,
+    consentLevel: charDetails.consent_level ?? '',
   };
 
   pending.set(interaction.user.id, state);
@@ -204,7 +213,8 @@ export function isEditWizardStringSelect(customId: string): boolean {
   return (
     customId === EDIT_AGE_SELECT_ID ||
     customId === EDIT_CLAN_SELECT_ID ||
-    customId === EDIT_SECT_SELECT_ID
+    customId === EDIT_SECT_SELECT_ID ||
+    customId === EDIT_CONSENT_SELECT_ID
   );
 }
 
@@ -223,6 +233,7 @@ export async function handleEditWizardStringSelect(
   if (interaction.customId === EDIT_AGE_SELECT_ID) state.age = value;
   else if (interaction.customId === EDIT_CLAN_SELECT_ID) state.clan = value;
   else if (interaction.customId === EDIT_SECT_SELECT_ID) state.sect = value;
+  else if (interaction.customId === EDIT_CONSENT_SELECT_ID) state.consentLevel = findConsentLevel(value)?.value ?? '';
 
   await interaction.update({
     content: buildStatusContent(state),
@@ -294,10 +305,14 @@ export async function handleEditWizardButton(
     return true;
   }
 
-  const updates: { clan?: string; ageCategory?: string; sect?: string } = {};
+  const updates: { clan?: string; ageCategory?: string; sect?: string; consentLevel?: string } = {};
   if (state.clan) updates.clan = state.clan;
   if (state.sect) updates.sect = state.sect;
-  if (state.age) updates.ageCategory = state.age.charAt(0).toUpperCase() + state.age.slice(1);
+  if (state.consentLevel) updates.consentLevel = state.consentLevel;
+  if (state.age) {
+    updates.ageCategory =
+      findCharacterType(state.age)?.ageCategory ?? state.age.charAt(0).toUpperCase() + state.age.slice(1);
+  }
 
   // Detect what actually changed by re-fetching current character
   const current = await ctx.adapter.getCharacterDetails(state.characterName).catch(() => null);
@@ -309,6 +324,9 @@ export async function handleEditWizardButton(
   const changed: typeof updates = {};
   if (updates.clan && updates.clan !== current.clan) changed.clan = updates.clan;
   if (updates.sect && updates.sect !== current.sect) changed.sect = updates.sect;
+  if (updates.consentLevel && updates.consentLevel !== (current.consent_level ?? '')) {
+    changed.consentLevel = updates.consentLevel;
+  }
   if (updates.ageCategory && updates.ageCategory.toLowerCase() !== current.age_category.toLowerCase()) {
     changed.ageCategory = updates.ageCategory;
   }
@@ -326,7 +344,9 @@ export async function handleEditWizardButton(
     requesterDiscordName: interaction.user.username,
   });
   if (updateResult.ok) {
-    const fieldList = Object.keys(changed).map((k) => k.replace('ageCategory', 'age')).join(', ');
+    const fieldList = Object.keys(changed)
+      .map((k) => k.replace('ageCategory', 'age').replace('consentLevel', 'consent'))
+      .join(', ');
     results.push(`✅ Roster updated (${fieldList}).`);
   } else {
     results.push(`⚠️ Roster update failed: ${updateResult.message}`);
@@ -336,7 +356,7 @@ export async function handleEditWizardButton(
 
   // ── Move cubby if age changed (only runs if roster update succeeded) ───
   if (changed.ageCategory) {
-    const targetCubbyName = AGE_TO_CUBBY[changed.ageCategory.toLowerCase()];
+    const targetCubbyName = cubbyCategoryForAge(changed.ageCategory);
     if (targetCubbyName) {
       try {
         const allChannels = await guild.channels.fetch();
