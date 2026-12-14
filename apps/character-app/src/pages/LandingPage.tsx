@@ -8,27 +8,26 @@ import {
     Grid,
     Group,
     List,
-    Modal,
     Stack,
     Text,
     Title
 } from "@mantine/core"
-import { useDisclosure, useLocalStorage } from "@mantine/hooks"
+import { useDisclosure } from "@mantine/hooks"
 import { notifications } from "@mantine/notifications"
-import { useQueryClient } from "@tanstack/react-query"
 import { IconSparkles } from "@tabler/icons-react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { motion } from "framer-motion"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import AboutLegalModal from "~/components/AboutLegalModal"
+import DarkPackAttribution from "~/components/DarkPackAttribution"
 import StartNewCharacterModal from "~/components/StartNewCharacterModal"
-import { CONTACT_LINKS } from "~/constants/contactLinks"
-import { getEmptyCharacter, type Character } from "~/data/Character"
-import { defaultGeneratorStepId, type GeneratorStepId } from "~/generator/steps"
+import { CONTACT_LINKS, SITE_LINKS } from "~/constants/contactLinks"
+import { getEmptyCharacter } from "~/data/Character"
 import { useAuth } from "~/hooks/useAuth"
 import { useCharacterLocalStorage } from "~/hooks/useCharacterLocalStorage"
-import { useCharacters } from "~/hooks/useCharacters"
 import alley from "~/resources/backgrounds/thomas-le-KNQEvvCGoew-unsplash.jpg"
-import { api } from "~/utils/api"
+import { loadPage } from "~/utils/browserNavigation"
+import { CC_DRAFT_ID_KEY, saveCharacterAsDraft } from "~/utils/ccDraftSave"
 import "./LandingPage.css"
 
 type FeatureCardProps = {
@@ -73,27 +72,31 @@ function FeatureCard({ title, bullets, primaryLabel, onPrimaryClick }: FeatureCa
     )
 }
 
+// Flask serves the creator at /player/new. /create is a client-side alias that
+// 404s on a reload, so the landing page never sends anyone there.
+const CREATOR_PATH = "/player/new"
+// The same fresh-draft entry My Characters uses: CreatorPage clears the
+// browser's character and cc-draft-id when it mounts with ?new=1.
+const NEW_CHARACTER_URL = `${CREATOR_PATH}?new=1`
+
 export default function LandingPage() {
     const navigate = useNavigate()
-    const queryClient = useQueryClient()
     const { isAuthenticated, signIn } = useAuth()
-    const [character, setCharacter] = useCharacterLocalStorage()
-    const [, setStoredSelectedStep] = useLocalStorage<GeneratorStepId>({
-        key: "selectedGeneratorStep",
-        defaultValue: defaultGeneratorStepId
-    })
-    const { data: characters } = useCharacters(isAuthenticated)
-    const [creditsOpened, { open: openCredits, close: closeCredits }] = useDisclosure(false)
+    const [character] = useCharacterLocalStorage()
+    const [aboutOpened, { open: openAbout, close: closeAbout }] = useDisclosure(false)
     const [
         startNewCharacterModalOpened,
         { open: openStartNewCharacterModal, close: closeStartNewCharacterModal }
     ] = useDisclosure(false)
     const [currentCharacterName, setCurrentCharacterName] = useState(character.name)
     const [isSavingCurrentCharacter, setIsSavingCurrentCharacter] = useState(false)
+    const savingRef = useRef(false)
+    const mountedRef = useRef(false)
+    useEffect(() => {
+        mountedRef.current = true
+        return () => { mountedRef.current = false }
+    }, [])
     const emptyCharacter = getEmptyCharacter()
-    const userCharacters = (
-        (characters as Array<{ id: string; name: string; shared?: boolean }>) || []
-    ).filter((candidate) => !candidate.shared)
 
     const isCurrentCharacterEmpty = () =>
         JSON.stringify({
@@ -104,9 +107,12 @@ export default function LandingPage() {
             characterVersion: emptyCharacter.characterVersion
         }) === JSON.stringify(emptyCharacter)
 
-    const openAccountArea = () => {
+    // The account area is the Flask player portal. The SPA's old /me page was
+    // the upstream template's cloud account (sharing, profiles, its own
+    // coteries) and had no backend here.
+    const openPlayerPortal = () => {
         if (isAuthenticated) {
-            navigate({ to: "/me" })
+            loadPage(SITE_LINKS.playerPortal.href)
             return
         }
 
@@ -114,20 +120,14 @@ export default function LandingPage() {
     }
 
     const continueCurrentCharacter = () => {
+        if (savingRef.current) return
         closeStartNewCharacterModal()
-        navigate({ to: "/create" })
-    }
-
-    const startNewCharacter = () => {
-        closeStartNewCharacterModal()
-        setCharacter(getEmptyCharacter())
-        setStoredSelectedStep(defaultGeneratorStepId)
-        navigate({ to: "/create", hash: defaultGeneratorStepId })
+        navigate({ to: CREATOR_PATH })
     }
 
     const openGenerator = () => {
         if (!isAuthenticated || isCurrentCharacterEmpty()) {
-            navigate({ to: "/create" })
+            navigate({ to: CREATOR_PATH })
             return
         }
 
@@ -135,57 +135,78 @@ export default function LandingPage() {
         openStartNewCharacterModal()
     }
 
+    // Saves through the CC draft API and only then starts a new character, by
+    // a full load of the fresh-draft entry. Nothing in the browser changes
+    // unless the server acknowledged the save: on any failure the character
+    // and its cc-draft-id stay exactly as they were. See saveCharacterAsDraft
+    // for which stored drafts are updated, created or refused.
     const saveCurrentCharacterAndStartNew = async () => {
+        if (savingRef.current) return
         const trimmedName = currentCharacterName.trim()
 
         if (!trimmedName) {
             notifications.show({
                 title: "Name required",
-                message: "Give the current character a name before saving it to your account.",
+                message: "Give the current character a name before saving it as a draft.",
                 color: "red"
             })
             return
         }
 
+        savingRef.current = true
         setIsSavingCurrentCharacter(true)
 
+        let snapshot: { character: string | null; draftId: string | null }
         try {
-            const characterToSave: Character = { ...character, name: trimmedName }
-            const targetCharacter = characterToSave.id
-                ? userCharacters.find((candidate) => candidate.id === characterToSave.id)
-                : null
-            const payload = {
-                name: characterToSave.name,
-                data: characterToSave,
-                version: characterToSave.version
+            snapshot = {
+                character: localStorage.getItem("character"),
+                draftId: localStorage.getItem(CC_DRAFT_ID_KEY)
             }
-
-            if (targetCharacter) {
-                await api.updateCharacter(targetCharacter.id, payload)
-            } else {
-                await api.createCharacter(payload)
-            }
-
-            await queryClient.invalidateQueries({ queryKey: ["characters"] })
-
-            notifications.show({
-                title: "Character saved",
-                message: `"${trimmedName}" was saved to your account.`,
-                color: "green",
-                autoClose: 3000
-            })
-
-            startNewCharacter()
+            await saveCharacterAsDraft(character, trimmedName, snapshot.draftId ?? "")
         } catch (error) {
+            if (!mountedRef.current) return
+            savingRef.current = false
             notifications.show({
-                title: "Error saving character",
+                title: "Character not saved",
                 message:
                     error instanceof Error ? error.message : "Failed to save current character",
                 color: "red"
             })
-        } finally {
             setIsSavingCurrentCharacter(false)
+            return
         }
+
+        // Browser history can leave this page even while its dialog is locked.
+        // An older request must never navigate away from the user's newer work.
+        if (!mountedRef.current) return
+        let unchanged = false
+        try {
+            unchanged = localStorage.getItem("character") === snapshot.character &&
+                localStorage.getItem(CC_DRAFT_ID_KEY) === snapshot.draftId
+        } catch {
+            // The save succeeded, but storage can no longer confirm that the
+            // current browser copy is still the snapshot that was saved.
+        }
+        if (!unchanged) {
+            savingRef.current = false
+            setIsSavingCurrentCharacter(false)
+            closeStartNewCharacterModal()
+            notifications.show({
+                title: "Draft saved; current work kept",
+                message: "The saved snapshot is in your drafts. Your browser copy changed or could not be checked, so it was not reset.",
+                color: "yellow"
+            })
+            return
+        }
+
+        notifications.show({
+            title: "Character saved",
+            message: `"${trimmedName}" was saved to your drafts in the player portal.`,
+            color: "green",
+            autoClose: 3000
+        })
+        closeStartNewCharacterModal()
+        loadPage(NEW_CHARACTER_URL)
     }
 
     return (
@@ -207,18 +228,19 @@ export default function LandingPage() {
                     >
                         <Stack gap="lg" align="center">
                             <Text size="xs" className="landing-page__eyebrow">
-                                Vampire: The Masquerade V5
+                                Vampire: The Masquerade V5 — Nashville, TN
                             </Text>
                             <Title order={1} size="3.8rem" className="landing-page__title">
-                                Progeny
+                                Music City by Night
                             </Title>
                             <div className="landing-page__divider" />
                             <Text size="2rem" maw={760} className="landing-page__lede">
-                                Guided and simplified character creation
+                                Character creator
                             </Text>
                             <Text size="sm" maw={680} className="landing-page__kicker">
-                                Create your character here and use it anywhere - Export to PDF,
-                                Virtual Tabletops or use the Progeny Online Character Sheet
+                                Build your character step by step and submit it for Storyteller
+                                review. Approved characters, XP and coteries live in the player
+                                portal.
                             </Text>
                             <Group gap="md" justify="center" className="landing-page__cta-group">
                                 <Button
@@ -243,16 +265,13 @@ export default function LandingPage() {
                                     </Anchor>
                                 </Text>
                                 <Text size="sm" className="landing-page__hero-meta">
-                                    Based on{" "}
+                                    All campaigns:{" "}
                                     <Anchor
-                                        href={CONTACT_LINKS.progeny.href}
-                                        target="_blank"
-                                        rel="noreferrer"
+                                        href={CONTACT_LINKS.community.href}
                                         className="landing-page__hero-meta-link"
                                     >
-                                        {CONTACT_LINKS.progeny.label}
-                                    </Anchor>{" "}
-                                    by Odin
+                                        {CONTACT_LINKS.community.label}
+                                    </Anchor>
                                 </Text>
                             </Stack>
                         </Stack>
@@ -267,12 +286,11 @@ export default function LandingPage() {
                             Continue the night
                         </Text>
                         <Title order={2} size="2.5rem" className="landing-page__section-title">
-                            Everything Progeny has to offer
+                            After you create a character
                         </Title>
                         <Text size="xl" maw={780} className="landing-page__body">
-                            The creator is the first step. Progeny also gives you a dedicated sheet
-                            for active play and account features for keeping your chronicles
-                            organized.
+                            The creator is the first step. Storytellers review what you submit,
+                            and approved characters are kept in the player portal.
                         </Text>
                     </Stack>
 
@@ -281,9 +299,9 @@ export default function LandingPage() {
                             <FeatureCard
                                 title="Guided character creation"
                                 bullets={[
-                                    "Dead simple character creation",
-                                    "Save and edit your character in your browser",
-                                    "Export to PDF, an importable save file or to Foundry"
+                                    "Step-by-step creation for the chronicle",
+                                    "Your draft saves automatically while you are signed in",
+                                    "Submit it for Storyteller review when it is ready"
                                 ]}
                                 primaryLabel="Start creating"
                                 onPrimaryClick={openGenerator}
@@ -293,9 +311,9 @@ export default function LandingPage() {
                             <FeatureCard
                                 title="Character sheet"
                                 bullets={[
-                                    "Highly automated online character sheet",
-                                    "Use free-edit or XP-spending mode to grow your character",
-                                    "Powerful dice roller, including one-click rouse check and remorse rolls"
+                                    "Look over the character kept in this browser",
+                                    "Dice roller, including one-click rouse checks and remorse rolls",
+                                    "Export to PDF, Foundry or Inconnu"
                                 ]}
                                 primaryLabel="Open sheet"
                                 onPrimaryClick={() => navigate({ to: "/sheet" })}
@@ -303,14 +321,16 @@ export default function LandingPage() {
                         </Grid.Col>
                         <Grid.Col span={{ base: 12, md: 4 }}>
                             <FeatureCard
-                                title="Play online"
+                                title="Player portal"
                                 bullets={[
-                                    "Create an account to manage your characters in the cloud",
-                                    "Share your characters with your coterie",
-                                    "Chat and auto-share dice rolls in play sessions"
+                                    "Your drafts and approved characters",
+                                    "Claim and spend XP",
+                                    "Form and manage coteries"
                                 ]}
-                                primaryLabel={isAuthenticated ? "Account" : "Sign in"}
-                                onPrimaryClick={openAccountArea}
+                                primaryLabel={
+                                    isAuthenticated ? "Open player portal" : "Sign in with Discord"
+                                }
+                                onPrimaryClick={openPlayerPortal}
                             />
                         </Grid.Col>
                     </Grid>
@@ -334,15 +354,14 @@ export default function LandingPage() {
                                 Move from creation into play
                             </Title>
                             <Text size="xl" className="landing-page__body">
-                                The sheet is where a finished character becomes a table companion.
-                                Open it to review stats, manage disciplines and merits, track
-                                play-state changes, and keep the character in front of you during
-                                sessions.
+                                The sheet shows the character kept in this browser. Open it to
+                                review stats, Disciplines and merits, roll dice, or export the
+                                character.
                             </Text>
                             <Text size="lg" className="landing-page__body">
-                                It is designed as the next step after creation: build the character,
-                                open the sheet, connect to your coterie and do dice rolls, XP
-                                spending or free editing.
+                                It is a companion, not the record: changes made there stay in this
+                                browser. Approved characters, XP and spends are kept in the player
+                                portal.
                             </Text>
                             <Group gap="lg" mt="xs">
                                 <Anchor
@@ -369,30 +388,34 @@ export default function LandingPage() {
                     >
                         <Stack gap="md" className="landing-page__explainer-inner">
                             <Text size="xs" className="landing-page__small-label">
-                                Logged-in account
+                                Player portal
                             </Text>
                             <Title order={2} size="2.15rem" className="landing-page__section-title">
-                                Keep your chronicles organized online
+                                Your characters, XP and coteries
                             </Title>
                             <Text size="xl" className="landing-page__body">
-                                Signing in opens the account hub, where you can save characters to
-                                your account, revisit them later, arrange them into coteries, and
-                                share read-only versions with your friends.
-                            </Text>
-                            <Text size="lg" className="landing-page__body">
-                                Accont features, like all of Progeny, are completely free.
+                                Sign in with Discord to open the player portal. Your drafts and
+                                approved characters are listed there, along with XP claims and
+                                spends. Coteries are formed and managed there too.
                             </Text>
                             <Group gap="lg" mt="xs">
                                 <Anchor
-                                    href="#"
+                                    href={SITE_LINKS.playerPortal.href}
                                     underline="never"
                                     className="landing-page__link"
                                     onClick={(event) => {
                                         event.preventDefault()
-                                        openAccountArea()
+                                        openPlayerPortal()
                                     }}
                                 >
-                                    Sign In
+                                    {isAuthenticated ? "Open player portal" : "Sign in with Discord"}
+                                </Anchor>
+                                <Anchor
+                                    href={SITE_LINKS.coteries.href}
+                                    underline="never"
+                                    className="landing-page__link"
+                                >
+                                    {SITE_LINKS.coteries.label}
                                 </Anchor>
                             </Group>
                         </Stack>
@@ -402,83 +425,52 @@ export default function LandingPage() {
 
             <Box component="footer" className="landing-page__footer">
                 <Container size="lg">
-                    <Group
-                        justify="space-between"
-                        align="flex-start"
-                        gap="xl"
-                        className="landing-page__footer-layout"
-                    >
-                        <Stack gap="xs">
-                            <Button
-                                variant="subtle"
-                                color="gray"
-                                className="landing-page__footer-button"
-                                onClick={openCredits}
-                            >
-                                Credits
-                            </Button>
-                        </Stack>
+                    <Stack gap="lg">
+                        <Group
+                            justify="space-between"
+                            align="flex-start"
+                            gap="xl"
+                            className="landing-page__footer-layout"
+                        >
+                            <Stack gap="xs">
+                                <Button
+                                    variant="subtle"
+                                    color="gray"
+                                    className="landing-page__footer-button"
+                                    onClick={openAbout}
+                                >
+                                    About, credits & legal
+                                </Button>
+                            </Stack>
 
-                        <Group gap="lg" className="landing-page__footer-links">
-                            <Text className="landing-page__link">Contact:</Text>
-                            <Anchor
-                                href={CONTACT_LINKS.email.href}
-                                underline="never"
-                                className="landing-page__link"
-                            >
-                                {CONTACT_LINKS.email.label}
-                            </Anchor>
+                            <Group gap="lg" className="landing-page__footer-links">
+                                <Text className="landing-page__link">Contact:</Text>
+                                <Anchor
+                                    href={CONTACT_LINKS.email.href}
+                                    underline="never"
+                                    className="landing-page__link"
+                                >
+                                    {CONTACT_LINKS.email.label}
+                                </Anchor>
+                                <Anchor
+                                    href={CONTACT_LINKS.community.href}
+                                    underline="never"
+                                    className="landing-page__link"
+                                >
+                                    All campaigns
+                                </Anchor>
+                            </Group>
                         </Group>
-                    </Group>
+                        <DarkPackAttribution />
+                    </Stack>
                 </Container>
             </Box>
 
-            <Modal
-                opened={creditsOpened}
-                onClose={closeCredits}
-                centered
-                title="Credits"
-                radius="xl"
-                padding="xl"
-                size="lg"
-                overlayProps={{ backgroundOpacity: 0.72, blur: 8 }}
-                classNames={{
-                    content: "landing-page__modal",
-                    header: "landing-page__modal-header",
-                    title: "landing-page__modal-title",
-                    body: "landing-page__modal-body"
-                }}
-            >
-                <Stack gap="xl">
-                    <Text className="landing-page__body">
-                        PDF template, FavIcon, discipline icons, and dice result icons by{" "}
-                        <Anchor href="https://linktr.ee/nerdbert" target="_blank" rel="noreferrer">
-                            Nerdbert.
-                        </Anchor>
-                    </Text>
-                    <Text className="landing-page__body">
-                        Progeny is an independent project and created under the{" "}
-                        <Anchor
-                            href="https://www.paradoxinteractive.com/games/world-of-darkness/community/dark-pack-agreement"
-                            target="_blank"
-                            rel="noreferrer"
-                        >
-                            Dark Pack License.
-                        </Anchor>
-                    </Text>
-                    <Text className="landing-page__body">
-                        Background images by Aleksandr Popov, Amber Kipp, Dominik Hofbauer, Marcus
-                        Bellamy, Peter Scherbatykh, and Thomas Le on{" "}
-                        <Anchor href="https://unsplash.com" target="_blank" rel="noreferrer">
-                            Unsplash.
-                        </Anchor>
-                    </Text>
-                </Stack>
-            </Modal>
+            <AboutLegalModal opened={aboutOpened} onClose={closeAbout} />
 
             <StartNewCharacterModal
                 opened={startNewCharacterModalOpened}
-                onClose={closeStartNewCharacterModal}
+                onClose={() => { if (!savingRef.current) closeStartNewCharacterModal() }}
                 characterName={currentCharacterName}
                 setCharacterName={setCurrentCharacterName}
                 isCharacterNameEditable={!character.name.trim()}

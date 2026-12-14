@@ -27,6 +27,10 @@ const StartNewCharacterModal = ({
         <Modal
             opened={opened}
             onClose={onClose}
+            closeOnEscape={!isSaving}
+            closeOnClickOutside={!isSaving}
+            withCloseButton={!isSaving}
+            closeButtonProps={{ "aria-label": "Close save dialog" }}
             centered
             title="Start a new character?"
             radius="xl"
@@ -51,8 +55,9 @@ const StartNewCharacterModal = ({
                 </Group>
 
                 <Text className="landing-page__body">
-                    Keep editing the current character, or save it to your account before starting
-                    over.
+                    Keep editing the current character, or save it to your drafts in the player
+                    portal and start a new one. A character already submitted for review is not
+                    overwritten.
                 </Text>
 
                 {isCharacterNameEditable ? (
@@ -62,6 +67,7 @@ const StartNewCharacterModal = ({
                         label="Current character name"
                         placeholder="Name your character before saving"
                         color="red"
+                        disabled={isSaving}
                     />
                 ) : (
                     <Stack gap={4}>

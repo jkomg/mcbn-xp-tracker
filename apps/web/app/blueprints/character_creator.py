@@ -10,6 +10,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request, send_from_directory, session
+from sqlalchemy import select, update
 
 from app.auth import is_staff, require_login, require_character_owner, require_staff
 from app.cc_access import (
@@ -21,6 +22,7 @@ from app.cc_access import (
 from app.cc_xp import compute_budget, compute_spent
 from app.date_utils import parse_date_added
 from app.db import CharacterDraft, DbCharacter, db
+from app.db_service import DBService
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,13 @@ _STATIC_DIR = os.path.join(os.path.dirname(__file__), '..', 'static', 'character
 # deletable here or a player could silently remove their own pending
 # review row and bypass the approval gate.
 _SHEET_IMPORT_STATUSES = ('sheet_review', 'denied', 'superseded')
+
+# The statuses a PUT may name in its optional `expected_status` condition: the
+# creation-flow statuses only. Sheet-import rows never reach the editable check.
+_DRAFT_STATUSES = ('draft', 'submitted', 'revision_requested', 'approved')
+
+# Stable audit action type for a successful draft save (see cc_update_draft).
+_DRAFT_SAVE_AUDIT = 'cc_draft_save'
 
 
 def _discord_id():
@@ -196,6 +205,27 @@ def cc_update_draft(draft_id):
         return jsonify({'error': f'Cannot edit a draft with status: {draft.status}'}), 422
 
     body = request.get_json() or {}
+
+    # Optional precondition from the landing page's "Save and start new": write
+    # only if the draft is still in the status the client just read. Absent, the
+    # save is unconditioned exactly as before (autosave, and staff editing a
+    # draft under review). Validated before anything is written.
+    conditional = isinstance(body, dict) and 'expected_status' in body
+    expected_status = body['expected_status'] if conditional else None
+    if conditional and (not isinstance(expected_status, str)
+                        or expected_status not in _DRAFT_STATUSES):
+        return jsonify({
+            'error': 'expected_status must be one of: ' + ', '.join(_DRAFT_STATUSES),
+            'code': 'invalid_expected_status',
+        }), 400
+
+    # State-dependent rules below must describe the same state required by the
+    # UPDATE. A future expectation must not make an unchecked later state
+    # eligible (for example, an approval landing immediately before the write).
+    # The SQL predicate still catches transitions after this initial check.
+    if conditional and expected_status != draft.status:
+        return _draft_status_conflict(draft.status)
+
     # Submit only checks a first submission, so a player must not be able to move
     # a draft onto a closed path once it is in review. One already on that path
     # was accepted before it closed and stays editable.
@@ -205,14 +235,88 @@ def cc_update_draft(draft_id):
         if closed_path:
             return _closed_path_response(closed_path)
 
+    if conditional:
+        conflict = _save_draft_if_status(draft_id, expected_status, body)
+        if conflict is not None:
+            return conflict
+        # The UPDATE bypassed the loaded object; re-read what was committed.
+        db.session.refresh(draft)
+    else:
+        if 'character_name' in body:
+            draft.character_name = body['character_name'] or ''
+        if 'character_data' in body:
+            char_data = body['character_data']
+            draft.character_data = json.dumps(char_data) if char_data is not None else None
+        draft.updated_at = datetime.now(timezone.utc)
+        db.session.commit()
+
+    _log_draft_save(draft, conditional, expected_status)
+    return jsonify(_draft_to_dict(draft))
+
+
+def _save_draft_if_status(draft_id, expected_status, body):
+    """Apply a save only if the row still has `expected_status`; else a 409.
+
+    One UPDATE whose WHERE clause carries the status, so the database decides
+    and a submission landing after the caller's checks cannot be overwritten.
+    The loaded ORM object is deliberately not touched first: a dirty object
+    would flush a second, unconditional UPDATE. Returns None once the save is
+    committed, or the 409 response (after rolling back) when no row matched.
+    """
+    values = {'updated_at': datetime.now(timezone.utc)}
     if 'character_name' in body:
-        draft.character_name = body['character_name'] or ''
+        values['character_name'] = body['character_name'] or ''
     if 'character_data' in body:
         char_data = body['character_data']
-        draft.character_data = json.dumps(char_data) if char_data is not None else None
-    draft.updated_at = datetime.now(timezone.utc)
-    db.session.commit()
-    return jsonify(_draft_to_dict(draft))
+        values['character_data'] = json.dumps(char_data) if char_data is not None else None
+
+    result = db.session.execute(
+        update(CharacterDraft)
+        .where(CharacterDraft.id == draft_id, CharacterDraft.status == expected_status)
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount == 1:
+        db.session.commit()
+        return None
+
+    db.session.rollback()
+    current = db.session.execute(
+        select(CharacterDraft.status).where(CharacterDraft.id == draft_id)
+    ).scalar_one_or_none()
+    if current is None:
+        return jsonify({'error': 'Not found'}), 404
+    return _draft_status_conflict(current)
+
+
+def _draft_status_conflict(current):
+    """A rejected conditional save, with no write or audit entry."""
+    return jsonify({
+        'error': 'This draft changed while you were saving (it may have just been '
+                 'submitted for review), so it was not overwritten.',
+        'code': 'draft_status_conflict',
+        'status': current,
+    }), 409
+
+
+def _log_draft_save(draft, conditional, expected_status):
+    """Audit one successful save, after its commit. Never the character itself.
+
+    This is a second commit: if it fails the save has already landed, so the
+    request ends in an uncertain-outcome 500 rather than an unsaved draft.
+    Drafts have no Sheets representation, so there is no explicit mirror call;
+    Sheets reconciliation copies audit rows from the database regardless.
+    """
+    actor = session.get('discord_name') or _discord_id() or 'unknown'
+    details = f'Saved character creation draft {draft.id}; status={draft.status}'
+    if conditional:
+        details += f'; expected_status={expected_status}'
+    DBService().log_action(
+        staff_user=actor,
+        action_type=_DRAFT_SAVE_AUDIT,
+        target=draft.character_name or draft.id,
+        details=details,
+    )
 
 
 @bp.route('/api/cc/characters/<draft_id>', methods=['DELETE'])

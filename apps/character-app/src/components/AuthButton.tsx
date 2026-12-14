@@ -17,7 +17,7 @@ export const AuthButton = () => {
             <Group gap="xs">
                 <Button
                     onClick={() => {
-                        window.location.href = "/me"
+                        window.location.href = "/player/"
                     }}
                     variant="subtle"
                     color="red"

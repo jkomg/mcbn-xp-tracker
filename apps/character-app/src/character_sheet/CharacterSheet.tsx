@@ -28,7 +28,6 @@ import Touchstones from "./sections/Touchstones"
 import defaultBackgroundImage from "./resources/backgrounds/pexels-skyriusmarketing-2129796.jpg"
 import CharacterSheetMenu from "./components/CharacterSheetMenu"
 import DiceRollModal from "./components/diceRollModal/DiceRollModal"
-import ChatWindow from "./components/ChatWindow"
 import { useCharacterSheetStore } from "./stores/characterSheetStore"
 
 export type CharacterSheetMode = "play" | "xp" | "free"
@@ -242,7 +241,9 @@ const CharacterSheet = ({ character, setCharacter }: CharacterSheetProps) => {
                 </Container>
             </Box>
             <CharacterSheetMenu options={sheetOptions} />
-            <ChatWindow options={sheetOptions} />
+            {/* ChatWindow (session chat, coterie sessions, shared dice rolls) is not
+                mounted: it needs the upstream template's /ws/sessions server and
+                coterie API, which MCbN does not run. See api.ts. */}
             <DiceRollModal
                 opened={diceModalOpened}
                 onClose={() => {
