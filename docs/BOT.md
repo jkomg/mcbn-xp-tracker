@@ -94,7 +94,14 @@ Requires: `CLAIM_REMINDER_ENABLED=true`, `CLAIM_REMINDER_GUILD_ID`.
 
 ### passageOfTimeService
 
-Posts in-world passage-of-time announcements (sunrise, sunset, downtime) to a designated channel on a bi-weekly or 8-week cadence. Sunrise and sunset run every two weeks; downtime runs every eight weeks. Cadence scheduling uses a configurable anchor date and local timezone. Dedupe keys prevent reposting after a restart and are persisted to `data/passage-of-time-state.json`.
+Posts in-world passage-of-time announcements to a designated channel. Each tick it asks the web app for Server Time (`GET /api/calendar/state`, #501).
+
+- **From the cutover** (Monday 2027-01-04, 12 PM Central: a new game starting at Night 1, set in `packages/rules/server_calendar.json`) it posts the web schedule's transitions: a new night on Monday noon (with sunrise for the previous night's open scenes), the session's end and daytime on the second Sunday noon, and downtime on the Monday after a story's sixth session. The `PASSAGE_*` sunrise/sunset/downtime cadence is ignored. If the web app can't be reached after the bot has seen the cutover, it posts nothing until it can.
+- **Before the cutover** (or with no cutover set) it posts the env cadence: sunrise and sunset every two weeks, downtime every eight, from configurable anchor dates in a local timezone.
+- The `/weather` and ephemeral-rumor night key follows the same source. Right after a restart, until the first fetch answers, the night is unknown: rumor expiry waits and ephemeral rumors are refused for that moment.
+- After an outage it replays missed transitions, up to the last seven days.
+
+Dedupe keys, the calendar cursor and the last-seen cutover are persisted to `data/passage-of-time-state.json`, so nothing is reposted after a restart. `/xp test-passage` still posts the old env-cadence text variants; it does not preview Server Time messages.
 
 Requires: `PASSAGE_OF_TIME_ENABLED=true`, `PASSAGE_OF_TIME_CHANNEL_ID`, `PASSAGE_OF_TIME_GUILD_ID`. Set `PASSAGE_OF_TIME_TEST_MODE=false` to go live.
 
@@ -170,7 +177,7 @@ All state files are written relative to the bot's working directory (`apps/bot/`
 |------|---------|----------|
 | `data/review-notifier-cursor.json` | reviewNotifier | Last processed review event epoch and event key |
 | `data/submission-notifier-cursor.json` | submissionNotifier | Last processed submission event epoch and event key |
-| `data/passage-of-time-state.json` | passageOfTimeService | Dedupe keys for posted cadence messages |
+| `data/passage-of-time-state.json` | passageOfTimeService | Dedupe keys for posted messages, the Server Time cursor (`calendarCursor`) and the last-seen `cutoverAt` |
 
 Claim reminder preferences are stored in the web app DB (via `/api/reminder-prefs`), not a bot-local file.
 

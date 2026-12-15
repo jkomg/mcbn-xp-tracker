@@ -6,6 +6,7 @@ import { errorToMessage, logEvent } from '../logger';
 import { liveConfig } from '../liveConfig';
 import { daysBetweenUtc, localParts, toDateOnly } from './dateCadence';
 import {
+  expectCalendarSource,
   rememberCalendarState,
   scheduleInCharge,
   transitionKey,
@@ -218,6 +219,7 @@ export class PassageOfTimeService {
     this.client = client;
     this.config = config;
     this.lastTickTime = new Date(Date.now() - config.intervalMs);
+    if (config.calendarSource) expectCalendarSource();
   }
 
   start() {
@@ -226,7 +228,9 @@ export class PassageOfTimeService {
     }
     if (!this.config.guildId) {
       logEvent('warn', 'passage_service_disabled_missing_guild');
-      return;
+      // Without a guild nothing is posted, but the calendar is still fetched so
+      // the night key /weather and rumors rely on stays known.
+      if (!this.config.calendarSource) return;
     }
     this.timer = setInterval(() => {
       void this.tick();
@@ -285,6 +289,11 @@ export class PassageOfTimeService {
     const saved = state.calendarCursor ? Date.parse(state.calendarCursor) : Number.NaN;
     if (Number.isFinite(saved) && saved < now.getTime() && now.getTime() - saved <= MAX_CURSOR_AGE_MS) {
       return new Date(saved);
+    }
+    if (Number.isFinite(saved) && saved < now.getTime()) {
+      // Down longer than the endpoint's window: replay the most it will
+      // report rather than skipping the week before recovery.
+      return new Date(now.getTime() - MAX_CURSOR_AGE_MS);
     }
     return new Date(now.getTime() - this.config.intervalMs);
   }

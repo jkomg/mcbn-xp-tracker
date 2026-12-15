@@ -261,7 +261,7 @@ charge, which IC night it is, and the transitions to announce in the window
 `(after, until]`.
 
 **Query params:**
-- `after`, `until`: ISO-8601 instants **with a UTC offset** (`2027-01-11T18:00:00Z`).
+- `after`, `until`: ISO-8601 instants **with a UTC offset** (`2027-01-04T18:00:00Z`).
   `until` defaults to now and `after` to ten minutes before `until`. `after` must be
   earlier than `until`. A window longer than seven days is cut to the seven days
   ending at `until`, and the response has `clamped: true`.
@@ -270,26 +270,28 @@ charge, which IC night it is, and the transitions to announce in the window
 ```json
 {
   "scheduleActive": true,
-  "cutoverAt": "2027-01-11T12:00:00-06:00",
-  "nightKey": "2027-01-11",
-  "current": {"kind": "night", "label": "Night 78", "nightNumber": 78, "phase": "active",
+  "cutoverAt": "2027-01-04T12:00:00-06:00",
+  "nightKey": "2027-01-04",
+  "current": {"kind": "night", "label": "Night 1", "nightNumber": 1, "phase": "active",
               "startsAt": "...", "endsAt": "...", "untilAt": "..."},
   "transitions": [
-    {"kind": "session_start", "at": "2027-01-11T12:00:00-06:00", "nightNumber": 78,
+    {"kind": "session_start", "at": "2027-01-04T12:00:00-06:00", "nightNumber": 1,
      "sessionInStory": 1, "sessionsPerStory": 6, "storyInChronicle": 1, "storiesPerChronicle": 4,
-     "sessionEndsAt": "2027-01-24T12:00:00-06:00", "sunriseForNight": 77}
+     "sessionEndsAt": "2027-01-17T12:00:00-06:00", "sunriseForNight": null}
   ],
   "clamped": false
 }
 ```
 
-- `cutoverAt` is `null` while no cutover is set in `packages/rules/server_calendar.json`.
+- `cutoverAt` is `null` while no cutover is set in `packages/rules/server_calendar.json`
+  (it ships set to 2027-01-04).
+- `current` is the entry whose window holds `until`, or `null` if none does.
   `scheduleActive` is true once `until` is at or after the cutover.
 - `phase` is `active` (the session is running), `daytime` (from the second Sunday
   noon to Monday noon) or `downtime`.
 - Transitions come only from the generated schedule:
   - `session_start` (Monday noon). `sunriseForNight` is the night whose open scenes
-    now face sunrise, or `null` after a downtime.
+    now face sunrise, or `null` after a downtime or for the first night.
   - `session_end` (the second Sunday noon), with `daytimeUntil` and `nextIsDowntime`.
   - `downtime_start` (Monday noon), with `endsAt`, `chronicleEnds` and `sunriseForNight`.
 

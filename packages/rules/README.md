@@ -18,14 +18,18 @@ Shared rule artifacts used by both `apps/web` and `apps/bot`.
     Four stories make a chronicle.
   - Read only by `apps/web/app/game_calendar.py`. The bot asks `GET /api/calendar/state`
     and keeps no schedule of its own.
-  - `cutover` is Monday 2027-01-04: Night 78, session 1, story 1
-    (`{"start": "2027-01-04", "first_night": 78, "session_in_story": 1, "story_in_chronicle": 1}`).
-    Before it, the hand-written calendar in `game_calendar.py` applies. Set to
-    `null`, that calendar is all there is, and it ends at Night 77 (2027-01-10).
-    Change it in a PR.
-    `start` must be a Monday. `first_night` must come after the last hand-written
-    night that begins before it. A hand-written night still running at the cutover
-    is cut short there.
+  - `cutover` is Monday 2027-01-04, a restart at Night 1, session 1, story 1
+    (`{"start": "2027-01-04", "first_night": 1, "session_in_story": 1, "story_in_chronicle": 1, "restart": true}`).
+    Change it in a PR. `start` must be a Monday.
+  - `restart: true` starts a new game: the hand-written calendar in
+    `game_calendar.py` (Nights 1–77) is set aside, and numbering starts at
+    `first_night`. Old play periods must be archived and removed first
+    (`apps/web/scripts/archive_previous_nights.py`).
+  - Without `restart`, the hand-written calendar applies up to the cutover and
+    numbering continues: `first_night` must come after the last hand-written
+    night that begins before it, and a hand-written night still running at the
+    cutover is cut short there. With `cutover` null, the hand-written calendar
+    is all there is, and it ends at Night 77 (2027-01-10).
   - From the cutover on, the bot posts the web schedule's transitions instead of its
     `PASSAGE_*` env cadence.
 

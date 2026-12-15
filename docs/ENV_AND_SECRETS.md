@@ -256,7 +256,7 @@ Behavior notes:
 | `PASSAGE_OF_TIME_GHOUL_ROLE_ID` | No | — | Discord role ID to mention in announcements. |
 | `PASSAGE_OF_TIME_MORTAL_ROLE_ID` | No | — | Discord role ID to mention in announcements. |
 
-**Cadence anchor dates** (format `YYYY-MM-DD`, local timezone). Sunrise/sunset repeat every 2 weeks; downtime every 8 weeks.
+**Cadence anchor dates** (format `YYYY-MM-DD`, local timezone). Sunrise/sunset repeat every 2 weeks; downtime every 8 weeks. These apply only before the Server Time cutover (Monday 2027-01-04, set in `packages/rules/server_calendar.json`, #501). From then on the bot posts the web app's schedule and ignores them; the channel, guild, test-mode, interval and role vars still apply.
 
 | Var | Default weekday | Default time |
 |-----|----------------|--------------|

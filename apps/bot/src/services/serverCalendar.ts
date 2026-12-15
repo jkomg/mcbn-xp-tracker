@@ -77,17 +77,33 @@ export function rememberCalendarState(state: Pick<CalendarState, 'cutoverAt' | '
   lastKnown = { cutoverAt: state.cutoverAt, nightKey: state.nightKey };
 }
 
+let sourceConfigured = false;
+
+/**
+ * Called once a calendar source is wired up. From then on, until the first
+ * fetch succeeds, the night is unknown (null) rather than the env cadence's
+ * guess: after the cutover that guess is wrong, and a wrong key expires
+ * rumors early.
+ */
+export function expectCalendarSource(): void {
+  sourceConfigured = true;
+}
+
 export function forgetCalendarStateForTests(): void {
   lastKnown = null;
+  sourceConfigured = false;
 }
 
 /**
- * The web schedule's night key once it is in charge, else undefined (the
- * caller falls back to the env cadence). Refreshed on every passage-of-time
- * tick, so it can trail a new night by up to one tick interval.
+ * The web schedule's night key once it is in charge; undefined when the env
+ * cadence applies (no calendar source, or before the cutover); null when a
+ * calendar source is configured but hasn't answered yet, so the night is
+ * unknown and callers hold. Refreshed on every passage-of-time tick, so it
+ * can trail a new night by up to one tick interval.
  */
 export function scheduleNightKey(now: Date): string | null | undefined {
-  if (!lastKnown || !scheduleInCharge(lastKnown.cutoverAt, now)) return undefined;
+  if (!lastKnown) return sourceConfigured ? null : undefined;
+  if (!scheduleInCharge(lastKnown.cutoverAt, now)) return undefined;
   return lastKnown.nightKey;
 }
 

@@ -2,38 +2,59 @@
 
 ## Unreleased
 
-- **Server Time (#501), live Monday, January 4, 2027 at 12 PM Central.** The web app now builds the calendar from
-  rules in `packages/rules/server_calendar.json`:
+- **Server Time (#501): a new game starts at Night 1 on Monday, January 4, 2027
+  at 12 PM Central.** The web app builds the calendar from rules in
+  `packages/rules/server_calendar.json`:
   - Sessions run from Monday 12 PM Central to the second Sunday 12 PM. Daytime
     follows until the next Monday noon.
-  - Six sessions make a story, then a downtime week. Four stories make a chronicle.
+  - Six sessions make a story, then a downtime week (Monday noon to Monday
+    noon). Four stories make a chronicle. The schedule has no end date.
   - Boundaries are exact Central-noon instants, unaffected by daylight saving.
 
-  Nothing changes before the cutover, set to Monday 2027-01-04 as Night 78,
-  session 1 of story 1 of the chronicle. Hand-written Night 77 (from December
-  29) is cut short there instead of running to January 10. Night 78 runs to
-  Sunday, January 17 at noon; Night 83 opens March 15; downtime runs March 29 to
-  April 5; Night 84 opens April 5. The bot must be on this version before
-  January 4 at noon, or it keeps posting the old cadence. From the cutover:
-  - The schedule has no end date.
-  - Blanked backgrounds release at noon on the first night of the next story.
-  - The player calendar shows the story and session position, daytime and
-    downtime.
-  - The bot stops its `PASSAGE_*` cadence and posts what the new
-    `GET /api/calendar/state` reports:
-    - Monday noon: a new night, with sunrise for scenes still open from the last
-      one (Storyteller plot scenes may continue at the Storyteller's discretion).
-    - Sunday noon: the session ends and daytime begins (no new scenes or hunts;
-      scenes underway may continue).
-    - Monday noon after the sixth session: downtime, with no new-night broadcast.
+  The cutover is a restart (`"restart": true`): Night 1 is session 1 of story 1,
+  and the hand-written calendar (Nights 1–77) is set aside. Night 1 runs to
+  Sunday, January 17 at noon, daytime to January 18; Night 6 opens March 15;
+  downtime runs March 29 to April 5; Night 7 opens April 5. A background blanked
+  on a night returns at noon on the first night of the next story.
 
-  Its night key for `/weather` and ephemeral rumors follows the schedule too. If
-  the web app can't be reached after the cutover, the bot posts nothing rather
-  than falling back to the old cadence.
+  As soon as this ships, before January 4: the player calendar shows nothing
+  current, with Night 1 ahead; and a night opens at noon Central on its start
+  date, for blank release too, not at the start of the server's UTC day (about
+  18 hours earlier).
 
-  One change applies now: **a night opens at noon Central on its start date**,
-  for blank release too, not at the start of the server's UTC day (about 18
-  hours earlier). That only ever makes a release later.
+  **Go-live steps:**
+  1. Run `apps/web/scripts/archive_previous_nights.py` against production (dry
+     run first, then `--apply`). It saves the old play periods and background
+     blanks to a zip, then deletes the periods and the outstanding blanks of
+     characters no longer active. Old period night numbers would otherwise
+     collide with the new ones. XP claims and spends keep their labels.
+  2. Staff create the Night 1 period (January 4–17) by hand. Automatic period
+     creation copies the last period's length and gap, so check later periods
+     against the calendar.
+  3. Deploy the bot: its image is built from `main` after merge and shipped by
+     bumping its tag in home-automation. Until then it keeps the old
+     `PASSAGE_*` cadence (sunrise Sundays, sunset Tuesdays); do it before
+     January 4 at noon.
+
+  From the cutover, the bot posts what the new `GET /api/calendar/state`
+  reports instead of its `PASSAGE_*` cadence:
+  - Monday noon: a new night, with sunrise for scenes still open from the last
+    one (Storyteller plot scenes may continue at the Storyteller's discretion).
+    Night 1 has no sunrise line.
+  - Sunday noon: the session ends and daytime begins (no new scenes or hunts;
+    scenes underway may continue).
+  - Monday noon after the sixth session: downtime, with no new-night broadcast.
+
+  Its night key for `/weather` and ephemeral rumors follows the schedule too.
+  Until the bot's first calendar fetch after a restart, the night is unknown,
+  not guessed from the old cadence: rumor expiry waits, and an ephemeral rumor
+  submitted in that moment is refused with "try again in a minute". Once the
+  bot has seen the cutover, it posts nothing while the web app is unreachable
+  rather than falling back to the old cadence. (A bot started for the first
+  time after the cutover, with the web app already down, uses the old cadence
+  until its first successful fetch.) After an outage of more than a week it
+  replays the last week's transitions (the most the endpoint reports).
+  `/xp test-passage` still previews only the old cadence text.
 
   Not changed: XP submission periods, deadlines and the automatic period
   creation and closing, which stay staff submission controls. Nothing enforces

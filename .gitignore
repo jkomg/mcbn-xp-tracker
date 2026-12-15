@@ -65,3 +65,6 @@ apps/character-app/e2e-live/.auth/
 # Local Paddock evidence and machine-specific provider bindings
 .paddock/runs/
 .paddock/crew.json
+
+# Server Time restart archives (#501): old play periods and blanks
+apps/web/previous-nights-*.zip

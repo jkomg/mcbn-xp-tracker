@@ -1,5 +1,5 @@
 {
-  "_comment": "Server Time (#501). Read by apps/web/app/game_calendar.py only; the bot asks the web app. 'cutover' is the first Monday of the new schedule (go-live 2027-01-04 at noon Central). Before it, the hand-written calendar in game_calendar.py applies unchanged.",
+  "_comment": "Server Time (#501). Read by apps/web/app/game_calendar.py only; the bot asks the web app. 'cutover' is the first Monday of the new schedule (go-live 2027-01-04 at noon Central). 'restart': true starts a new game at Night 1 and sets the hand-written calendar aside. Without restart, the hand-written calendar in game_calendar.py applies until the cutover and numbering continues from it.",
   "timezone": "America/Chicago",
   "boundary_hour": 12,
   "session_active_days": 13,
@@ -9,8 +9,9 @@
   "stories_per_chronicle": 4,
   "cutover": {
     "start": "2027-01-04",
-    "first_night": 78,
+    "first_night": 1,
     "session_in_story": 1,
-    "story_in_chronicle": 1
+    "story_in_chronicle": 1,
+    "restart": true
   }
 }

@@ -48,32 +48,43 @@ def use(monkeypatch):
 
 # -- the shipped rules ----------------------------------------------------------
 
-def test_the_shipped_rules_go_live_on_january_4_2027():
+def test_the_shipped_rules_go_live_on_january_4_2027_as_a_new_game():
     rules = parse_rules(load_json('packages/rules/server_calendar.json'))
     assert rules.cutover is not None
     assert rules.cutover.start.isoformat() == '2027-01-04'
     assert (rules.cutover.first_night, rules.cutover.session_in_story,
-            rules.cutover.story_in_chronicle) == (78, 1, 1)
+            rules.cutover.story_in_chronicle, rules.cutover.restart) == (1, 1, 1, True)
     assert (rules.sessions_per_story, rules.stories_per_chronicle) == (6, 4)
     assert (rules.session_active_days, rules.session_days, rules.downtime_days) == (13, 14, 7)
     # Six two-week sessions and a downtime week: 13 weeks, a quarter of a year.
     assert rules.story_days == 91
 
 
-def test_the_shipped_calendar_cuts_night_77_short_and_opens_night_78_on_january_4():
-    cal = ServerCalendar(parse_rules(load_json('packages/rules/server_calendar.json')))
-    n77, n78 = cal.night(77), cal.night(78)
-    assert n77.start == ct(2026, 12, 29, 12)
-    assert n77.end == n77.until == ct(2027, 1, 4, 12)
-    assert (n78.start, n78.end, n78.until) == (
-        ct(2027, 1, 4, 12), ct(2027, 1, 17, 12), ct(2027, 1, 18, 12))
-    assert cal.night(83).start == ct(2027, 3, 15, 12)
-    assert cal.night(84).start == ct(2027, 4, 5, 12)
-    # Blanks set on Night 77 come back with the first night of the next story.
-    assert cal.next_night_after_downtime(77) == 84
-    kinds = [(t['kind'], t.get('nightNumber'), t.get('sunriseForNight'))
-             for t in cal.transitions(ct(2027, 1, 4, 11), ct(2027, 1, 4, 13))]
-    assert kinds == [('session_start', 78, 77)]
+def test_the_shipped_calendar_starts_at_night_1_on_january_4(shipped_calendar):
+    cal = shipped_calendar
+    n1 = cal.night(1)
+    assert (n1.start, n1.end, n1.until) == (ct(2027, 1, 4, 12), ct(2027, 1, 17, 12), ct(2027, 1, 18, 12))
+    assert cal.night(6).start == ct(2027, 3, 15, 12)
+    assert cal.night(7).start == ct(2027, 4, 5, 12)
+    assert cal.next_night_after_downtime(1) == 7
+    # The hand-written calendar is set aside: nothing before the cutover.
+    assert cal.current(ct(2026, 12, 30, 12)) is None
+    assert [e for e in cal.entries(ct(2027, 1, 4)) if e.start < ct(2027, 1, 4, 12)] == []
+    # Night 1 opens with no sunrise line: there is no previous night.
+    starts = [(t['kind'], t['nightNumber'], t['sunriseForNight'])
+              for t in cal.transitions(ct(2027, 1, 4, 11), ct(2027, 1, 4, 13))]
+    assert starts == [('session_start', 1, None)]
+    downtime = cal.transitions(ct(2027, 3, 29, 11), ct(2027, 3, 29, 13))
+    assert [(t['kind'], t['endsAt']) for t in downtime] == [
+        ('downtime_start', ct(2027, 4, 5, 12).isoformat())]
+
+
+def test_a_restart_may_reuse_hand_written_night_numbers_but_a_continuation_may_not():
+    restart = ServerCalendar(_rules({'start': '2027-01-04', 'first_night': 1, 'restart': True}))
+    assert restart.night(1).start == ct(2027, 1, 4, 12)
+    assert restart.night(77).start > ct(2029, 1, 1)
+    with pytest.raises(ValueError, match='must come after Night'):
+        ServerCalendar(_rules({'start': '2027-01-04', 'first_night': 1}))
 
 
 def test_with_no_cutover_the_hand_written_calendar_is_unchanged():
@@ -91,6 +102,7 @@ def test_with_no_cutover_the_hand_written_calendar_is_unchanged():
     ({'start': '2027-01-11', 'first_night': 0}, 'first_night'),
     ({'start': '2027-01-11', 'first_night': 78, 'session_in_story': 7}, 'session_in_story'),
     ({'start': '2027-01-11', 'first_night': 78, 'story_in_chronicle': 5}, 'story_in_chronicle'),
+    ({'start': '2027-01-11', 'first_night': 78, 'restart': 'yes'}, 'restart'),
 ])
 def test_bad_cutovers_are_refused(cutover, message):
     """January 1, 2027, the tentative target, is a Friday: refused, not rounded."""
@@ -358,3 +370,15 @@ def test_the_player_page_shows_daytime_and_when_sunrise_comes(api_app, use, monk
     assert 'Story 1 of 4 · session 1 of 6' in html
     assert 'No new scenes or hunts' in html
     assert 'Mon Jan 25, 12 PM CT' in html
+
+
+def test_before_a_restart_the_player_page_shows_night_1_ahead(api_app, shipped_calendar, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(game_calendar, '_now', lambda: ct(2026, 12, 20, 15))
+    entries = game_calendar.get_calendar()
+    assert not [e for e in entries if e['status'] == 'current']
+    assert entries[0]['label'] == 'Night 1' and entries[0]['status'] == 'upcoming'
+    client = api_app.test_client()
+    _staff(client)
+    res = client.get('/player/')
+    assert res.status_code == 200
+    assert 'Night 1' in res.get_data(as_text=True)

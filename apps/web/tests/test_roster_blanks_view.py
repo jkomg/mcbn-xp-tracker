@@ -128,7 +128,7 @@ def _rows(body: str) -> dict[str, str]:
     }
 
 
-def test_each_row_is_marked_by_calendar_state(app, no_cutover):
+def test_each_row_is_marked_by_calendar_state(app):
     _blank(app, 'Aludra', 'Allies', 3, 2, 68)   # returns Night 69, already open → due
     _blank(app, 'Bastet', 'Mawla', 2, 1, 69)    # returns Night 73, not yet open → pending
     _blank(app, 'Corvin', 'Haven', 1, 1, 77)    # no downtime after 77 on the calendar → unknown
@@ -147,7 +147,7 @@ def test_each_row_is_marked_by_calendar_state(app, no_cutover):
     assert 'opens 9/8/2026' in body
 
 
-def test_due_and_unknown_rows_raise_a_banner(app, no_cutover):
+def test_due_and_unknown_rows_raise_a_banner(app):
     _blank(app, 'Aludra', 'Allies', 3, 2, 68)
     _blank(app, 'Corvin', 'Haven', 1, 1, 77)
 

@@ -29,6 +29,7 @@ vi.mock('../commands/weather', () => ({
 
 import { PassageOfTimeService } from '../services/passageOfTimeService';
 import {
+  expectCalendarSource,
   forgetCalendarStateForTests,
   formatCentral,
   rememberCalendarState,
@@ -124,6 +125,16 @@ describe('night key', () => {
     // Before the cutover, the legacy key: the last Tuesday-noon sunset.
     expect(activeIcNightKey(new Date('2026-12-30T18:00:00Z'))).toBe('2026-12-29');
     expect(activeIcNightKey(new Date('2027-01-20T18:00:00Z'))).toBe('2027-01-11');
+  });
+
+  it('is unknown, not the env guess, while a configured calendar has not answered yet', () => {
+    expectCalendarSource();
+    // 2027-01-20 under the env cadence would be 2027-01-12 (a Tuesday sunset);
+    // the schedule says 2027-01-18. Unknown makes the rumor worker hold.
+    expect(scheduleNightKey(new Date('2027-01-20T18:00:00Z'))).toBeNull();
+    expect(activeIcNightKey(new Date('2027-01-20T18:00:00Z'))).toBeNull();
+    rememberCalendarState({ cutoverAt: CUTOVER, nightKey: '2027-01-18' });
+    expect(activeIcNightKey(new Date('2027-01-20T18:00:00Z'))).toBe('2027-01-18');
   });
 
   it('stays on the env cadence while no cutover is set', () => {
@@ -234,6 +245,21 @@ describe('passage of time after the cutover', () => {
     const [after] = source.getCalendarState.mock.calls[2];
     expect(after.toISOString()).toBe('2027-01-12T17:55:00.000Z');
     expect(sent).toEqual([]);
+  });
+
+  it('after an outage longer than a week, replays the last week rather than skipping it', async () => {
+    source.getCalendarState.mockResolvedValue(state());
+    await run(service(), '2027-03-28T18:00:00Z');
+    source.getCalendarState.mockResolvedValue(state({ transitions: [downtimeStart] }));
+    await run(service(), '2027-04-06T18:00:00Z');
+    const [after, until] = source.getCalendarState.mock.calls[1];
+    expect(until.getTime() - after.getTime()).toBe(7 * 24 * 60 * 60 * 1000);
+    expect(sent.some((m) => m.includes('Downtime'))).toBe(true);
+  });
+
+  it('a new service holds the night key until its first fetch answers', async () => {
+    service();
+    expect(activeIcNightKey(new Date('2027-01-20T18:00:00Z'))).toBeNull();
   });
 
   it('keeps the env cadence before the cutover', async () => {

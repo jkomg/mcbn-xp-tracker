@@ -314,7 +314,7 @@ def test_one_lot_due_and_another_not_yet_started(svc, monkeypatch):
     assert _lots(svc) == [(2, 73)]
 
 
-def test_a_lot_on_a_night_the_calendar_lacks_is_held(svc, monkeypatch, no_cutover):
+def test_a_lot_on_a_night_the_calendar_lacks_is_held(svc, monkeypatch):
     svc.set_character_background('Aludra', 'Mawla', 2, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 2, 77, 'test')   # no downtime after 77 → 78
     monkeypatch.setattr(db_service_module, 'night_has_started', lambda night, today=None: None)

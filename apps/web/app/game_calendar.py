@@ -14,14 +14,17 @@ Two parts, joined at a cutover instant (#501):
   - Four stories make a chronicle.
   The schedule has no end date.
 
-``cutover`` in that file is null until staff choose the first Monday. While it
-is null this module behaves as the hand-written calendar alone, and nights past
-its end stay unknown (``None``) rather than counting as started.
+``cutover`` in that file is the first Monday of the generated schedule
+(2027-01-04). It is a restart: the game begins again at Night 1, and the
+hand-written calendar below is kept only for history and for a null cutover.
+Set to null, this module behaves as the hand-written calendar
+alone, and nights past its end stay unknown (``None``) rather than counting as
+started.
 
 All boundaries are exact instants in America/Chicago, so noon stays noon
 across daylight-saving changes whatever the server's own timezone is.
 
-The web app is the authority. The bot asks ``/api/calendar/transitions``
+The web app is the authority. The bot asks ``/api/calendar/state``
 rather than keeping a calendar of its own.
 """
 
@@ -101,6 +104,10 @@ class Cutover:
     first_night: int
     session_in_story: int
     story_in_chronicle: int
+    # A new game: the hand-written calendar is set aside entirely and night
+    # numbers start again at first_night. Otherwise it is kept up to the cutover
+    # and the numbering continues from it.
+    restart: bool = False
 
 
 @dataclass(frozen=True)
@@ -173,7 +180,10 @@ def parse_rules(raw: dict) -> Rules:
         ):
             if not isinstance(value, int) or isinstance(value, bool) or value < 1 or (top and value > top):
                 raise ValueError(f'server_calendar.cutover.{name} is out of range')
-        cutover = Cutover(start, first, session_pos, story_pos)
+        restart = raw_cut.get('restart', False)
+        if not isinstance(restart, bool):
+            raise ValueError('server_calendar.cutover.restart must be true or false')
+        cutover = Cutover(start, first, session_pos, story_pos, restart)
 
     return Rules(tz, hour, active, session, per_story, downtime, per_chronicle, cutover)
 
@@ -215,6 +225,8 @@ class ServerCalendar:
         cutover_at = self.cutover_at
         if cutover_at is None:
             return entries
+        if self.rules.cutover.restart:
+            return []
         # Entries that would have begun at or after the cutover never happen.
         # One running across it stops there; with a Monday cutover that is the
         # night spanning it, cut short.
