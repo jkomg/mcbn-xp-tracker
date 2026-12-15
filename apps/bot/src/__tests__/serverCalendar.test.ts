@@ -274,6 +274,20 @@ describe('passage of time after the cutover', () => {
     expect(activeIcNightKey(new Date('2027-01-25T18:05:00Z'))).toBeNull();
   });
 
+  it('without a guild it posts nothing but still fetches the calendar for the night key', async () => {
+    source.getCalendarState.mockResolvedValue(state({ transitions: [nightStart(1, CUTOVER, null)] }));
+    const svc = new PassageOfTimeService({ guilds: { fetch: vi.fn() } } as never, {
+      enabled: true, guildId: '', channelId: 'passage', testMode: false, intervalMs: 300_000,
+      timezone: 'America/Chicago', mentionRoleIds: [], events: [], newNightBroadcastCategoryIds: [],
+      calendarSource: source, statePath,
+    });
+    svc.start();
+    await vi.waitFor(() => expect(source.getCalendarState).toHaveBeenCalled());
+    svc.stop();
+    expect(sent).toEqual([]);
+    expect(activeIcNightKey(new Date('2027-01-11T18:00:00Z'))).toBe('2027-01-11');
+  });
+
   it('a new service holds the night key until its first fetch answers', async () => {
     service();
     expect(activeIcNightKey(new Date('2027-01-20T18:00:00Z'))).toBeNull();

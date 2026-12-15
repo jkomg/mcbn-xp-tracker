@@ -32,9 +32,12 @@ def script(monkeypatch, tmp_path):
                                         start_date='20261229', end_date='20270110'))
         db.session.add(DbCharacter(character_name='Gone', status='retired'))
         db.session.add(DbCharacter(character_name='Here', status='active'))
+        db.session.add(DbCharacter(character_name='Flagged', active=True, status=''))
         db.session.commit()
         svc = DBService()
-        for name in ('Gone', 'Here'):
+        db.session.query(DbCharacter).filter_by(character_name='Gone').update({'active': False})
+        db.session.commit()
+        for name in ('Gone', 'Here', 'Flagged'):
             svc.set_character_background(name, 'Mawla', 3, 't')
             svc.blank_character_background(name, 'Mawla', 1, 77, 't')
     monkeypatch.setattr(module, 'create_app', lambda: app)
@@ -54,10 +57,10 @@ def test_a_dry_run_writes_the_zip_and_deletes_nothing(script, monkeypatch, tmp_p
     assert script.main() == 0
     files = _zip(tmp_path)
     assert [p['period_label'] for p in json.loads(files['play_periods.json'])] == ['Night 76', 'Night 77']
-    assert len(json.loads(files['character_background_blanks.json'])) == 2
+    assert len(json.loads(files['character_background_blanks.json'])) == 3
     with script.app.app_context():
         assert DbPlayPeriod.query.count() == 2
-        assert DbCharacterBackgroundBlank.query.count() == 2
+        assert DbCharacterBackgroundBlank.query.count() == 3
 
 
 def test_apply_deletes_periods_and_old_blanks_but_keeps_an_active_characters(script, monkeypatch):
@@ -65,8 +68,8 @@ def test_apply_deletes_periods_and_old_blanks_but_keeps_an_active_characters(scr
     assert script.main() == 0
     with script.app.app_context():
         assert DbPlayPeriod.query.count() == 0
-        [kept] = DbCharacterBackgroundBlank.query.all()
-        assert kept.background.character_name == 'Here'
+        kept = sorted(lot.background.character_name for lot in DbCharacterBackgroundBlank.query.all())
+        assert kept == ['Flagged', 'Here'], 'active by flag or by status: kept'
 
 
 def test_a_period_added_mid_run_stops_the_delete(script, monkeypatch):
@@ -84,4 +87,12 @@ def test_a_period_added_mid_run_stops_the_delete(script, monkeypatch):
     assert script.main() == 1
     with script.app.app_context():
         assert DbPlayPeriod.query.count() == 3
-        assert DbCharacterBackgroundBlank.query.count() == 2
+        assert DbCharacterBackgroundBlank.query.count() == 3
+
+
+def test_out_puts_the_zip_where_asked(script, monkeypatch, tmp_path):
+    target = tmp_path / 'keep'
+    target.mkdir()
+    monkeypatch.setattr('sys.argv', ['x', '--out', str(target)])
+    assert script.main() == 0
+    assert len(list(target.glob('previous-nights-*.zip'))) == 1

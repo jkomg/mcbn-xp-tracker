@@ -22,16 +22,18 @@
   date, for blank release too, not at the start of the server's UTC day (about
   18 hours earlier).
 
-  **Go-live steps:**
+  **Go-live steps** (runbook with deadlines and rollback:
+  `docs/RELEASE_2027-01-04_SERVER_TIME.md`):
   1. Run `apps/web/scripts/archive_previous_nights.py` against production (dry
      run first, then `--apply`). It saves the old play periods and background
      blanks to a zip, then deletes the periods and the outstanding blanks of
      characters no longer active. It deletes only rows in the zip, and nothing
      if periods or blanks change while it runs. Old period night numbers would otherwise
      collide with the new ones. XP claims and spends keep their labels.
-  2. Staff create the Night 1 period (January 4–17) by hand. Automatic period
-     creation copies the last period's length and gap, so check later periods
-     against the calendar.
+  2. Staff create the Night 1 period (January 4–18) by hand. Automatic period
+     creation copies the last period's length and gap, so it is wrong across
+     each downtime: create each story's first night by hand (Night 7: April
+     5–19) and check the one after it.
   3. Deploy the bot: its image is built from `main` after merge and shipped by
      bumping its tag in home-automation. Until then it keeps the old
      `PASSAGE_*` cadence (sunrise Sundays, sunset Tuesdays); do it before

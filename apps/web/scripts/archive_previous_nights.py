@@ -18,6 +18,12 @@ Run from apps/web/ with the target database's env (DATABASE_URL and, for
 Turso, TURSO_AUTH_TOKEN):
     python scripts/archive_previous_nights.py            # dry run: writes the zip, deletes nothing
     python scripts/archive_previous_nights.py --apply    # writes the zip, then deletes
+    ... --out ~/somewhere                                # where the zip goes (default: here)
+
+Keep the zip outside the repository (e.g. the staff drive). Before --apply,
+check last night's Turso dump exists (docs/RUN_LOCAL_FROM_BACKUP.md): it and
+the zip are the only copies. There is no restore script; the zip's JSON rows
+can be re-inserted by hand if ever needed.
 """
 
 import json
@@ -27,6 +33,8 @@ import zipfile
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from sqlalchemy import or_  # noqa: E402
 
 from app import create_app  # noqa: E402
 from app.db import (  # noqa: E402
@@ -49,7 +57,8 @@ def main() -> int:
         outstanding = [b for b in blanks if b['released_at'] is None]
 
         stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-        path = os.path.abspath(f'previous-nights-{stamp}.zip')
+        out_dir = sys.argv[sys.argv.index('--out') + 1] if '--out' in sys.argv else '.'
+        path = os.path.abspath(os.path.join(out_dir, f'previous-nights-{stamp}.zip'))
         with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as zf:
             zf.writestr('play_periods.json', json.dumps(periods, indent=2, default=str))
             zf.writestr('character_background_blanks.json', json.dumps(blanks, indent=2, default=str))
@@ -63,7 +72,12 @@ def main() -> int:
 
         # Outstanding blanks on a character still active would hand that
         # character its dots back when deleted. Report them; don't delete.
-        active = {c.character_name.lower() for c in DbCharacter.query.filter(DbCharacter.status == 'active')}
+        # The app treats `active` as the flag; status is checked too, so a
+        # character either calls active keeps its blanks.
+        active = {
+            c.character_name.lower()
+            for c in DbCharacter.query.filter(or_(DbCharacter.active.is_(True), DbCharacter.status == 'active'))
+        }
         held = {}
         for lot in outstanding:
             bg = db.session.get(DbCharacterBackground, lot['character_background_id'])
@@ -71,6 +85,8 @@ def main() -> int:
                 held[lot['id']] = (bg.character_name, bg.background_name, lot['dots'])
         for name, background, dots in held.values():
             print(f'  NOT deleting: {name} / {background} ({dots}) -- character is still active')
+        if held:
+            print('Retire those characters (or release the blanks) and run again to clear them too.')
 
         if not apply_changes:
             print('Dry run: nothing deleted. Re-run with --apply to delete.')

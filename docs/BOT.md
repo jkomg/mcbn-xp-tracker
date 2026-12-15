@@ -100,6 +100,7 @@ Posts in-world passage-of-time announcements to a designated channel. Each tick 
 - **Before the cutover** (or with no cutover set) it posts the env cadence: sunrise and sunset every two weeks, downtime every eight, from configurable anchor dates in a local timezone.
 - The `/weather` and ephemeral-rumor night key follows the same source. Right after a restart, until the first fetch answers, the night is unknown: rumor expiry waits and ephemeral rumors are refused for that moment.
 - After an outage it replays missed transitions, up to the last seven days.
+- Without `PASSAGE_OF_TIME_GUILD_ID` it posts nothing but still polls the web app, so the night key stays known.
 
 Dedupe keys, the calendar cursor and the last-seen cutover are persisted to `data/passage-of-time-state.json`, so nothing is reposted after a restart. `/xp test-passage` still posts the old env-cadence text variants; it does not preview Server Time messages.
 
