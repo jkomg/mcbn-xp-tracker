@@ -2,16 +2,19 @@
 
 ## Unreleased
 
-- **Server Time (#501), ready but off.** The web app now builds the calendar from
+- **Server Time (#501), live Monday, January 4, 2027 at 12 PM Central.** The web app now builds the calendar from
   rules in `packages/rules/server_calendar.json`:
   - Sessions run from Monday 12 PM Central to the second Sunday 12 PM. Daytime
     follows until the next Monday noon.
   - Six sessions make a story, then a downtime week. Four stories make a chronicle.
   - Boundaries are exact Central-noon instants, unaffected by daylight saving.
 
-  Nothing changes until staff set `cutover`, the first Monday of the new
-  schedule. It is `null` here; January 1, 2027, the tentative target, is a Friday
-  and is refused. From the cutover:
+  Nothing changes before the cutover, set to Monday 2027-01-04 as Night 78,
+  session 1 of story 1 of the chronicle. Hand-written Night 77 (from December
+  29) is cut short there instead of running to January 10. Night 78 runs to
+  Sunday, January 17 at noon; Night 83 opens March 15; downtime runs March 29 to
+  April 5; Night 84 opens April 5. The bot must be on this version before
+  January 4 at noon, or it keeps posting the old cadence. From the cutover:
   - The schedule has no end date.
   - Blanked backgrounds release at noon on the first night of the next story.
   - The player calendar shows the story and session position, daytime and

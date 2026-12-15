@@ -48,13 +48,32 @@ def use(monkeypatch):
 
 # -- the shipped rules ----------------------------------------------------------
 
-def test_the_shipped_rules_parse_and_leave_the_schedule_off():
+def test_the_shipped_rules_go_live_on_january_4_2027():
     rules = parse_rules(load_json('packages/rules/server_calendar.json'))
-    assert rules.cutover is None
+    assert rules.cutover is not None
+    assert rules.cutover.start.isoformat() == '2027-01-04'
+    assert (rules.cutover.first_night, rules.cutover.session_in_story,
+            rules.cutover.story_in_chronicle) == (78, 1, 1)
     assert (rules.sessions_per_story, rules.stories_per_chronicle) == (6, 4)
     assert (rules.session_active_days, rules.session_days, rules.downtime_days) == (13, 14, 7)
     # Six two-week sessions and a downtime week: 13 weeks, a quarter of a year.
     assert rules.story_days == 91
+
+
+def test_the_shipped_calendar_cuts_night_77_short_and_opens_night_78_on_january_4():
+    cal = ServerCalendar(parse_rules(load_json('packages/rules/server_calendar.json')))
+    n77, n78 = cal.night(77), cal.night(78)
+    assert n77.start == ct(2026, 12, 29, 12)
+    assert n77.end == n77.until == ct(2027, 1, 4, 12)
+    assert (n78.start, n78.end, n78.until) == (
+        ct(2027, 1, 4, 12), ct(2027, 1, 17, 12), ct(2027, 1, 18, 12))
+    assert cal.night(83).start == ct(2027, 3, 15, 12)
+    assert cal.night(84).start == ct(2027, 4, 5, 12)
+    # Blanks set on Night 77 come back with the first night of the next story.
+    assert cal.next_night_after_downtime(77) == 84
+    kinds = [(t['kind'], t.get('nightNumber'), t.get('sunriseForNight'))
+             for t in cal.transitions(ct(2027, 1, 4, 11), ct(2027, 1, 4, 13))]
+    assert kinds == [('session_start', 78, 77)]
 
 
 def test_with_no_cutover_the_hand_written_calendar_is_unchanged():

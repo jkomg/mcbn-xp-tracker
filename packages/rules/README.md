@@ -18,11 +18,11 @@ Shared rule artifacts used by both `apps/web` and `apps/bot`.
     Four stories make a chronicle.
   - Read only by `apps/web/app/game_calendar.py`. The bot asks `GET /api/calendar/state`
     and keeps no schedule of its own.
-  - `cutover` is `null` until staff pick the first Monday. While it is null, the
-    hand-written calendar in `game_calendar.py` is all there is, and it ends at
-    Night 77 (2027-01-10).
-  - To turn it on, set it in a PR, for example
-    `{"start": "2027-01-11", "first_night": 78, "session_in_story": 1, "story_in_chronicle": 1}`.
+  - `cutover` is Monday 2027-01-04: Night 78, session 1, story 1
+    (`{"start": "2027-01-04", "first_night": 78, "session_in_story": 1, "story_in_chronicle": 1}`).
+    Before it, the hand-written calendar in `game_calendar.py` applies. Set to
+    `null`, that calendar is all there is, and it ends at Night 77 (2027-01-10).
+    Change it in a PR.
     `start` must be a Monday. `first_night` must come after the last hand-written
     night that begins before it. A hand-written night still running at the cutover
     is cut short there.

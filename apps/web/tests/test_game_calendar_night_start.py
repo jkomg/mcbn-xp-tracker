@@ -17,7 +17,7 @@ def test_night_start_date_comes_from_the_calendar():
     assert night_start_date(77) == date(2026, 12, 29)
 
 
-def test_a_night_the_calendar_does_not_list_has_no_start_date():
+def test_a_night_the_calendar_does_not_list_has_no_start_date(no_cutover):
     assert night_start_date(101) is None
 
 
@@ -48,15 +48,24 @@ def test_the_early_release_case_from_issue_431():
     assert night_has_started(69, today=date(2026, 9, 4)) is False
 
 
-def test_an_unknown_night_is_neither_started_nor_not_started():
+def test_an_unknown_night_is_neither_started_nor_not_started(no_cutover):
     """None, not False, so a caller can tell "not yet" from "no idea" — the
     release path holds an unknown night rather than dropping or releasing it."""
     assert night_has_started(101, today=date(2026, 9, 12)) is None
     assert night_has_started(9999, today=date(2030, 1, 1)) is None
 
 
-def test_beyond_the_end_of_the_calendar_is_unknown_not_started():
-    """The calendar ends at Night 77 (2027-01-10). Nights past it are unknown
-    even on a date long after, which is the safe direction: held, and visible to
-    staff, rather than silently released."""
+def test_beyond_the_end_of_the_calendar_is_unknown_not_started(no_cutover):
+    """Without a cutover the calendar ends at Night 77 (2027-01-10). Nights past
+    it are unknown even on a date long after, which is the safe direction: held,
+    and visible to staff, rather than silently released."""
     assert night_has_started(78, today=date(2027, 6, 1)) is None
+
+
+def test_with_the_shipped_cutover_night_78_opens_january_4_at_noon():
+    """Server Time goes live Monday 2027-01-04 (#501); every later night has a date."""
+    ct = ZoneInfo('America/Chicago')
+    assert night_start_date(78) == date(2027, 1, 4)
+    assert night_has_started(78, today=datetime(2027, 1, 4, 11, 59, tzinfo=ct)) is False
+    assert night_has_started(78, today=datetime(2027, 1, 4, 12, tzinfo=ct)) is True
+    assert night_start_date(101) is not None
