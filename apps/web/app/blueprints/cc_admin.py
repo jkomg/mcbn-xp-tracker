@@ -33,6 +33,12 @@ from app.cc_schema import (
     is_outdated,
     schema_changes_since,
 )
+from app.cc_background_stories import (
+    predator_type_grants,
+    review_rows as background_story_rows,
+    roster_backgrounds,
+    roster_story_records,
+)
 from app.cc_loresheets import loresheet_clan_check, read_catalog
 from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows
 from app.db import CharacterDraft, CcRestriction, DbCharacter, DbCharacterBackground, db
@@ -359,6 +365,8 @@ def draft_review(draft_id):
         char_data=char_data,
         catalog_by_id=catalog_by_id,
         loresheet_check=loresheet_check,
+        background_stories=background_story_rows(char_data),
+        predator_type_grants=predator_type_grants(char_data),
         cc_xp_budget=cc_xp_budget,
         cc_xp_spent=cc_xp_spent,
         xp_purchases=purchase_rows(char_data),
@@ -478,12 +486,10 @@ def draft_approve(draft_id):
 
         # Sync backgrounds from char_data into DbCharacterBackground (upsert by key).
         # Under the roster's spelling, which the draft's may differ from in case.
+        # Includes backgrounds the predator type grants (Sandman's Resources),
+        # which the creator keeps out of the sheet's own list.
         approval_actor = f'cc_approval:{actor}'
-        for bg in char_data.get('backgrounds') or []:
-            name = (bg.get('name') or '').strip()
-            dots = int(bg.get('level') or 0)
-            if not name or dots <= 0:
-                continue
+        for name, dots in roster_backgrounds(char_data):
             # A module-level helper, not a DBService method: this called it on
             # the instance from 2026-06-18, so any draft with backgrounds
             # failed here after the roster entry was already committed.
@@ -510,6 +516,9 @@ def draft_approve(draft_id):
                     updated_by=approval_actor,
                     updated_at=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S'),
                 ))
+
+        # The background/flaw write-ups go with the character (#494).
+        roster_row.background_stories = json.dumps(roster_story_records(char_data))
 
         draft.status = 'approved'
         draft.approved_by = actor

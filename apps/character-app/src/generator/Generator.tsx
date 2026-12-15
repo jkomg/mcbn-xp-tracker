@@ -4,6 +4,7 @@ import { Character } from "../data/Character"
 import AgeCategoryPicker from "./components/AgeCategoryPicker"
 import AncillaModePicker from "./components/AncillaModePicker"
 import AttributePicker from "./components/AttributePicker"
+import BackgroundStoriesPicker from "./components/BackgroundStoriesPicker"
 import BasicsPicker from "./components/BasicsPicker"
 import ClanPicker from "./components/ClanPicker"
 import CeremoniesPicker from "./components/CeremoniesPicker"
@@ -38,7 +39,8 @@ export type GeneratorProps = {
 const Generator = ({ character: fullCharacter, setCharacter: saveCharacter, selectedStep, setSelectedStep, draftId, onFlushSave, onReset }: GeneratorProps) => {
     // Steps before Starting XP rebuild parts of the sheet from scratch, so they
     // work on the sheet without XP purchases and those are replayed on save.
-    const seesPurchases = selectedStep === "loresheet" || selectedStep === "final"
+    const seesPurchases =
+        selectedStep === "loresheet" || selectedStep === "background-stories" || selectedStep === "final"
     const earlier = seesPurchases ? null : earlierStepView(selectedStep, fullCharacter)
     const character = earlier ? earlier.view : fullCharacter
     const setCharacter = earlier
@@ -197,6 +199,14 @@ const Generator = ({ character: fullCharacter, setCharacter: saveCharacter, sele
             case "era-xp":
                 return (
                     <EraXpPicker
+                        character={character}
+                        setCharacter={setCharacter}
+                        nextStep={nextStep}
+                    />
+                )
+            case "background-stories":
+                return (
+                    <BackgroundStoriesPicker
                         character={character}
                         setCharacter={setCharacter}
                         nextStep={nextStep}

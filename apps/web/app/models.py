@@ -1,6 +1,6 @@
 """Data classes for MCbN XP Tracker entities."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from .shared_contract import load_json
 
 
@@ -20,6 +20,8 @@ class Character:
     notes: str = ''
     ticket_channel_id: str | None = None
     consent_level: str = ''  # PvP consent: one of CONSENT_LEVELS values, '' = not recorded
+    # Background/flaw write-ups from character creation (#494); see DbCharacter.
+    background_stories: list = field(default_factory=list)
 
     # Computed fields (not stored in Roster sheet)
     earned_xp: int = 0

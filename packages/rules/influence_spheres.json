@@ -1,0 +1,155 @@
+{
+  "_comment": "Influence spheres for Allies, Contacts and Influence write-ups (issue #494, owner's list). Each sphere lists what one to five dots can do, in order. Read by apps/character-app and apps/web/app/cc_background_stories.py.",
+  "spheres": [
+    {
+      "name": "Bureaucracy",
+      "levels": [
+        "Trace utility bills.",
+        "Fake a birth certificate or driver's license.",
+        "Disconnect a single small residence's utilities, close a small road or park, get public aid ($250).",
+        "Initiate a phone tap, fake land deeds, initiate a department-wide investigation.",
+        "Start, stop, or alter a city-wide program or policy, shut down a big business on a violation, rezone areas, obliterate records of a person on a city or county level."
+      ]
+    },
+    {
+      "name": "Church",
+      "levels": [
+        "Identify the most secular members of a given faith in the local area, pass as a member of the clergy, peruse general church records.",
+        "Identify higher church members, track regular church members, suspend lay members.",
+        "Open or close a single church, find the average church-associated hunter, dip into the collection plate ($250), access private information and archives of a church.",
+        "Discredit or suspend high-level church members, manipulate regional branches of the church.",
+        "Organize major protests, access ancient church lore and knowledge."
+      ]
+    },
+    {
+      "name": "Finance",
+      "levels": [
+        "Learn about major transactions and financial events, raise capital ($1,000), learn about general economic trends, learn real motivations for many financial actions of others.",
+        "Trace an unsecured small account, raise capital to purchase a small business (single, small store).",
+        "Purchase a large business (a few smaller branches of a single large store or service).",
+        "Manipulate local banking (delay deposits, some credit rating alterations), ruin a small business.",
+        "Control an aspect of city-wide banking (shut off ATMs, arrange a bank \"holiday\"), ruin a large business, purchase a major company."
+      ]
+    },
+    {
+      "name": "Health",
+      "levels": [
+        "Access a person's health records, fake vaccination records and the like, use public functions of health centers at your leisure, get a single blood trait of mortal blood.",
+        "Access some medical research records, have minor lab work done, get a copy of a coroner's report, instigate minor quarantines.",
+        "Corrupt results of tests or inspections, alter medical records.",
+        "Acquire a body, completely rewrite medical records, abuse grants for personal use ($250), have minor medical research performed on a subject, institute large-scale quarantines.",
+        "Shut down businesses for \"health code violations\", have special research projects performed, have people institutionalized or released."
+      ]
+    },
+    {
+      "name": "High Society",
+      "levels": [
+        "Learn what is trendy, obtain hard-to-get tickets for shows, learn about concerts, shows, or plays well before they are made public.",
+        "Track most celebrities and luminaries, be a local voice in the entertainment field, \"borrow\" idle cash from rich friends ($1,000).",
+        "Crush promising careers, hobnob well above your station.",
+        "Minor celebrity status.",
+        "Get a brief appearance on a talk show that's not about to be canceled, run a new club, gallery, festival, or other posh gathering."
+      ]
+    },
+    {
+      "name": "Industry",
+      "levels": [
+        "Learn about industrial projects and movements.",
+        "Have minor projects performed, dip into union funds or embezzle petty cash ($500), arrange small accidents or sabotage.",
+        "Organize minor strikes, appropriate machinery for a short time.",
+        "Close down a small plant, revitalize a small plant.",
+        "Manipulate a large local industry."
+      ]
+    },
+    {
+      "name": "Legal",
+      "levels": [
+        "Get free representation for minor cases.",
+        "Avoid bail for some charges, have minor charges dropped.",
+        "Manipulate legal procedures (minor wills and contracts, court dates), access public or court funds ($250), get representation in most court cases.",
+        "Issue subpoenas, tie up court cases, have most legal charges dropped, cancel or arrange parole.",
+        "Close down all but the most serious investigations, have deportation proceedings held against someone."
+      ]
+    },
+    {
+      "name": "Media",
+      "levels": [
+        "Learn about breaking stories early.",
+        "Submit small articles (within reason), suppress (but not stop) small articles or reports, get hold of investigative reporting information.",
+        "Initiate news investigations and reports, get project funding and waste it ($250).",
+        "Ground stories and projects, broadcast fake stories (local only).",
+        "Kill small local articles or reports completely."
+      ]
+    },
+    {
+      "name": "Occult",
+      "levels": [
+        "Contact and make use of common occult groups and their practices, know some of the more visible occult figures.",
+        "Know and contact some of the more obscure occult figures, access resources for most rituals and rites.",
+        "Know the general vicinity of certain supernatural entities and possibly contact them, access vital or rare material components, milk impressionable wannabes for bucks ($250), access occult tomes and writings, research a basic ritual from your sect.",
+        "Research an intermediate ritual from your sect, access minor magic items.",
+        "Unearth an advanced ritual from your sect."
+      ]
+    },
+    {
+      "name": "Police",
+      "levels": [
+        "Learn police procedures, hear police information and rumors, avoid traffic tickets.",
+        "Have license plates checked, avoid minor violations (first conviction), get inside information.",
+        "Get copies of an investigation report, have police hassle, detain, or harass someone, find bureau secrets.",
+        "Access confiscated weapons or contraband, have some serious charges dropped, start an investigation, get money either from the evidence room or as an appropriation ($1,000).",
+        "Institute major investigations, arrange setups, instigate bureau investigations, have officers fired."
+      ]
+    },
+    {
+      "name": "Political",
+      "levels": [
+        "Minor lobbying, identify real platforms of politicians and parties, be in the know.",
+        "Meet small-time politicians, garner inside information on laws and the like, use a slush fund or fund-raiser ($1,000).",
+        "Sway or alter political projects (local parks, renovations, small construction).",
+        "Enact minor legislation, dash careers of minor politicians.",
+        "Get your candidate into a minor office, enact encompassing legislation."
+      ]
+    },
+    {
+      "name": "Street",
+      "levels": [
+        "Open an ear for the word on the street, identify most gangs and know their turfs and habits.",
+        "Live mostly without fear on the underside of society, keep a contact or two in most aspects of street life, access small-time contraband.",
+        "Get insight into other areas of influence, arrange some services from street people or gangs, get pistols or uncommon melee weapons.",
+        "Mobilize groups of homeless, panhandle or hold a collection ($250), get hold of a shotgun, rifle, or SMG, have a word in almost all aspects of gang operations.",
+        "Control a single medium-sized gang, arrange impressive protests by street people."
+      ]
+    },
+    {
+      "name": "Transportation",
+      "levels": [
+        "Know what goes where, when, and why, travel locally quickly and freely.",
+        "Track an unwary target if they use public transportation, arrange passage safe (or at least concealed) from mundane threats (robbery, terrorism, sunlight, etc.).",
+        "Seriously hamper an individual's ability to travel, avoid most supernatural dangers when traveling (such as Lupines).",
+        "Shut down one form of transportation (bus lines, ships, planes, trains, etc.), temporarily route money your way ($500).",
+        "Reroute major modes of travel, smuggle with impunity."
+      ]
+    },
+    {
+      "name": "Underworld",
+      "levels": [
+        "Locate minor contraband (knives, small-time drugs, petty gambling, scalped tickets).",
+        "Obtain pistols, serious drugs, stolen cars, hire muscle to rough someone up, fence stolen loot, prove that crime pays (and score $1,000).",
+        "Obtain a rifle, shotgun, or SMG, arrange a minor \"hit\", meet someone in \"the Family\".",
+        "Make white-collar crime connections.",
+        "Hire a demolition man or firebug, supply local drug needs."
+      ]
+    },
+    {
+      "name": "University",
+      "levels": [
+        "Know the layout and policy of local schools, have access to low-level university resources, get records up to the high school level.",
+        "Know a contact or two with useful knowledge or abilities, have minor access to facilities, fake high school records, obtain college records.",
+        "Call in faculty favors, cancel a class, fix grades, discredit a student.",
+        "Organize student protests and rallies, discredit faculty members.",
+        "Falsify an undergraduate degree."
+      ]
+    }
+  ]
+}

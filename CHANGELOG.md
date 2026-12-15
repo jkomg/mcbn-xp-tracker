@@ -18,6 +18,34 @@
   from the roster **Edit** form, the **Add** form, or `/lasombra edit`. Existing
   characters show "Not recorded" until staff set it. Migration `a6c2e8f4b1d3` adds
   `characters.consent_level`.
+
+- The character creator has a **Background Stories** step after Starting XP.
+  Each background or flaw with a story prompt (Allies, Contacts, Fame, Influence,
+  Haven, Herd, Mask, Mawla, Resources, Retainers, Status, and the flaws Enemies,
+  Infamy, Dark Secret, Disliked, Despised, No Haven, Known Corpse, Known
+  Blankbody, Adversary, Destitute, Stalkers, Suspect and Shunned) gets its
+  questions and a write-up box. Allies, Contacts and Influence also pick an
+  influence sphere, and the step shows what that sphere can do at the rating
+  taken. Players cannot submit until every write-up (and sphere) is filled in;
+  the server refuses it too (`422`, `missing_background_stories`). Staff see the
+  write-ups in a **Background Stories** card on the draft review page, with
+  anything missing flagged. Backgrounds from the predator type and bought with
+  Starting XP count. Loresheets are not included yet. The prompts and spheres
+  are in `packages/rules/background_stories.json` and `influence_spheres.json`.
+  This applies to drafts already sent back for revision when they are
+  resubmitted. On approval the write-ups (with picks and sphere) are kept on the
+  roster entry and shown on the character page (`characters.background_stories`,
+  migration `b7d3f9a2c5e1`).
+
+- Backgrounds a predator type grants outright (Sandman's Resources •, and the
+  like) now reach the roster. They were derived in the creator only, so the
+  server never saw them: approval left them off the character, the draft review
+  page didn't list them, and the sidebar didn't show them. Each draft save now
+  sends them as `predator_type_grants`; approval adds the background ones (at the
+  higher rating if the sheet also has one), the review page lists them marked
+  "From predator type", and they need a background story. Drafts saved before
+  this pick them up on their next save.
+
 - Changing clan in the character creator removes loresheet dots the new clan
   cannot take, whether the whole loresheet or one dot is restricted, from both
   Freebies and Starting XP. A notice names what was removed and the Advantage

@@ -209,8 +209,28 @@ test("builds a neonate through every step and submits for review", async ({ page
     // step the player was already on, silently.
     await continueButton.click()
 
+    // ── Background stories (#494) ───────────────────────────────────────────
+    // Adversary (a flaw) and Sandman's Resources • (granted by the predator
+    // type, never on the sheet's own lists) need write-ups; Creepy has no
+    // prompt. Skipping them reaches Review & Submit, but submit stays blocked.
+    await expect(page.getByTestId("background-story-Adversary")).toBeVisible()
+    await expect(page.getByTestId("background-story-Resources")).toBeVisible()
+    await expect(page.getByTestId("background-story-Creepy")).toHaveCount(0)
+    await page.getByTestId("background-stories-confirm-button").click()
+    await expect(page.getByTestId("final-missing-stories")).toContainText("Adversary")
+    await expect(page.getByTestId("final-submit-button")).toBeDisabled()
+    await page.getByTestId("final-go-to-background-stories").click()
+    await page
+        .getByTestId("background-story-Adversary-text")
+        .fill("Marcus Hale, a Ventrue who lost a feeding ground to her and has not forgotten.")
+    await page
+        .getByTestId("background-story-Resources-text")
+        .fill("Night-shift pharmacy work and a small inheritance.")
+    await page.getByTestId("background-stories-confirm-button").click()
+
     // ── Review & submit ─────────────────────────────────────────────────────
     await expect(page.getByTestId("final-character-name")).toHaveText(CHARACTER_NAME)
+    await expect(page.getByTestId("final-missing-stories")).toHaveCount(0)
 
     // CreatorPage autosaves on a 1.5s debounce that restarts on every change,
     // so clicking through quickly means no draft exists yet. Final refuses to
@@ -233,6 +253,13 @@ test("builds a neonate through every step and submits for review", async ({ page
     // v8 persists the creation-XP baseline so spend survives a reload.
     expect(data.cc_base_attributes).toBeTruthy()
     expect(data.cc_base_skills).toBeTruthy()
+    const stories = data.background_stories as Record<string, { text: string }>
+    expect(stories.Adversary.text).toContain("Marcus Hale")
+    expect(stories.Resources.text).toContain("pharmacy")
+    // The server learns what the predator type grants from the draft itself.
+    expect(data.predator_type_grants).toEqual([
+        { name: "Resources", level: 1, type: "merit", background: true },
+    ])
 })
 
 test("?draft= opens that draft with nothing in localStorage", async ({ page }) => {
@@ -459,6 +486,9 @@ test("builds a mortal without a clan, predator type or Disciplines", async ({ pa
     await takeFlaw(page, "Adversary", 1)
     await takeFlaw(page, "Creepy", 1)
     await page.getByTestId("merits-confirm-button").click()
+
+    await page.getByTestId("background-story-Adversary-text").fill("A rival tenant she reported.")
+    await page.getByTestId("background-stories-confirm-button").click()
 
     await expect(page.getByTestId("final-character-name")).toHaveText(CHARACTER_NAME)
     await page.getByTestId("final-submit-button").click()

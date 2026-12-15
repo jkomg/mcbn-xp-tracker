@@ -148,6 +148,8 @@ def test_submit_refuses_a_draft_over_its_starting_xp(status):
     powers = [{'kind': 'discipline', 'discipline': 'potence', 'name': n} for n in ('P1', 'P2')]
     data = {'age_category': 'neonate', 'clan': 'Brujah', 'cc_xp_budget': 500,
             'backgrounds': [{'name': 'Mawla', 'level': 1}],
+            # Mawla needs its story (#494), or that refusal would mask this one.
+            'background_stories': {'Mawla': {'text': 'An old Brujah who owes my sire.'}},
             'disciplines': powers, 'cc_xp_purchases': powers}
     app = _app()
     client = _player_client(app)

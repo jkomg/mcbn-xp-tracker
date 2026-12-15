@@ -15,6 +15,7 @@ import { notifications } from "@mantine/notifications"
 import { IconChevronRight, IconFilePlus, IconFileUpload, IconTrash, IconUser } from "@tabler/icons-react"
 import { useEffect, useState } from "react"
 import { Character } from "../data/Character"
+import { listsWithPredatorTypeGrants } from "../data/predatorTypeGrants"
 import { notDefault } from "../generator/utils"
 import AttributesDisplay from "./components/AttributesDisplay"
 import BasicsDisplay from "./components/BasicsDisplay"
@@ -66,6 +67,9 @@ const Sidebar = ({
         }))
 
     const showCharacterSelect = isAuthenticated
+    // Includes what the predator type grants (Sandman's Resources), which the
+    // sheet lists never hold.
+    const advantageLists = listsWithPredatorTypeGrants(character)
 
     useEffect(() => {
         setSelectedCharacterId(character.id || null)
@@ -440,8 +444,14 @@ const Sidebar = ({
                     {notDefault(character, "touchstones") ? (
                         <TouchstoneDisplay touchstones={character.touchstones} />
                     ) : null}
-                    {notDefault(character, "merits") || notDefault(character, "flaws") || (character.backgrounds ?? []).length > 0 ? (
-                        <MeritsAndFlawsDisplay backgrounds={character.backgrounds ?? []} merits={character.merits} flaws={character.flaws} />
+                    {advantageLists.backgrounds.length > 0 ||
+                    advantageLists.merits.length > 0 ||
+                    advantageLists.flaws.length > 0 ? (
+                        <MeritsAndFlawsDisplay
+                            backgrounds={advantageLists.backgrounds}
+                            merits={advantageLists.merits}
+                            flaws={advantageLists.flaws}
+                        />
                     ) : null}
                 </Stack>
             </ScrollArea>

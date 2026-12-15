@@ -121,6 +121,7 @@ export const getBasicTestCharacter = (): Character => {
         experience: 15,
         humanity: 7,
         backgrounds: [],
+        background_stories: {},
         merits: [
             {
                 name: "Direct Merit",

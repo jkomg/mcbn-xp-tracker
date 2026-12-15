@@ -31,8 +31,21 @@ describe("step advance for a neonate", () => {
         expect(getNextGeneratorStepId(neonate(), "loresheet")).not.toBe("loresheet")
     })
 
-    it("advances to Review & Submit, the last step", () => {
-        expect(getNextGeneratorStepId(neonate(), "loresheet")).toBe("final")
+    it("advances to Review & Submit, the last step, when no background needs a story", () => {
+        const n = neonate()
+        const plain = {
+            ...n,
+            backgrounds: [],
+            merits: [],
+            flaws: [],
+            predatorType: { ...n.predatorType, name: "", pickedMeritsAndFlaws: [] },
+        } as Character
+        expect(getNextGeneratorStepId(plain, "loresheet")).toBe("final")
+    })
+
+    it("goes through Background Stories first when a background needs one (#494)", () => {
+        expect(getNextGeneratorStepId(neonate(), "loresheet")).toBe("background-stories")
+        expect(getNextGeneratorStepId(neonate(), "background-stories")).toBe("final")
     })
 
     it("stays put on the final step, having nowhere to go", () => {

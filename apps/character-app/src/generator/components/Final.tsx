@@ -6,6 +6,7 @@ import { RAW_RED, RAW_GOLD, RAW_GREY, rgba } from "~/theme/colors"
 import ErrorDetails from "~/components/ErrorDetails"
 import ResetModal from "../../components/ResetModal"
 import { Character, InMemoriamEra } from "../../data/Character"
+import { getMissingStories } from "../../data/backgroundStories"
 import { cc } from "../../utils/api"
 import { GeneratorStepId } from "../steps"
 
@@ -108,6 +109,10 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
         return benefits.length > 0 ? [{ eraLabel: ERA_LABELS[era.type] ?? era.type, benefits }] : []
     })
     const hasImManualItems = imManualItems.length > 0
+
+    // The server refuses a submission with these missing too (#494).
+    const missingStories = getMissingStories(character)
+    const submitBlocked = submitStatus === "submitting" || missingStories.length > 0
 
     const handleSubmit = async () => {
         setSubmitStatus("submitting")
@@ -516,10 +521,38 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                             </p>
                         </div>
 
+                        {missingStories.length > 0 ? (
+                            <Alert
+                                data-testid="final-missing-stories"
+                                color="yellow"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Background stories needed"
+                            >
+                                Write up {missingStories.join(", ")} before submitting.{" "}
+                                <button
+                                    type="button"
+                                    data-testid="final-go-to-background-stories"
+                                    onClick={() => setSelectedStep("background-stories")}
+                                    style={{
+                                        background: "none",
+                                        border: "none",
+                                        padding: 0,
+                                        color: C_GOLD,
+                                        textDecoration: "underline",
+                                        cursor: "pointer",
+                                        font: "inherit",
+                                    }}
+                                >
+                                    Go to Background Stories
+                                </button>
+                            </Alert>
+                        ) : null}
+
                         <button
                             data-testid="final-submit-button"
                             onClick={handleSubmit}
-                            disabled={submitStatus === "submitting"}
+                            disabled={submitBlocked}
                             style={{
                                 display: "flex",
                                 alignItems: "center",
@@ -529,21 +562,21 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                                 borderRadius: 8,
                                 border: `1px solid ${rgba(RAW_RED, 0.5)}`,
                                 background:
-                                    submitStatus === "submitting"
+                                    submitBlocked
                                         ? rgba(RAW_RED, 0.1)
                                         : rgba(RAW_RED, 0.18),
-                                color: submitStatus === "submitting" ? C_RED_SOFT : C_RED,
+                                color: submitBlocked ? C_RED_SOFT : C_RED,
                                 fontFamily: FONT_DISPLAY,
                                 fontSize: "0.88rem",
                                 letterSpacing: "0.1em",
                                 textTransform: "uppercase",
                                 cursor:
-                                    submitStatus === "submitting" ? "not-allowed" : "pointer",
+                                    submitBlocked ? "not-allowed" : "pointer",
                                 transition: "background 200ms ease, border-color 200ms ease",
                                 width: "100%",
                             }}
                             onMouseEnter={(e) => {
-                                if (submitStatus === "submitting") return
+                                if (submitBlocked) return
                                 e.currentTarget.style.background = rgba(RAW_RED, 0.26)
                                 e.currentTarget.style.borderColor = rgba(RAW_RED, 0.7)
                             }}
