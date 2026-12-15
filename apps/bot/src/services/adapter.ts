@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { calendarStateSchema, type CalendarState } from './serverCalendar';
 import { randomUUID } from 'node:crypto';
 import { errorToMessage, logEvent } from '../logger';
 import type {
@@ -984,6 +985,20 @@ export class WebAppAdapter implements TrackerAdapter {
     }
     const parsed = releaseDueBackgroundsSchema.parse(await resp.json());
     return { ok: parsed.ok, currentNight: parsed.currentNight, released: parsed.released };
+  }
+
+  /** Server Time from the web app (#501): schedule on/off, night key, transitions in (after, until]. */
+  async getCalendarState(after: Date, until: Date): Promise<CalendarState> {
+    const query = new URLSearchParams({ after: after.toISOString(), until: until.toISOString() });
+    const resp = await this.fetchWithTimeout(`${this.baseUrl}/api/calendar/state?${query}`, {
+      headers: this.readAuthHeaders(),
+    }).catch((err: unknown) => {
+      throw new Error('Unable to reach web app calendar API.', { cause: err });
+    });
+    if (!resp.ok) {
+      throw new Error(`Web app calendar API failed (${resp.status})`);
+    }
+    return calendarStateSchema.parse(await resp.json());
   }
 
   async getClaimReminderTargets(): Promise<ClaimReminderSnapshot> {

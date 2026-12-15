@@ -5,7 +5,8 @@ ahead of the calendar. Blank release depends on the former.
 Every case injects `today` so these stay deterministic as real time passes.
 """
 
-from datetime import date
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 from app.game_calendar import night_has_started, night_start_date
 
@@ -24,10 +25,17 @@ def test_a_night_whose_start_has_passed_has_started():
     assert night_has_started(69, today=date(2026, 9, 12)) is True
 
 
-def test_a_night_starting_today_has_started():
-    """A night opens on its start date — the same window get_calendar() reports
-    as 'current'."""
-    assert night_has_started(69, today=date(2026, 9, 8)) is True
+def test_a_night_opens_at_noon_central_on_its_start_date():
+    """A night opens at noon Central on its start date, when the bot announces
+    it (#501). Before, it opened at the start of the server's (UTC) day, about
+    18 hours earlier; the change only ever makes a release later."""
+    ct = ZoneInfo('America/Chicago')
+    assert night_has_started(69, today=date(2026, 9, 8)) is False
+    assert night_has_started(69, today=datetime(2026, 9, 8, 11, 59, 59, tzinfo=ct)) is False
+    assert night_has_started(69, today=datetime(2026, 9, 8, 12, tzinfo=ct)) is True
+    # 17:00 UTC is 12:00 CDT.
+    assert night_has_started(69, today=datetime(2026, 9, 8, 16, 59, tzinfo=timezone.utc)) is False
+    assert night_has_started(69, today=datetime(2026, 9, 8, 17, 0, tzinfo=timezone.utc)) is True
 
 
 def test_a_night_starting_tomorrow_has_not_started():

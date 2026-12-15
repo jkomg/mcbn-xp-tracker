@@ -1,7 +1,6 @@
 import { EmbedBuilder, SlashCommandBuilder } from 'discord.js';
 import type { ChatInputCommandInteraction } from 'discord.js';
-import { currentIcNightKey } from '../services/icNightTracker';
-import { activeSunsetSchedule } from '../services/sunsetSchedule';
+import { activeIcNightKey } from '../services/sunsetSchedule';
 
 // Nashville, TN — the only location this command supports for now.
 const LATITUDE = 36.1627;
@@ -89,7 +88,7 @@ async function fetchOpenMeteo(): Promise<OpenMeteoCurrent> {
  * this falls back to fetching live every call.
  */
 export async function fetchCurrentWeather(now: Date = new Date()): Promise<OpenMeteoCurrent> {
-  const nightKey = currentIcNightKey(now, activeSunsetSchedule());
+  const nightKey = activeIcNightKey(now);
 
   if (nightKey && cache && cache.nightKey === nightKey) {
     return cache.data;

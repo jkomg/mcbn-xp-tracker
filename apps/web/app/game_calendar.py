@@ -1,6 +1,38 @@
-"""Static game calendar data for the MCbN chronicle."""
+"""The MCbN server calendar: which IC night it is, and when each one opens.
 
-from datetime import date
+Two parts, joined at a cutover instant (#501):
+
+* Before the cutover, the hand-written entries in ``_RAW`` below (two-week
+  nights opening on Tuesdays, a short downtime after every four).
+* From the cutover on, a generated schedule from
+  ``packages/rules/server_calendar.json``:
+  - A session (one IC night) runs from Monday 12 PM Central until the second
+    Sunday at 12 PM Central.
+  - Daytime follows, until the next Monday noon.
+  - Six sessions make a story. One out-of-character downtime week follows,
+    Monday noon to Monday noon, and then the next story starts.
+  - Four stories make a chronicle.
+  The schedule has no end date.
+
+``cutover`` in that file is null until staff choose the first Monday. While it
+is null this module behaves as the hand-written calendar alone, and nights past
+its end stay unknown (``None``) rather than counting as started.
+
+All boundaries are exact instants in America/Chicago, so noon stays noon
+across daylight-saving changes whatever the server's own timezone is.
+
+The web app is the authority. The bot asks ``/api/calendar/transitions``
+rather than keeping a calendar of its own.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import date, datetime, time, timedelta
+from functools import lru_cache
+from zoneinfo import ZoneInfo
+
+from app.shared_contract import load_json
 
 
 _RAW = [
@@ -44,6 +76,48 @@ _RAW = [
     ('night',    'Night 77',  date(2026, 12, 29), date(2027,  1, 10), None),
 ]
 
+# How far ahead the player calendar lists generated entries.
+_DISPLAY_HORIZON = timedelta(days=200)
+
+
+@dataclass(frozen=True)
+class Entry:
+    kind: str                 # 'night' or 'downtime'
+    label: str
+    start: datetime           # the night (or downtime) begins
+    end: datetime             # a night's session ends (Sunday noon); a downtime ends
+    until: datetime           # the next entry begins; after `end` a night is in daytime
+    note: str | None = None
+    night_number: int | None = None
+    session_in_story: int | None = None     # 1..sessions_per_story, generated nights only
+    story_in_chronicle: int | None = None   # 1..stories_per_chronicle, generated entries only
+    chronicle_ends: bool = False            # a downtime that closes the chronicle's year
+    generated: bool = False
+
+
+@dataclass(frozen=True)
+class Cutover:
+    start: date               # a Monday; the first generated night opens at noon that day
+    first_night: int
+    session_in_story: int
+    story_in_chronicle: int
+
+
+@dataclass(frozen=True)
+class Rules:
+    tz: ZoneInfo
+    boundary_hour: int
+    session_active_days: int
+    session_days: int
+    sessions_per_story: int
+    downtime_days: int
+    stories_per_chronicle: int
+    cutover: Cutover | None
+
+    @property
+    def story_days(self) -> int:
+        return self.sessions_per_story * self.session_days + self.downtime_days
+
 
 def _night_number_from_label(label: str) -> int | None:
     """Parse the night number from a label like 'Night 62'. Returns None if not a night label."""
@@ -56,47 +130,325 @@ def _night_number_from_label(label: str) -> int | None:
     return None
 
 
+def parse_rules(raw: dict) -> Rules:
+    """Validate the calendar rules. Raises ValueError on anything inconsistent,
+    so a bad edit fails the test suite and the deploy rather than quietly
+    shifting nights."""
+    def positive(key):
+        value = raw.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise ValueError(f'server_calendar.{key} must be a positive integer')
+        return value
+
+    tz = ZoneInfo(str(raw.get('timezone') or 'America/Chicago'))
+    hour = raw.get('boundary_hour')
+    if not isinstance(hour, int) or isinstance(hour, bool) or not 0 <= hour <= 23:
+        raise ValueError('server_calendar.boundary_hour must be 0-23')
+    active = positive('session_active_days')
+    session = positive('session_days')
+    if active >= session:
+        raise ValueError('server_calendar.session_active_days must be shorter than session_days')
+    per_story = positive('sessions_per_story')
+    per_chronicle = positive('stories_per_chronicle')
+    downtime = positive('downtime_days')
+
+    cutover = None
+    raw_cut = raw.get('cutover')
+    if raw_cut is not None:
+        if not isinstance(raw_cut, dict):
+            raise ValueError('server_calendar.cutover must be null or an object')
+        try:
+            start = date.fromisoformat(str(raw_cut.get('start')))
+        except ValueError as exc:
+            raise ValueError('server_calendar.cutover.start must be a YYYY-MM-DD date') from exc
+        if start.weekday() != 0:
+            raise ValueError(f'server_calendar.cutover.start {start} is not a Monday')
+        first = raw_cut.get('first_night')
+        session_pos = raw_cut.get('session_in_story', 1)
+        story_pos = raw_cut.get('story_in_chronicle', 1)
+        for name, value, top in (
+            ('first_night', first, None),
+            ('session_in_story', session_pos, per_story),
+            ('story_in_chronicle', story_pos, per_chronicle),
+        ):
+            if not isinstance(value, int) or isinstance(value, bool) or value < 1 or (top and value > top):
+                raise ValueError(f'server_calendar.cutover.{name} is out of range')
+        cutover = Cutover(start, first, session_pos, story_pos)
+
+    return Rules(tz, hour, active, session, per_story, downtime, per_chronicle, cutover)
+
+
+class ServerCalendar:
+    """The joined calendar for one set of rules. Immutable; build a new one to
+    change the rules (tests do)."""
+
+    def __init__(self, rules: Rules, raw_entries=None):
+        self.rules = rules
+        self._legacy = self._build_legacy(raw_entries if raw_entries is not None else _RAW)
+        if rules.cutover is not None:
+            legacy_nights = [e.night_number for e in self._legacy if e.night_number is not None]
+            if legacy_nights and rules.cutover.first_night <= max(legacy_nights):
+                raise ValueError(
+                    f'server_calendar.cutover.first_night {rules.cutover.first_night} must come after '
+                    f'Night {max(legacy_nights)}, the last hand-written night before the cutover'
+                )
+
+    # -- instants -------------------------------------------------------
+
+    def at_boundary(self, day: date) -> datetime:
+        return datetime.combine(day, time(self.rules.boundary_hour), tzinfo=self.rules.tz)
+
+    @property
+    def cutover_at(self) -> datetime | None:
+        cut = self.rules.cutover
+        return self.at_boundary(cut.start) if cut else None
+
+    def _build_legacy(self, raw_entries) -> list[Entry]:
+        entries = [
+            Entry(kind, label, self.at_boundary(start), self.at_boundary(end), self.at_boundary(end),
+                  note, _night_number_from_label(label) if kind == 'night' else None)
+            for kind, label, start, end, note in raw_entries
+        ]
+        # A night's daytime lasts until whatever comes next.
+        for i in range(len(entries) - 1):
+            entries[i] = replace(entries[i], until=max(entries[i].end, entries[i + 1].start))
+        cutover_at = self.cutover_at
+        if cutover_at is None:
+            return entries
+        # Entries that would have begun at or after the cutover never happen.
+        # One running across it stops there; with a Monday cutover that is the
+        # night spanning it, cut short.
+        kept = []
+        for entry in entries:
+            if entry.start >= cutover_at:
+                break
+            kept.append(replace(entry, end=min(entry.end, cutover_at), until=cutover_at)
+                        if entry.until > cutover_at or entry is entries[-1] else entry)
+        return kept
+
+    # -- generated schedule ----------------------------------------------
+
+    def _story_start(self, story_index: int) -> date:
+        """Local date of session 1 of the story `story_index` stories after the
+        cutover's (0 is the cutover's own story, even when the cutover joins it
+        part-way)."""
+        r = self.rules
+        cut = r.cutover
+        return cut.start + timedelta(days=story_index * r.story_days
+                                     - (cut.session_in_story - 1) * r.session_days)
+
+    def _story_in_chronicle(self, story_index: int) -> tuple[int, bool]:
+        r = self.rules
+        position = (r.cutover.story_in_chronicle - 1 + story_index) % r.stories_per_chronicle
+        return position + 1, position + 1 == r.stories_per_chronicle
+
+    def _generated_night(self, night_number: int) -> Entry:
+        r = self.rules
+        cut = r.cutover
+        position = cut.session_in_story - 1 + (night_number - cut.first_night)
+        story_index, within = divmod(position, r.sessions_per_story)
+        start = self._story_start(story_index) + timedelta(days=within * r.session_days)
+        story, _ = self._story_in_chronicle(story_index)
+        return Entry(
+            'night', f'Night {night_number}',
+            self.at_boundary(start),
+            self.at_boundary(start + timedelta(days=r.session_active_days)),
+            self.at_boundary(start + timedelta(days=r.session_days)),
+            night_number=night_number, session_in_story=within + 1,
+            story_in_chronicle=story, generated=True,
+        )
+
+    def _generated_downtime(self, story_index: int) -> Entry:
+        r = self.rules
+        start = self._story_start(story_index) + timedelta(days=r.sessions_per_story * r.session_days)
+        end = self.at_boundary(start + timedelta(days=r.downtime_days))
+        story, chronicle_ends = self._story_in_chronicle(story_index)
+        return Entry(
+            'downtime', 'Downtime', self.at_boundary(start), end, end,
+            note=f'After Story {story} of {r.stories_per_chronicle}'
+                 + (' · the chronicle year ends' if chronicle_ends else ''),
+            story_in_chronicle=story, chronicle_ends=chronicle_ends, generated=True,
+        )
+
+    def _generated(self, until: datetime):
+        """Generated entries in order, from the cutover, while they start before `until`."""
+        cut = self.rules.cutover
+        if cut is None:
+            return
+        night = cut.first_night
+        story_index = 0
+        while True:
+            while True:
+                entry = self._generated_night(night)
+                if entry.start >= until:
+                    return
+                yield entry
+                night += 1
+                if entry.session_in_story == self.rules.sessions_per_story:
+                    break
+            downtime = self._generated_downtime(story_index)
+            if downtime.start >= until:
+                return
+            yield downtime
+            story_index += 1
+
+    # -- queries ----------------------------------------------------------
+
+    def entries(self, until: datetime) -> list[Entry]:
+        return [*self._legacy, *self._generated(until)]
+
+    def night(self, night_number: int) -> Entry | None:
+        cut = self.rules.cutover
+        if cut is not None and night_number >= cut.first_night:
+            return self._generated_night(night_number)
+        for entry in self._legacy:
+            if entry.night_number == night_number:
+                return entry
+        return None
+
+    def next_night_after_downtime(self, current_night_number: int) -> int | None:
+        """The first night after the next downtime following `current_night_number`."""
+        cut = self.rules.cutover
+        if cut is not None and current_night_number >= cut.first_night:
+            position = cut.session_in_story - 1 + (current_night_number - cut.first_night)
+            story_index = position // self.rules.sessions_per_story
+            return cut.first_night + (story_index + 1) * self.rules.sessions_per_story - (cut.session_in_story - 1)
+        found_current = past_downtime = False
+        for entry in self._legacy:
+            if not found_current:
+                found_current = entry.night_number == current_night_number
+                continue
+            if not past_downtime:
+                past_downtime = entry.kind == 'downtime'
+                continue
+            if entry.night_number is not None:
+                return entry.night_number
+        if found_current and cut is not None:
+            # No hand-written downtime after it: the first downtime is the one
+            # ending the cutover's story.
+            return cut.first_night + self.rules.sessions_per_story - (cut.session_in_story - 1)
+        return None
+
+    def current(self, now: datetime) -> Entry | None:
+        """The entry whose window [start, until) holds `now`."""
+        for entry in self.entries(now + timedelta(days=1)):
+            if entry.start <= now < entry.until:
+                return entry
+        return None
+
+    def latest_night(self, now: datetime) -> Entry | None:
+        """The most recent night that has begun, daytime or downtime included."""
+        latest = None
+        for entry in self.entries(now + timedelta(days=1)):
+            if entry.kind == 'night' and entry.start <= now:
+                latest = entry
+        return latest
+
+    def transitions(self, after: datetime, until: datetime) -> list[dict]:
+        """Generated-schedule events in (after, until], oldest first, for the bot.
+
+        Only the generated schedule's events: before the cutover the bot keeps
+        posting from its own settings.
+        """
+        cutover_at = self.cutover_at
+        if cutover_at is None or until < cutover_at:
+            return []
+        events = []
+        previous = None
+        for entry in self.entries(until + timedelta(seconds=1)):
+            if entry.generated:
+                if after < entry.start <= until:
+                    events.append(self._start_event(entry, previous))
+                if entry.kind == 'night' and after < entry.end <= until:
+                    events.append({
+                        'kind': 'session_end',
+                        'at': entry.end.isoformat(),
+                        'nightNumber': entry.night_number,
+                        'sessionInStory': entry.session_in_story,
+                        'storyInChronicle': entry.story_in_chronicle,
+                        'daytimeUntil': entry.until.isoformat(),
+                        'nextIsDowntime': entry.session_in_story == self.rules.sessions_per_story,
+                    })
+            previous = entry
+        events.sort(key=lambda e: e['at'])
+        return events
+
+    def _start_event(self, entry: Entry, previous: Entry | None) -> dict:
+        sunrise_for = previous.night_number if previous is not None and previous.kind == 'night' else None
+        if entry.kind == 'night':
+            return {
+                'kind': 'session_start',
+                'at': entry.start.isoformat(),
+                'nightNumber': entry.night_number,
+                'sessionInStory': entry.session_in_story,
+                'sessionsPerStory': self.rules.sessions_per_story,
+                'storyInChronicle': entry.story_in_chronicle,
+                'storiesPerChronicle': self.rules.stories_per_chronicle,
+                'sessionEndsAt': entry.end.isoformat(),
+                'sunriseForNight': sunrise_for,
+            }
+        return {
+            'kind': 'downtime_start',
+            'at': entry.start.isoformat(),
+            'endsAt': entry.end.isoformat(),
+            'storyInChronicle': entry.story_in_chronicle,
+            'storiesPerChronicle': self.rules.stories_per_chronicle,
+            'chronicleEnds': entry.chronicle_ends,
+            'sunriseForNight': sunrise_for,
+        }
+
+
+@lru_cache(maxsize=1)
+def server_calendar() -> ServerCalendar:
+    return ServerCalendar(parse_rules(load_json('packages/rules/server_calendar.json')))
+
+
+def _now() -> datetime:
+    return datetime.now(server_calendar().rules.tz)
+
+
+def _as_instant(when: datetime | date | None) -> datetime:
+    """A datetime as given (naive ones are read as Central), a bare date as the
+    start of that day in Central, and None as now."""
+    tz = server_calendar().rules.tz
+    if when is None:
+        return _now()
+    if isinstance(when, datetime):
+        return when if when.tzinfo else when.replace(tzinfo=tz)
+    return datetime.combine(when, time(0), tzinfo=tz)
+
+
+# -- module API (unchanged names for existing callers) -----------------------
+
 def next_night_after_downtime(current_night_number: int) -> int | None:
     """Return the night_number of the first IC night after the next downtime.
 
     This is the standard blank release point: a background blanked on any night
     stays blanked until the opening of the first night after the subsequent downtime.
-    Returns None if no future downtime exists in the calendar (caller should fall back).
+    Returns None if no future downtime is known (caller should fall back).
     """
-    found_current = False
-    past_downtime = False
-    for kind, label, _start, _end, _note in _RAW:
-        if not found_current:
-            if kind == 'night' and _night_number_from_label(label) == current_night_number:
-                found_current = True
-            continue
-        if not past_downtime:
-            if kind == 'downtime':
-                past_downtime = True
-            continue
-        # Past the next downtime — first night entry is our target
-        if kind == 'night':
-            n = _night_number_from_label(label)
-            if n is not None:
-                return n
-    return None
+    return server_calendar().next_night_after_downtime(current_night_number)
+
+
+def night_start(night_number: int) -> datetime | None:
+    """The instant a night opens (noon Central), or None if the calendar has no entry."""
+    entry = server_calendar().night(night_number)
+    return entry.start if entry else None
 
 
 def night_start_date(night_number: int) -> date | None:
     """The calendar start date of a night, or None if the calendar has no entry."""
-    for kind, label, start, _end, _note in _RAW:
-        if kind == 'night' and _night_number_from_label(label) == night_number:
-            return start
-    return None
+    start = night_start(night_number)
+    return start.date() if start else None
 
 
-def night_has_started(night_number: int, today: date | None = None) -> bool | None:
+def night_has_started(night_number: int, today: datetime | date | None = None) -> bool | None:
     """Whether a night has opened yet, by the calendar rather than by a flag.
 
     Returns None when the calendar has no entry for that night, so a caller can
     tell "not yet" apart from "no idea" — the two warrant different handling.
-    A night counts as started on its start date, matching the window
-    get_calendar() reports as 'current'.
+    A night opens at noon Central on its start date. A bare date is read as the
+    start of that day, so on a night's first day it has not opened yet.
 
     This exists because "the current night" has two different meanings that
     diverge: DbPlayPeriod.submissions_open is a staff flag, routinely switched on
@@ -104,39 +456,96 @@ def night_has_started(night_number: int, today: date | None = None) -> bool | No
     about game time the player experiences. Releasing on the flag returns dots
     early.
     """
-    start = night_start_date(night_number)
+    start = night_start(night_number)
     if start is None:
         return None
-    return (today or date.today()) >= start
+    return _as_instant(today) >= start
 
 
-def get_calendar():
-    """Return all calendar entries with status computed for today."""
-    today = date.today()
+def _fmt_day(when: datetime) -> str:
+    return when.strftime('%b %-d')
+
+
+def _fmt_moment(when: datetime) -> str:
+    hour = when.strftime('%-I %p')
+    return f"{when.strftime('%a %b %-d')}, {hour} CT"
+
+
+def get_calendar(now: datetime | None = None) -> list[dict]:
+    """Calendar entries with status computed for now, for the player page.
+
+    'current' covers an entry's whole window, a night's daytime included
+    (`phase` says which). Generated entries run to about six months ahead.
+    """
+    cal = server_calendar()
+    now = now or _now()
+    rules = cal.rules
     entries = []
-    for kind, label, start, end, note in _RAW:
-        if end < today:
+    for entry in cal.entries(now + _DISPLAY_HORIZON):
+        if entry.until <= now:
             status = 'past'
-        elif start <= today <= end:
+        elif entry.start <= now:
             status = 'current'
         else:
             status = 'upcoming'
+        phase = None
+        if status == 'current':
+            if entry.kind == 'downtime':
+                phase = 'downtime'
+            else:
+                phase = 'active' if now < entry.end else 'daytime'
 
-        # Days until start (for upcoming entries)
-        days_until = (start - today).days if status == 'upcoming' else None
-        # Days remaining (for current entries)
-        days_left = (end - today).days if status == 'current' else None
-
+        start_day, end_day = entry.start.date(), entry.end.date()
+        today = now.astimezone(rules.tz).date()
+        position = None
+        if entry.session_in_story:
+            position = (f'Story {entry.story_in_chronicle} of {rules.stories_per_chronicle} · '
+                        f'session {entry.session_in_story} of {rules.sessions_per_story}')
         entries.append({
-            'type':       kind,
-            'label':      label,
-            'note':       note,
-            'start':      start,
-            'end':        end,
-            'start_fmt':  start.strftime('%b %-d'),
-            'end_fmt':    end.strftime('%b %-d'),
+            'type':       entry.kind,
+            'label':      entry.label,
+            'note':       entry.note,
+            'start':      start_day,
+            'end':        end_day,
+            'start_fmt':  _fmt_day(entry.start),
+            'end_fmt':    _fmt_day(entry.end),
+            'start_at':   entry.start,
+            'end_at':     entry.end,
+            'until_at':   entry.until,
+            'start_moment': _fmt_moment(entry.start),
+            'end_moment':   _fmt_moment(entry.end),
+            'until_moment': _fmt_moment(entry.until),
+            'generated':  entry.generated,
+            'position':   position,
+            'chronicle_ends': entry.chronicle_ends,
             'status':     status,
-            'days_until': days_until,
-            'days_left':  days_left,
+            'phase':      phase,
+            'days_until': (start_day - today).days if status == 'upcoming' else None,
+            'days_left':  max((end_day - today).days, 0) if status == 'current' else None,
         })
     return entries
+
+
+def calendar_state(after: datetime, until: datetime) -> dict:
+    """What the bot needs each tick: whether the generated schedule is on, the
+    current night's key, and the transitions in (after, until]."""
+    cal = server_calendar()
+    cutover_at = cal.cutover_at
+    latest = cal.latest_night(until)
+    current = cal.current(until)
+    return {
+        'scheduleActive': cutover_at is not None and until >= cutover_at,
+        'cutoverAt': cutover_at.isoformat() if cutover_at else None,
+        'nightKey': latest.start.date().isoformat() if latest else None,
+        'current': None if current is None else {
+            'kind': current.kind,
+            'label': current.label,
+            'nightNumber': current.night_number,
+            'phase': ('downtime' if current.kind == 'downtime'
+                      else 'active' if until < current.end else 'daytime'),
+            'startsAt': current.start.isoformat(),
+            'endsAt': current.end.isoformat(),
+            'untilAt': current.until.isoformat(),
+        },
+        'transitions': cal.transitions(after, until),
+    }

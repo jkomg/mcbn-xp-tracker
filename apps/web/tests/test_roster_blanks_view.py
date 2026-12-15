@@ -9,7 +9,8 @@ real time passes.
 
 import time
 import uuid
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pytest
@@ -31,10 +32,9 @@ _STATIC_DIR = str(Path(__file__).resolve().parents[1] / 'app' / 'static')
 _TODAY = date(2026, 9, 16)
 
 
-class _PinnedDate(date):
-    @classmethod
-    def today(cls):
-        return _TODAY
+def _pinned_now():
+    # Midday Central, after that day's noon boundary.
+    return datetime(_TODAY.year, _TODAY.month, _TODAY.day, 15, tzinfo=ZoneInfo('America/Chicago'))
 
 
 def _stub_bp(name: str, prefix: str, routes: dict[str, str]) -> Blueprint:
@@ -46,7 +46,7 @@ def _stub_bp(name: str, prefix: str, routes: dict[str, str]) -> Blueprint:
 
 @pytest.fixture()
 def app(monkeypatch):
-    monkeypatch.setattr(game_calendar, 'date', _PinnedDate)
+    monkeypatch.setattr(game_calendar, '_now', _pinned_now)
     flask_app = Flask(__name__, template_folder=_TEMPLATE_DIR, static_folder=_STATIC_DIR)
     flask_app.config.update(
         TESTING=True, SECRET_KEY='test', SQLALCHEMY_DATABASE_URI='sqlite:///:memory:',

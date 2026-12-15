@@ -1,0 +1,11 @@
+{
+  "_comment": "Server Time (#501). Read by apps/web/app/game_calendar.py only; the bot asks the web app. 'cutover' stays null until staff pick the first Monday of the new schedule. Before it, the hand-written calendar in game_calendar.py applies unchanged.",
+  "timezone": "America/Chicago",
+  "boundary_hour": 12,
+  "session_active_days": 13,
+  "session_days": 14,
+  "sessions_per_story": 6,
+  "downtime_days": 7,
+  "stories_per_chronicle": 4,
+  "cutover": null
+}

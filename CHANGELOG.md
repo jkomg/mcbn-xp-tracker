@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- **Server Time (#501), ready but off.** The web app now builds the calendar from
+  rules in `packages/rules/server_calendar.json`:
+  - Sessions run from Monday 12 PM Central to the second Sunday 12 PM. Daytime
+    follows until the next Monday noon.
+  - Six sessions make a story, then a downtime week. Four stories make a chronicle.
+  - Boundaries are exact Central-noon instants, unaffected by daylight saving.
+
+  Nothing changes until staff set `cutover`, the first Monday of the new
+  schedule. It is `null` here; January 1, 2027, the tentative target, is a Friday
+  and is refused. From the cutover:
+  - The schedule has no end date.
+  - Blanked backgrounds release at noon on the first night of the next story.
+  - The player calendar shows the story and session position, daytime and
+    downtime.
+  - The bot stops its `PASSAGE_*` cadence and posts what the new
+    `GET /api/calendar/state` reports:
+    - Monday noon: a new night, with sunrise for scenes still open from the last
+      one (Storyteller plot scenes may continue at the Storyteller's discretion).
+    - Sunday noon: the session ends and daytime begins (no new scenes or hunts;
+      scenes underway may continue).
+    - Monday noon after the sixth session: downtime, with no new-night broadcast.
+
+  Its night key for `/weather` and ephemeral rumors follows the schedule too. If
+  the web app can't be reached after the cutover, the bot posts nothing rather
+  than falling back to the old cadence.
+
+  One change applies now: **a night opens at noon Central on its start date**,
+  for blank release too, not at the start of the server's UTC day (about 18
+  hours earlier). That only ever makes a release later.
+
+  Not changed: XP submission periods, deadlines and the automatic period
+  creation and closing, which stay staff submission controls. Nothing enforces
+  the scene and hunting rules; they are announced, not enforced.
+
 - `/lasombra approve` now asks four things, and grants the Discord roles itself:
   **Type** (Mortal, Ghoul, or Kindred with its age — also picks the cubby category),
   **Sect** (Camarilla, Anarch, Hecata → Family, Autarkis, or NA), **Clan** (Kindred
