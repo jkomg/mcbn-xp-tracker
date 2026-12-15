@@ -26,7 +26,8 @@
   1. Run `apps/web/scripts/archive_previous_nights.py` against production (dry
      run first, then `--apply`). It saves the old play periods and background
      blanks to a zip, then deletes the periods and the outstanding blanks of
-     characters no longer active. Old period night numbers would otherwise
+     characters no longer active. It deletes only rows in the zip, and nothing
+     if periods or blanks change while it runs. Old period night numbers would otherwise
      collide with the new ones. XP claims and spends keep their labels.
   2. Staff create the Night 1 period (January 4–17) by hand. Automatic period
      creation copies the last period's length and gap, so check later periods
@@ -48,7 +49,10 @@
   Its night key for `/weather` and ephemeral rumors follows the schedule too.
   Until the bot's first calendar fetch after a restart, the night is unknown,
   not guessed from the old cadence: rumor expiry waits, and an ephemeral rumor
-  submitted in that moment is refused with "try again in a minute". Once the
+  submitted in that moment is refused with "try again in a minute". The same
+  holds from the next night's start until the bot's next successful fetch
+  (`nightKeyUntil`), so a rumor is never stamped with the night that just
+  ended. Once the
   bot has seen the cutover, it posts nothing while the web app is unreachable
   rather than falling back to the old cadence. (A bot started for the first
   time after the cutover, with the web app already down, uses the old cadence

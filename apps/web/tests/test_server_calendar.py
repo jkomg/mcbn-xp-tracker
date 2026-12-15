@@ -382,3 +382,14 @@ def test_before_a_restart_the_player_page_shows_night_1_ahead(api_app, shipped_c
     res = client.get('/player/')
     assert res.status_code == 200
     assert 'Night 1' in res.get_data(as_text=True)
+
+
+def test_the_night_key_says_when_it_stops_being_current(use):
+    use(_cal())
+    state = game_calendar.calendar_state(ct(2027, 1, 20, 12), ct(2027, 1, 20, 13))
+    assert state['nightKey'] == '2027-01-11'
+    assert state['nightKeyUntil'] == ct(2027, 1, 25, 12).isoformat()
+    # Through a downtime the key stays the story's last night until the next opens.
+    state = game_calendar.calendar_state(ct(2027, 4, 6, 12), ct(2027, 4, 6, 13))
+    assert state['nightKey'] == '2027-03-22'
+    assert state['nightKeyUntil'] == ct(2027, 4, 12, 12).isoformat()

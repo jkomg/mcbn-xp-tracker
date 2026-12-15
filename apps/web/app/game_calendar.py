@@ -545,10 +545,15 @@ def calendar_state(after: datetime, until: datetime) -> dict:
     cutover_at = cal.cutover_at
     latest = cal.latest_night(until)
     current = cal.current(until)
+    # When the next night opens, the key changes: the bot must not reuse this
+    # one past then without asking again.
+    next_night = next((e for e in cal.entries(until + timedelta(days=cal.rules.story_days + 1))
+                       if e.kind == 'night' and e.start > until), None)
     return {
         'scheduleActive': cutover_at is not None and until >= cutover_at,
         'cutoverAt': cutover_at.isoformat() if cutover_at else None,
         'nightKey': latest.start.date().isoformat() if latest else None,
+        'nightKeyUntil': next_night.start.isoformat() if next_night else None,
         'current': None if current is None else {
             'kind': current.kind,
             'label': current.label,

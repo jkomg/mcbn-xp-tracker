@@ -46,6 +46,8 @@ export const calendarStateSchema = z.object({
   scheduleActive: z.boolean(),
   cutoverAt: z.string().nullable(),
   nightKey: z.string().nullable(),
+  // When the next night opens; the key must not be used past it unrefreshed.
+  nightKeyUntil: z.string().nullable().optional(),
   clamped: z.boolean().optional(),
   transitions: z.array(calendarTransitionSchema),
 });
@@ -71,10 +73,12 @@ export function scheduleInCharge(cutoverAt: string | null | undefined, now: Date
 
 // -- last known state, for the synchronous night-key callers -----------------
 
-let lastKnown: { cutoverAt: string | null; nightKey: string | null } | null = null;
+let lastKnown: { cutoverAt: string | null; nightKey: string | null; nightKeyUntil: string | null } | null = null;
 
-export function rememberCalendarState(state: Pick<CalendarState, 'cutoverAt' | 'nightKey'>): void {
-  lastKnown = { cutoverAt: state.cutoverAt, nightKey: state.nightKey };
+export function rememberCalendarState(
+  state: Pick<CalendarState, 'cutoverAt' | 'nightKey'> & { nightKeyUntil?: string | null },
+): void {
+  lastKnown = { cutoverAt: state.cutoverAt, nightKey: state.nightKey, nightKeyUntil: state.nightKeyUntil ?? null };
 }
 
 let sourceConfigured = false;
@@ -98,12 +102,18 @@ export function forgetCalendarStateForTests(): void {
  * The web schedule's night key once it is in charge; undefined when the env
  * cadence applies (no calendar source, or before the cutover); null when a
  * calendar source is configured but hasn't answered yet, so the night is
- * unknown and callers hold. Refreshed on every passage-of-time tick, so it
- * can trail a new night by up to one tick interval.
+ * unknown and callers hold. Refreshed on every passage-of-time tick; from
+ * the next night's start until the next successful refresh it is null too,
+ * rather than the night that just ended.
  */
 export function scheduleNightKey(now: Date): string | null | undefined {
   if (!lastKnown) return sourceConfigured ? null : undefined;
   if (!scheduleInCharge(lastKnown.cutoverAt, now)) return undefined;
+  // Past the next night's start (a failed fetch, or the minutes before the
+  // next tick), the remembered key is stale: unknown until refreshed, so a
+  // new rumor isn't stamped with the night that just ended.
+  const until = lastKnown.nightKeyUntil ? Date.parse(lastKnown.nightKeyUntil) : Number.NaN;
+  if (Number.isFinite(until) && now.getTime() >= until) return null;
   return lastKnown.nightKey;
 }
 

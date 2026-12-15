@@ -272,6 +272,7 @@ charge, which IC night it is, and the transitions to announce in the window
   "scheduleActive": true,
   "cutoverAt": "2027-01-04T12:00:00-06:00",
   "nightKey": "2027-01-04",
+  "nightKeyUntil": "2027-01-18T12:00:00-06:00",
   "current": {"kind": "night", "label": "Night 1", "nightNumber": 1, "phase": "active",
               "startsAt": "...", "endsAt": "...", "untilAt": "..."},
   "transitions": [
@@ -286,6 +287,8 @@ charge, which IC night it is, and the transitions to announce in the window
 - `cutoverAt` is `null` while no cutover is set in `packages/rules/server_calendar.json`
   (it ships set to 2027-01-04).
 - `current` is the entry whose window holds `until`, or `null` if none does.
+- `nightKeyUntil` is when the next night opens (`null` if none is known). The bot
+  treats `nightKey` as unknown from then until it asks again.
   `scheduleActive` is true once `until` is at or after the cutover.
 - `phase` is `active` (the session is running), `daytime` (from the second Sunday
   noon to Monday noon) or `downtime`.

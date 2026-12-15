@@ -9,7 +9,10 @@ before go-live they are saved to a zip and deleted. Outstanding background
 blanks belong to the old roster and are archived and deleted with them.
 
 Nothing else is touched: XP claims and spends keep their period labels as
-history.
+history. Only rows in the zip are deleted; if periods or blanks change while it
+runs, it deletes nothing. Run it with automatic period creation idle (not on
+the day a period ends), and keep the zip: it is the only copy besides the
+nightly database backup.
 
 Run from apps/web/ with the target database's env (DATABASE_URL and, for
 Turso, TURSO_AUTH_TOKEN):
@@ -73,14 +76,28 @@ def main() -> int:
             print('Dry run: nothing deleted. Re-run with --apply to delete.')
             return 0
 
+        # Delete only what the zip holds, and only if nothing changed since it
+        # was written: a period or blank added or edited in between would
+        # otherwise be lost without a copy.
+        db.session.expire_all()
+        if _rows(DbPlayPeriod) != periods or _rows(DbCharacterBackgroundBlank) != blanks:
+            print('Play periods or blanks changed while archiving. Nothing deleted; run it again.')
+            return 1
         doomed = [lot['id'] for lot in outstanding if lot['id'] not in held]
         if doomed:
             DbCharacterBackgroundBlank.query.filter(
                 DbCharacterBackgroundBlank.id.in_(doomed),
             ).delete(synchronize_session=False)
-        DbPlayPeriod.query.delete(synchronize_session=False)
+        period_ids = [p['id'] for p in periods]
+        if period_ids:
+            DbPlayPeriod.query.filter(
+                DbPlayPeriod.id.in_(period_ids),
+            ).delete(synchronize_session=False)
         db.session.commit()
-        print(f'Deleted {len(periods)} play periods and {len(doomed)} outstanding blanks.')
+        left = DbPlayPeriod.query.count()
+        print(f'Deleted {len(period_ids)} play periods and {len(doomed)} outstanding blanks.')
+        if left:
+            print(f'{left} play period(s) were added during the run and kept; they are not in the zip.')
         return 0
 
 

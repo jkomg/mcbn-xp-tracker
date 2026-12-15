@@ -137,6 +137,14 @@ describe('night key', () => {
     expect(activeIcNightKey(new Date('2027-01-20T18:00:00Z'))).toBe('2027-01-18');
   });
 
+  it('is unknown, not the ended night, from the next night until refreshed', () => {
+    rememberCalendarState({ cutoverAt: CUTOVER, nightKey: '2027-01-11', nightKeyUntil: '2027-01-25T12:00:00-06:00' });
+    expect(activeIcNightKey(new Date('2027-01-25T17:59:59Z'))).toBe('2027-01-11');
+    // Web down, or the minutes before the next tick: don't hand out the old night.
+    expect(activeIcNightKey(new Date('2027-01-25T18:00:00Z'))).toBeNull();
+    expect(activeIcNightKey(new Date('2027-01-26T18:00:00Z'))).toBeNull();
+  });
+
   it('stays on the env cadence while no cutover is set', () => {
     rememberCalendarState({ cutoverAt: null, nightKey: '2026-12-29' });
     expect(scheduleNightKey(new Date('2027-06-01T00:00:00Z'))).toBeUndefined();
@@ -255,6 +263,15 @@ describe('passage of time after the cutover', () => {
     const [after, until] = source.getCalendarState.mock.calls[1];
     expect(until.getTime() - after.getTime()).toBe(7 * 24 * 60 * 60 * 1000);
     expect(sent.some((m) => m.includes('Downtime'))).toBe(true);
+  });
+
+  it('a failed fetch past the next night start leaves the night unknown', async () => {
+    source.getCalendarState.mockResolvedValue(state({ nightKeyUntil: '2027-01-25T12:00:00-06:00' }));
+    const svc = service();
+    await run(svc, '2027-01-11T18:00:00Z');
+    source.getCalendarState.mockRejectedValue(new Error('web down'));
+    await run(svc, '2027-01-25T18:05:00Z');
+    expect(activeIcNightKey(new Date('2027-01-25T18:05:00Z'))).toBeNull();
   });
 
   it('a new service holds the night key until its first fetch answers', async () => {
