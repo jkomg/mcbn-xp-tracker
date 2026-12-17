@@ -311,6 +311,8 @@ describe('passage of time after the cutover', () => {
       name: 'sunset' as const, weekdayLocal: 2, hourLocal: 12, minuteLocal: 0,
       anchorDate: '2026-12-29', cadenceWeeks: 2, body: 'OLD SUNSET',
     }];
+    // The env cadence's first window starts at construction time: pin it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'], now: new Date('2026-12-29T17:50:00Z') });
     source.getCalendarState.mockResolvedValue(state({ scheduleActive: false, restart: true, transitions: [] }));
     const svc = service(sunset);
     await run(svc, '2026-12-29T17:55:00Z');
@@ -323,6 +325,26 @@ describe('passage of time after the cutover', () => {
     await run(svc, '2027-01-11T18:00:00Z');
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain('Night 1');
+  });
+
+  it('remembers the restart even when the tick that learned it could not reach Discord', async () => {
+    const sunset = [{
+      name: 'sunset' as const, weekdayLocal: 2, hourLocal: 12, minuteLocal: 0,
+      anchorDate: '2026-12-29', cadenceWeeks: 2, body: 'OLD SUNSET',
+    }];
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'], now: new Date('2026-12-29T17:50:00Z') });
+    source.getCalendarState.mockResolvedValue(state({ scheduleActive: false, restart: true, transitions: [] }));
+    const realChannel = channel;
+    channel = undefined as never; // Discord can't resolve the channel this tick
+    await run(service(sunset), '2026-12-29T17:55:00Z');
+    channel = realChannel;
+    source.getCalendarState.mockRejectedValue(new Error('web down'));
+    // A fresh service, as after a restart: only the state file carries the flag.
+    const svc = service(sunset);
+    await run(svc, '2026-12-29T17:58:00Z');
+    await run(svc, '2026-12-29T18:00:00Z');
+    expect(sent).toEqual([]);
+    expect(broadcasts).toEqual([]);
   });
 
   it('switched off: nothing posted, but the night key still follows the schedule', async () => {

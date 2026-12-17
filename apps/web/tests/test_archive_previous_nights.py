@@ -99,8 +99,8 @@ def test_an_active_characters_blank_stops_apply_and_says_to_ask(script, monkeypa
 
 
 def test_a_period_added_mid_run_stops_the_delete(script, monkeypatch):
-    _retire(script.app, 'Here', 'Flagged')
     """Added between the snapshot and the delete, it would be lost uncopied."""
+    _retire(script.app, 'Here', 'Flagged')
     monkeypatch.setattr('sys.argv', ['x', '--apply'])
     real_print = print
 

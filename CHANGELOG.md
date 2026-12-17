@@ -38,7 +38,8 @@
      each downtime: create each story's first night and the one after it by
      hand (Night 7: April 5–19; Night 8: April 19–May 3).
   3. Deploy the bot: its image is built from `main` after merge and shipped by
-     bumping its tag in home-automation. Do it before **Sunday, December 27**:
+     bumping its tag in home-automation, after production web reports
+     `restart: true`. Do it before **12 PM CT on Sunday, December 27**:
      the old bot posts the old cadence then (sunrise and downtime Dec 27,
      sunset Dec 29). The new bot reads `restart` from the web calendar and
      posts nothing before the cutover, then announces Night 1 at noon on

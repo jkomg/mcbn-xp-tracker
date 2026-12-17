@@ -319,6 +319,10 @@ export class PassageOfTimeService {
       if (calendar) {
         state.cutoverAt = calendar.cutoverAt;
         state.restart = calendar.restart === true;
+        // Saved now, before Discord is touched: a tick that fails to reach
+        // Discord must not forget the cutover or the restart. The cursor is
+        // left as it was, so nothing counts as announced.
+        writeState(state, this.statePath);
       }
 
       if (!liveConfig.passageOfTimeEnabled) {

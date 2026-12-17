@@ -27,8 +27,9 @@ story (Nights 1–6 → Night 7).
 
 ## Go-live runbook
 
-All after merging PR #509. Step 4 (the bot) by **Sunday, December 27**; the
-rest before **Monday, January 4 at 12 PM CT**.
+All after merging PR #509. Step 4 (the bot) before **12 PM CT on Sunday,
+December 27**, when the old bot makes its first old-cadence post; the rest
+before **Monday, January 4 at 12 PM CT**.
 
 1. **Check the backup.** Last night's Turso dump exists
    ([RUN_LOCAL_FROM_BACKUP.md](RUN_LOCAL_FROM_BACKUP.md)).
@@ -53,12 +54,21 @@ rest before **Monday, January 4 at 12 PM CT**.
      mirror still lists the old periods and would bring them back.
    - On dev, do the same if dev should look right.
 3. **Create the Night 1 period by hand:** start Jan 4, end Jan 18.
-4. **Deploy the bot.** Merging builds `ghcr.io/jkomg/lasombra-bot:<sha7>`
-   (`build-bot-image.yml`). Bump the tag in home-automation
-   `compose/bots/compose.yaml`; the reconciler applies it. Check
-   `docker logs bots-lasombra-bot-1`, and that
-   `data/passage-of-time-state.json` gains `cutoverAt` and `"restart": true`
-  after the first tick.
+4. **Deploy the bot.** It takes several automated steps after the merge, each
+   of which has to finish; check each rather than assuming how long it takes:
+   1. CI on `main` passes, then the dev and production web deploys run.
+   2. Confirm production web is on the merge commit and that
+      `GET /api/calendar/state` reports `"restart": true`. The bot learns the
+      restart from it, so bump the bot only after this.
+   3. `build-bot-image.yml` publishes `ghcr.io/jkomg/lasombra-bot:<sha7>`.
+   4. Bump the tag in home-automation `compose/bots/compose.yaml`; the
+      reconciler applies it.
+   5. Check `docker logs bots-lasombra-bot-1`, and that
+      `data/passage-of-time-state.json` has `cutoverAt` and `"restart": true`
+      after the first tick.
+
+   If the state file doesn't show `"restart": true` by the morning of Dec 27,
+   use the Settings fallback below.
 
 ### Bot posts before January 4
 

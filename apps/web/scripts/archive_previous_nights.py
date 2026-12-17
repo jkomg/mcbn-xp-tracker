@@ -143,6 +143,12 @@ def main() -> int:
         left = DbPlayPeriod.query.filter(DbPlayPeriod.id.notin_([p['id'] for p in periods])).count()
         if left:
             print(f'{left} play period(s) were added during the run and kept; they are not in the zip.')
+        new_blanks = DbCharacterBackgroundBlank.query.filter(
+            DbCharacterBackgroundBlank.id.notin_([b['id'] for b in blanks]),
+            DbCharacterBackgroundBlank.released_at.is_(None),
+        ).count()
+        if new_blanks:
+            print(f'{new_blanks} outstanding blank(s) were added during the run and kept; they are not in the zip.')
         if changed:
             print('Changed while deleting, so kept (the zip has the old version): ' + ', '.join(changed))
             print('Run it again to archive them.')
