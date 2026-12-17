@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Automatic play-period creation follows the Server Time calendar** (#501
+  follow-up). While a cutover is set, each new period's night and dates come
+  from the calendar: it runs from the night's start date to the date the next
+  night or downtime begins, and is created `AUTO_CREATE_PERIODS_OPEN_LEAD_DAYS`
+  before the night opens. Night 1 (January 4–18) is created on January 3, and
+  the nights either side of a downtime are right without staff edits (Night 6
+  March 15–29, Night 7 April 5–19, Night 8 April 19–May 3). Periods that start
+  before the cutover belong to the old game and are ignored. The default
+  length and gap settings apply only with no cutover set.
+
 - **Server Time (#501): a new game starts at Night 1 on Monday, January 4, 2027
   at 12 PM Central.** The web app builds the calendar from rules in
   `packages/rules/server_calendar.json`:
@@ -33,10 +43,8 @@
      again). If an active character still has outstanding blanks, it lists them
      and deletes nothing: ask the owner. Old period night numbers would
      otherwise collide with the new ones. XP claims and spends keep their labels.
-  2. Staff create the Night 1 period (January 4–18) by hand. Automatic period
-     creation copies the last period's length and gap, so it is wrong across
-     each downtime: create each story's first night and the one after it by
-     hand (Night 7: April 5–19; Night 8: April 19–May 3).
+  2. Staff create the Night 1 period (January 4–18) by hand, unless automatic
+     creation is on (see the entry above, which also makes Nights 7 and 8 right).
   3. Deploy the bot: its image is built from `main` after merge and shipped by
      bumping its tag in home-automation, after production web reports
      `restart: true`. Do it before **12 PM CT on Sunday, December 27**:
@@ -68,8 +76,9 @@
   replays the last week's transitions (the most the endpoint reports).
   `/xp test-passage` still previews only the old cadence text.
 
-  Not changed: XP submission periods, deadlines and the automatic period
-  creation and closing, which stay staff submission controls. Nothing enforces
+  Not changed here: XP submission periods, deadlines and the automatic period
+  creation and closing, which stay staff submission controls (creation follows
+  the calendar since the entry above). Nothing enforces
   the scene and hunting rules; they are announced, not enforced.
 
 - `/lasombra approve` now asks four things, and grants the Discord roles itself:

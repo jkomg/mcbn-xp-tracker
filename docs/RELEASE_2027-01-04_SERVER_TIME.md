@@ -53,7 +53,10 @@ before **Monday, January 4 at 12 PM CT**.
    - Don't use the Periods page's import from the Sheets mirror afterwards: the
      mirror still lists the old periods and would bring them back.
    - On dev, do the same if dev should look right.
-3. **Create the Night 1 period by hand:** start Jan 4, end Jan 18.
+3. **Night 1's play period (Jan 4 – Jan 18).** With automatic period creation
+   on (Settings: Auto-Create Periods, and the bot's `AUTO_PERIOD_CREATOR_ENABLED`),
+   it is created on Jan 3 from the calendar; check the Periods page on Jan 3.
+   With it off, create it by hand with those dates.
 4. **Deploy the bot.** It takes several automated steps after the merge, each
    of which has to finish; check each rather than assuming how long it takes:
    1. CI on `main` passes, then the dev and production web deploys run.
@@ -91,14 +94,21 @@ off at noon the Night 1 announcement is skipped.
 
 ### Play periods after go-live
 
-Automatic period creation repeats the last period's length and gap. Within a
-story that matches (14 days), but not across a downtime:
+Since the follow-up to PR #509, automatic period creation takes each night's
+dates from the calendar while a cutover is set: a period runs from its night's
+start date to the date the next entry begins. Nothing needs correcting by hand
+at a downtime:
 
-- It would create Night 7 as Mar 29 – Apr 12. Create Night 7 by hand
-  (Apr 5 – Apr 19) before Mar 28, when auto-creation would fire.
-- After a corrected Night 7 it repeats the 7-day gap and would make Night 8
-  Apr 26 – May 10. Create Night 8 by hand too (Apr 19 – May 3).
-- The same applies at every story boundary.
+- Night 6: Mar 15 – Mar 29 (the downtime starts Mar 29).
+- Night 7: Apr 5 – Apr 19, created Apr 4 (the day before it opens, with the
+  default one-day lead), not during the downtime.
+- Night 8: Apr 19 – May 3.
+
+Periods that start before the cutover (the old game's) are ignored, so the
+first one it creates is Night 1 even if the archive hasn't run. The archive is
+still needed: other screens and imports go by night number. The Settings
+default length and gap no longer apply while a cutover is set; the lead days
+count back from the next night's start.
 
 ## What changes as soon as PR #509 ships
 
@@ -123,8 +133,8 @@ minute".
 
 - Scene and hunting rules are announced, not enforced. The owner chose not to
   file the enforcement follow-up for now.
-- Play periods, deadlines and their automatic creation and closing are
-  unchanged staff controls (see above).
+- Play periods, deadlines and automatic closing are unchanged staff controls.
+  Automatic creation follows the calendar (see above).
 - `/xp test-passage` previews only the old cadence text.
 
 ## Rollback

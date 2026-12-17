@@ -38,6 +38,7 @@ from app.db import (
 )
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.models import Character, PlayPeriod, XPClaim, SpendRequest, LedgerEntry, AuditEntry
+from app import game_calendar
 from app.game_calendar import next_night_after_downtime, night_has_started, night_start_date
 
 
@@ -478,6 +479,8 @@ class DBService:
             }
         """
         periods = self.get_all_periods()
+        if game_calendar.server_calendar().rules.cutover is not None:
+            return self._auto_create_from_calendar(periods, open_lead_days=open_lead_days, now=now)
         if not periods:
             return {'created': False, 'reason': 'no_periods', 'period': None}
 
@@ -517,6 +520,44 @@ class DBService:
             night_number=next_night,
             start_date=next_start.strftime('%Y%m%d'),
             end_date=next_end.strftime('%Y%m%d'),
+            session_number=next_night,
+            submissions_open=True,
+            active=True,
+        )
+        self.create_period(next_period)
+        return {'created': True, 'reason': 'created', 'period': next_period}
+
+    def _auto_create_from_calendar(self, periods, *, open_lead_days: int, now: Optional[datetime]) -> dict:
+        """With Server Time on, the calendar decides each period's night and dates.
+
+        A period runs from its night's start date to the date the next entry
+        begins (the next night, or the downtime after a story's last night),
+        so story boundaries come out right: Night 6 Mar 15-29, Night 7 Apr 5-19.
+        Periods that start before the cutover belong to the hand-written (old)
+        calendar and are ignored, so the first one after it is
+        `cutover.first_night` whatever the old periods were numbered.
+        """
+        cal = game_calendar.server_calendar()
+        cut = cal.rules.cutover
+        current = [p for p in periods
+                   if (d := _parse_yyyymmdd(p.start_date)) and d.date() >= cut.start]
+        next_night = max((p.night_number for p in current), default=cut.first_night - 1) + 1
+        if any(p.night_number == next_night for p in current):
+            return {'created': False, 'reason': 'next_already_exists', 'period': None}
+        entry = cal.night(next_night)
+        if entry is None:
+            return {'created': False, 'reason': 'night_not_in_calendar', 'period': None}
+
+        start, end = entry.start.date(), entry.until.date()
+        today = (now or datetime.now()).date()
+        if today < start - timedelta(days=max(0, int(open_lead_days))):
+            return {'created': False, 'reason': 'not_due_yet', 'period': None}
+
+        next_period = PlayPeriod(
+            period_label=f'Night {next_night} - {_short_md(start)} - {_short_md(end)}',
+            night_number=next_night,
+            start_date=start.strftime('%Y%m%d'),
+            end_date=end.strftime('%Y%m%d'),
             session_number=next_night,
             submissions_open=True,
             active=True,

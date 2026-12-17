@@ -640,8 +640,8 @@ Returns `created: false` (not an error) if creation is disabled or not yet due.
 {
   "created": true,
   "reason": "created",
-  "periodLabel": "Night 78 - 3/15 - 3/29",
-  "nightNumber": 78
+  "periodLabel": "Night 7 - 4/5 - 4/19",
+  "nightNumber": 7
 }
 ```
 
@@ -649,11 +649,19 @@ Returns `created: false` (not an error) if creation is disabled or not yet due.
 ```json
 {
   "created": false,
-  "reason": "not_due"
+  "reason": "not_due_yet"
 }
 ```
 
 Returns `created: false, reason: "disabled"` if `AUTO_CREATE_PERIODS_ENABLED` is not `true`.
+
+While a Server Time cutover is set (`packages/rules/server_calendar.json`), the
+next period's night and dates come from the calendar: the night after the
+highest-numbered period starting on or after the cutover (or `first_night` if
+none), from its start date to the date the next night or downtime begins.
+Other `reason` values: `not_due_yet`, `next_already_exists`,
+`night_not_in_calendar`, and, with no cutover, `no_periods` and
+`invalid_latest_dates`.
 
 ---
 

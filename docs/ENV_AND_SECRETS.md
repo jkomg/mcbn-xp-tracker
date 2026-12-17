@@ -95,9 +95,9 @@ At least one token must be set for the bot API to function. If only scoped token
 | Var | Required | Default | Description |
 |-----|----------|---------|-------------|
 | `AUTO_CREATE_PERIODS_ENABLED` | No | `false` | Allow bot to trigger next-period creation via `/api/periods/auto-create`. |
-| `AUTO_CREATE_PERIODS_OPEN_LEAD_DAYS` | No | `1` | Days before period end to open the next period for submissions. |
-| `AUTO_CREATE_PERIODS_DEFAULT_LENGTH_DAYS` | No | `14` | Default period length in days. |
-| `AUTO_CREATE_PERIODS_DEFAULT_GAP_DAYS` | No | `0` | Gap between periods in days. |
+| `AUTO_CREATE_PERIODS_OPEN_LEAD_DAYS` | No | `1` | Days before the next period starts to create it. With a Server Time cutover set, the next night's start comes from the calendar; without one, from the last period's end. |
+| `AUTO_CREATE_PERIODS_DEFAULT_LENGTH_DAYS` | No | `14` | Default period length in days. Unused while a Server Time cutover is set (the calendar gives the dates). |
+| `AUTO_CREATE_PERIODS_DEFAULT_GAP_DAYS` | No | `0` | Gap between periods in days. Unused while a Server Time cutover is set. |
 | `AUTO_CLOSE_PERIODS_ENABLED` | No | `false` | Allow bot to trigger period close via `/api/periods/auto-close`. |
 
 ### Optional / Misc
