@@ -552,6 +552,9 @@ def calendar_state(after: datetime, until: datetime) -> dict:
     return {
         'scheduleActive': cutover_at is not None and until >= cutover_at,
         'cutoverAt': cutover_at.isoformat() if cutover_at else None,
+        # A new game from the cutover: the old cadence has no nights to
+        # announce before it, so the bot stays quiet until then.
+        'restart': cal.rules.cutover is not None and cal.rules.cutover.restart,
         'nightKey': latest.start.date().isoformat() if latest else None,
         'nightKeyUntil': next_night.start.isoformat() if next_night else None,
         'current': None if current is None else {

@@ -393,3 +393,15 @@ def test_the_night_key_says_when_it_stops_being_current(use):
     state = game_calendar.calendar_state(ct(2027, 4, 6, 12), ct(2027, 4, 6, 13))
     assert state['nightKey'] == '2027-03-22'
     assert state['nightKeyUntil'] == ct(2027, 4, 12, 12).isoformat()
+
+
+def test_the_bot_is_told_the_game_restarts_so_it_stays_quiet_before_january_4(shipped_calendar):
+    state = game_calendar.calendar_state(ct(2026, 12, 29, 11), ct(2026, 12, 29, 13))
+    assert state['restart'] is True
+    assert state['scheduleActive'] is False
+    assert state['transitions'] == []
+
+
+def test_a_continuation_does_not_silence_the_old_cadence(use):
+    use(_cal())
+    assert game_calendar.calendar_state(ct(2027, 1, 20, 12), ct(2027, 1, 20, 13))['restart'] is False

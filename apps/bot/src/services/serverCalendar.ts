@@ -45,6 +45,8 @@ export const calendarTransitionSchema = z.discriminatedUnion('kind', [
 export const calendarStateSchema = z.object({
   scheduleActive: z.boolean(),
   cutoverAt: z.string().nullable(),
+  // The game starts over at the cutover: nothing is announced before it.
+  restart: z.boolean().optional(),
   nightKey: z.string().nullable(),
   // When the next night opens; the key must not be used past it unrefreshed.
   nightKeyUntil: z.string().nullable().optional(),

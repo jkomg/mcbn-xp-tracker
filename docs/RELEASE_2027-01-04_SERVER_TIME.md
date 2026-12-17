@@ -27,7 +27,8 @@ story (Nights 1–6 → Night 7).
 
 ## Go-live runbook
 
-All after merging PR #509 and before **Monday, January 4 at 12 PM CT**.
+All after merging PR #509. Step 4 (the bot) by **Sunday, December 27**; the
+rest before **Monday, January 4 at 12 PM CT**.
 
 1. **Check the backup.** Last night's Turso dump exists
    ([RUN_LOCAL_FROM_BACKUP.md](RUN_LOCAL_FROM_BACKUP.md)).
@@ -38,10 +39,14 @@ All after merging PR #509 and before **Monday, January 4 at 12 PM CT**.
    ```
    - It zips `play_periods` and `character_background_blanks`, then deletes
      every play period and the outstanding blanks of characters not active.
-     It deletes only what it zipped, and nothing if those tables change while
-     it runs.
-   - If the dry run prints `NOT deleting`, those characters are still active:
-     retire them (or release the blanks) and run it again.
+     Each row is deleted only if it still matches the zip exactly (one
+     statement per row), so an edit that lands while it runs keeps that row;
+     the script names it and exits 1. Run it again to archive it. If the
+     tables change before the deletes start, it deletes nothing.
+   - If the dry run prints `NOT deleting`, a character meant to be off the
+     roster is still active, and `--apply` deletes nothing. **Stop and ask the
+     owner.** Don't retire the character or release the blank to get past it:
+     retiring moves their Discord channels, and releasing gives the dots back.
    - Keep the zip outside the repository (staff drive). It and the dump are
      the only copies; there is no restore script.
    - Don't use the Periods page's import from the Sheets mirror afterwards: the
@@ -52,17 +57,27 @@ All after merging PR #509 and before **Monday, January 4 at 12 PM CT**.
    (`build-bot-image.yml`). Bump the tag in home-automation
    `compose/bots/compose.yaml`; the reconciler applies it. Check
    `docker logs bots-lasombra-bot-1`, and that
-   `data/passage-of-time-state.json` gains `cutoverAt` after the first tick.
+   `data/passage-of-time-state.json` gains `cutoverAt` and `"restart": true`
+  after the first tick.
 
 ### Bot posts before January 4
 
-Until January 4 the bot, old or new, follows its `PASSAGE_*` env cadence. With
-the production env it posts a sunrise and a downtime on **Sun Dec 27** and a
-sunset ("This night shall end in two weeks!") with location broadcasts on
-**Tue Dec 29**: a night the new game doesn't have. To keep it quiet, switch
-passage of time off in Settings, and **switch it back on before Jan 4 at 12 PM
-CT**: while it is off the bot lets transitions pass unannounced, so if it is
-still off at noon the Night 1 announcement is skipped.
+The bot running today follows its `PASSAGE_*` env cadence. With the production
+env it posts a sunrise and a downtime on **Sun Dec 27** and a sunset ("This
+night shall end in two weeks!") with location broadcasts on **Tue Dec 29**: a
+night the new game doesn't have.
+
+The owner chose to keep it quiet until January 4. The new bot does that
+itself: `GET /api/calendar/state` reports `restart: true`, and the bot posts
+nothing on the env cadence before the cutover (it remembers this across web
+outages), then announces Night 1 at noon on January 4. (Only a bot whose very first
+fetch fails falls back to the env cadence until a fetch succeeds.) Passage of time stays
+**on** in Settings throughout.
+
+If the new bot can't be deployed by Dec 27, switch passage of time off in
+Settings as a stopgap, and **switch it back on before Jan 4 at 12 PM CT**:
+while it is off the bot lets transitions pass unannounced, so if it is still
+off at noon the Night 1 announcement is skipped.
 
 ### Play periods after go-live
 
@@ -71,8 +86,8 @@ story that matches (14 days), but not across a downtime:
 
 - It would create Night 7 as Mar 29 – Apr 12. Create Night 7 by hand
   (Apr 5 – Apr 19) before Mar 28, when auto-creation would fire.
-- After a corrected Night 7 it repeats the 7-day gap, so check Night 8 is
-  Apr 19 – May 3.
+- After a corrected Night 7 it repeats the 7-day gap and would make Night 8
+  Apr 26 – May 10. Create Night 8 by hand too (Apr 19 – May 3).
 - The same applies at every story boundary.
 
 ## What changes as soon as PR #509 ships

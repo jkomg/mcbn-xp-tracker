@@ -18,7 +18,8 @@
   on a night returns at noon on the first night of the next story.
 
   As soon as this ships, before January 4: the player calendar shows nothing
-  current, with Night 1 ahead; and a night opens at noon Central on its start
+  current, with Night 1 ahead; old outstanding blanks show release dates in
+  2029–2030 until the archive removes them; and a night opens at noon Central on its start
   date, for blank release too, not at the start of the server's UTC day (about
   18 hours earlier).
 
@@ -27,17 +28,21 @@
   1. Run `apps/web/scripts/archive_previous_nights.py` against production (dry
      run first, then `--apply`). It saves the old play periods and background
      blanks to a zip, then deletes the periods and the outstanding blanks of
-     characters no longer active. It deletes only rows in the zip, and nothing
-     if periods or blanks change while it runs. Old period night numbers would otherwise
-     collide with the new ones. XP claims and spends keep their labels.
+     characters no longer active. Each row is deleted only if it still matches
+     the zip, so an edit made while it runs is kept and reported (exit 1; run it
+     again). If an active character still has outstanding blanks, it lists them
+     and deletes nothing: ask the owner. Old period night numbers would
+     otherwise collide with the new ones. XP claims and spends keep their labels.
   2. Staff create the Night 1 period (January 4–18) by hand. Automatic period
      creation copies the last period's length and gap, so it is wrong across
-     each downtime: create each story's first night by hand (Night 7: April
-     5–19) and check the one after it.
+     each downtime: create each story's first night and the one after it by
+     hand (Night 7: April 5–19; Night 8: April 19–May 3).
   3. Deploy the bot: its image is built from `main` after merge and shipped by
-     bumping its tag in home-automation. Until then it keeps the old
-     `PASSAGE_*` cadence (sunrise Sundays, sunset Tuesdays); do it before
-     January 4 at noon.
+     bumping its tag in home-automation. Do it before **Sunday, December 27**:
+     the old bot posts the old cadence then (sunrise and downtime Dec 27,
+     sunset Dec 29). The new bot reads `restart` from the web calendar and
+     posts nothing before the cutover, then announces Night 1 at noon on
+     January 4 with no switch to flip.
 
   From the cutover, the bot posts what the new `GET /api/calendar/state`
   reports instead of its `PASSAGE_*` cadence:

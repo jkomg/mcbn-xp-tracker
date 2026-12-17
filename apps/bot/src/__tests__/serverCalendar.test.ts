@@ -306,6 +306,25 @@ describe('passage of time after the cutover', () => {
     expect(sent[0]).toContain('OLD SUNSET');
   });
 
+  it('before a restart cutover the old cadence stays quiet, even if the web app later fails', async () => {
+    const sunset = [{
+      name: 'sunset' as const, weekdayLocal: 2, hourLocal: 12, minuteLocal: 0,
+      anchorDate: '2026-12-29', cadenceWeeks: 2, body: 'OLD SUNSET',
+    }];
+    source.getCalendarState.mockResolvedValue(state({ scheduleActive: false, restart: true, transitions: [] }));
+    const svc = service(sunset);
+    await run(svc, '2026-12-29T17:55:00Z');
+    source.getCalendarState.mockRejectedValue(new Error('web down'));
+    await run(svc, '2026-12-29T18:00:00Z');
+    expect(sent).toEqual([]);
+    expect(broadcasts).toEqual([]);
+
+    source.getCalendarState.mockResolvedValue(state({ restart: true, transitions: [nightStart(1, CUTOVER, null)] }));
+    await run(svc, '2027-01-11T18:00:00Z');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('Night 1');
+  });
+
   it('switched off: nothing posted, but the night key still follows the schedule', async () => {
     mockLiveConfig.passageOfTimeEnabled = false;
     source.getCalendarState.mockResolvedValue(state({ transitions: [nightStart(78, CUTOVER, 77)] }));

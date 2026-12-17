@@ -271,6 +271,7 @@ charge, which IC night it is, and the transitions to announce in the window
 {
   "scheduleActive": true,
   "cutoverAt": "2027-01-04T12:00:00-06:00",
+  "restart": true,
   "nightKey": "2027-01-04",
   "nightKeyUntil": "2027-01-18T12:00:00-06:00",
   "current": {"kind": "night", "label": "Night 1", "nightNumber": 1, "phase": "active",
@@ -286,6 +287,8 @@ charge, which IC night it is, and the transitions to announce in the window
 
 - `cutoverAt` is `null` while no cutover is set in `packages/rules/server_calendar.json`
   (it ships set to 2027-01-04).
+- `restart` is true when the game starts over at the cutover. The bot then posts
+  nothing on its `PASSAGE_*` cadence before the cutover.
 - `current` is the entry whose window holds `until`, or `null` if none does.
 - `nightKey` is the start date of the latest night that has begun (it stays the
   same through that night's daytime and any downtime after it), or `null` before

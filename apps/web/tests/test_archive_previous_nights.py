@@ -7,6 +7,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import sqlalchemy
 from flask import Flask
 
 from app.db import DbCharacter, DbCharacterBackgroundBlank, DbPlayPeriod, db
@@ -63,16 +64,42 @@ def test_a_dry_run_writes_the_zip_and_deletes_nothing(script, monkeypatch, tmp_p
         assert DbCharacterBackgroundBlank.query.count() == 3
 
 
-def test_apply_deletes_periods_and_old_blanks_but_keeps_an_active_characters(script, monkeypatch):
+def _retire(app, *names):
+    with app.app_context():
+        db.session.query(DbCharacter).filter(DbCharacter.character_name.in_(names)).update(
+            {'active': False, 'status': 'retired'}, synchronize_session=False)
+        db.session.commit()
+
+
+def test_apply_deletes_every_period_and_old_blank(script, monkeypatch):
+    _retire(script.app, 'Here', 'Flagged')
     monkeypatch.setattr('sys.argv', ['x', '--apply'])
     assert script.main() == 0
     with script.app.app_context():
         assert DbPlayPeriod.query.count() == 0
-        kept = sorted(lot.background.character_name for lot in DbCharacterBackgroundBlank.query.all())
-        assert kept == ['Flagged', 'Here'], 'active by flag or by status: kept'
+        assert DbCharacterBackgroundBlank.query.count() == 0
+
+
+def test_an_active_characters_blank_stops_apply_and_says_to_ask(script, monkeypatch, capsys):
+    """Active by flag or by status: either one holds the run."""
+    _retire(script.app, 'Flagged')
+    monkeypatch.setattr('sys.argv', ['x', '--apply'])
+    assert script.main() == 1
+    out = capsys.readouterr().out
+    assert 'NOT deleting: Here' in out and 'ask the owner' in out
+    _retire(script.app, 'Here')
+    with script.app.app_context():
+        db.session.query(DbCharacter).filter_by(character_name='Flagged').update({'active': True})
+        db.session.commit()
+    assert script.main() == 1
+    assert 'NOT deleting: Flagged' in capsys.readouterr().out
+    with script.app.app_context():
+        assert DbPlayPeriod.query.count() == 2
+        assert DbCharacterBackgroundBlank.query.count() == 3
 
 
 def test_a_period_added_mid_run_stops_the_delete(script, monkeypatch):
+    _retire(script.app, 'Here', 'Flagged')
     """Added between the snapshot and the delete, it would be lost uncopied."""
     monkeypatch.setattr('sys.argv', ['x', '--apply'])
     real_print = print
@@ -96,3 +123,29 @@ def test_out_puts_the_zip_where_asked(script, monkeypatch, tmp_path):
     monkeypatch.setattr('sys.argv', ['x', '--out', str(target)])
     assert script.main() == 0
     assert len(list(target.glob('previous-nights-*.zip'))) == 1
+
+
+def test_a_row_edited_from_another_connection_just_before_its_delete_is_kept(script, monkeypatch, capsys):
+    """After the snapshot check, another writer changes Night 77. The zip has
+    the old label, so the edited row must survive."""
+    _retire(script.app, 'Here', 'Flagged')
+    monkeypatch.setattr('sys.argv', ['x', '--apply'])
+    with script.app.app_context():
+        other = sqlalchemy.create_engine(db.engine.url)
+        real = script._delete_if_unchanged
+
+        def edit_then_delete(model, row):
+            if row.get('period_label') == 'Night 77':
+                db.session.commit()  # release SQLite's write lock so the other writer can go first
+                with other.begin() as conn:
+                    conn.execute(sqlalchemy.text(
+                        "UPDATE play_periods SET period_label='CONCURRENT EDIT' WHERE night_number=77"))
+            return real(model, row)
+
+        monkeypatch.setattr(script, '_delete_if_unchanged', edit_then_delete)
+    assert script.main() == 1
+    assert 'kept (the zip has the old version): period Night 77' in capsys.readouterr().out
+    with script.app.app_context():
+        assert [p.period_label for p in DbPlayPeriod.query.all()] == ['CONCURRENT EDIT']
+        assert DbCharacterBackgroundBlank.query.count() == 0
+    other.dispose()

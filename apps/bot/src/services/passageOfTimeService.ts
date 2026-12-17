@@ -73,6 +73,8 @@ type ServiceState = {
   postedKeys: string[];
   /** Last cutover the web app reported, so a web outage after it can't revive the env events. */
   cutoverAt?: string | null;
+  /** The web app said the game restarts at the cutover: the env cadence stays silent before it. */
+  restart?: boolean;
   /** Schedule transitions are announced through this instant. */
   calendarCursor?: string;
 };
@@ -316,6 +318,7 @@ export class PassageOfTimeService {
       const calendar = await this.fetchCalendar(cursor, now);
       if (calendar) {
         state.cutoverAt = calendar.cutoverAt;
+        state.restart = calendar.restart === true;
       }
 
       if (!liveConfig.passageOfTimeEnabled) {
@@ -362,7 +365,13 @@ export class PassageOfTimeService {
         return;
       }
 
-      await this.postEnvEvents(channel, guildId, now, state);
+      if (state.restart && state.cutoverAt) {
+        // A new game starts at the cutover; the old cadence's nights don't
+        // exist in it. Stay quiet until the web schedule takes over.
+        logEvent('info', 'passage_quiet_before_restart', { cutoverAt: state.cutoverAt });
+      } else {
+        await this.postEnvEvents(channel, guildId, now, state);
+      }
       if (calendar) {
         state.calendarCursor = now.toISOString();
         writeState(state, this.statePath);
