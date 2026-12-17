@@ -640,8 +640,8 @@ Returns `created: false` (not an error) if creation is disabled or not yet due.
 {
   "created": true,
   "reason": "created",
-  "periodLabel": "Night 78 - 3/15 - 3/29",
-  "nightNumber": 78
+  "periodLabel": "Night 7 - 4/5 - 4/19",
+  "nightNumber": 7
 }
 ```
 
@@ -649,11 +649,21 @@ Returns `created: false` (not an error) if creation is disabled or not yet due.
 ```json
 {
   "created": false,
-  "reason": "not_due"
+  "reason": "not_due_yet"
 }
 ```
 
 Returns `created: false, reason: "disabled"` if `AUTO_CREATE_PERIODS_ENABLED` is not `true`.
+
+While a Server Time cutover is set (`packages/rules/server_calendar.json`), the
+next period's night and dates come from the calendar: the night after the
+highest-numbered period starting on or after the cutover (or `first_night` if
+none), from its start date to the date the next night or downtime begins.
+"Due" is `AUTO_CREATE_PERIODS_OPEN_LEAD_DAYS` before the night's start, in
+Central dates. Other `reason` values: `not_due_yet`, `next_already_exists`,
+`night_not_in_calendar`, `label_taken_run_archive` (an old period already has
+the label; run the archive), and, with no cutover, `no_periods` and
+`invalid_latest_dates`.
 
 ---
 
@@ -661,7 +671,7 @@ Returns `created: false, reason: "disabled"` if `AUTO_CREATE_PERIODS_ENABLED` is
 
 **Scope:** write | **Rate limit:** 10/min | **Replay protection required**
 
-Closes submissions for the most recent open period if its `end_date` has passed (day after end date). Returns the list of players who had not submitted a claim, so the bot can send close notifications.
+With a Server Time cutover set, closes submissions for the oldest open period that starts on or after the cutover and whose `end_date` has passed (from the day after it, in Central dates), one period per call; the old game's periods are ignored. Without a cutover, closes the most recent open period once its `end_date` has passed. Returns the list of players who had not submitted a claim, so the bot can send close notifications.
 
 Returns `closed: false` (not an error) if close is disabled or not yet due.
 

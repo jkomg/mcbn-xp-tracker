@@ -38,6 +38,7 @@ from app.db import (
 )
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.models import Character, PlayPeriod, XPClaim, SpendRequest, LedgerEntry, AuditEntry
+from app import game_calendar
 from app.game_calendar import next_night_after_downtime, night_has_started, night_start_date
 
 
@@ -478,6 +479,8 @@ class DBService:
             }
         """
         periods = self.get_all_periods()
+        if game_calendar.server_calendar().rules.cutover is not None:
+            return self._auto_create_from_calendar(periods, open_lead_days=open_lead_days, now=now)
         if not periods:
             return {'created': False, 'reason': 'no_periods', 'period': None}
 
@@ -524,8 +527,59 @@ class DBService:
         self.create_period(next_period)
         return {'created': True, 'reason': 'created', 'period': next_period}
 
+    def _auto_create_from_calendar(self, periods, *, open_lead_days: int, now: Optional[datetime]) -> dict:
+        """With Server Time on, the calendar decides each period's night and dates.
+
+        A period runs from its night's start date to the date the next entry
+        begins (the next night, or the downtime after a story's last night),
+        so story boundaries come out right: Night 6 Mar 15-29, Night 7 Apr 5-19.
+        Periods that start before the cutover belong to the hand-written (old)
+        calendar and are ignored, so the first one after it is
+        `cutover.first_night` whatever the old periods were numbered.
+        """
+        cal = game_calendar.server_calendar()
+        cut = cal.rules.cutover
+        current = [p for p in periods
+                   if (d := _parse_yyyymmdd(p.start_date)) and d.date() >= cut.start]
+        next_night = max((p.night_number for p in current), default=cut.first_night - 1) + 1
+        if any(p.night_number == next_night for p in current):
+            return {'created': False, 'reason': 'next_already_exists', 'period': None}
+        entry = cal.night(next_night)
+        if entry is None:
+            return {'created': False, 'reason': 'night_not_in_calendar', 'period': None}
+
+        start, end = entry.start.date(), entry.until.date()
+        # The calendar's dates are Central; so is "today", whatever the
+        # server's clock zone (Cloud Run runs in UTC). Naive times are read as
+        # Central, as everywhere in game_calendar.
+        today = game_calendar._as_instant(now).astimezone(cal.rules.tz).date()
+        if today < start - timedelta(days=max(0, int(open_lead_days))):
+            return {'created': False, 'reason': 'not_due_yet', 'period': None}
+
+        label = f'Night {next_night} - {_short_md(start)} - {_short_md(end)}'
+        if any(p.period_label == label for p in periods):
+            # An old game's period with the same night and month/day (labels
+            # carry no year). Labels are unique, so this needs the archive
+            # (scripts/archive_previous_nights.py) before it can go ahead.
+            return {'created': False, 'reason': 'label_taken_run_archive', 'period': None}
+
+        next_period = PlayPeriod(
+            period_label=label,
+            night_number=next_night,
+            start_date=start.strftime('%Y%m%d'),
+            end_date=end.strftime('%Y%m%d'),
+            session_number=next_night,
+            submissions_open=True,
+            active=True,
+        )
+        self.create_period(next_period)
+        return {'created': True, 'reason': 'created', 'period': next_period}
+
     def auto_close_period_if_due(self, *, now: Optional[datetime] = None) -> dict:
-        """Close submissions for the most recent open period if its end_date has passed.
+        """Close submissions for an open period whose end_date has passed.
+
+        With a Server Time cutover: the oldest expired new-game period. Without
+        one: the latest open period, as before.
 
         Returns:
             {
@@ -543,17 +597,36 @@ class DBService:
         if not open_periods:
             return {'closed': False, 'reason': 'no_open_period', 'period': None, 'reminder_targets': []}
 
-        open_periods.sort(key=lambda p: p.night_number)
-        target = open_periods[-1]
-
-        end_dt = _parse_yyyymmdd(target.end_date)
-        if not end_dt:
+        cut = game_calendar.server_calendar().rules.cutover
+        if cut is None:
+            # No Server Time cutover: the original rule, the latest open period only.
+            open_periods.sort(key=lambda p: p.night_number)
+            candidates = open_periods[-1:]
+            now_dt = now or datetime.now()
+            today = now_dt.date()
+        else:
+            # Server Time: only the new game's periods (those starting on or
+            # after the cutover), so the old game's stale open periods are never
+            # closed here and nobody is reminded about them. The oldest expired
+            # one goes first, one per call: the next period opens a day before
+            # this one ends, so the latest open period is never the one that
+            # has ended. Dates are Central, like the calendar's.
+            candidates = [p for p in open_periods
+                          if (d := _parse_yyyymmdd(p.start_date)) and d.date() >= cut.start]
+            if not candidates:
+                return {'closed': False, 'reason': 'no_open_period', 'period': None, 'reminder_targets': []}
+            today = game_calendar._as_instant(now).astimezone(game_calendar.server_calendar().rules.tz).date()
+        # Close once end_date day has passed (i.e. today is strictly after end_date day).
+        if all(_parse_yyyymmdd(p.end_date) is None for p in candidates):
             return {'closed': False, 'reason': 'invalid_end_date', 'period': None, 'reminder_targets': []}
-
-        now_dt = now or datetime.now()
-        # Close once end_date day has passed (i.e. now is strictly after end_date day)
-        if now_dt.date() <= end_dt.date():
+        expired = [
+            p for p in candidates
+            if (end_dt := _parse_yyyymmdd(p.end_date)) and today > end_dt.date()
+        ]
+        if not expired:
             return {'closed': False, 'reason': 'not_due_yet', 'period': None, 'reminder_targets': []}
+        expired.sort(key=lambda p: p.night_number)
+        target = expired[0]
 
         # Collect reminder targets before closing
         active_chars = self.get_active_characters()
