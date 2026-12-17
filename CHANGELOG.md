@@ -8,9 +8,16 @@
   night or downtime begins, and is created `AUTO_CREATE_PERIODS_OPEN_LEAD_DAYS`
   before the night opens. Night 1 (January 4–18) is created on January 3, and
   the nights either side of a downtime are right without staff edits (Night 6
-  March 15–29, Night 7 April 5–19, Night 8 April 19–May 3). Periods that start
-  before the cutover belong to the old game and are ignored. The default
-  length and gap settings apply only with no cutover set.
+  March 15–29, Night 7 April 5–19, Night 8 April 19–May 3). "Before" is
+  counted in Central dates, not the server's UTC. Periods that start before the
+  cutover belong to the old game and are skipped when choosing the next night;
+  if one has the same label as the new period, creation stops with
+  `label_taken_run_archive`. The archive is still required. The default length
+  and gap settings apply only with no cutover set.
+- **Automatic closing closes the oldest expired period first.** It used to look
+  only at the highest-numbered open period, and since the next period opens a
+  day before the last one ends, earlier periods were never closed
+  automatically.
 
 - **Server Time (#501): a new game starts at Night 1 on Monday, January 4, 2027
   at 12 PM Central.** The web app builds the calendar from rules in

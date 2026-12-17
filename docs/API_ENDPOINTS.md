@@ -659,8 +659,10 @@ While a Server Time cutover is set (`packages/rules/server_calendar.json`), the
 next period's night and dates come from the calendar: the night after the
 highest-numbered period starting on or after the cutover (or `first_night` if
 none), from its start date to the date the next night or downtime begins.
-Other `reason` values: `not_due_yet`, `next_already_exists`,
-`night_not_in_calendar`, and, with no cutover, `no_periods` and
+"Due" is `AUTO_CREATE_PERIODS_OPEN_LEAD_DAYS` before the night's start, in
+Central dates. Other `reason` values: `not_due_yet`, `next_already_exists`,
+`night_not_in_calendar`, `label_taken_run_archive` (an old period already has
+the label; run the archive), and, with no cutover, `no_periods` and
 `invalid_latest_dates`.
 
 ---
@@ -669,7 +671,7 @@ Other `reason` values: `not_due_yet`, `next_already_exists`,
 
 **Scope:** write | **Rate limit:** 10/min | **Replay protection required**
 
-Closes submissions for the most recent open period if its `end_date` has passed (day after end date). Returns the list of players who had not submitted a claim, so the bot can send close notifications.
+Closes submissions for the oldest open period whose `end_date` has passed (from the day after its end date), one period per call. Returns the list of players who had not submitted a claim, so the bot can send close notifications.
 
 Returns `closed: false` (not an error) if close is disabled or not yet due.
 

@@ -100,15 +100,33 @@ start date to the date the next entry begins. Nothing needs correcting by hand
 at a downtime:
 
 - Night 6: Mar 15 – Mar 29 (the downtime starts Mar 29).
-- Night 7: Apr 5 – Apr 19, created Apr 4 (the day before it opens, with the
-  default one-day lead), not during the downtime.
+- Night 7: Apr 5 – Apr 19, created Apr 4, the downtime's last day (the day
+  before it opens, with the default one-day lead).
 - Night 8: Apr 19 – May 3.
 
-Periods that start before the cutover (the old game's) are ignored, so the
-first one it creates is Night 1 even if the archive hasn't run. The archive is
-still needed: other screens and imports go by night number. The Settings
-default length and gap no longer apply while a cutover is set; the lead days
-count back from the next night's start.
+"The day before" is a Central date, whatever the server's clock zone. The
+Settings default length and gap no longer apply while a cutover is set; the
+lead days count back from the next night's start.
+
+Automatic closing closes the oldest open period whose end date has passed, one
+per run, so Night 1 closes on Jan 19 even though Night 2 opened on Jan 18. (It
+used to close only the highest-numbered open period, which left each earlier
+night open.)
+
+**The archive is still required before Jan 4.** Periods that start before the
+cutover are skipped when choosing the next night, but they still count
+elsewhere: the current night, claim reminders and the next night number go by
+the highest night number, so an old Night 77 would win over the new Night 1.
+And if an old period has the same label as a new one (labels carry no year),
+creation stops with `label_taken_run_archive` until the archive runs.
+
+Also:
+- Check that automatic creation is on in production (Settings: Auto-Create
+  Periods, and the bot's `AUTO_PERIOD_CREATOR_ENABLED`). If it's off, staff
+  create every period by hand, with the calendar's dates.
+- The old game's Night 78 is never created automatically once this ships.
+- A period staff create starting before Jan 4 counts as the old game's, even
+  if it is numbered Night 1; give new-game periods their calendar start dates.
 
 ## What changes as soon as PR #509 ships
 
@@ -133,8 +151,9 @@ minute".
 
 - Scene and hunting rules are announced, not enforced. The owner chose not to
   file the enforcement follow-up for now.
-- Play periods, deadlines and automatic closing are unchanged staff controls.
-  Automatic creation follows the calendar (see above).
+- Play periods and deadlines are unchanged staff controls. Automatic creation
+  follows the calendar, and automatic closing takes the oldest expired period
+  first (see above).
 - `/xp test-passage` previews only the old cadence text.
 
 ## Rollback

@@ -549,12 +549,22 @@ class DBService:
             return {'created': False, 'reason': 'night_not_in_calendar', 'period': None}
 
         start, end = entry.start.date(), entry.until.date()
-        today = (now or datetime.now()).date()
+        # The calendar's dates are Central; so is "today", whatever the
+        # server's clock zone (Cloud Run runs in UTC). Naive times are read as
+        # Central, as everywhere in game_calendar.
+        today = game_calendar._as_instant(now).astimezone(cal.rules.tz).date()
         if today < start - timedelta(days=max(0, int(open_lead_days))):
             return {'created': False, 'reason': 'not_due_yet', 'period': None}
 
+        label = f'Night {next_night} - {_short_md(start)} - {_short_md(end)}'
+        if any(p.period_label == label for p in periods):
+            # An old game's period with the same night and month/day (labels
+            # carry no year). Labels are unique, so this needs the archive
+            # (scripts/archive_previous_nights.py) before it can go ahead.
+            return {'created': False, 'reason': 'label_taken_run_archive', 'period': None}
+
         next_period = PlayPeriod(
-            period_label=f'Night {next_night} - {_short_md(start)} - {_short_md(end)}',
+            period_label=label,
             night_number=next_night,
             start_date=start.strftime('%Y%m%d'),
             end_date=end.strftime('%Y%m%d'),
@@ -566,7 +576,7 @@ class DBService:
         return {'created': True, 'reason': 'created', 'period': next_period}
 
     def auto_close_period_if_due(self, *, now: Optional[datetime] = None) -> dict:
-        """Close submissions for the most recent open period if its end_date has passed.
+        """Close submissions for the oldest open period whose end_date has passed.
 
         Returns:
             {
@@ -584,17 +594,21 @@ class DBService:
         if not open_periods:
             return {'closed': False, 'reason': 'no_open_period', 'period': None, 'reminder_targets': []}
 
-        open_periods.sort(key=lambda p: p.night_number)
-        target = open_periods[-1]
-
-        end_dt = _parse_yyyymmdd(target.end_date)
-        if not end_dt:
-            return {'closed': False, 'reason': 'invalid_end_date', 'period': None, 'reminder_targets': []}
-
         now_dt = now or datetime.now()
-        # Close once end_date day has passed (i.e. now is strictly after end_date day)
-        if now_dt.date() <= end_dt.date():
+        # Close once end_date day has passed (i.e. now is strictly after end_date day).
+        # The oldest expired period goes first, one per call: the next period
+        # opens a day before this one ends, so "the latest open period" would
+        # never be the one that has ended.
+        expired = [
+            p for p in open_periods
+            if (end_dt := _parse_yyyymmdd(p.end_date)) and now_dt.date() > end_dt.date()
+        ]
+        if not expired:
+            if all(_parse_yyyymmdd(p.end_date) is None for p in open_periods):
+                return {'closed': False, 'reason': 'invalid_end_date', 'period': None, 'reminder_targets': []}
             return {'closed': False, 'reason': 'not_due_yet', 'period': None, 'reminder_targets': []}
+        expired.sort(key=lambda p: p.night_number)
+        target = expired[0]
 
         # Collect reminder targets before closing
         active_chars = self.get_active_characters()
