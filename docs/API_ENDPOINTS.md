@@ -671,7 +671,7 @@ the label; run the archive), and, with no cutover, `no_periods` and
 
 **Scope:** write | **Rate limit:** 10/min | **Replay protection required**
 
-Closes submissions for the oldest open period whose `end_date` has passed (from the day after its end date), one period per call. Returns the list of players who had not submitted a claim, so the bot can send close notifications.
+With a Server Time cutover set, closes submissions for the oldest open period that starts on or after the cutover and whose `end_date` has passed (from the day after it, in Central dates), one period per call; the old game's periods are ignored. Without a cutover, closes the most recent open period once its `end_date` has passed. Returns the list of players who had not submitted a claim, so the bot can send close notifications.
 
 Returns `closed: false` (not an error) if close is disabled or not yet due.
 

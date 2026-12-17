@@ -14,10 +14,13 @@
   if one has the same label as the new period, creation stops with
   `label_taken_run_archive`. The archive is still required. The default length
   and gap settings apply only with no cutover set.
-- **Automatic closing closes the oldest expired period first.** It used to look
-  only at the highest-numbered open period, and since the next period opens a
-  day before the last one ends, earlier periods were never closed
-  automatically.
+- **Automatic closing closes each new-game night after it ends.** While a
+  cutover is set, it looks only at periods starting on or after the cutover
+  and closes the oldest expired one first, by Central date. It used to look only
+  at the highest-numbered open period, and since the next period opens a day
+  before the last one ends, earlier periods were never closed automatically.
+  The old game's periods are left alone, so nobody is reminded about them.
+  Without a cutover it behaves as before.
 
 - **Server Time (#501): a new game starts at Night 1 on Monday, January 4, 2027
   at 12 PM Central.** The web app builds the calendar from rules in

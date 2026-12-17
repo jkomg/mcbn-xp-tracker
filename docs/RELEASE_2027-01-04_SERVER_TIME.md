@@ -108,10 +108,12 @@ at a downtime:
 Settings default length and gap no longer apply while a cutover is set; the
 lead days count back from the next night's start.
 
-Automatic closing closes the oldest open period whose end date has passed, one
-per run, so Night 1 closes on Jan 19 even though Night 2 opened on Jan 18. (It
-used to close only the highest-numbered open period, which left each earlier
-night open.)
+Automatic closing, while a cutover is set, looks only at the new game's
+periods (those starting on or after Jan 4) and closes the oldest one whose end
+date has passed, one per run, on the Central date: Night 1 closes on Jan 19
+even though Night 2 opened on Jan 18. (It used to close only the
+highest-numbered open period, which left each earlier night open.) The old
+game's periods are never closed or reminded about by it, archived or not.
 
 **The archive is still required before Jan 4.** Periods that start before the
 cutover are skipped when choosing the next night, but they still count
@@ -121,9 +123,11 @@ And if an old period has the same label as a new one (labels carry no year),
 creation stops with `label_taken_run_archive` until the archive runs.
 
 Also:
-- Check that automatic creation is on in production (Settings: Auto-Create
-  Periods, and the bot's `AUTO_PERIOD_CREATOR_ENABLED`). If it's off, staff
-  create every period by hand, with the calendar's dates.
+- Check that automatic creation and closing are on in production: Settings
+  (Auto-Create Periods, Auto-Close Periods: `AUTO_CREATE_PERIODS_ENABLED`,
+  `AUTO_CLOSE_PERIODS_ENABLED`) and the bot (`AUTO_PERIOD_CREATOR_ENABLED`,
+  `AUTO_PERIOD_CLOSER_ENABLED`). If they're off, staff create and close every
+  period by hand, with the calendar's dates.
 - The old game's Night 78 is never created automatically once this ships.
 - A period staff create starting before Jan 4 counts as the old game's, even
   if it is numbered Night 1; give new-game periods their calendar start dates.

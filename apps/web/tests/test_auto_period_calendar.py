@@ -135,9 +135,10 @@ def test_each_night_is_closed_the_day_after_it_ends_though_the_next_is_already_o
     assert still_open == [2]
 
 
-def test_through_the_api_on_the_servers_clock(svc, shipped_calendar, monkeypatch):
-    """The real route, with the default clock: Jan 3 00:05 UTC is too early,
-    Jan 3 06:05 UTC (00:05 Central) creates Night 1."""
+def test_through_the_api_with_the_default_clock(svc, shipped_calendar, monkeypatch):
+    """The real route, taking its clock from game_calendar._now (stubbed here
+    to a fixed UTC instant): Jan 3 00:05 UTC is too early, Jan 3 06:05 UTC
+    (00:05 Central) creates Night 1."""
     app = Flask('api')
     app.config.update(TESTING=True, WEB_APP_API_TOKEN='t', WEB_APP_API_READ_TOKEN='', WEB_APP_API_WRITE_TOKEN='',
                       BOT_API_REPLAY_PROTECTION_ENABLED=False, AUTO_CREATE_PERIODS_ENABLED=True,
@@ -157,3 +158,31 @@ def test_through_the_api_on_the_servers_clock(svc, shipped_calendar, monkeypatch
         res = client.post('/api/periods/auto-create', headers={'Authorization': 'Bearer t'})
         assert res.status_code == 201
         assert res.get_json()['periodLabel'] == 'Night 1 - 1/4 - 1/18'
+
+
+def test_old_game_periods_left_open_are_never_closed_or_reminded_about(svc, shipped_calendar):
+    for night, start, end in ((75, '20261117', '20261201'), (76, '20261201', '20261215'),
+                              (77, '20261215', '20261229')):
+        _add(night, start, end)
+    assert svc.auto_close_period_if_due(now=datetime(2027, 1, 2, 12))['reason'] == 'no_open_period'
+    _create(svc, '2027-01-03T12:00:00')
+    assert svc.auto_close_period_if_due(now=datetime(2027, 1, 10, 12))['reason'] == 'not_due_yet'
+    closed = svc.auto_close_period_if_due(now=datetime(2027, 1, 19, 12))
+    assert closed['period'].night_number == 1
+    still_open = sorted(p.night_number for p in DbPlayPeriod.query.filter_by(submissions_open=True))
+    assert still_open == [75, 76, 77]
+
+
+def test_closing_goes_by_the_central_date(svc, shipped_calendar):
+    """Night 1 ends Jan 18; 01:00 UTC on Jan 19 is still Jan 18 in Central."""
+    _create(svc, '2027-01-03T12:00:00')
+    early = datetime(2027, 1, 19, 1, 0, tzinfo=timezone.utc)
+    assert svc.auto_close_period_if_due(now=early)['reason'] == 'not_due_yet'
+    assert svc.auto_close_period_if_due(now=datetime(2027, 1, 19, 6, 0, tzinfo=timezone.utc))['closed'] is True
+
+
+def test_without_a_cutover_closing_still_checks_only_the_latest_open_period(svc):
+    _add(76, '20261201', '20261215')
+    _add(77, '20261215', '20261229')
+    assert svc.auto_close_period_if_due(now=datetime(2026, 12, 20, 12))['reason'] == 'not_due_yet'
+    assert svc.auto_close_period_if_due(now=datetime(2026, 12, 30, 12))['period'].night_number == 77
