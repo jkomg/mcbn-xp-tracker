@@ -10,13 +10,14 @@ import hmac
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from app.app_settings import get_app_setting
 
 from flask import Blueprint, current_app, jsonify, request
 
 from app import db_service, sheets_sync, limiter
+from app.game_calendar import calendar_state
 from app.auth import is_allowed_discord_user
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.retirement_automation import (
@@ -261,6 +262,44 @@ def _resolve_effective_requester(
 @bp.route('/health', methods=['GET'])
 def health():
     return jsonify({'ok': True})
+
+
+_CALENDAR_MAX_WINDOW = timedelta(days=7)
+
+
+def _aware_iso(value: str | None) -> datetime | None:
+    """An ISO-8601 instant with a UTC offset; raises ValueError for anything else."""
+    if value is None or value == '':
+        return None
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        raise ValueError('needs a UTC offset')
+    return parsed
+
+
+@bp.route('/calendar/state', methods=['GET'])
+@require_bot_scope('read')
+@_limit("60 per minute")
+def calendar_state_route():
+    """Server Time for the bot (#501): is the generated schedule on, which IC
+    night it is, and the transitions to announce in (after, until].
+
+    The window is capped at seven days, counting back from `until`; a bot that
+    was down longer gets only the latest week, and `clamped` says so.
+    """
+    try:
+        until = _aware_iso(request.args.get('until')) or datetime.now(timezone.utc)
+        after = _aware_iso(request.args.get('after')) or (until - timedelta(minutes=10))
+    except ValueError:
+        return jsonify({'error': 'after and until must be ISO-8601 instants with a UTC offset'}), 400
+    if after >= until:
+        return jsonify({'error': 'after must be earlier than until'}), 400
+    clamped = until - after > _CALENDAR_MAX_WINDOW
+    if clamped:
+        after = until - _CALENDAR_MAX_WINDOW
+    state = calendar_state(after, until)
+    state['clamped'] = clamped
+    return jsonify(state)
 
 
 @bp.route('/meta/claim-context', methods=['GET'])

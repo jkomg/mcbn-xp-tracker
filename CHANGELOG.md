@@ -2,6 +2,76 @@
 
 ## Unreleased
 
+- **Server Time (#501): a new game starts at Night 1 on Monday, January 4, 2027
+  at 12 PM Central.** The web app builds the calendar from rules in
+  `packages/rules/server_calendar.json`:
+  - Sessions run from Monday 12 PM Central to the second Sunday 12 PM. Daytime
+    follows until the next Monday noon.
+  - Six sessions make a story, then a downtime week (Monday noon to Monday
+    noon). Four stories make a chronicle. The schedule has no end date.
+  - Boundaries are exact Central-noon instants, unaffected by daylight saving.
+
+  The cutover is a restart (`"restart": true`): Night 1 is session 1 of story 1,
+  and the hand-written calendar (Nights 1–77) is set aside. Night 1 runs to
+  Sunday, January 17 at noon, daytime to January 18; Night 6 opens March 15;
+  downtime runs March 29 to April 5; Night 7 opens April 5. A background blanked
+  on a night returns at noon on the first night of the next story.
+
+  As soon as this ships, before January 4: the player calendar shows nothing
+  current, with Night 1 ahead; old outstanding blanks show release dates in
+  2029–2030 until the archive removes them; and a night opens at noon Central on its start
+  date, for blank release too, not at the start of the server's UTC day (about
+  18 hours earlier).
+
+  **Go-live steps** (runbook with deadlines and rollback:
+  `docs/RELEASE_2027-01-04_SERVER_TIME.md`):
+  1. Run `apps/web/scripts/archive_previous_nights.py` against production (dry
+     run first, then `--apply`). It saves the old play periods and background
+     blanks to a zip, then deletes the periods and the outstanding blanks of
+     characters no longer active. Each row is deleted only if it still matches
+     the zip, so an edit made while it runs is kept and reported (exit 1; run it
+     again). If an active character still has outstanding blanks, it lists them
+     and deletes nothing: ask the owner. Old period night numbers would
+     otherwise collide with the new ones. XP claims and spends keep their labels.
+  2. Staff create the Night 1 period (January 4–18) by hand. Automatic period
+     creation copies the last period's length and gap, so it is wrong across
+     each downtime: create each story's first night and the one after it by
+     hand (Night 7: April 5–19; Night 8: April 19–May 3).
+  3. Deploy the bot: its image is built from `main` after merge and shipped by
+     bumping its tag in home-automation, after production web reports
+     `restart: true`. Do it before **12 PM CT on Sunday, December 27**:
+     the old bot posts the old cadence then (sunrise and downtime Dec 27,
+     sunset Dec 29). The new bot reads `restart` from the web calendar and
+     posts nothing before the cutover, then announces Night 1 at noon on
+     January 4 with no switch to flip.
+
+  From the cutover, the bot posts what the new `GET /api/calendar/state`
+  reports instead of its `PASSAGE_*` cadence:
+  - Monday noon: a new night, with sunrise for scenes still open from the last
+    one (Storyteller plot scenes may continue at the Storyteller's discretion).
+    Night 1 has no sunrise line.
+  - Sunday noon: the session ends and daytime begins (no new scenes or hunts;
+    scenes underway may continue).
+  - Monday noon after the sixth session: downtime, with no new-night broadcast.
+
+  Its night key for `/weather` and ephemeral rumors follows the schedule too.
+  Until the bot's first calendar fetch after a restart, the night is unknown,
+  not guessed from the old cadence: rumor expiry waits, and an ephemeral rumor
+  submitted in that moment is refused with "try again in a minute". The same
+  holds from the next night's start until the bot's next successful fetch
+  (`nightKeyUntil`), so a rumor is never stamped with the night that just
+  ended. Once the
+  bot has seen the cutover, it posts nothing while the web app is unreachable
+  rather than falling back to the old cadence. (A bot started for the first
+  time after the cutover, with the web app already down, uses the old cadence
+  until its first successful fetch.) After an outage of more than a week it
+  replays the last week's transitions (the most the endpoint reports).
+  `/xp test-passage` still previews only the old cadence text.
+
+  Not changed: XP submission periods, deadlines and the automatic period
+  creation and closing, which stay staff submission controls. Nothing enforces
+  the scene and hunting rules; they are announced, not enforced.
+
 - `/lasombra approve` now asks four things, and grants the Discord roles itself:
   **Type** (Mortal, Ghoul, or Kindred with its age — also picks the cubby category),
   **Sect** (Camarilla, Anarch, Hecata → Family, Autarkis, or NA), **Clan** (Kindred

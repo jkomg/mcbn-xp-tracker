@@ -22,7 +22,8 @@
 {% if unknown_count %}
 <div class="alert alert-danger" role="alert">
   {{ unknown_count }} blank{{ 's' if unknown_count != 1 }} {{ 'release' if unknown_count != 1 else 'releases' }} on a night the game calendar doesn't list.
-  These are held until the calendar in <code>app/game_calendar.py</code> is extended.
+  These are held until the night is known: set the Server Time cutover in
+  <code>packages/rules/server_calendar.json</code>, after which every later night has a date.
 </div>
 {% endif %}
 

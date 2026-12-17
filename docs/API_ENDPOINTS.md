@@ -252,6 +252,63 @@ Returns all active characters sorted alphabetically.
 
 ---
 
+## GET /api/calendar/state
+
+**Scope:** read | **Rate limit:** 60/min
+
+Server Time (#501) for the bot: whether the web app's generated schedule is in
+charge, which IC night it is, and the transitions to announce in the window
+`(after, until]`.
+
+**Query params:**
+- `after`, `until`: ISO-8601 instants **with a UTC offset** (`2027-01-04T18:00:00Z`).
+  `until` defaults to now and `after` to ten minutes before `until`. `after` must be
+  earlier than `until`. A window longer than seven days is cut to the seven days
+  ending at `until`, and the response has `clamped: true`.
+
+**Response 200:**
+```json
+{
+  "scheduleActive": true,
+  "cutoverAt": "2027-01-04T12:00:00-06:00",
+  "restart": true,
+  "nightKey": "2027-01-04",
+  "nightKeyUntil": "2027-01-18T12:00:00-06:00",
+  "current": {"kind": "night", "label": "Night 1", "nightNumber": 1, "phase": "active",
+              "startsAt": "...", "endsAt": "...", "untilAt": "..."},
+  "transitions": [
+    {"kind": "session_start", "at": "2027-01-04T12:00:00-06:00", "nightNumber": 1,
+     "sessionInStory": 1, "sessionsPerStory": 6, "storyInChronicle": 1, "storiesPerChronicle": 4,
+     "sessionEndsAt": "2027-01-17T12:00:00-06:00", "sunriseForNight": null}
+  ],
+  "clamped": false
+}
+```
+
+- `cutoverAt` is `null` while no cutover is set in `packages/rules/server_calendar.json`
+  (it ships set to 2027-01-04).
+- `restart` is true when the game starts over at the cutover. The bot then posts
+  nothing on its `PASSAGE_*` cadence before the cutover.
+- `current` is the entry whose window holds `until`, or `null` if none does.
+- `nightKey` is the start date of the latest night that has begun (it stays the
+  same through that night's daytime and any downtime after it), or `null` before
+  the first night.
+- `nightKeyUntil` is when the next night opens (`null` if none is known). The bot
+  treats `nightKey` as unknown from then until it asks again.
+  `scheduleActive` is true once `until` is at or after the cutover.
+- `phase` is `active` (the session is running), `daytime` (from the second Sunday
+  noon to Monday noon) or `downtime`.
+- Transitions come only from the generated schedule:
+  - `session_start` (Monday noon). `sunriseForNight` is the night whose open scenes
+    now face sunrise, or `null` after a downtime or for the first night.
+  - `session_end` (the second Sunday noon), with `daytimeUntil` and `nextIsDowntime`.
+  - `downtime_start` (Monday noon), with `endsAt`, `chronicleEnds` and `sunriseForNight`.
+
+**400:** `after` or `until` is not an ISO instant with an offset, or `after` is not
+earlier than `until`.
+
+---
+
 ## GET /api/meta/claim-context
 
 **Scope:** read | **Rate limit:** 60/min

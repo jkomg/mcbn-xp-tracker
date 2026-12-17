@@ -335,6 +335,8 @@ void applyStartupConfigOverrides().then(() => {
       },
     ],
     newNightBroadcastCategoryIds: config.passageNewNightBroadcastCategoryIds,
+    // Server Time (#501): from the web app's cutover on, announcements follow its schedule.
+    calendarSource: adapter,
   });
 
   const sheetsReconcileService = new SheetsReconcileService(adapter, {

@@ -1,7 +1,6 @@
 import type { Client } from 'discord.js';
 import { errorToMessage, logEvent } from '../logger';
-import { currentIcNightKey } from './icNightTracker';
-import { activeSunsetSchedule } from './sunsetSchedule';
+import { activeIcNightKey } from './sunsetSchedule';
 import type { TrackerAdapter } from './adapter';
 
 type RumorExpiryWorkerConfig = {
@@ -60,7 +59,7 @@ export class RumorExpiryWorker {
     }
     this.running = true;
     try {
-      const currentKey = currentIcNightKey(new Date(), activeSunsetSchedule());
+      const currentKey = activeIcNightKey(new Date());
       if (!currentKey) {
         logEvent('debug', 'rumor_expiry_worker_no_night_key');
         return;

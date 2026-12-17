@@ -1,0 +1,135 @@
+# Release 2027-01-04: Server Time, a new game at Night 1 (#501, PR #509)
+
+From Monday, January 4, 2027 at 12 PM Central, the game runs on one schedule
+owned by the web app, and a new game starts at Night 1. The old hand-written
+calendar (Nights 1–77) is set aside.
+
+## The schedule
+
+- A session (one IC night) runs Monday 12 PM CT to the second Sunday 12 PM CT,
+  then daytime until the next Monday noon.
+- Six sessions make a story; a downtime week follows (Monday noon to Monday
+  noon). Four stories make a chronicle. No end date.
+- Configured in `packages/rules/server_calendar.json` (see
+  `packages/rules/README.md`): cutover `2027-01-04`, `first_night` 1,
+  `restart: true`.
+
+| | Starts (12 PM CT) | Ends / daytime until |
+|---|---|---|
+| Night 1 | Mon Jan 4 | Sun Jan 17 / Mon Jan 18 |
+| Night 2 | Mon Jan 18 | Sun Jan 31 / Mon Feb 1 |
+| Night 6 | Mon Mar 15 | Sun Mar 28 / Mon Mar 29 |
+| Downtime | Mon Mar 29 | Mon Apr 5 |
+| Night 7 (story 2) | Mon Apr 5 | Sun Apr 18 / Mon Apr 19 |
+
+A background blanked on a night returns at noon on the first night of the next
+story (Nights 1–6 → Night 7).
+
+## Go-live runbook
+
+All after merging PR #509. Step 4 (the bot) before **12 PM CT on Sunday,
+December 27**, when the old bot makes its first old-cadence post; the rest
+before **Monday, January 4 at 12 PM CT**.
+
+1. **Check the backup.** Last night's Turso dump exists
+   ([RUN_LOCAL_FROM_BACKUP.md](RUN_LOCAL_FROM_BACKUP.md)).
+2. **Archive the old nights** with the production env, from `apps/web/`:
+   ```bash
+   python scripts/archive_previous_nights.py --out ~/mcbn-archive            # dry run
+   python scripts/archive_previous_nights.py --out ~/mcbn-archive --apply
+   ```
+   - It zips `play_periods` and `character_background_blanks`, then deletes
+     every play period and the outstanding blanks of characters not active.
+     Each row is deleted only if it still matches the zip exactly (one
+     statement per row), so an edit that lands while it runs keeps that row;
+     the script names it and exits 1. Run it again to archive it. If the
+     tables change before the deletes start, it deletes nothing.
+   - If the dry run prints `NOT deleting`, a character meant to be off the
+     roster is still active, and `--apply` deletes nothing. **Stop and ask the
+     owner.** Don't retire the character or release the blank to get past it:
+     retiring moves their Discord channels, and releasing gives the dots back.
+   - Keep the zip outside the repository (staff drive). It and the dump are
+     the only copies; there is no restore script.
+   - Don't use the Periods page's import from the Sheets mirror afterwards: the
+     mirror still lists the old periods and would bring them back.
+   - On dev, do the same if dev should look right.
+3. **Create the Night 1 period by hand:** start Jan 4, end Jan 18.
+4. **Deploy the bot.** It takes several automated steps after the merge, each
+   of which has to finish; check each rather than assuming how long it takes:
+   1. CI on `main` passes, then the dev and production web deploys run.
+   2. Confirm production web is on the merge commit and that
+      `GET /api/calendar/state` reports `"restart": true`. The bot learns the
+      restart from it, so bump the bot only after this.
+   3. `build-bot-image.yml` publishes `ghcr.io/jkomg/lasombra-bot:<sha7>`.
+   4. Bump the tag in home-automation `compose/bots/compose.yaml`; the
+      reconciler applies it.
+   5. Check `docker logs bots-lasombra-bot-1`, and that
+      `data/passage-of-time-state.json` has `cutoverAt` and `"restart": true`
+      after the first tick.
+
+   If the state file doesn't show `"restart": true` by the morning of Dec 27,
+   use the Settings fallback below.
+
+### Bot posts before January 4
+
+The bot running today follows its `PASSAGE_*` env cadence. With the production
+env it posts a sunrise and a downtime on **Sun Dec 27** and a sunset ("This
+night shall end in two weeks!") with location broadcasts on **Tue Dec 29**: a
+night the new game doesn't have.
+
+The owner chose to keep it quiet until January 4. The new bot does that
+itself: `GET /api/calendar/state` reports `restart: true`, and the bot posts
+nothing on the env cadence before the cutover (it remembers this across web
+outages), then announces Night 1 at noon on January 4. (Only a bot whose very first
+fetch fails falls back to the env cadence until a fetch succeeds.) Passage of time stays
+**on** in Settings throughout.
+
+If the new bot can't be deployed by Dec 27, switch passage of time off in
+Settings as a stopgap, and **switch it back on before Jan 4 at 12 PM CT**:
+while it is off the bot lets transitions pass unannounced, so if it is still
+off at noon the Night 1 announcement is skipped.
+
+### Play periods after go-live
+
+Automatic period creation repeats the last period's length and gap. Within a
+story that matches (14 days), but not across a downtime:
+
+- It would create Night 7 as Mar 29 – Apr 12. Create Night 7 by hand
+  (Apr 5 – Apr 19) before Mar 28, when auto-creation would fire.
+- After a corrected Night 7 it repeats the 7-day gap and would make Night 8
+  Apr 26 – May 10. Create Night 8 by hand too (Apr 19 – May 3).
+- The same applies at every story boundary.
+
+## What changes as soon as PR #509 ships
+
+- The player calendar shows nothing current, with Night 1 ahead.
+- A night opens at noon Central on its start date, for blank release too (it
+  used to open at the server's UTC midnight, about 18 hours earlier).
+- Before the archive runs, old outstanding blanks show release dates in
+  2029–2030 (their old night numbers, read as new-game nights). Later, never
+  earlier. The archive removes them.
+
+## Bot behaviour from the cutover
+
+See [BOT.md](BOT.md#passageoftimeservice): new night on Monday noon (with
+sunrise for the previous night; none for Night 1), session end and daytime on
+Sunday noon, downtime after the sixth session. The night key for `/weather`
+and ephemeral rumors follows the schedule; while it is unknown (just after a
+restart, or past the next night's start until a successful fetch), rumor
+expiry waits and new ephemeral rumors are refused with "try again in a
+minute".
+
+## Not in this release
+
+- Scene and hunting rules are announced, not enforced. The owner chose not to
+  file the enforcement follow-up for now.
+- Play periods, deadlines and their automatic creation and closing are
+  unchanged staff controls (see above).
+- `/xp test-passage` previews only the old cadence text.
+
+## Rollback
+
+- **Bot:** set the previous image tag in home-automation.
+- **Web:** revert PR #509 (or set `cutover` to `null`), which brings back the
+  hand-written calendar. If the archive has already run, the old periods are
+  gone: re-insert them from the zip or the dump if they are needed.

@@ -182,17 +182,41 @@
             <div class="cal-hero cal-hero-current">
                 <div class="d-flex justify-content-between align-items-start">
                     <div>
-                        <div class="cal-hero-eyebrow">Now Active</div>
-                        <div class="cal-hero-label">{{ current_entry.val.label }}</div>
-                        {% if current_entry.val.note %}
-                        <div class="cal-hero-note">{{ current_entry.val.note }}</div>
+                        {% set cur = current_entry.val %}
+                        <div class="cal-hero-eyebrow" data-testid="calendar-phase">
+                            {% if cur.phase == 'daytime' %}Daytime{% elif cur.phase == 'downtime' %}Downtime{% else %}Now Active{% endif %}
+                        </div>
+                        <div class="cal-hero-label">{{ cur.label }}</div>
+                        {% if cur.position %}
+                        <div class="cal-hero-note" data-testid="calendar-position">{{ cur.position }}</div>
                         {% endif %}
-                        <div class="cal-hero-dates">{{ current_entry.val.start_fmt }} – {{ current_entry.val.end_fmt }}</div>
+                        {% if cur.note %}
+                        <div class="cal-hero-note">{{ cur.note }}</div>
+                        {% endif %}
+                        {% if cur.generated and cur.type == 'night' %}
+                        <div class="cal-hero-dates">{{ cur.start_moment }} – {{ cur.end_moment }}</div>
+                        {% if cur.phase == 'daytime' %}
+                        <div class="cal-hero-note" data-testid="calendar-daytime">
+                            The session has ended. Kindred are in daysleep; ghouls and mortals may play a short scene.
+                            No new scenes or hunts. Scenes already underway may continue until the next night begins,
+                            {{ cur.until_moment }}, when sunrise reaches them.
+                        </div>
+                        {% else %}
+                        <div class="cal-hero-note">Daytime {{ cur.end_moment }} – {{ cur.until_moment }}.</div>
+                        {% endif %}
+                        {% elif cur.generated %}
+                        <div class="cal-hero-dates">{{ cur.start_moment }} – {{ cur.end_moment }}</div>
+                        <div class="cal-hero-note">One week out of character between stories. Off-screen activity goes in #character-diaries.</div>
+                        {% else %}
+                        <div class="cal-hero-dates">{{ cur.start_fmt }} – {{ cur.end_fmt }}</div>
+                        {% endif %}
                     </div>
+                    {% if cur.phase != 'daytime' %}
                     <div class="cal-hero-days">
-                        <span class="cal-days-num">{{ current_entry.val.days_left }}</span>
-                        <span class="cal-days-label">day{{ 's' if current_entry.val.days_left != 1 }} left</span>
+                        <span class="cal-days-num">{{ cur.days_left }}</span>
+                        <span class="cal-days-label">day{{ 's' if cur.days_left != 1 }} left</span>
                     </div>
+                    {% endif %}
                 </div>
             </div>
             {% elif next_entry.val %}
@@ -204,7 +228,10 @@
                         {% if next_entry.val.note %}
                         <div class="cal-hero-note">{{ next_entry.val.note }}</div>
                         {% endif %}
-                        <div class="cal-hero-dates">{{ next_entry.val.start_fmt }} – {{ next_entry.val.end_fmt }}</div>
+                        {% if next_entry.val.position %}
+                        <div class="cal-hero-note">{{ next_entry.val.position }}</div>
+                        {% endif %}
+                        <div class="cal-hero-dates">{% if next_entry.val.generated %}{{ next_entry.val.start_moment }} – {{ next_entry.val.end_moment }}{% else %}{{ next_entry.val.start_fmt }} – {{ next_entry.val.end_fmt }}{% endif %}</div>
                     </div>
                     <div class="cal-hero-days">
                         <span class="cal-days-num">{{ next_entry.val.days_until }}</span>
@@ -245,6 +272,7 @@
                         <div class="cal-row cal-row-upcoming{% if upcoming_shown.n > 5 %} cal-extra d-none{% endif %}">
                             <span class="cal-row-label">{{ e.label }}</span>
                             <span class="cal-row-dates">{{ e.start_fmt }} – {{ e.end_fmt }}</span>
+                            {% if e.position %}<span class="cal-row-note">{{ e.position }}</span>{% endif %}
                             {% if e.note %}<span class="cal-row-note">{{ e.note }}</span>{% endif %}
                         </div>
                     {% endif %}

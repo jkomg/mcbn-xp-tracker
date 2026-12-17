@@ -5,6 +5,16 @@ import { fetchCurrentWeather, formatWeatherLine } from '../commands/weather';
 import { errorToMessage, logEvent } from '../logger';
 import { liveConfig } from '../liveConfig';
 import { daysBetweenUtc, localParts, toDateOnly } from './dateCadence';
+import {
+  expectCalendarSource,
+  rememberCalendarState,
+  scheduleInCharge,
+  transitionKey,
+  transitionMessage,
+  type CalendarSource,
+  type CalendarState,
+  type CalendarTransition,
+} from './serverCalendar';
 import { writeJsonStateFile } from './stateFile';
 
 type ScheduledEventConfig = {
@@ -50,19 +60,35 @@ type PassageOfTimeConfig = {
   events: ScheduledEventConfig[];
   /** Category IDs whose channels get a lightweight "new night" broadcast when the sunset event fires. */
   newNightBroadcastCategoryIds: string[];
+  /**
+   * The web app's Server Time (#501). From its cutover on, announcements come
+   * from here and the env events above stop. Omitted: env events only.
+   */
+  calendarSource?: CalendarSource;
+  /** Where posted keys and the calendar cursor persist. Defaults to data/passage-of-time-state.json. */
+  statePath?: string;
 };
 
 type ServiceState = {
   postedKeys: string[];
+  /** Last cutover the web app reported, so a web outage after it can't revive the env events. */
+  cutoverAt?: string | null;
+  /** The web app said the game restarts at the cutover: the env cadence stays silent before it. */
+  restart?: boolean;
+  /** Schedule transitions are announced through this instant. */
+  calendarCursor?: string;
 };
+
+/** A cursor older than this is replaced by "now": the web caps its window at seven days. */
+const MAX_CURSOR_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const BOT_ROOT = path.resolve(__dirname, '..', '..');
 const STATE_PATH = path.join(BOT_ROOT, 'data', 'passage-of-time-state.json');
 const CYCLE_DAYS = 7;
 
-function readState(): ServiceState {
+function readState(statePath: string = STATE_PATH): ServiceState {
   try {
-    const raw = fs.readFileSync(STATE_PATH, 'utf8');
+    const raw = fs.readFileSync(statePath, 'utf8');
     const parsed = JSON.parse(raw) as ServiceState;
     if (parsed && Array.isArray(parsed.postedKeys)) {
       return parsed;
@@ -73,8 +99,8 @@ function readState(): ServiceState {
   return { postedKeys: [] };
 }
 
-function writeState(state: ServiceState) {
-  writeJsonStateFile(STATE_PATH, state);
+function writeState(state: ServiceState, statePath: string = STATE_PATH) {
+  writeJsonStateFile(statePath, state);
 }
 
 function isCadenceDate(localDateKey: string, anchorDate: string, cadenceWeeks: number): boolean {
@@ -195,6 +221,7 @@ export class PassageOfTimeService {
     this.client = client;
     this.config = config;
     this.lastTickTime = new Date(Date.now() - config.intervalMs);
+    if (config.calendarSource) expectCalendarSource();
   }
 
   start() {
@@ -203,7 +230,9 @@ export class PassageOfTimeService {
     }
     if (!this.config.guildId) {
       logEvent('warn', 'passage_service_disabled_missing_guild');
-      return;
+      // Without a guild nothing is posted, but the calendar is still fetched so
+      // the night key /weather and rumors rely on stays known.
+      if (!this.config.calendarSource) return;
     }
     this.timer = setInterval(() => {
       void this.tick();
@@ -233,13 +262,78 @@ export class PassageOfTimeService {
     this.timer = null;
   }
 
-  private async tick() {
-    if (!liveConfig.passageOfTimeEnabled) return;
+  private get statePath(): string {
+    return this.config.statePath ?? STATE_PATH;
+  }
+
+  /**
+   * Ask the web app for Server Time. Updates the night key the weather and
+   * rumor code use, and remembers the cutover. Returns null when the web app
+   * can't be reached (or no source is configured).
+   */
+  private async fetchCalendar(after: Date, until: Date): Promise<CalendarState | null> {
+    const source = this.config.calendarSource;
+    if (!source) return null;
+    try {
+      const state = await source.getCalendarState(after, until);
+      rememberCalendarState(state);
+      if (state.clamped) {
+        logEvent('warn', 'passage_calendar_window_clamped', { after: after.toISOString(), until: until.toISOString() });
+      }
+      return state;
+    } catch (error) {
+      logEvent('warn', 'passage_calendar_fetch_failed', { error: errorToMessage(error) });
+      return null;
+    }
+  }
+
+  private calendarCursor(state: ServiceState, now: Date): Date {
+    const saved = state.calendarCursor ? Date.parse(state.calendarCursor) : Number.NaN;
+    if (Number.isFinite(saved) && saved < now.getTime() && now.getTime() - saved <= MAX_CURSOR_AGE_MS) {
+      return new Date(saved);
+    }
+    if (Number.isFinite(saved) && saved < now.getTime()) {
+      // Down longer than the endpoint's window: replay the most it will
+      // report rather than skipping the week before recovery.
+      return new Date(now.getTime() - MAX_CURSOR_AGE_MS);
+    }
+    return new Date(now.getTime() - this.config.intervalMs);
+  }
+
+  /** Exposed for tests: one pass of the scheduler. */
+  async runOnceForTests(now: Date): Promise<void> {
+    await this.tick(now);
+  }
+
+  private async tick(now: Date = new Date()) {
     if (this.running) {
       return;
     }
     this.running = true;
     try {
+      const state = readState(this.statePath);
+      const cursor = this.calendarCursor(state, now);
+      // Fetched even while announcements are switched off, so the night key
+      // stays right for /weather and rumors.
+      const calendar = await this.fetchCalendar(cursor, now);
+      if (calendar) {
+        state.cutoverAt = calendar.cutoverAt;
+        state.restart = calendar.restart === true;
+        // Saved now, before Discord is touched: a tick that fails to reach
+        // Discord must not forget the cutover or the restart. The cursor is
+        // left as it was, so nothing counts as announced.
+        writeState(state, this.statePath);
+      }
+
+      if (!liveConfig.passageOfTimeEnabled) {
+        // Switched off: let transitions pass unannounced rather than posting a
+        // backlog when switched back on.
+        if (calendar) {
+          writeState({ ...state, calendarCursor: now.toISOString() }, this.statePath);
+        }
+        return;
+      }
+
       const guildId = this.config.guildId;
       if (!guildId) {
         return;
@@ -260,75 +354,150 @@ export class PassageOfTimeService {
         return;
       }
 
-      const now = new Date();
-      const parts = localParts(now, this.config.timezone);
-      const prevParts = localParts(this.lastTickTime, this.config.timezone);
-      this.lastTickTime = now;
-      const state = readState();
-      const posted = new Set(state.postedKeys);
-      let postedCount = 0;
-
-      for (const event of this.config.events) {
-        if (!event.anchorDate || !/^\d{4}-\d{2}-\d{2}$/.test(event.anchorDate)) {
-          continue;
-        }
-        if (parts.weekday !== event.weekdayLocal) {
-          continue;
-        }
-        // Fire if the target time falls in the window (prevTick, now] — works regardless of tick alignment
-        const targetMin = event.hourLocal * 60 + event.minuteLocal;
-        const nowMin = parts.hour * 60 + parts.minute;
-        const prevMin = prevParts.hour * 60 + prevParts.minute;
-        if (nowMin < targetMin || prevMin >= targetMin) {
-          continue;
-        }
-        if (!isCadenceDate(parts.dateKey, event.anchorDate, event.cadenceWeeks)) {
-          continue;
-        }
-
-        const eventKey = `${event.name}:${parts.dateKey}`;
-        if (posted.has(eventKey)) {
-          continue;
-        }
-
-        const mentionPrefix = this.config.testMode ? '' : roleMentions(this.config.mentionRoleIds);
-        let content = mentionPrefix ? `${mentionPrefix}\n\n${event.body}` : event.body;
-        if (event.name === 'sunset') {
-          content = await appendSunsetWeather(content, now);
-        }
-
-        if (event.imageFile && fs.existsSync(event.imageFile)) {
-          const filename = path.basename(event.imageFile);
-          const attachment = new AttachmentBuilder(event.imageFile, { name: filename });
-          await channel.send({
-            content,
-            files: [attachment],
-            embeds: [{ image: { url: `attachment://${filename}` } }],
-          });
+      if (scheduleInCharge(state.cutoverAt, now)) {
+        // From the cutover on, the web schedule decides. If the web app can't
+        // be reached, post nothing and keep the cursor: the missed window is
+        // asked for again next tick.
+        if (calendar) {
+          await this.postTransitions(channel, guildId, calendar.transitions, state);
+          state.calendarCursor = now.toISOString();
+          writeState(state, this.statePath);
         } else {
-          await channel.send({ content });
+          logEvent('warn', 'passage_calendar_unavailable_holding', { cutoverAt: state.cutoverAt });
         }
-        posted.add(eventKey);
-        postedCount += 1;
-        logEvent('info', 'passage_service_posted', {
-          eventName: event.name,
-          dateKey: parts.dateKey,
-          channelId: channel.id,
-          testMode: this.config.testMode,
-        });
-
-        if (event.name === 'sunset' && !this.config.testMode) {
-          await this.broadcastNewNight(guildId);
-        }
+        this.lastTickTime = now;
+        return;
       }
 
-      if (postedCount > 0) {
-        writeState({ postedKeys: Array.from(posted).slice(-1000) });
+      if (state.restart && state.cutoverAt) {
+        // A new game starts at the cutover; the old cadence's nights don't
+        // exist in it. Stay quiet until the web schedule takes over.
+        logEvent('info', 'passage_quiet_before_restart', { cutoverAt: state.cutoverAt });
+      } else {
+        await this.postEnvEvents(channel, guildId, now, state);
+      }
+      if (calendar) {
+        state.calendarCursor = now.toISOString();
+        writeState(state, this.statePath);
       }
     } catch (error) {
       logEvent('warn', 'passage_service_error', { error: errorToMessage(error) });
     } finally {
       this.running = false;
+    }
+  }
+
+  /** Post the web schedule's transitions, each once, oldest first. */
+  private async postTransitions(
+    channel: GuildTextBasedChannel,
+    guildId: string,
+    transitions: CalendarTransition[],
+    state: ServiceState,
+  ): Promise<void> {
+    const posted = new Set(state.postedKeys);
+    for (const transition of transitions) {
+      const key = transitionKey(transition);
+      if (posted.has(key)) continue;
+      const mentionPrefix = this.config.testMode ? '' : roleMentions(this.config.mentionRoleIds);
+      let content = transitionMessage(transition);
+      if (mentionPrefix) content = `${mentionPrefix}\n\n${content}`;
+      const opensNight = transition.kind === 'session_start';
+      if (opensNight) {
+        content = await appendSunsetWeather(content, new Date(transition.at));
+      }
+      const imageFile = this.imageFor(transition.kind === 'session_start' ? 'sunset'
+        : transition.kind === 'session_end' ? 'sunrise' : 'downtime');
+      await this.send(channel, content, imageFile);
+      posted.add(key);
+      // Saved after every post, so a failure part-way can't repeat earlier ones.
+      state.postedKeys = Array.from(posted).slice(-1000);
+      writeState(state, this.statePath);
+      logEvent('info', 'passage_schedule_posted', {
+        kind: transition.kind,
+        at: transition.at,
+        channelId: channel.id,
+        testMode: this.config.testMode,
+      });
+      // The location channels hear about a new night only; never in downtime.
+      if (opensNight && !this.config.testMode) {
+        await this.broadcastNewNight(guildId);
+      }
+    }
+  }
+
+  private imageFor(name: 'sunrise' | 'sunset' | 'downtime'): string | undefined {
+    return this.config.events.find((e) => e.name === name)?.imageFile;
+  }
+
+  private async send(channel: GuildTextBasedChannel, content: string, imageFile?: string): Promise<void> {
+    if (imageFile && fs.existsSync(imageFile)) {
+      const filename = path.basename(imageFile);
+      const attachment = new AttachmentBuilder(imageFile, { name: filename });
+      await channel.send({
+        content,
+        files: [attachment],
+        embeds: [{ image: { url: `attachment://${filename}` } }],
+      });
+    } else {
+      await channel.send({ content });
+    }
+  }
+
+  /** The env cadence, used until the Server Time cutover. */
+  private async postEnvEvents(channel: GuildTextBasedChannel, guildId: string, now: Date, state: ServiceState): Promise<void> {
+    const parts = localParts(now, this.config.timezone);
+    const prevParts = localParts(this.lastTickTime, this.config.timezone);
+    this.lastTickTime = now;
+    const posted = new Set(state.postedKeys);
+    let postedCount = 0;
+
+    for (const event of this.config.events) {
+      if (!event.anchorDate || !/^\d{4}-\d{2}-\d{2}$/.test(event.anchorDate)) {
+        continue;
+      }
+      if (parts.weekday !== event.weekdayLocal) {
+        continue;
+      }
+      // Fire if the target time falls in the window (prevTick, now] — works regardless of tick alignment
+      const targetMin = event.hourLocal * 60 + event.minuteLocal;
+      const nowMin = parts.hour * 60 + parts.minute;
+      const prevMin = prevParts.hour * 60 + prevParts.minute;
+      if (nowMin < targetMin || prevMin >= targetMin) {
+        continue;
+      }
+      if (!isCadenceDate(parts.dateKey, event.anchorDate, event.cadenceWeeks)) {
+        continue;
+      }
+
+      const eventKey = `${event.name}:${parts.dateKey}`;
+      if (posted.has(eventKey)) {
+        continue;
+      }
+
+      const mentionPrefix = this.config.testMode ? '' : roleMentions(this.config.mentionRoleIds);
+      let content = mentionPrefix ? `${mentionPrefix}\n\n${event.body}` : event.body;
+      if (event.name === 'sunset') {
+        content = await appendSunsetWeather(content, now);
+      }
+
+      await this.send(channel, content, event.imageFile);
+      posted.add(eventKey);
+      postedCount += 1;
+      logEvent('info', 'passage_service_posted', {
+        eventName: event.name,
+        dateKey: parts.dateKey,
+        channelId: channel.id,
+        testMode: this.config.testMode,
+      });
+
+      if (event.name === 'sunset' && !this.config.testMode) {
+        await this.broadcastNewNight(guildId);
+      }
+    }
+
+    if (postedCount > 0) {
+      state.postedKeys = Array.from(posted).slice(-1000);
+      writeState(state, this.statePath);
     }
   }
 

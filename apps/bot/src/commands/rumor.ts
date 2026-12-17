@@ -32,8 +32,7 @@ import { liveConfig } from '../liveConfig';
 import { errorToMessage, logEvent } from '../logger';
 import { resolveOwnedCharacter } from '../services/characterOwnership';
 import { findCubbyChannel } from '../services/cubbyChannels';
-import { currentIcNightKey } from '../services/icNightTracker';
-import { activeSunsetSchedule } from '../services/sunsetSchedule';
+import { activeIcNightKey } from '../services/sunsetSchedule';
 import { memberHasAnyRole, type RoleCheckableMember } from '../services/roleGate';
 import type { RumorDetails } from '../services/adapter';
 
@@ -422,7 +421,12 @@ export async function handleRumorModal(interaction: ModalSubmitInteraction, ctx:
   }
 
   // Approval flow: queue it, then request ST sign-off in the poster's own cubby.
-  const icNightKey = pending.kind === 'ephemeral' ? (currentIcNightKey(new Date(), activeSunsetSchedule()) ?? '') : '';
+  const icNightKey = pending.kind === 'ephemeral' ? (activeIcNightKey(new Date()) ?? '') : '';
+  if (pending.kind === 'ephemeral' && !icNightKey) {
+    // Without a night key the rumor would never expire.
+    await interaction.editReply("The bot doesn't know the current night yet (it may have just restarted). Try again in a minute.");
+    return true;
+  }
   const created = await ctx.adapter.createRumor(
     { requesterDiscordId: interaction.user.id, requesterDiscordName: interaction.user.username },
     {

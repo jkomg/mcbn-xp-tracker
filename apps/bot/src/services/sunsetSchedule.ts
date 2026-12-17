@@ -1,5 +1,6 @@
 import { config } from '../config';
-import type { SunsetSchedule } from './icNightTracker';
+import { currentIcNightKey, type SunsetSchedule } from './icNightTracker';
+import { scheduleNightKey } from './serverCalendar';
 
 /**
  * The live sunset schedule, read from config. Matches PassageOfTimeService's
@@ -20,4 +21,14 @@ export function activeSunsetSchedule(): SunsetSchedule {
     anchorDate: config.passageSunsetAnchorDate,
     cadenceWeeks: 2,
   };
+}
+
+/**
+ * Which IC night it is, as a stable key. After the Server Time cutover (#501)
+ * this is the web schedule's key; before it, the env sunset cadence's.
+ */
+export function activeIcNightKey(now: Date): string | null {
+  const fromSchedule = scheduleNightKey(now);
+  if (fromSchedule !== undefined) return fromSchedule;
+  return currentIcNightKey(now, activeSunsetSchedule());
 }
