@@ -62,10 +62,17 @@ export const withLoresheetGrants = <T>(characterData: T): T => {
 }
 
 /** Specialties loresheet dots grant. */
-export const loresheetSpecialties = (character: EffectsInput): Specialty[] =>
+/** A loresheet specialty; `outsideLimit` when its sheet says it doesn't take a slot. */
+export type LoresheetSpecialty = Specialty & { outsideLimit?: boolean }
+
+export const loresheetSpecialties = (character: EffectsInput): LoresheetSpecialty[] =>
     characterLoresheetEffects(character)
         .grants.filter((grant) => grant.kind === "specialty" && grant.skill)
-        .map((grant) => ({ skill: grant.skill as SkillsKey, name: grant.name }))
+        .map((grant) => ({
+            skill: grant.skill as SkillsKey,
+            name: grant.name,
+            ...(grant.outside_limit ? { outsideLimit: true } : {}),
+        }))
 
 const grantSummary = (grant: LoresheetGrant) =>
     `From ${grant.loresheet} • ${grant.dot_name}${grant.note ? ` (${grant.note})` : ""}`

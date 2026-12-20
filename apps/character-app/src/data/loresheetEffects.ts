@@ -41,8 +41,11 @@ export type LoresheetEffect =
     | { kind: "split"; total: number; options: string[]; optional?: boolean; note?: string; scoped?: boolean }
     /** The player takes exactly one of the options and its effects. */
     | { kind: "pick"; prompt: string; options: { label: string; effects: LoresheetEffect[] }[] }
-    /** A specialty. Without `name` the player names it. */
-    | { kind: "specialty"; skill: SkillsKey; name?: string }
+    /**
+     * A specialty. Without `name` the player names it. `outsideLimit`: the
+     * sheet says it doesn't count toward the skill's one-per-dot limit.
+     */
+    | { kind: "specialty"; skill: SkillsKey; name?: string; outsideLimit?: boolean }
     /** A bonus that only applies in play; listed on the sheet, never applied to a pool. */
     | { kind: "bonus"; text: string }
 
@@ -81,6 +84,8 @@ export type LoresheetGrant = {
     level: number
     /** Specialties: the skill. */
     skill?: string
+    /** Specialties that don't count toward the skill's one-per-dot limit. */
+    outside_limit?: boolean
     note?: string
     /**
      * Backgrounds staff add to the roster by hand: scoped ones, and Status
@@ -337,7 +342,7 @@ export const loresheetEffects = (
                             open.push({ key, loresheet_id: loresheet.id, dot: dot.dot, label: `${label}: name your ${capitalize(effect.skill)} specialty` })
                             break
                         }
-                        grants.push({ ...base, kind: "specialty", name: name.toLowerCase(), level: 0, skill: effect.skill })
+                        grants.push({ ...base, kind: "specialty", name: name.toLowerCase(), level: 0, skill: effect.skill, ...(effect.outsideLimit ? { outside_limit: true } : {}) })
                         break
                     }
                     case "split": {

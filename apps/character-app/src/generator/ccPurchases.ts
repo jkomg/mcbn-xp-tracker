@@ -196,7 +196,8 @@ export const specialtyProblem = (
     const dots = character.skills[skill as SkillsKey] ?? 0
     if (dots < 1) return "Needs at least one dot in the skill"
     // Loresheet specialties count like predator-type ones: one already granted
-    // can't be bought again, and they take up the skill's specialty slots.
+    // can't be bought again, and they take up the skill's specialty slots,
+    // except those their sheet says don't (Baron Vollgirre 1, the Ankou 1).
     const existing = [
         ...character.skillSpecialties,
         ...character.predatorType.pickedSpecialties,
@@ -205,7 +206,11 @@ export const specialtyProblem = (
     if (existing.some((s) => same(s.name, name))) return "Already known"
     // The same specialty from two sources (two loresheets, or a loresheet and
     // the predator type) takes one slot.
-    const distinct = new Set(existing.map((s) => s.name.trim().toLowerCase()))
+    const distinct = new Set(
+        existing
+            .filter((s) => !("outsideLimit" in s && s.outsideLimit))
+            .map((s) => s.name.trim().toLowerCase())
+    )
     if (distinct.size >= dots) return "A skill cannot have more specialties than dots"
     return null
 }

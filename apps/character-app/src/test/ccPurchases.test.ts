@@ -229,6 +229,36 @@ describe("other purchases", () => {
         expect(ccPurchasesSpent(replayed)).toBe(3)
     })
 
+    it("doesn't count specialties a sheet says are outside the limit (Ankou 1, Baron Vollgirre 1)", () => {
+        // Ankou 1, leaving out Brawl: Melee (blades), Occult (blood), Science (hematology).
+        const ankou = toreador({
+            clan: "Malkavian",
+            skills: { ...getBasicTestCharacter().skills, melee: 1 },
+            loresheet_purchases: [{ loresheet_id: "descendant-of-the-ankou", dot: 1 }],
+            loresheet_choices: { "descendant-of-the-ankou:1:1": { pick: 0 } },
+        })
+        expect(specialtyProblem(ankou, "melee", "knives")).toBeNull()
+        expect(specialtyProblem(ankou, "melee", "Blades")).toBe("Already known")
+
+        // Baron Vollgirre 1 with its first pick on Academics (grammar); the
+        // other two picks are still open, which doesn't matter here.
+        const vollgirre = (c: Character): Character => ({
+            ...c,
+            loresheet_purchases: [{ loresheet_id: "descendant-of-baron-vollgirre", dot: 1 }],
+            loresheet_choices: {
+                "descendant-of-baron-vollgirre:1:1": { pick: 0 },
+                "descendant-of-baron-vollgirre:1:1/0/0": { specialty: "grammar" },
+            },
+        })
+        const academics1 = toreador({ skills: { ...getBasicTestCharacter().skills, academics: 1 } })
+        expect(specialtyProblem(vollgirre(academics1), "academics", "history")).toBeNull()
+        // Bought first, it survives the replay that taking the dot causes.
+        const bought = addCcPurchase(academics1, { kind: "specialty", skill: "academics", name: "history" })
+        const replayed = revalidateCcPurchases(vollgirre(bought))
+        expect(replayed.skillSpecialties).toEqual([{ skill: "academics", name: "history" }])
+        expect(ccPurchasesSpent(replayed)).toBe(3)
+    })
+
     it("needs the Blood Sorcery rating for a ritual", () => {
         const ritual = { kind: "ritual", name: "Blood Walk" } as CcXpPurchase
         const tremere = toreador({ clan: "Tremere", disciplines: [power("blood sorcery", 1)] })

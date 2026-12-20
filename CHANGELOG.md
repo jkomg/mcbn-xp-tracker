@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **Loresheet follow-ups to #511 (review fixes, after #511 shipped).**
+  #511 went out without these; they answer its three review threads.
+  - **Draft format is now v10** (`loresheet_choices`). Older drafts upgrade
+    when opened: a missing or malformed `loresheet_choices` becomes empty.
+    Until a player reopens it, an older draft shows the usual "older
+    character-creator format (v9 vs current v10)" note on staff review.
+  - **On the playable character sheet.** Granted merits and flaws are listed
+    read-only, with "Added by loresheet: …" on hover; granted backgrounds are
+    listed read-only with a "From …" line naming the sheet and dot. Granted
+    specialties show under their skill (looking like predator-type ones) and
+    in the dice roller, marked "(Loresheet)" there. A specialty the player
+    already has (in any case) isn't listed or offered twice, so it can't add
+    a second die, and Starting XP won't sell a specialty a loresheet already
+    grants. Granted specialties count toward the skill's limit of one per
+    dot, as predator-type ones do, except those their sheet says don't
+    (Descendant of Baron Vollgirre 1, Descendant of the Ankou 1); the same
+    specialty from two sources takes one slot.
+  - **Mawla from a loresheet** (Fiorenza Savona 3, Salvador Garcia 2, a split
+    such as Cult of Mithras 4 when dots are placed on Mawla, and the other
+    Mawla grants from part 2 of the review; the scoped ones count even though
+    staff add them to the roster by hand) counts as a teacher for out-of-clan
+    Disciplines, in the creator and on the server, which works the grant out
+    from the catalogue rather than trusting the draft.
 - **Loresheet review, part 2.** The rest of the ST team's full review is in
   `loresheetRules.ts`: about 66 more sheets now grant their backgrounds,
   merits, flaws and specialties, list their other effects as notes, and carry
@@ -99,25 +122,6 @@
     Nod's Precis) is never tagged and stays matched by name. A malformed dot
     number is reported for staff to check by hand, and a tagged Low Clan:
     Trade Among Equals keeps its discount after a rename.
-  - **Draft format is now v10** (`loresheet_choices`). Older drafts upgrade
-    when opened: a missing or malformed `loresheet_choices` becomes empty.
-    Until a player reopens it, an older draft shows the usual "older
-    character-creator format (v9 vs current v10)" note on staff review.
-  - **On the playable character sheet.** Granted merits and flaws are listed
-    read-only, with "Added by loresheet: …" on hover; granted backgrounds are
-    listed read-only with a "From …" line naming the sheet and dot. Granted
-    specialties show under their skill (looking like predator-type ones) and
-    in the dice roller, marked "(Loresheet)" there. A specialty the player
-    already has (in any case) isn't listed or offered twice, so it can't add
-    a second die, and Starting XP won't sell a specialty a loresheet already
-    grants; granted specialties count toward the skill's limit of one per dot,
-    as predator-type ones do.
-  - **Mawla from a loresheet** (Fiorenza Savona 3, Salvador Garcia 2, and a
-    split such as Cult of Mithras 4 when dots are placed on Mawla; the scoped
-    ones count even though staff add them to the roster by hand) counts as a
-    teacher for
-    out-of-clan Disciplines, in the creator and on the server, which works the
-    grant out from the catalogue rather than trusting the draft.
   - **On approval.** Background dots from loresheets are added to the roster,
     up to 5 per background. Status, Domain and backgrounds that only count in
     one place or faction are not: Cult of Mithras 4, Salvador Garcia 2 and 4,
