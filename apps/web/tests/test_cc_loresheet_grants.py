@@ -667,11 +667,17 @@ def test_a_malformed_tagged_dot_number_is_unchecked_not_a_crash(app, catalog_pat
 _BUILT_CATALOG = cc_admin_module._CATALOG_JSON
 
 
-@pytest.mark.skipif(not os.path.exists(_BUILT_CATALOG),
-                    reason='needs the creator build (npm run build in apps/character-app)')
+# CI's web job writes the catalogue first (npm run catalog) and sets
+# REQUIRE_LORESHEET_CATALOG, so there a missing file fails instead of skipping.
+_REQUIRE_CATALOG = os.environ.get('REQUIRE_LORESHEET_CATALOG') == '1'
+
+
+@pytest.mark.skipif(not os.path.exists(_BUILT_CATALOG) and not _REQUIRE_CATALOG,
+                    reason='needs the catalogue (npm run catalog in apps/character-app)')
 def test_dots_under_st_review_add_nothing_to_the_roster_in_the_built_catalogue(monkeypatch):
     """The real catalogue: every needs-review dot adds notes only, so approval
     writes nothing to the roster for it (Anarch Revolt 4 included)."""
+    assert os.path.exists(_BUILT_CATALOG), f'no catalogue at {_BUILT_CATALOG}: run npm run catalog'
     monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _BUILT_CATALOG)
     cc_admin_module._read_loresheet_catalog.cache_clear()
     with open(_BUILT_CATALOG, encoding='utf-8') as f:

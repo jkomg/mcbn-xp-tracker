@@ -74,10 +74,14 @@ Run these before opening a PR. Not approximations of them — these.
 
 **Web** (from `apps/web`):
 ```bash
-./venv/bin/pytest -q --cov=app --cov-report=term-missing --cov-fail-under=30
+(cd ../character-app && npm ci && npm run catalog)   # writes the loresheet catalogue
+REQUIRE_LORESHEET_CATALOG=1 ./venv/bin/pytest -q --cov=app --cov-report=term-missing --cov-fail-under=30
 ./venv/bin/ruff check app tests
 ./venv/bin/python -m compileall app tests      # blocking in CI
 ```
+Without the catalogue, the tests that read the real loresheet catalogue skip
+locally; CI writes it and sets `REQUIRE_LORESHEET_CATALOG=1`, so there they
+fail if it is missing.
 `compileall` is not redundant with pytest: pytest imports only what the tests
 reach, so a syntax error in an unimported module passes locally and fails CI.
 
