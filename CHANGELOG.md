@@ -88,8 +88,7 @@
     submission is refused with `503 loresheet_catalog_unavailable` and approval
     is refused too, with the review page saying why. The build fails if it
     can't write the catalogue. Freebies loresheet dots are now saved with their
-    sheet id and dot (optional `loresheet_id` and `loresheet_dot` on a merit;
-    the character schema version stays 9, since older drafts read as before).
+    sheet id and dot (optional `loresheet_id` and `loresheet_dot` on a merit).
     Grants, the submit check, staff warnings and clan-change cleanup all go by
     them, so a renamed sheet keeps its effects and its warnings, and two
     sheets sharing a name (The Book of Nod) stay apart once tagged. Dots saved
@@ -100,6 +99,25 @@
     Nod's Precis) is never tagged and stays matched by name. A malformed dot
     number is reported for staff to check by hand, and a tagged Low Clan:
     Trade Among Equals keeps its discount after a rename.
+  - **Draft format is now v10** (`loresheet_choices`). Older drafts upgrade
+    when opened: a missing or malformed `loresheet_choices` becomes empty.
+    Until a player reopens it, an older draft shows the usual "older
+    character-creator format (v9 vs current v10)" note on staff review.
+  - **On the playable character sheet.** Granted merits and flaws are listed
+    read-only, with "Added by loresheet: …" on hover; granted backgrounds are
+    listed read-only with a "From …" line naming the sheet and dot. Granted
+    specialties show under their skill (looking like predator-type ones) and
+    in the dice roller, marked "(Loresheet)" there. A specialty the player
+    already has (in any case) isn't listed or offered twice, so it can't add
+    a second die, and Starting XP won't sell a specialty a loresheet already
+    grants; granted specialties count toward the skill's limit of one per dot,
+    as predator-type ones do.
+  - **Mawla from a loresheet** (Fiorenza Savona 3, Salvador Garcia 2, and a
+    split such as Cult of Mithras 4 when dots are placed on Mawla; the scoped
+    ones count even though staff add them to the roster by hand) counts as a
+    teacher for
+    out-of-clan Disciplines, in the creator and on the server, which works the
+    grant out from the catalogue rather than trusting the draft.
   - **On approval.** Background dots from loresheets are added to the roster,
     up to 5 per background. Status, Domain and backgrounds that only count in
     one place or faction are not: Cult of Mithras 4, Salvador Garcia 2 and 4,

@@ -73,7 +73,18 @@ def _text(value) -> str:
 
 
 def _has_mawla(character_data: dict) -> bool:
-    return any(_text(b.get('name')) == 'Mawla' for b in _dicts(character_data.get('backgrounds')))
+    """A Mawla bought as a background, or granted by a loresheet dot (#479).
+
+    Grants are worked out from the catalogue, never read from the draft; with
+    no readable catalogue there are none, and staff review says so.
+    """
+    if any(_text(b.get('name')) == 'Mawla' for b in _dicts(character_data.get('backgrounds'))):
+        return True
+    from .cc_background_stories import loresheet_grants  # avoid an import cycle at load
+    return any(
+        g.get('kind') == 'background' and g.get('name') == 'Mawla' and (_as_int(g.get('level')) or 0) > 0
+        for g in loresheet_grants(character_data)
+    )
 
 
 def _has_trade_among_equals(character_data: dict) -> bool:

@@ -6,6 +6,10 @@
 import { MantineProvider } from "@mantine/core"
 import { render, screen, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { SheetOptions } from "~/character_sheet/CharacterSheet"
+import SheetMeritsAndFlaws from "~/character_sheet/sections/MeritsAndFlaws"
+import SheetSkills from "~/character_sheet/sections/Skills"
+import type { Character } from "~/data/Character"
 import { disciplines } from "~/data/Disciplines"
 import { choiceKey } from "~/data/loresheetEffects"
 import { listsWithGrants } from "~/data/loresheetGrants"
@@ -55,5 +59,58 @@ describe("power cards", () => {
         const bare = { ...atavism, description: "" }
         wrap(<PowerDetails power={{ ...bare, name: "Bare" }} />)
         expect(screen.queryByTestId("power-details-Bare")).toBeNull()
+    })
+})
+
+describe("the playable character sheet (#511 review)", () => {
+    const sheetOptions = (character: Character): SheetOptions => ({
+        mode: "play",
+        primaryColor: "red",
+        character,
+        setCharacter: () => {},
+        diceModalOpened: false,
+        preferences: {} as SheetOptions["preferences"],
+        onUpdatePreferences: () => {},
+    })
+
+    it("lists loresheet-granted flaws and backgrounds, read-only, with their source", () => {
+        const character: Character = {
+            ...getBasicTestCharacter(),
+            merits: [],
+            flaws: [],
+            backgrounds: [],
+            loresheet_purchases: [{ loresheet_id: "the-nictuku", dot: 4 }, { loresheet_id: "wolves-in-sheeps-clothing", dot: 5 }],
+            loresheet_choices: {
+                [choiceKey("the-nictuku", 4, "1")]: { split: {} },
+                [choiceKey("wolves-in-sheeps-clothing", 5, "0")]: { split: { "Allies: Effectiveness": 3, "Allies: Reliability": 1 } },
+            },
+        }
+        wrap(<SheetMeritsAndFlaws options={sheetOptions(character)} />)
+        expect(screen.getByText(/Adversary/)).toBeInTheDocument()
+        expect(screen.getByText(/Allies: Effectiveness/)).toBeInTheDocument()
+    })
+
+    it("shows a loresheet specialty under its skill", () => {
+        const character: Character = {
+            ...getBasicTestCharacter(),
+            merits: [],
+            skillSpecialties: [],
+            loresheet_purchases: [{ loresheet_id: "the-nictuku", dot: 5 }],
+            loresheet_choices: {},
+        }
+        character.skills = { ...character.skills, brawl: 1 }
+        const count = (c: Character) => {
+            const { unmount } = wrap(<SheetSkills options={sheetOptions(c)} />)
+            const n = screen.queryAllByText(/^kindred$/i).length
+            unmount()
+            return n
+        }
+        // However many places the section prints one specialty's name.
+        const once = count({ ...character, loresheet_purchases: [], skillSpecialties: [{ skill: "brawl", name: "Kindred" }] })
+        expect(once).toBeGreaterThan(0)
+        expect(count({ ...character, loresheet_purchases: [] })).toBe(0)
+        expect(count(character)).toBe(once)
+        // Bought already (any case): listed once, not twice.
+        expect(count({ ...character, skillSpecialties: [{ skill: "brawl", name: "Kindred" }] })).toBe(once)
     })
 })

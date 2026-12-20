@@ -3,6 +3,7 @@ import {
     applyCharacterCompatibilityPatches,
     getEmptyCharacter,
     parseStoredDraft,
+    patchV9ToV10Compatibility,
     schemaVersion,
 } from "~/data/Character"
 
@@ -89,5 +90,26 @@ describe("v7 -> v8: persisted creation-XP baselines", () => {
         applyCharacterCompatibilityPatches(parsed)
         expect(parsed.cc_xp_budget).toBe(0)
         expect(parsed.loresheet_purchases).toEqual([{ loresheet_id: "a", dot: 2 }])
+    })
+})
+
+describe("v9 -> v10: loresheet choices", () => {
+    it("gives a v9 draft an empty choice record and stamps it current", () => {
+        const { loresheet_choices: _omitted, ...rest } = getEmptyCharacter()
+        const merit = { name: "High Clan: Peacock", level: 1, summary: "", excludes: [], type: "merit" }
+        const character = parseStoredDraft({ ...rest, version: 9, merits: [merit] })
+        expect(character.loresheet_choices).toEqual({})
+        // An untagged Freebies dot is left as it was saved.
+        expect(character.merits).toEqual([merit])
+        expect(character.version).toBe(schemaVersion)
+    })
+
+    it("keeps choices already made, and replaces a malformed record", () => {
+        const kept: Record<string, unknown> = { loresheet_choices: { "the-nictuku:4:1": { split: { Postern: 2 } } } }
+        patchV9ToV10Compatibility(kept)
+        expect(kept.loresheet_choices).toEqual({ "the-nictuku:4:1": { split: { Postern: 2 } } })
+        const broken: Record<string, unknown> = { loresheet_choices: [] }
+        patchV9ToV10Compatibility(broken)
+        expect(broken.loresheet_choices).toEqual({})
     })
 })

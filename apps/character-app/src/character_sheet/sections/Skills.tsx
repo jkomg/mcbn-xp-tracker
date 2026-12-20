@@ -16,6 +16,7 @@ import { upcase } from "~/generator/utils"
 import Pips from "~/character_sheet/components/Pips"
 import { SheetOptions } from "../CharacterSheet"
 import { getAvailableXP, canAffordUpgrade, getSpecialtyCost } from "../utils/xp"
+import { loresheetSpecialties } from "~/data/loresheetGrants"
 import { useCharacterSheetStore } from "../stores/characterSheetStore"
 import { useShallow } from "zustand/react/shallow"
 
@@ -388,6 +389,18 @@ const Skills = ({ options }: SkillsProps) => {
             specialtiesBySkill.set(specialty.skill, [])
         }
         specialtiesBySkill.get(specialty.skill)!.push({ ...specialty, fromPredatorType: true })
+    })
+    // And loresheet specialties (#479), read-only too: they stay out of skillSpecialties.
+    // One the sheet already lists (any case) isn't listed twice.
+    loresheetSpecialties(character).forEach((specialty) => {
+        if (!specialty.name.trim()) return
+        if (!specialtiesBySkill.has(specialty.skill)) {
+            specialtiesBySkill.set(specialty.skill, [])
+        }
+        const listed = specialtiesBySkill.get(specialty.skill)!
+        const key = specialty.name.trim().toLowerCase()
+        if (listed.some((s) => s.name.trim().toLowerCase() === key)) return
+        listed.push({ ...specialty, fromPredatorType: true })
     })
 
     const addSpecialty = (skill: SkillsKey) => {

@@ -259,6 +259,23 @@ def test_out_of_clan_is_flagged_with_what_allows_it():
     assert check(loresheet_purchases=[{'loresheet_id': 'low-clan', 'dot': 3}]) == (None, 7)
 
 
+def test_a_mawla_a_loresheet_grants_teaches_too(monkeypatch):
+    # Fiorenza Savona 3 grants Mawla (•••); worked out from the catalogue, never
+    # read from the draft (#479).
+    import app.cc_background_stories as stories
+
+    def grants(char_data):
+        held = any(p.get('loresheet_id') == 'fiorenza-savona' for p in char_data.get('loresheet_purchases') or [])
+        return [{'kind': 'background', 'name': 'Mawla', 'level': 3}] if held else []
+
+    monkeypatch.setattr(stories, 'loresheet_grants', grants)
+    held = purchase_rows(_toreador([_power('potence')], loresheet_purchases=[{'loresheet_id': 'fiorenza-savona', 'dot': 3}]))[0]
+    assert (held['teacher'], held['cost']) == ('Mawla', 7)
+    # A Mawla written into the draft's own loresheet_grants is not trusted.
+    forged = _toreador([_power('potence')], loresheet_grants=[{'kind': 'background', 'name': 'Mawla', 'level': 3}])
+    assert purchase_rows(forged)[0]['teacher'] is None
+
+
 def test_trade_among_equals_covers_one_low_clan_discipline():
     trade = {'merits': [{'name': 'Low Clan: Trade Among Equals', 'level': 4}]}
     bought = [_power('oblivion', 'O1'), _power('potence', 'Po1'),

@@ -298,6 +298,8 @@ other flaw to fill the flaw budget).
 | 11.14a | Take **Anarch Revolt** dot 4 and approve | The dot shows *Under ST review*; its Status, Herd and Resources appear only as a note; approval adds no Herd or Resources to the roster |
 | 11.15 | Take **Bahari** dot 3 | The dot shows *Under ST review* with the open question; it can be taken; nothing is granted |
 | 11.16 | As a Gangrel, take **Low Clan: Trade Among Equals** in Freebies, then buy Potence in Starting XP | Potence costs ×5, as with the XP loresheet dot |
+| 11.16a | As a Nosferatu with Brawl 1 and no Brawl specialty bought, take **The Nictuku** dots 4 and 5 (place dot 4's haven dots), then open Starting XP → Specialties; approve and open the playable sheet, then roll Strength + Brawl | Starting XP refuses Brawl *Kindred* ("Already known") and any second Brawl specialty; the sheet's Skills lists Brawl *Kindred*; the dice roller offers it once, marked *(Loresheet)*; Merits & Flaws lists *Adversary* read-only, with *Added by loresheet* on hover |
+| 11.16b | As a Toreador, take **Fiorenza Savona** dot 3 (Mawla), then buy Potence in Starting XP and submit; open the staff review | The XP table marks Potence *Out-of-clan, allowed by Mawla* (without dot 3 it shows no teacher) |
 | 11.17 | As a Toreador, open Loresheets | **Low Clan** isn't offered; **High Clan** is. As a Gangrel, the reverse |
 | 11.18 | As a Hecata, take **Bankers of Dunsirn** dots 1 and 4 and approve | Mask (••) is marked *place by hand* and not added to the roster; Resources goes up by 3 (never above 5); a dot of another Hecata family (e.g. **Little Siblings**) can't then be taken: one bloodline per character |
 | 11.19 | Open Loresheets and look for **Juggler** | Not offered: banned, tied to another city |

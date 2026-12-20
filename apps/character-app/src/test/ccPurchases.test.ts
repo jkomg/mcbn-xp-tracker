@@ -11,6 +11,7 @@ import {
     outOfClanTeacher,
     removeCcPurchase,
     revalidateCcPurchases,
+    specialtyProblem,
 } from "~/generator/ccPurchases"
 import { computeCcXpSpent } from "~/generator/ccXp"
 import clanDisciplines from "~rules/clan_disciplines.json"
@@ -121,6 +122,12 @@ describe("Disciplines", () => {
         expect(outOfClanTeacher(toreador({ merits: [forged] }), "potence")).not.toBeNull()
     })
 
+    it("counts a Mawla a loresheet dot grants as a teacher", () => {
+        // Fiorenza Savona 3 grants Mawla (•••) (#479); no separate Mawla bought.
+        expect(outOfClanTeacher(toreador({ loresheet_purchases: [{ loresheet_id: "fiorenza-savona", dot: 3 }] }), "potence")).toBe("Mawla")
+        expect(outOfClanTeacher(toreador({ loresheet_purchases: [{ loresheet_id: "fiorenza-savona", dot: 2 }] }), "potence")).toBeNull()
+    })
+
     it("does not count another Low Clan dot as Trade Among Equals", () => {
         expect(outOfClanTeacher(toreador({ loresheet_purchases: [{ loresheet_id: "low-clan", dot: 3 }] }), "potence")).toBeNull()
     })
@@ -188,6 +195,38 @@ describe("other purchases", () => {
         c = revalidateCcPurchases({ ...c, skills: { ...c.skills, brawl: 0 } })
         expect(c.skillSpecialties).toHaveLength(0)
         expect(ccPurchasesSpent(c)).toBe(0)
+    })
+
+    it("won't sell a specialty a loresheet already grants, and counts it toward the limit", () => {
+        const nictuku = (brawl: number) =>
+            toreador({
+                clan: "Nosferatu",
+                skills: { ...getBasicTestCharacter().skills, brawl },
+                loresheet_purchases: [{ loresheet_id: "the-nictuku", dot: 5 }],
+            })
+        expect(specialtyProblem(nictuku(2), "brawl", "Kindred")).toBe("Already known")
+        const dup = addCcPurchase(nictuku(2), { kind: "specialty", skill: "brawl", name: "Kindred" })
+        expect(ccPurchasesSpent(dup)).toBe(0)
+        // Brawl 1 holds only the granted one; Brawl 2 has room for one more.
+        expect(specialtyProblem(nictuku(1), "brawl", "grappling")).toBe("A skill cannot have more specialties than dots")
+        expect(specialtyProblem(nictuku(2), "brawl", "grappling")).toBeNull()
+    })
+
+    it("counts the same specialty from the predator type and a loresheet once toward the limit", () => {
+        // A Blood Leech who picked Brawl (Kindred), then takes The Nictuku 5, which grants it too.
+        const leech = (loresheet: boolean): Character => {
+            const c = toreador({ clan: "Nosferatu", skills: { ...getBasicTestCharacter().skills, brawl: 2 } })
+            c.predatorType = { ...c.predatorType, name: "Blood Leech", pickedSpecialties: [{ skill: "brawl", name: "Kindred" }] }
+            c.loresheet_purchases = loresheet ? [{ loresheet_id: "the-nictuku", dot: 5 }] : []
+            return c
+        }
+        expect(specialtyProblem(leech(true), "brawl", "grappling")).toBeNull()
+        // Bought before the loresheet, it survives the replay that taking the dot causes.
+        const bought = addCcPurchase(leech(false), { kind: "specialty", skill: "brawl", name: "grappling" })
+        expect(ccPurchasesSpent(bought)).toBe(3)
+        const replayed = revalidateCcPurchases({ ...bought, loresheet_purchases: [{ loresheet_id: "the-nictuku", dot: 5 }] })
+        expect(replayed.skillSpecialties).toEqual([{ skill: "brawl", name: "grappling" }])
+        expect(ccPurchasesSpent(replayed)).toBe(3)
     })
 
     it("needs the Blood Sorcery rating for a ritual", () => {

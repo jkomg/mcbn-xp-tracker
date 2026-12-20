@@ -110,7 +110,7 @@ export const ccXpPurchaseSchema = z.object({
 
 export type CcXpPurchase = z.infer<typeof ccXpPurchaseSchema>;
 
-export const schemaVersion = 9;
+export const schemaVersion = 10;
 
 export const characterSchema = z.object({
   id: z.string().optional().default(""),
@@ -398,6 +398,7 @@ export const applyCharacterCompatibilityPatches = (
   patchV6ToV7Compatibility(parsed);
   patchV7ToV8Compatibility(parsed);
   patchV8ToV9Compatibility(parsed);
+  patchV9ToV10Compatibility(parsed);
 
   parsed["version"] = schemaVersion;
 };
@@ -438,6 +439,20 @@ export const patchV8ToV9Compatibility = (
   parsed: Record<string, unknown>,
 ): void => {
   if (!Array.isArray(parsed["cc_xp_purchases"])) parsed["cc_xp_purchases"] = [];
+};
+
+/**
+ * v10 records loresheet choices (loresheet_choices: splits, picks, specialty
+ * names) and tags Freebies loresheet dots with loresheet_id/loresheet_dot
+ * (#479). No choice could be made before it, so an older draft starts with
+ * none; its untagged Freebies dots are still found by their "Sheet: Dot" or
+ * older bare names, so nothing is rewritten.
+ */
+export const patchV9ToV10Compatibility = (
+  parsed: Record<string, unknown>,
+): void => {
+  const choices = parsed["loresheet_choices"];
+  if (!choices || typeof choices !== "object" || Array.isArray(choices)) parsed["loresheet_choices"] = {};
 };
 
 export const patchV2ToV3Compatibility = (
