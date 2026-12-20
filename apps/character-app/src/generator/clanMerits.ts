@@ -1,5 +1,6 @@
 import { Character, MeritFlaw } from "~/data/Character"
 import { getLoresheetById, LORESHEETS } from "~/data/Loresheets"
+import { legacyLoresheetDot } from "~/data/legacyLoresheetNames"
 import { isThinbloodFlaw, isThinbloodMerit, loresheets } from "~/data/MeritsAndFlaws"
 import { ClanName } from "~/data/NameSchemas"
 import { ccLoresheetSpent } from "./ccXp"
@@ -47,13 +48,15 @@ export const loresheetPurchasesForClan = (clan: ClanName, character: Character) 
 /**
  * Whether a merit is a Freebies loresheet dot `clan` cannot take. A merit
  * naming its sheet and dot (#479) is judged by them, so a renamed sheet still
- * counts; an older one by its "Sheet: Dot" name.
+ * counts; an older one by its "Sheet: Dot" name, or by the older list's bare
+ * dot name, judged by the current sheet's limits as staff review does.
  */
 const isClosedLoresheetMerit = (clan: ClanName, m: MeritFlaw) => {
     const closed = closedLoresheetDots(clan)
-    return m.loresheet_id !== undefined
-        ? closed.some((c) => c.id === m.loresheet_id && c.dot === m.loresheet_dot)
-        : closed.some((c) => c.merit === m.name)
+    if (m.loresheet_id !== undefined) return closed.some((c) => c.id === m.loresheet_id && c.dot === m.loresheet_dot)
+    if (closed.some((c) => c.merit === m.name)) return true
+    const legacy = legacyLoresheetDot(LORESHEETS, m.name)
+    return legacy !== undefined && closed.some((c) => c.id === legacy.id && c.dot === legacy.dot)
 }
 
 /** The merits this character could keep as a member of `clan` ("" for none). */

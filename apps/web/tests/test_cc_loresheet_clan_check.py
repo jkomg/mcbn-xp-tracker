@@ -208,6 +208,39 @@ def test_flags_freebies_and_starting_xp_dots_the_clan_cannot_take(app, catalog_p
     assert 'Hear the Blood Sing</span>' in body
 
 
+HIGH_CLAN = {
+    'id': 'high-clan', 'name': 'High Clan', 'source': 'core',
+    'clanRestriction': ['Brujah', 'Hecata', 'Lasombra', 'Toreador', 'Tzimisce', 'Ventrue'],
+    'legacyMeritNames': {'Peacock': 1, 'Sway the Low': 2},
+    'dots': _dots((1, 'Peacock', None), (2, 'Sway the Low', None)),
+}
+
+
+def test_flags_an_older_drafts_bare_loresheet_dot_names(app, catalog_path):
+    # The older loresheet list saved "Sway the Low", not "High Clan: Sway the Low".
+    _write(catalog_path, CATALOG + [HIGH_CLAN])
+    draft_id = _draft(app, 'Gangrel', merits=[_merit('Sway the Low', 2), _merit('Beautiful', 2)])
+    warning = _block(_review(app, draft_id), 'loresheet-clan-warning')
+    assert warning is not None
+    assert ('Freebies merit: <strong>Sway the Low</strong> — High Clan is '
+            'Brujah / Hecata / Lasombra / Toreador / Tzimisce / Ventrue only') in warning
+    assert 'Beautiful' not in warning
+    assert _block(_review(app, _draft(app, 'Ventrue', merits=[_merit('Sway the Low', 2)])),
+                  'loresheet-clan-warning') is None
+
+
+def test_bare_names_need_the_catalogues_map_and_one_owner(app, catalog_path):
+    unmapped = {k: v for k, v in HIGH_CLAN.items() if k != 'legacyMeritNames'}
+    _write(catalog_path, CATALOG + [unmapped])
+    assert _block(_review(app, _draft(app, 'Gangrel', merits=[_merit('Sway the Low', 2)])),
+                  'loresheet-clan-warning') is None
+    # Two sheets claiming one bare name: which was meant is unknown, so neither.
+    twin = {**HIGH_CLAN, 'id': 'high-clan-2', 'name': 'High Clan Again'}
+    _write(catalog_path, CATALOG + [HIGH_CLAN, twin])
+    assert _block(_review(app, _draft(app, 'Gangrel', merits=[_merit('Sway the Low', 2)])),
+                  'loresheet-clan-warning') is None
+
+
 def test_is_read_only_and_blocks_neither_submission_nor_approval(app, catalog_path):
     _write(catalog_path, CATALOG)
     draft_id = _draft(app, 'Brujah', merits=[_merit('Carna: Embrace the Vision', 1)],
