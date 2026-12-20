@@ -44,11 +44,22 @@ export const loresheetPurchasesForClan = (clan: ClanName, character: Character) 
     )
 }
 
+/**
+ * Whether a merit is a Freebies loresheet dot `clan` cannot take. A merit
+ * naming its sheet and dot (#479) is judged by them, so a renamed sheet still
+ * counts; an older one by its "Sheet: Dot" name.
+ */
+const isClosedLoresheetMerit = (clan: ClanName, m: MeritFlaw) => {
+    const closed = closedLoresheetDots(clan)
+    return m.loresheet_id !== undefined
+        ? closed.some((c) => c.id === m.loresheet_id && c.dot === m.loresheet_dot)
+        : closed.some((c) => c.merit === m.name)
+}
+
 /** The merits this character could keep as a member of `clan` ("" for none). */
 export const meritsForClan = (clan: ClanName, character: Character): MeritFlaw[] => {
-    const closed = new Set(closedLoresheetDots(clan).map((c) => c.merit))
     const merits = meritsWithoutInvalidLoreSheets(clan, character).filter(
-        (m) => !closed.has(m.name)
+        (m) => !isClosedLoresheetMerit(clan, m)
     )
     return clan === "Thin-blood" ? merits : merits.filter((m) => !isThinbloodMerit(m.name))
 }
@@ -66,6 +77,9 @@ const loresheetMeritNames = new Set([
     ...LORESHEETS.flatMap((sheet) => sheet.dots.map((dot) => `${sheet.name}: ${dot.name}`)),
     ...loresheets.flatMap((sheet) => sheet.merits.map((m) => m.name)),
 ])
+
+/** A loresheet dot stored in `merits`: tagged with its sheet, or known by name. */
+const isLoresheetMerit = (m: MeritFlaw) => m.loresheet_id !== undefined || loresheetMeritNames.has(m.name)
 
 export type ClanChange = {
     merits: MeritFlaw[]
@@ -110,13 +124,13 @@ export const clanChange = (clan: ClanName, character: Character): ClanChange => 
     const merits = meritsForClan(clan, character)
     const keptPurchases = loresheetPurchasesForClan(clan, character)
     const removedMerits = character.merits.filter((m) => !merits.includes(m))
-    const removedLoresheetMerits = removedMerits.filter((m) => loresheetMeritNames.has(m.name))
+    const removedLoresheetMerits = removedMerits.filter(isLoresheetMerit)
     return {
         merits,
         flaws,
         loresheet_purchases: keptPurchases,
         removedLoresheetMerits,
-        removedOtherMerits: removedMerits.filter((m) => !loresheetMeritNames.has(m.name)),
+        removedOtherMerits: removedMerits.filter((m) => !isLoresheetMerit(m)),
         removedPurchases: purchases.filter((p) => !keptPurchases.includes(p)),
         freedAdvantagePoints: removedLoresheetMerits.reduce((sum, m) => sum + m.level, 0),
         freedStartingXp:

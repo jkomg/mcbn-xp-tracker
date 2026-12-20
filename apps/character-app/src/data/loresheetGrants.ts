@@ -1,0 +1,116 @@
+/**
+ * Loresheet grants for a character, against the canonical LORESHEETS (#479).
+ * The rules and the maths are in loresheetEffects.ts; this module binds them
+ * to the data and folds the grants into what the creator shows and sends.
+ */
+import type { Character, MeritFlaw } from "./Character"
+import { LORESHEETS } from "./Loresheets"
+import {
+    LoresheetGrant,
+    loresheetEffects,
+    loresheetMeritName,
+    OpenLoresheetChoice,
+    pickedLoresheetDots,
+} from "./loresheetEffects"
+import { listsWithPredatorTypeGrants } from "./predatorTypeGrants"
+import type { Specialty } from "./Specialties"
+import type { SkillsKey } from "./Skills"
+
+type EffectsInput = Pick<Character, "merits" | "loresheet_purchases" | "loresheet_choices">
+
+export const characterLoresheetEffects = (
+    character: EffectsInput
+): { grants: LoresheetGrant[]; open: OpenLoresheetChoice[] } => loresheetEffects(character, LORESHEETS)
+
+export const characterLoresheetDots = (character: Pick<Character, "merits" | "loresheet_purchases">) =>
+    pickedLoresheetDots(character, LORESHEETS)
+
+/** Draft payload for the server: the character plus its loresheet grants and open choices. */
+/**
+ * Freebies loresheet merits saved before they carried their sheet and dot get
+ * them from their name on the next save, so the web app can place them even
+ * if a sheet is later renamed.
+ */
+const tagLoresheetMerits = (merits: MeritFlaw[]): MeritFlaw[] =>
+    merits.map((merit) => {
+        if (merit.loresheet_id !== undefined || merit.type !== "merit") return merit
+        const matches = LORESHEETS.flatMap((loresheet) =>
+            loresheet.dots
+                .filter((d) => loresheetMeritName(loresheet, d) === merit.name)
+                .map((dot) => ({ loresheet, dot }))
+        )
+        // Two sheets can share a dot's full name (The Book of Nod). The
+        // Freebies step saved the dot's text as the summary, which can tell
+        // them apart; if it can't, the merit stays untagged rather than guess.
+        const narrowed = matches.length > 1 ? matches.filter((m) => m.dot.description === merit.summary) : matches
+        if (narrowed.length !== 1) return merit
+        const [{ loresheet, dot }] = narrowed
+        return { ...merit, loresheet_id: loresheet.id, loresheet_dot: dot.dot }
+    })
+
+export const withLoresheetGrants = <T>(characterData: T): T => {
+    if (!characterData || typeof characterData !== "object") return characterData
+    const character = characterData as unknown as Character
+    if (!Array.isArray(character.merits)) return characterData
+    const { grants, open } = characterLoresheetEffects(character)
+    return {
+        ...characterData,
+        merits: tagLoresheetMerits(character.merits),
+        loresheet_grants: grants,
+        loresheet_open_choices: open.map((choice) => choice.label),
+    }
+}
+
+/** Specialties loresheet dots grant. */
+export const loresheetSpecialties = (character: EffectsInput): Specialty[] =>
+    characterLoresheetEffects(character)
+        .grants.filter((grant) => grant.kind === "specialty" && grant.skill)
+        .map((grant) => ({ skill: grant.skill as SkillsKey, name: grant.name }))
+
+const grantSummary = (grant: LoresheetGrant) =>
+    `From ${grant.loresheet} • ${grant.dot_name}${grant.note ? ` (${grant.note})` : ""}`
+
+/** The backgrounds, merits and flaws loresheet dots grant, as sheet entries. */
+/** A sheet entry for display, with where it came from when a loresheet granted it. */
+export type GrantedMeritFlaw = MeritFlaw & { source?: string }
+
+export type GrantedLists = { backgrounds: GrantedMeritFlaw[]; merits: GrantedMeritFlaw[]; flaws: GrantedMeritFlaw[] }
+
+export const loresheetGrantLists = (character: EffectsInput): GrantedLists => {
+    const lists: GrantedLists = { backgrounds: [], merits: [], flaws: [] }
+    for (const grant of characterLoresheetEffects(character).grants) {
+        if (grant.kind !== "background" && grant.kind !== "merit" && grant.kind !== "flaw") continue
+        const entry: GrantedMeritFlaw = {
+            name: grant.name,
+            level: grant.level,
+            summary: grantSummary(grant),
+            excludes: [],
+            type: grant.kind === "flaw" ? "flaw" : "merit",
+            source: `${grant.loresheet} • ${grant.dot_name}${grant.by_hand ? " (staff add by hand)" : ""}`,
+        }
+        const list = grant.kind === "flaw" ? lists.flaws : grant.kind === "background" ? lists.backgrounds : lists.merits
+        list.push(entry)
+    }
+    return lists
+}
+
+/**
+ * The sheet's backgrounds, merits and flaws with predator-type and loresheet
+ * grants folded in, for display. Loresheet grants are listed as their own
+ * entries (an Allies group from a loresheet is not the Allies the player
+ * bought), with where they came from in the summary.
+ */
+export const listsWithGrants = (
+    character: Pick<
+        Character,
+        "predatorType" | "age_category" | "backgrounds" | "merits" | "flaws" | "loresheet_purchases" | "loresheet_choices"
+    >
+): GrantedLists => {
+    const lists = listsWithPredatorTypeGrants(character)
+    const granted = loresheetGrantLists(character)
+    return {
+        backgrounds: [...lists.backgrounds, ...granted.backgrounds],
+        merits: [...lists.merits, ...granted.merits],
+        flaws: [...lists.flaws, ...granted.flaws],
+    }
+}

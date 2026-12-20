@@ -277,6 +277,28 @@ other flaw to fill the flaw budget).
 | 10.9 | Staff: approve the draft, open the character page | A **Background Stories** section shows each write-up with its picks, dots and sphere |
 | 10.10 | Repeat with predator type **Sandman** | Sidebar lists **Resources •**; Background Stories asks for a Resources write-up; the review page lists Resources marked *From predator type*; after approval the character has Resources 1 |
 
+## Set 11 — Loresheet effects (#479)
+
+| # | Step | Expected |
+|---|------|----------|
+| 11.1 | Freebies: open **Minneapolis**, **St. Paul** or **The Ruby Throat** | Not listed (banned) |
+| 11.2 | As Nosferatu, take **The Nictuku** dot 4 (Deathmark) | The dot lists Adversary ••••, a haven split and its bonuses; the sidebar shows Adversary with four dots, and Final's **From your loresheets** lists it as *Flaw: Adversary •••• (the Nictuku) — The Nictuku • Deathmark* |
+| 11.3 | In Deathmark's haven split, try 4 in **Cell** | The field stops at 1 |
+| 11.4 | Take **Fatima al-Faqadi** dot 2 and leave the split empty; go to Final | "Loresheet choices needed" lists it and Submit is blocked |
+| 11.5 | With that choice still open, `POST /api/cc/characters/<id>/submit` directly | `422` with `"code": "missing_loresheet_choices"` |
+| 11.6 | Place the dots, add **Allies: Effectiveness** 2 on the sheet too | Background Stories rates Allies by the total, sheet plus loresheet |
+| 11.7 | As Gangrel, take **Descendant of Xaviar**, then open **Descendant of Kerwiya** | Kerwiya's dots are blocked: one bloodline per character |
+| 11.8 | Staff: open the draft (for the needs-approval line, use a Tremere character holding The Pyramid 3) | **From Loresheets** lists each grant with its source, any needs-approval dot (The Pyramid 3) and any background over 5 |
+| 11.9 | Approve | The roster gets the loresheet background dots added to the sheet's, never above 5. Status, Domain and backgrounds marked **place by hand** (e.g. Salvador Garcia 4's Allies) are not added |
+| 11.10 | On a draft holding **Minneapolis** dot 1 (saved before the ban, or set through the API), open Starting XP → Loresheets | Minneapolis is listed, marked *Banned on this server*; its held dot can be unticked alone; nothing else changes |
+| 11.11 | As Toreador with **Descendant of Xaviar** held (changing clan in the creator removes it, so set this up on an older draft or through the API), open Loresheets | Xaviar is listed, marked *Gangrel only*; drop its dot, then **Descendant of Helena** can be taken |
+| 11.12 | With a loresheet dot held, `POST /api/cc/characters/<id>/submit` on a deploy whose catalogue is missing (local only: delete `app/static/character-app/loresheet-catalog.json` and restart) | `503` with `"code": "loresheet_catalog_unavailable"`; the draft stays saved; staff review shows the catalogue alert and approval is refused |
+| 11.13 | Freebies: take **The Book of Nod** (the Chicago sheet) dot 2, *Well-versed*, and submit | Submitted, not refused for the catalogue |
+| 11.14 | As Banu Haqim, take **Descendant of Al-Ashrad** dot 5 and submit; open the staff review | The Final page lists *Status ••••• (with the Banu Haqim) [staff add by hand]*, *Flaw: Adversary •••* and the free Ritual; the staff review's From Loresheets card shows Status (•5) with a *place by hand* badge; on approval Status is not added to the roster |
+| 11.14a | Take **Anarch Revolt** dot 4 and approve | The dot shows *Under ST review*; its Status, Herd and Resources appear only as a note; approval adds no Herd or Resources to the roster |
+| 11.15 | Take **Bahari** dot 3 | The dot shows *Under ST review* with the open question; it can be taken; nothing is granted |
+| 11.16 | As a Toreador, take **Low Clan: Trade Among Equals** in Freebies, then buy Potence in Starting XP | Potence costs ×5, as with the XP loresheet dot |
+
 ## Recording results
 
 Worth noting for anything that fails:

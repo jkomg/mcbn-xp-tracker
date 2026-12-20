@@ -8,13 +8,30 @@
  * folding or alias mapping, the same exact match clanMerits.ts and the pickers
  * use. A restriction is always present, as null when there is none, so the web
  * app can tell "unrestricted" from "built before restrictions were included".
+ *
+ * Server rulings (#479) ride along: a loresheet's `status` ("banned" or null)
+ * and `bloodline` flag, and each dot's `status` (banned, restricted, pending,
+ * needs-review, or null), so staff review can flag picks the house rules
+ * forbid or that need ST approval.
+ *
+ * So do each dot's `effects`, which the web app uses to work out what the
+ * character's dots grant itself rather than trusting the draft (#479). A
+ * split carries `max`, the most dots each option can take.
  */
+import { type LoresheetEffect, splitOptionMax } from "./loresheetEffects"
 import type { Loresheet } from "./Loresheets"
+
+export type LoresheetCatalogEffect =
+    | Exclude<LoresheetEffect, { kind: "split" } | { kind: "pick" }>
+    | (Extract<LoresheetEffect, { kind: "split" }> & { max: Record<string, number> })
+    | { kind: "pick"; prompt: string; options: { label: string; effects: LoresheetCatalogEffect[] }[] }
 
 export type LoresheetCatalogDot = {
     dot: number
     name: string
     clanRestriction: string[] | null
+    status: string | null
+    effects: LoresheetCatalogEffect[]
 }
 
 export type LoresheetCatalogEntry = {
@@ -22,10 +39,23 @@ export type LoresheetCatalogEntry = {
     name: string
     source: string
     clanRestriction: string[] | null
+    status: string | null
+    bloodline: boolean
     dots: LoresheetCatalogDot[]
 }
 
 const restriction = (clans?: string[]): string[] | null => (clans?.length ? [...clans] : null)
+
+const catalogEffects = (effects: LoresheetEffect[]): LoresheetCatalogEffect[] =>
+    effects.map((effect) => {
+        if (effect.kind === "split") {
+            return { ...effect, max: Object.fromEntries(effect.options.map((o) => [o, splitOptionMax(effect, o)])) }
+        }
+        if (effect.kind === "pick") {
+            return { ...effect, options: effect.options.map((o) => ({ label: o.label, effects: catalogEffects(o.effects) })) }
+        }
+        return effect
+    })
 
 export const buildLoresheetCatalog = (sheets: Loresheet[]): LoresheetCatalogEntry[] =>
     sheets.map((sheet) => ({
@@ -33,9 +63,13 @@ export const buildLoresheetCatalog = (sheets: Loresheet[]): LoresheetCatalogEntr
         name: sheet.name,
         source: sheet.source,
         clanRestriction: restriction(sheet.clanRestriction),
+        status: sheet.status ?? null,
+        bloodline: sheet.bloodline === true,
         dots: sheet.dots.map((dot) => ({
             dot: dot.dot,
             name: dot.name,
             clanRestriction: restriction(dot.clanRestriction),
+            status: sheet.status === "banned" ? "banned" : (dot.status ?? null),
+            effects: catalogEffects(dot.effects ?? []),
         })),
     }))

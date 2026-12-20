@@ -6,6 +6,8 @@ import { AttributesKey } from "~/data/Attributes"
 import { SkillsKey } from "~/data/Skills"
 import { Loresheet, LoresheetDot, LORESHEETS, loresheetDotCost } from "~/data/Loresheets"
 import ConfirmActionModal from "~/components/ConfirmActionModal"
+import { bloodlineConflict, isDotBanned, isSheetClosed, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
+import LoresheetDotEffects from "./LoresheetDotEffects"
 import { RAW_RED, rgba } from "~/theme/colors"
 import { cc } from "~/utils/api"
 import { revalidateCcPurchases, withDerivedStats } from "../ccPurchases"
@@ -247,8 +249,10 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
             return next
         })
     const [lsSearch, setLsSearch] = useState("")
+    // Every loresheet dot held (Freebies or Starting XP), for the one-bloodline rule.
+    const heldLoresheetDots = pickedLoresheetDots(character, LORESHEETS)
     const visibleLoresheets = LORESHEETS
-        .filter(ls => isLoresheetAvailable(ls, character.clan ?? "") && !bannedIds.has(ls.id))
+        .filter(ls => showSheetInPicker(ls, bannedIds, heldLoresheetDots, character.clan ?? ""))
         .filter(ls => !lsSearch || ls.name.toLowerCase().includes(lsSearch.toLowerCase()))
         .sort((a, b) => a.name.localeCompare(b.name))
 
@@ -568,6 +572,21 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                                                             Requires ST approval
                                                         </p>
                                                     )}
+                                                    {loresheet.bloodline && (
+                                                        <p style={{ margin: "3px 0 0", fontFamily: FONT_UI, fontSize: "0.68rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C_GOLD }}>
+                                                            Bloodline: one per character
+                                                        </p>
+                                                    )}
+                                                    {isSheetClosed(loresheet, bannedIds, character.clan ?? "") && (
+                                                        <p data-testid={`ls-closed-${loresheet.id}`} style={{ margin: "3px 0 0", fontFamily: FONT_UI, fontSize: "0.68rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C_RED_DIM }}>
+                                                            {sheetClosedReason(loresheet, bannedIds, character.clan ?? "")}: you can only drop dots you hold
+                                                        </p>
+                                                    )}
+                                                    {loresheet.houseRule && isExpanded && (
+                                                        <p style={{ margin: "4px 0 0", fontFamily: FONT_BODY, fontSize: "0.82rem", fontStyle: "italic", color: C_GOLD }}>
+                                                            House rule: {loresheet.houseRule}
+                                                        </p>
+                                                    )}
                                                 </div>
                                                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                                                     {purchasedCount > 0 && (
@@ -588,12 +607,14 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                                                 <div style={{ padding: "8px 0" }}>
                                                     {loresheet.dots.map(dotEntry => {
                                                         const purchased = isPurchased(character, loresheet.id, dotEntry.dot)
-                                                        const available = isDotAvailable(dotEntry, character.clan ?? "")
+                                                        const bloodline = bloodlineConflict(loresheet, heldLoresheetDots)
+                                                        // A dot already bought can always be dropped.
+                                                        const available = purchased || (isDotAvailable(dotEntry, character.clan ?? "") && !isSheetClosed(loresheet, bannedIds, character.clan ?? "") && !isDotBanned(loresheet, dotEntry) && !bloodline)
                                                         const cost = loresheetDotCost(dotEntry.dot)
                                                         const canAfford = purchased || remaining >= cost
                                                         return (
+                                                            <div key={dotEntry.dot}>
                                                             <button
-                                                                key={dotEntry.dot}
                                                                 onClick={() => { if (available) commit(togglePurchase(character, loresheet.id, dotEntry.dot)) }}
                                                                 disabled={!available || (!purchased && !canAfford)}
                                                                 style={{ display: "flex", alignItems: "flex-start", gap: 14, width: "100%", padding: "10px 18px", background: purchased ? rgba(RAW_RED, 0.07) : "transparent", border: "none", borderBottom: "1px solid rgba(125,91,72,0.12)", cursor: available ? "pointer" : "not-allowed", textAlign: "left", fontFamily: "inherit", transition: "background 150ms ease", opacity: available && (purchased || canAfford) ? 1 : 0.38 }}
@@ -625,6 +646,17 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                                                                     </div>
                                                                 </div>
                                                             </button>
+                                                            {!purchased && bloodline && !isDotBanned(loresheet, dotEntry) && (
+                                                                <p style={{ margin: "0 18px 8px 52px", fontFamily: FONT_UI, fontSize: "0.7rem", color: C_GOLD }}>{bloodline}</p>
+                                                            )}
+                                                            <LoresheetDotEffects
+                                                                loresheet={loresheet}
+                                                                dot={dotEntry}
+                                                                selected={purchased}
+                                                                choices={character.loresheet_choices ?? {}}
+                                                                onChoicesChange={(next) => setCharacter({ ...character, loresheet_choices: next })}
+                                                            />
+                                                            </div>
                                                         )
                                                     })}
                                                 </div>

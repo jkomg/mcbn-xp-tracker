@@ -1,9 +1,18 @@
+import type { LoresheetEffect, LoresheetStatus } from "./loresheetEffects"
+import { LORESHEET_RULES } from "./loresheetRules"
+
 export type LoresheetDot = {
     dot: 1 | 2 | 3 | 4 | 5
     name: string
     description: string
     /** If set, only characters of one of these clans may purchase this specific dot. */
     clanRestriction?: string[]
+    /** Server ruling for this dot (from loresheetRules.ts). */
+    status?: LoresheetStatus
+    /** House ruling text for this dot (from loresheetRules.ts). */
+    houseRule?: string
+    /** What the dot puts on the sheet (from loresheetRules.ts); see loresheetEffects.ts. */
+    effects?: LoresheetEffect[]
 }
 
 export type Loresheet = {
@@ -15,12 +24,19 @@ export type Loresheet = {
     clanRestriction?: string[]
     /** Source book: 'core' | 'camarilla' | 'anarch' | 'chicago' | 'gehenna-war' | 'custom' etc. */
     source: string
+    /** "banned" when the whole loresheet is banned on this server (from loresheetRules.ts). */
+    status?: "banned"
+    /** A Descendant-of lineage: one per character (from loresheetRules.ts). */
+    bloodline?: boolean
+    /** House ruling text for the loresheet (from loresheetRules.ts). */
+    houseRule?: string
 }
 
 /** Cost in XP for a single loresheet dot at the given level. */
 export const loresheetDotCost = (dot: number): number => dot * 3
 
-export const LORESHEETS: Loresheet[] = [
+/** Book text. LORESHEETS (below) is this with the server's rulings from loresheetRules.ts. */
+const BOOK_LORESHEETS: Loresheet[] = [
     // ── V5 Core Book Loresheets ──────────────────────────────────────────────
     {
         id: "bahari",
@@ -5321,6 +5337,39 @@ export const LORESHEETS: Loresheet[] = [
         ],
     },
     {
+        id: "st-paul",
+        name: "St. Paul",
+        source: "winters-teeth",
+        requiresStPermission: true,
+        dots: [
+            {
+                dot: 1,
+                name: "Dirty Boot",
+                description: "You hold Status (••) with the Camarilla in St. Paul, and with it the flaw Shunned among the Anarchs of Minneapolis.",
+            },
+            {
+                dot: 2,
+                name: "The Caves",
+                description: "Your haven is in the caves beneath St. Paul: Haven (••) with a Postern (•) and Luxury (•).",
+            },
+            {
+                dot: 3,
+                name: "Criminal History",
+                description: "You know the city's underworld. Gain two dice to Streetwise rolls to gather information on local criminal activity, and a Larceny specialty of your choice.",
+            },
+            {
+                dot: 4,
+                name: "Courtier",
+                description: "You are at home at court. Gain the Etiquette (High Society) specialty, and once per session add two dice to one Social conflict roll in Elysium or a court setting.",
+            },
+            {
+                dot: 5,
+                name: "Dual Citizenship",
+                description: "You keep a cover identity in the other Twin City: Mask (••), which can gain two dots of Status with the Camarilla (St. Paul) or the Anarchs (Minneapolis). Once per story, you can pin one serious breach of the Masquerade or the Traditions on that identity and suffer little or no consequence.",
+            },
+        ],
+    },
+    {
         id: "the-nictuku",
         name: "The Nictuku",
         source: "winters-teeth",
@@ -5490,6 +5539,37 @@ export const LORESHEETS: Loresheet[] = [
         ],
     },
 ]
+
+/** Applies the server's rulings and sheet effects from loresheetRules.ts. */
+export const applyLoresheetRules = (
+    sheets: Loresheet[],
+    rules: typeof LORESHEET_RULES = LORESHEET_RULES
+): Loresheet[] =>
+    sheets.map((sheet) => {
+        const rule = rules[sheet.id]
+        // Every "Descendant of …" sheet is a bloodline, one per character,
+        // whether or not its dots have been reviewed yet.
+        const bloodline = rule?.bloodline ?? sheet.id.startsWith("descendant-of-")
+        if (!rule) return bloodline ? { ...sheet, bloodline: true } : sheet
+        return {
+            ...sheet,
+            ...(rule.status ? { status: rule.status } : {}),
+            ...(bloodline ? { bloodline: true } : {}),
+            ...(rule.houseRule ? { houseRule: rule.houseRule } : {}),
+            dots: sheet.dots.map((dot) => {
+                const dotRule = rule.dots?.[dot.dot]
+                if (!dotRule) return dot
+                return {
+                    ...dot,
+                    ...(dotRule.status ? { status: dotRule.status } : {}),
+                    ...(dotRule.houseRule ? { houseRule: dotRule.houseRule } : {}),
+                    ...(dotRule.effects ? { effects: dotRule.effects } : {}),
+                }
+            }),
+        }
+    })
+
+export const LORESHEETS: Loresheet[] = applyLoresheetRules(BOOK_LORESHEETS)
 
 export const getLoresheetById = (id: string): Loresheet | undefined =>
     LORESHEETS.find((l) => l.id === id)

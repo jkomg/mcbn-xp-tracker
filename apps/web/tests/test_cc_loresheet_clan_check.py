@@ -42,7 +42,8 @@ def index():  # linked from the loresheet list's breadcrumb
 
 
 def _dots(*dots):
-    return [{'dot': n, 'name': name, 'clanRestriction': clans} for n, name, clans in dots]
+    # ``effects`` (#479): a catalogue without them can't back submission.
+    return [{'dot': n, 'name': name, 'clanRestriction': clans, 'effects': []} for n, name, clans in dots]
 
 
 CARNA = {

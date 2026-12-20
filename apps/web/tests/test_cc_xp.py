@@ -350,3 +350,21 @@ def test_thin_bloods_and_alchemy_go_together(clan, discipline, forbidden):
     if forbidden:
         assert row['out_of_clan'] is True
         assert row['teacher'] is None
+
+
+def test_a_renamed_tagged_trade_among_equals_keeps_the_discount():
+    def teacher(merit):
+        return purchase_rows(_toreador([_power('potence')], merits=[merit]))[0]['teacher']
+
+    renamed = {'name': 'Low Clan: Equal Trade', 'level': 4, 'loresheet_id': 'low-clan', 'loresheet_dot': 4}
+    assert teacher(renamed) == 'Trade Among Equals'
+    # A tag wins over the name: another tagged dot or a malformed dot is not it.
+    assert teacher({**renamed, 'name': 'Low Clan: Trade Among Equals', 'loresheet_dot': 3}) is None
+    assert teacher({**renamed, 'loresheet_dot': '4'}) is None
+    assert teacher({**renamed, 'loresheet_dot': True}) is None
+
+
+def test_a_non_string_loresheet_id_falls_back_to_the_name():
+    merit = {'name': 'Low Clan: Trade Among Equals', 'level': 4, 'loresheet_id': None, 'loresheet_dot': 3}
+    row = purchase_rows(_toreador([_power('potence')], merits=[merit]))[0]
+    assert row['teacher'] == 'Trade Among Equals'

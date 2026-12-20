@@ -471,6 +471,70 @@
   </div>
   {% endif %}
 
+  {# ── What loresheet dots grant (#479): worked out on the server from the catalogue, read-only ── #}
+  {% set lr = loresheet_rulings %}
+  {% if loresheet_catalog_unavailable %}
+  <div class="alert alert-danger" data-testid="loresheet-catalog-unavailable">
+    This draft holds loresheet dots, but the loresheet catalogue on this deploy is missing, out of date or
+    doesn't list one of them, so what they grant can't be worked out. Approval is refused until a redeploy rebuilds it.
+  </div>
+  {% endif %}
+  {% if loresheet_grants or loresheet_open_choices or lr.banned or lr.needs_approval or lr.bloodlines or background_overflow %}
+  <div class="card mb-3{% if lr.banned or loresheet_open_choices or lr.bloodlines %} border-warning{% endif %}" data-testid="loresheet-grants">
+    <div class="card-header py-2 fw-semibold d-flex align-items-center gap-2">
+      From Loresheets
+      {% if lr.needs_approval %}<span class="badge bg-warning text-dark ms-auto">ST approval needed</span>{% endif %}
+    </div>
+    <div class="card-body">
+      {% if lr.banned %}
+        <div class="text-danger small mb-2" data-testid="loresheet-banned">
+          Banned on this server, so it grants nothing:
+          <ul class="mb-0 ps-3">{% for f in lr.banned %}<li>{{ f.pick }} <span class="text-muted">({{ f.where }})</span></li>{% endfor %}</ul>
+        </div>
+      {% endif %}
+      {% if lr.needs_approval %}
+        <div class="text-warning small mb-2" data-testid="loresheet-needs-approval">
+          Check these against the house rules before approving:
+          <ul class="mb-0 ps-3">{% for f in lr.needs_approval %}<li>{{ f.pick }}: {{ f.reason }} <span class="text-muted">({{ f.where }})</span></li>{% endfor %}</ul>
+        </div>
+      {% endif %}
+      {% if lr.bloodlines %}
+        <div class="text-danger small mb-2" data-testid="loresheet-bloodlines">
+          More than one bloodline (one per character): {{ lr.bloodlines | join(', ') }}.
+        </div>
+      {% endif %}
+      {% if loresheet_open_choices %}
+        <div class="text-danger small mb-2" data-testid="loresheet-open-choices">
+          Choices not made yet:
+          <ul class="mb-0 ps-3">{% for c in loresheet_open_choices %}<li>{{ c }}</li>{% endfor %}</ul>
+        </div>
+      {% endif %}
+      {% if background_overflow %}
+        <div class="text-warning small mb-2" data-testid="loresheet-overflow">
+          Over five dots once loresheet grants are added; approval puts five on the roster:
+          {% for name, total in background_overflow %}{{ name }} ({{ total }}){% if not loop.last %}, {% endif %}{% endfor %}.
+        </div>
+      {% endif %}
+      {% if loresheet_grants %}
+        <p class="text-muted small mb-2">Backgrounds here are added to the roster on approval, on top of the sheet's own, except those marked "place by hand": Status, Domain, and backgrounds that only count in one place or faction. Add those yourself.</p>
+        <ul class="mb-0 ps-3">
+          {% for g in loresheet_grants %}
+            <li>
+              {% if g.kind == 'background' %}{{ g.name }} (•{{ g.level }}){% if g.by_hand %} <span class="badge bg-warning text-dark" data-testid="loresheet-by-hand">place by hand</span>{% endif %}
+              {% elif g.kind == 'merit' %}Merit: {{ g.name }} (•{{ g.level }})
+              {% elif g.kind == 'flaw' %}Flaw: {{ g.name }} (•{{ g.level }})
+              {% elif g.kind == 'specialty' %}Specialty: {{ (g.skill or '') | title }} ({{ g.name }})
+              {% else %}{{ g.name }}{% endif %}
+              {% if g.note %}<span class="text-muted small">({{ g.note }})</span>{% endif %}
+              <span class="badge bg-secondary">{{ g.loresheet }} • {{ g.dot_name }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
   {# ── Touchstones ── #}
   {% set touchstones = char_data.get('touchstones', []) %}
   {% if touchstones %}

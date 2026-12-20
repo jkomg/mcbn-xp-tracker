@@ -124,7 +124,8 @@ export const disciplines: Record<DisciplineName, Discipline> = {
             },
             {
                 name: "Atavism",
-                description: "",
+                description:
+                    "The animal must be able to sense you. Roll Composure + Animalism against Difficulty 1–4 (by animal type, training, and whether it is a ghoul). On a win, choose Fight (it attacks the nearest threat or prey) or Flight (it panics and flees at any cost). Trained or loyal animals shake it off quickly. Lasts rounds equal to the margin + 1, or the whole scene on a critical win.",
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary: "make an animal enrage or flee",
@@ -930,7 +931,17 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 level: 2,
                 discipline: "fortitude"
             },
-            // { name: "Obdurate", description: "", rouseChecks: 0, amalgamPrerequisites: [{ discipline: "potence", level: 2 }], summary: "maintain steady footing even when struck by massive force", dicePool: "", level: 2, discipline: "fortitude" },
+            {
+                name: "Obdurate",
+                description:
+                    "Winter's Teeth #3. Activate in advance, or reflexively with Stamina + Survival (Difficulty 4). Falls, vehicles and big hits can't knock you down or move you; Superficial damage from falls or collisions is reduced by your Fortitude rating, then halved. Lasts one scene.",
+                rouseChecks: 1,
+                amalgamPrerequisites: [{ discipline: "potence", level: 2 }],
+                summary: "become immovable: massive force can't knock you down or move you",
+                dicePool: "Wits + Survival",
+                level: 2,
+                discipline: "fortitude"
+            },
 
             {
                 name: "Defy Bane",
@@ -1582,6 +1593,17 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 discipline: "presence"
             },
             {
+                name: "Magnum Opus",
+                description:
+                    "Winter's Teeth #3. One Rouse Check per project roll (Difficulty 10 or more). Viewers roll Composure + Resolve (Difficulty equal to your Presence) or are affected as if by Awe or Daunt; a critical on that roll makes them immune to the piece. Only works while the viewer is near the work, and critics may notice its flaws afterward. Lasts as long as the work is on display.",
+                rouseChecks: 1,
+                amalgamPrerequisites: [{ discipline: "auspex", level: 3 }],
+                summary: "infuse a work of art with your Presence; viewers are affected as if by Awe or Daunt",
+                dicePool: "Charisma / Manipulation + Craft",
+                level: 4,
+                discipline: "presence"
+            },
+            {
                 name: "Majesty",
                 description: "",
                 rouseChecks: 2,
@@ -1837,10 +1859,11 @@ export const disciplines: Record<DisciplineName, Discipline> = {
             },
             {
                 name: "Shape of the Sanguine Sacrament",
-                description: "",
-                rouseChecks: 1,
+                description:
+                    "Winter's Teeth #3. Free (one Rouse Check if using your own blood). Difficulty 2 for something simple (a word, a basic shape), 4 or more for detail (long text, an intricate sculpture). On a failure the blood won't take shape; on a critical, no more rolls are needed to reshape it for the rest of the scene. Lasts a scene unless you end it.",
+                rouseChecks: 0,
                 amalgamPrerequisites: [],
-                summary: "manipulate blood to show simple messages or shapes",
+                summary: "shape blood or vitae into any image or form for a scene",
                 dicePool: "Manipulation + Blood Sorcery",
                 level: 1,
                 discipline: "blood sorcery"
@@ -2275,6 +2298,17 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 discipline: "thin-blood alchemy"
             },
             {
+                name: "Gaoler's Bane",
+                description:
+                    "Winter's Teeth #10. Sanguine resonance. +2 dice to Dexterity + Larceny to escape handcuffs, zip ties and similar bonds, and +2 dice to Strength + Brawl to escape a grapple. Lasts one scene, or until you end it.",
+                rouseChecks: 1,
+                amalgamPrerequisites: [],
+                summary: "contort your body to slip restraints and grapples",
+                dicePool: "Dexterity + Larceny / Strength + Brawl",
+                level: 1,
+                discipline: "thin-blood alchemy"
+            },
+            {
                 name: "Envelop",
                 description: "",
                 rouseChecks: 1,
@@ -2302,6 +2336,17 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 amalgamPrerequisites: [],
                 summary: "grants heightened olfactory sense for one night; detect the Kindred with the highest Blood Potency in the area; succeed on Resolve + Awareness (Difficulty 3) to distinguish between multiple Kindred of the same Blood Potency and follow their trail",
                 dicePool: "Stamina + Alchemy",
+                level: 2,
+                discipline: "thin-blood alchemy"
+            },
+            {
+                name: "Red's Flamin' Hot Sauce",
+                description:
+                    "Winter's Teeth #10. Choleric resonance. Not drunk: add it to human blood or vitae. Any flame ignites a slow, intense fire that can't be put out while the effect lasts (fire that spreads from it can be). Each success on the distillation roll makes one dose; doses keep until used. The fire lasts a scene or longer, depending on surroundings.",
+                rouseChecks: 0,
+                amalgamPrerequisites: [],
+                summary: "make blood or vitae highly flammable",
+                dicePool: "",
                 level: 2,
                 discipline: "thin-blood alchemy"
             },
@@ -2402,6 +2447,17 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 discipline: "thin-blood alchemy"
             },
             {
+                name: "Stay the Falling Sand",
+                description:
+                    "Winter's Teeth #10. Melancholic resonance. Drink or inhale as vapor, then activate. Freeze time in a space about 3×3×3 ft for one round (Difficulty 2 for a slow lobbed grenade, 4 or more to stop bullets). No effect on living creatures or vampires. Each extra round costs 1 Willpower and a new roll. Single use.",
+                rouseChecks: 1,
+                amalgamPrerequisites: [],
+                summary: "freeze time in a small space for one combat round",
+                dicePool: "Resolve + Alchemy",
+                level: 3,
+                discipline: "thin-blood alchemy"
+            },
+            {
                 name: "Airborne Momentum",
                 description: "",
                 rouseChecks: 1,
@@ -2450,6 +2506,17 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 summary:
                     "modify Ashe to temporarily channel one or two Discipline powers from the destroyed vampire",
                 dicePool: "",
+                level: 4,
+                discipline: "thin-blood alchemy"
+            },
+            {
+                name: "Hollow Leg",
+                description:
+                    "Winter's Teeth #10. Non-resonant. The victim must drink it, tricked or forced. On a win, no feeding slakes their Hunger, including the blood the poison was in; every 2 extra successes raises their Hunger by 1. Lasts one night, until their vitae runs out, or until they suffer a hunger frenzy.",
+                rouseChecks: 0,
+                amalgamPrerequisites: [],
+                summary: "poison that keeps feeding from slaking the victim's Hunger",
+                dicePool: "Intelligence + Alchemy vs Stamina + Composure",
                 level: 4,
                 discipline: "thin-blood alchemy"
             },

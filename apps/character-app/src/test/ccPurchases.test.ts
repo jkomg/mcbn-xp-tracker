@@ -110,6 +110,17 @@ describe("Disciplines", () => {
         expect(costs(c)).toEqual([5, 6])
     })
 
+    it("keeps the discount for a renamed tagged Trade Among Equals dot", () => {
+        const merit = { name: "Low Clan: Equal Trade", level: 4, summary: "", excludes: [], type: "merit" as const, loresheet_id: "low-clan", loresheet_dot: 4 }
+        expect(outOfClanTeacher(toreador({ merits: [merit] }), "potence")).not.toBeNull()
+        // The tag wins over the name.
+        const other = { ...merit, name: "Low Clan: Trade Among Equals", loresheet_dot: 3 }
+        expect(outOfClanTeacher(toreador({ merits: [other] }), "potence")).toBeNull()
+        // A non-string id (forged data) falls back to the name, as on the server.
+        const forged = { ...other, loresheet_id: null as unknown as string, loresheet_dot: undefined }
+        expect(outOfClanTeacher(toreador({ merits: [forged] }), "potence")).not.toBeNull()
+    })
+
     it("does not count another Low Clan dot as Trade Among Equals", () => {
         expect(outOfClanTeacher(toreador({ loresheet_purchases: [{ loresheet_id: "low-clan", dot: 3 }] }), "potence")).toBeNull()
     })

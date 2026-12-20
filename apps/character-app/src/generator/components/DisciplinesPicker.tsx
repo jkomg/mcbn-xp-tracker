@@ -29,6 +29,7 @@ import {
 } from "./sharedGeneratorScrollableLayout"
 import { nightfallScrollAreaStyles, nightfallScrollbarSize } from "./sharedScrollAreaStyles"
 import { GeneratorSectionDivider, GeneratorStepHero } from "./sharedGeneratorUi"
+import PowerDetails from "./PowerDetails"
 
 type DisciplinesPickerProps = {
     character: Character
@@ -254,6 +255,7 @@ const DisciplinesPicker = ({ character, setCharacter, nextStep }: DisciplinesPic
                 >
                     {upcase(power.summary)}
                 </Text>
+                <PowerDetails power={power} />
 
                 {power.amalgamPrerequisites.length > 0 && (
                     <div style={{ marginBottom: 8 }}>

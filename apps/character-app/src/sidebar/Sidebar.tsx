@@ -15,7 +15,7 @@ import { notifications } from "@mantine/notifications"
 import { IconChevronRight, IconFilePlus, IconFileUpload, IconTrash, IconUser } from "@tabler/icons-react"
 import { useEffect, useState } from "react"
 import { Character } from "../data/Character"
-import { listsWithPredatorTypeGrants } from "../data/predatorTypeGrants"
+import { listsWithGrants } from "../data/loresheetGrants"
 import { notDefault } from "../generator/utils"
 import AttributesDisplay from "./components/AttributesDisplay"
 import BasicsDisplay from "./components/BasicsDisplay"
@@ -67,9 +67,9 @@ const Sidebar = ({
         }))
 
     const showCharacterSelect = isAuthenticated
-    // Includes what the predator type grants (Sandman's Resources), which the
-    // sheet lists never hold.
-    const advantageLists = listsWithPredatorTypeGrants(character)
+    // Includes what the predator type and loresheet dots grant (Sandman's
+    // Resources, a loresheet's Allies), which the sheet lists never hold.
+    const advantageLists = listsWithGrants(character)
 
     useEffect(() => {
         setSelectedCharacterId(character.id || null)

@@ -192,6 +192,27 @@ def loresheet_clan_check(char_data, entries, problem):
         if not isinstance(name, str):
             continue
         flags = result['merit_flags']
+        # A Freebies dot naming its sheet and dot (#479) is checked by them,
+        # so a sheet renamed since the pick is still checked.
+        if isinstance(m.get('loresheet_id'), str):
+            ls_id, number = m['loresheet_id'], m.get('loresheet_dot')
+            if problem:
+                flag('unchecked', flags, index, FREEBIES, name, 'loresheet catalogue unavailable')
+            elif isinstance(number, bool) or not isinstance(number, int):
+                flag('unchecked', flags, index, FREEBIES, name, 'no valid dot number')
+            elif ls_id not in by_id:
+                flag('unchecked', flags, index, FREEBIES, name, f'"{ls_id}" is not in the loresheet catalogue')
+            elif ls_id not in checkable:
+                flag('unchecked', flags, index, FREEBIES, name,
+                     'the catalogue has no clan-restriction data for this loresheet')
+            elif number not in checkable[ls_id]['dots']:
+                flag('unchecked', flags, index, FREEBIES, name,
+                     f'dot {number} is not in the catalogue for this loresheet')
+            else:
+                reason = _closed_reason(clan, by_id[ls_id], checkable[ls_id], number)
+                if reason:
+                    flag('incompatible', flags, index, FREEBIES, name, reason)
+            continue
         if problem:
             # Without the catalogue there is no telling a loresheet dot from a
             # merit such as "Allies: Effectiveness"; list what it might be.
@@ -217,4 +238,84 @@ def loresheet_clan_check(char_data, entries, problem):
 
     if problem and result['unchecked']:
         result['catalog_problem'] = CATALOG_PROBLEM_MESSAGES[problem]
+    return result
+
+
+# Server rulings (#479). The catalogue carries a loresheet's ``status``
+# ("banned" or null) and ``bloodline`` flag, and each dot's ``status``.
+_STATUS_REASONS = {
+    'banned': 'banned on this server',
+    'restricted': 'needs ST approval (normally not at creation, or earned in play)',
+    'pending': 'ruling pending ST review',
+    'needs-review': 'under ST review',
+}
+
+
+def loresheet_ruling_check(char_data, entries, problem):
+    """Loresheet dots this draft holds that the server's rulings flag.
+
+    Returns ``{'banned': [...], 'needs_approval': [...], 'bloodlines': [...]}``.
+    ``banned`` and ``needs_approval`` hold ``{where, pick, reason}``;
+    ``bloodlines`` names the bloodline loresheets held when there is more than
+    one (one per character). Read-only, like the clan check: nothing here
+    blocks approval. Without a readable catalogue there is nothing to check
+    against, and the clan check already reports that.
+    """
+    result = {'banned': [], 'needs_approval': [], 'bloodlines': []}
+    if problem or not entries:
+        return result
+    by_id = {e['id']: e for e in entries}
+
+    def dot_entry(entry, number):
+        for dot in entry.get('dots') or []:
+            if isinstance(dot, dict) and dot.get('dot') == number:
+                return dot
+        return None
+
+    held = []  # (where, entry, dot)
+    for p in _items(char_data, 'loresheet_purchases'):
+        if not isinstance(p, dict):
+            continue
+        entry = by_id.get(p.get('loresheet_id')) if isinstance(p.get('loresheet_id'), str) else None
+        number = p.get('dot')
+        if entry is None or isinstance(number, bool) or not isinstance(number, int):
+            continue
+        dot = dot_entry(entry, number)
+        if dot is not None:
+            held.append((STARTING_XP, entry, dot))
+
+    by_merit = {}
+    for entry in entries:
+        for dot in entry.get('dots') or []:
+            if isinstance(dot, dict) and isinstance(dot.get('name'), str):
+                by_merit[f'{entry["name"]}: {dot["name"]}'] = (entry, dot)
+    for m in _items(char_data, 'merits'):
+        if not isinstance(m, dict):
+            continue
+        # Tagged Freebies dots by sheet and dot (#479), older ones by name.
+        if isinstance(m.get('loresheet_id'), str):
+            entry = by_id.get(m['loresheet_id'])
+            number = m.get('loresheet_dot')
+            valid = isinstance(number, int) and not isinstance(number, bool)
+            dot = dot_entry(entry, number) if entry is not None and valid else None
+            if dot is not None:
+                held.append((FREEBIES, entry, dot))
+            continue
+        name = m.get('name')
+        if isinstance(name, str) and name in by_merit:
+            entry, dot = by_merit[name]
+            held.append((FREEBIES, entry, dot))
+
+    bloodlines = []
+    for where, entry, dot in held:
+        status = 'banned' if entry.get('status') == 'banned' else dot.get('status')
+        pick = f'{entry["name"]} • {dot.get("dot")} ({dot.get("name")})'
+        if status == 'banned':
+            result['banned'].append({'where': where, 'pick': pick, 'reason': _STATUS_REASONS['banned']})
+        elif status in _STATUS_REASONS:
+            result['needs_approval'].append({'where': where, 'pick': pick, 'reason': _STATUS_REASONS[status]})
+        if entry.get('bloodline') is True and entry['name'] not in bloodlines:
+            bloodlines.append(entry['name'])
+    if len(bloodlines) > 1:
+        result['bloodlines'] = bloodlines
     return result

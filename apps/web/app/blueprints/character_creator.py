@@ -19,7 +19,12 @@ from app.cc_access import (
     require_character_creation_or_staff,
     require_character_creation_page,
 )
-from app.cc_background_stories import missing_stories
+from app.cc_background_stories import (
+    LORESHEET_CATALOG_UNAVAILABLE,
+    loresheet_catalog_unavailable,
+    loresheet_open_choices,
+    missing_stories,
+)
 from app.cc_xp import compute_budget, compute_spent
 from app.date_utils import parse_date_added
 from app.db import CharacterDraft, DbCharacter, db
@@ -367,6 +372,29 @@ def cc_submit_draft(draft_id):
                          'Go back to Starting XP and undo something, then submit again.',
                 'code': 'over_xp_budget',
             }), 422
+
+    # What loresheet dots grant comes from the catalogue the build writes. If
+    # this deploy's is missing or predates effects, the open-choice check below
+    # would pass and approval would leave the grants off: refuse instead.
+    if loresheet_catalog_unavailable(char_data):
+        return jsonify({
+            'error': f'{LORESHEET_CATALOG_UNAVAILABLE} Your draft is saved; ask staff, '
+                     'and try submitting again later.',
+            'code': 'loresheet_catalog_unavailable',
+        }), 503
+
+    # Loresheet dots that grant a choice ("three dots among Allies, Contacts
+    # and Mentor") need it made, so staff and the roster know what was taken
+    # (#479). The creator sends what is still open on every save.
+    open_choices = loresheet_open_choices(char_data)
+    if open_choices:
+        return jsonify({
+            'error': 'Some loresheet choices still need making: '
+                     f'{"; ".join(open_choices)}. Make them where you took the loresheet, '
+                     'then submit again.',
+            'code': 'missing_loresheet_choices',
+            'missing': open_choices,
+        }), 422
 
     # Backgrounds and flaws with a story prompt need a write-up (and Allies,
     # Contacts and Influence a sphere) before staff review them (#494).
