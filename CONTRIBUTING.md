@@ -96,15 +96,18 @@ opening a PR — not approximations of them.
 ### Web (`apps/web`)
 
 ```bash
+(cd apps/character-app && npm ci && npm run catalog)   # the loresheet catalogue
 cd apps/web
-./venv/bin/pytest -q --cov=app --cov-report=term-missing --cov-fail-under=30
+REQUIRE_LORESHEET_CATALOG=1 ./venv/bin/pytest -q --cov=app --cov-report=term-missing --cov-fail-under=30
 ./venv/bin/python -m pip install ruff==0.15.20
 ./venv/bin/ruff check app tests
 ./venv/bin/python -m compileall app tests
 ```
 
 CI runs the same checks from the repo root with `apps/web/`-prefixed paths, in
-this order: `ruff check`, `pytest` with the coverage gate (from `apps/web`), then
+this order: `ruff check`, `npm ci && npm run catalog` in `apps/character-app`
+(writes `apps/web/app/static/character-app/loresheet-catalog.json`), `pytest`
+with the coverage gate and `REQUIRE_LORESHEET_CATALOG=1` (from `apps/web`), then
 `python -m compileall apps/web/app apps/web/tests`. CI installs
 `apps/web/requirements-lock.txt` plus `pytest-cov`, `mypy` and `types-requests`;
 local setup above uses `requirements.txt`, which also provides `pytest` and
@@ -112,6 +115,8 @@ local setup above uses `requirements.txt`, which also provides `pytest` and
 
 Things that bite people:
 
+- **Loresheet catalogue**: without it the server tests that read the real
+  catalogue skip locally; CI requires it, so they fail there if it is missing.
 - **Coverage gate**: CI fails under **30%** coverage. A bare `pytest -q` passes
   locally while CI fails.
 - **`compileall` is blocking and not redundant with pytest.** Pytest imports
@@ -189,7 +194,7 @@ matches no filter is still a green check.
 
 | Job | Triggers on |
 |-----|------------|
-| `web-test-and-lint` | `apps/web/**`, `packages/**` |
+| `web-test-and-lint` | `apps/web/**`, `packages/**`, `apps/character-app/src/data/**`, `apps/character-app/src/vite/**`, `apps/character-app/scripts/write-loresheet-catalog.ts`, `apps/character-app/vite.config.ts`, `apps/character-app/tsconfig*.json`, `apps/character-app/package.json`, `apps/character-app/package-lock.json` |
 | `bot-test-and-lint` | `apps/bot/**`, `packages/**` |
 | `character-app-test-and-lint` | `apps/character-app/**`, `packages/**` |
 | `contract-tests` | `packages/api-contract/**`, `packages/rules/**` |

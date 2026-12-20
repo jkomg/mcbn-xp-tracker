@@ -13,6 +13,22 @@ export const DEFAULT_LORESHEET_CATALOG_PATH = path.resolve(
 export const LORESHEET_CATALOG_PLUGIN_NAME = "loresheet-catalog"
 
 /**
+ * Writes the catalogue to `outPath`. Used by the build plugin below and by
+ * `npm run catalog` (scripts/write-loresheet-catalog.ts), which CI's web job
+ * runs so the server's tests read the real catalogue without a full build.
+ */
+export function writeLoresheetCatalog(outPath: string = DEFAULT_LORESHEET_CATALOG_PATH): number {
+    const entries = buildLoresheetCatalog(LORESHEETS)
+    // Serialise before touching the file, so a failure leaves any
+    // previous catalogue in place rather than an empty one.
+    const json = JSON.stringify(entries, null, 2)
+    fs.mkdirSync(path.dirname(outPath), { recursive: true })
+    fs.writeFileSync(outPath, json)
+    console.log(`[loresheet-catalog] Wrote ${entries.length} entries to ${path.basename(outPath)}`)
+    return entries.length
+}
+
+/**
  * Emits loresheet-catalog.json at the end of the build so Flask's CC admin can
  * read loresheet names, clan restrictions and dot names without the TypeScript
  * source. It used to pull id/name/source out of Loresheets.ts with a regex,
@@ -21,17 +37,12 @@ export const LORESHEET_CATALOG_PLUGIN_NAME = "loresheet-catalog"
 export function loresheetCatalogPlugin(outPath: string = DEFAULT_LORESHEET_CATALOG_PATH): Plugin {
     return {
         name: LORESHEET_CATALOG_PLUGIN_NAME,
+        // Builds only: a dev server or vite-node also calls closeBundle when it
+        // shuts down, which would rewrite the file each time.
+        apply: "build",
         closeBundle() {
             try {
-                const entries = buildLoresheetCatalog(LORESHEETS)
-                // Serialise before touching the file, so a failure leaves any
-                // previous catalogue in place rather than an empty one.
-                const json = JSON.stringify(entries, null, 2)
-                fs.mkdirSync(path.dirname(outPath), { recursive: true })
-                fs.writeFileSync(outPath, json)
-                console.log(
-                    `[loresheet-catalog] Wrote ${entries.length} entries to ${path.basename(outPath)}`
-                )
+                writeLoresheetCatalog(outPath)
             } catch (e) {
                 // Fail the build: the web app works out what loresheet dots
                 // grant from this file (#479), so an image without it would

@@ -77,7 +77,7 @@ Keeps `CharacterDraft.character_data` (JSON) in sync with approved spends — th
 
 `apps/web/tests/` — 44+ files, no shared top-level `conftest.py`; each module builds its own throwaway Flask app with `sqlite:///:memory:`, real DB behavior (not mocked) against SQLite, isolated per module.
 
-Run: `cd apps/web && pytest -q --cov=app --cov-report=term-missing --cov-fail-under=30` (matches CI's `web-test-and-lint` job). Also `ruff check app tests` and `python -m compileall app tests`.
+Run: `(cd apps/character-app && npm ci && npm run catalog)`, then `cd apps/web && REQUIRE_LORESHEET_CATALOG=1 pytest -q --cov=app --cov-report=term-missing --cov-fail-under=30` (matches CI's `web-test-and-lint` job, which writes the loresheet catalogue first). Also `ruff check app tests` and `python -m compileall app tests`.
 
 Prefer running the existing suite (cheap, 44 files) before calling a web change done, and add a real test under `tests/` for non-trivial logic rather than a one-off manual verification script.
 

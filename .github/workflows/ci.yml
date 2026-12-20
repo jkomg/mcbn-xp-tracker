@@ -29,6 +29,16 @@ jobs:
             web:
               - 'apps/web/**'
               - 'packages/**'
+              # The server works out loresheet grants from the creator's
+              # catalogue (#479), which these files produce; the web job
+              # writes it and tests against it.
+              - 'apps/character-app/src/data/**'
+              - 'apps/character-app/src/vite/**'
+              - 'apps/character-app/scripts/write-loresheet-catalog.ts'
+              - 'apps/character-app/vite.config.ts'
+              - 'apps/character-app/tsconfig*.json'
+              - 'apps/character-app/package.json'
+              - 'apps/character-app/package-lock.json'
               - '.github/workflows/ci.yml'
             bot:
               - 'apps/bot/**'
@@ -133,7 +143,21 @@ jobs:
       - name: Lint web (ruff)
         run: ruff check apps/web/app apps/web/tests
 
+      # The real loresheet catalogue, so the server tests that read it run
+      # rather than skip. Same Node as the character-app job and Dockerfile.
+      - name: Setup Node (loresheet catalogue)
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/character-app/package-lock.json
+
+      - name: Write loresheet catalogue
+        run: cd apps/character-app && npm ci && npm run catalog
+
       - name: Run web tests
+        env:
+          REQUIRE_LORESHEET_CATALOG: "1"
         run: cd apps/web && pytest -q --cov=app --cov-report=term-missing --cov-fail-under=30
 
       - name: Compile web sanity check
