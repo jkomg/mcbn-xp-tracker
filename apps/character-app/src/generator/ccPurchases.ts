@@ -21,6 +21,7 @@ import {
     getKnownBackgroundNames,
     MeritOrFlaw,
 } from "~/data/MeritsAndFlaws"
+import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
 import { PredatorTypes } from "~/data/PredatorType"
 import { characterLoresheetEffects, loresheetSpecialties } from "~/data/loresheetGrants"
 import { Rituals } from "~/data/Rituals"
@@ -162,16 +163,28 @@ export const advantageLevel = (character: Character, name: string): number =>
             .map((m) => m.level)
     )
 
+/**
+ * Why an advantage can't be bought, or null. `replay` is for purchases already
+ * made being put back on the sheet: a Beautiful bought before a loresheet
+ * granted Stunning stays bought (its XP counts toward Stunning, owner ruling
+ * 2026-12-20), though a new one can't be bought once Stunning is granted.
+ */
 export const advantageProblem = (
     character: Character,
     merit: MeritOrFlaw,
-    dots: number
+    dots: number,
+    { replay = false }: { replay?: boolean } = {}
 ): string | null => {
+    const granted = loresheetGrantLists(character)
+    const upgradedByGrant = replay && supersededByGrants(granted.merits).has(merit.name)
     const owned = [
         ...(character.backgrounds ?? []),
         ...character.merits,
         ...character.flaws,
         ...predatorItems(character),
+        // A loresheet's granted Stunning excludes Ugly (and a new Beautiful) like a bought one.
+        ...(upgradedByGrant ? [] : granted.merits),
+        ...granted.flaws,
     ]
     const clash = owned.find(
         (o) => o.name !== merit.name &&
@@ -265,7 +278,7 @@ function buyOne(character: Character, p: CcXpPurchase): Bought | null {
         case "background": {
             const merit = purchasableAdvantages(character).find((m) => m.name === p.name)
             const dots = p.dots ?? 0
-            if (!merit || dots < 1 || advantageProblem(character, merit, dots)) return null
+            if (!merit || dots < 1 || advantageProblem(character, merit, dots, { replay: true })) return null
             const key = isBackground(merit.name) ? "backgrounds" : "merits"
             const item: MeritFlaw = {
                 name: merit.name,

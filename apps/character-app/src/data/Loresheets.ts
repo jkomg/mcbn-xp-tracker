@@ -5545,6 +5545,85 @@ const BOOK_LORESHEETS: Loresheet[] = [
             },
         ],
     },
+    // Courts of the Damned, p. 220. Description text is the ST review's summary.
+    {
+        id: "descendant-of-meerlinda",
+        name: "Descendant of Meerlinda",
+        source: "courts-of-the-damned",
+        requiresStPermission: true,
+        clanRestriction: ["Tremere"],
+        dots: [
+            {
+                dot: 1,
+                name: "Strength of the Coven",
+                description:
+                    "You can assist any Blood Sorcery Ritual (Teamwork, Core p. 122) even if you don't know it. If you have ever assisted a sorcerer's Ritual, add two dice to Persuasion to get them to share a Ritual or cast one for you; they may still ask for payment.",
+            },
+            {
+                dot: 2,
+                name: "Wealth of Boons",
+                description:
+                    "Once per story, treat one boon owed to you as one category higher, or one you owe as one category lower; a trivial boon lowered is simply paid.",
+            },
+            {
+                dot: 3,
+                name: "Sanguine Understanding",
+                description:
+                    "Gain a Kindred or faction specialty in Etiquette and in Politics (or the first dot, if you have none). Once per session when dealing with Kindred, use Etiquette or Politics in place of Insight, Persuasion or Subterfuge.",
+            },
+            {
+                dot: 4,
+                name: "Meerlinda's Heir",
+                description:
+                    "Gain one dot of Status (to a maximum of 5). Once per session, your faction treats you as one Status higher (this can exceed 5 when added to a test), or you can use your full Status far from home or with another sect.",
+            },
+            {
+                dot: 5,
+                name: "Bestial Neutrality",
+                description:
+                    "Gain a Conviction about diplomacy or neutrality that isn't tied to a Touchstone and can't be lost. Once per session when acting on it, change one Hunger die showing 1 or 10 to a 2 after rolling.",
+            },
+        ],
+    },
+    // Courts of the Damned, p. 219. Description text is the ST review's summary.
+    {
+        id: "descendant-of-marconius",
+        name: "Descendant of Marconius",
+        source: "courts-of-the-damned",
+        requiresStPermission: true,
+        clanRestriction: ["Lasombra"],
+        dots: [
+            {
+                dot: 1,
+                name: "Darkling Ward",
+                description:
+                    "Learn any ward or warding-circle Blood Sorcery Ritual as an Oblivion Ceremony with no power prerequisite. Your wards deal Aggravated Willpower damage instead of Health, and victims lose all sense of direction until they leave. Take a Folkloric Bane or Block Flaw the first time you learn one.",
+            },
+            {
+                dot: 2,
+                name: "Abyssal Scholar",
+                description:
+                    "Gain an Occult specialty (Ceremonies). Learn Ceremonies without the prerequisite power, taking a Folkloric Bane or Block Flaw each time; remove it if you later learn the power. You still need the right level of Oblivion.",
+            },
+            {
+                dot: 3,
+                name: "Fey Beauty",
+                description: "Gain the Stunning Merit. Take a two-dice penalty to disguise yourself, even supernaturally.",
+            },
+            {
+                dot: 4,
+                name: "Nightingale's Song",
+                description:
+                    "Once per session, use Mesmerize to demand a secret; without careful wording the result is unpredictable, and damning secrets count as harm. On a failure, shed one bloody tear per point of the margin (seven if the power fails); four or more forces a Rouse Check and may provoke a Hunger frenzy in Kindred.",
+            },
+            {
+                dot: 5,
+                name: "The Grandest Trick",
+                description:
+                    "Your Oblivion powers and Ceremonies last three rounds in sunlight. In sunlight, take Aggravated Willpower damage instead of Aggravated Health damage for up to three rounds.",
+            },
+        ],
+    },
 ]
 
 /** Applies the server's rulings and sheet effects from loresheetRules.ts. */

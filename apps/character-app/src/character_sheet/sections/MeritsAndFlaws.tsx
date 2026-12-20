@@ -22,7 +22,7 @@ import MeritFlawSelectModal from "../components/MeritFlawSelectModal"
 import { MeritFlaw } from "~/data/Character"
 import { IconPlus, IconX } from "@tabler/icons-react"
 import { PredatorTypes } from "~/data/PredatorType"
-import { loresheetGrantLists } from "~/data/loresheetGrants"
+import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
 
 type MeritsAndFlawsProps = {
     options: SheetOptions
@@ -79,12 +79,13 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
 
     // Combine regular merits with predator type merits (both automatic and picked)
     const allMerits = useMemo(() => {
-        const regularMerits = character.merits.map((merit) => ({
+        const replaced = supersededByGrants(granted.merits)
+        const regularMerits = character.merits.filter((merit) => !replaced.has(merit.name)).map((merit) => ({
             merit,
             isFromPredatorType: false,
             addedBy: undefined as string | undefined
         }))
-        const autoMerits = predatorTypeMerits.map((merit) => ({ merit, isFromPredatorType: true, addedBy: undefined as string | undefined }))
+        const autoMerits = predatorTypeMerits.filter((merit) => !replaced.has(merit.name)).map((merit) => ({ merit, isFromPredatorType: true, addedBy: undefined as string | undefined }))
         // Loresheet grants stay out of character.merits (#479); shown read-only.
         const loresheetMerits = granted.merits.map((merit) => ({ merit, isFromPredatorType: true, addedBy: merit.source }))
         return [...regularMerits, ...autoMerits, ...loresheetMerits]

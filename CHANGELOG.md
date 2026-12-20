@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+- **Courts of the Damned bloodlines.** Descendant of Meerlinda (Tremere,
+  p. 220) and Descendant of Marconius (Lasombra, p. 219) are in the creator,
+  each a bloodline (one per character). Their text is the ST review's summary,
+  not the book's wording. Meerlinda 2 (Wealth of Boons) is banned; Meerlinda 3
+  asks for its Etiquette and Politics specialties, and Meerlinda 4's Status is
+  placed by hand; Marconius 2 gives an Occult (Ceremonies) specialty, 3 gives
+  Stunning, and 5 (The Grandest Trick) is under ST review. Both pickers' source
+  badges and the staff loresheet page's groups now name Courts of the Damned,
+  and the six Succubus Club sheets, whose source had no label, now show "Live
+  From the Succubus Club" instead of "succubus-club".
+- **Merits a loresheet grants now clash like bought ones.** Stunning from
+  Descendant of Marconius 3 or Child of the Angel Michael 2 excludes Ugly and
+  Repulsive, and Nosferatu can't have it. A dot whose granted merit or flaw
+  clashes with the character's clan, merits, flaws, predator type or another
+  loresheet's grant can't be taken in Freebies or Starting XP (it says why),
+  and Freebies and Starting XP refuse an ordinary merit or flaw that clashes
+  with a grant. A dot is checked only for grants with no choice to make (an
+  ordinary merit is checked against every grant the sheet holds), the web app
+  doesn't check clashes (as for bought merits), and a draft that already
+  holds a clashing pair isn't changed (a Beautiful upgraded by Stunning stays
+  bought). Freebies loresheet dots that can't be
+  taken are now disabled buttons rather than only greyed out.
+- **A granted Stunning upgrades Beautiful.** A character with Beautiful
+  (bought, or a Siren's) can take a dot granting Stunning: what was paid for
+  Beautiful counts toward Stunning (no refund), Beautiful stays in the saved
+  merits so its cost still counts (a Beautiful bought with Starting XP keeps
+  its purchase and XP when the dot is taken later), and the sidebar, PDF and
+  playable character sheet show Stunning only. Dice rolls offer Stunning (+2), not Beautiful; merits
+  and flaws granted by loresheets now count toward dice modifiers generally.
+  The grant's note says so, which staff also see on review. Buying Beautiful
+  first and then the dot costs Beautiful's points on top of the dot, for the
+  same sheet as taking the dot alone.
+  A new Beautiful can't be bought once Stunning is granted.
 - **Loresheet follow-ups to #511 (review fixes, after #511 shipped).**
   #511 went out without these; they answer its three review threads.
   - **Draft format is now v10** (`loresheet_choices`). Older drafts upgrade
@@ -74,9 +107,9 @@
     Visceral Absorption are added. They and four Sabbat rituals (Beelzebeatit,
     Communal Vigor, Galvanic Ruination, Simulacrum Gate) are marked Sabbat
     restricted for staff to check; the creator doesn't enforce it.
-  - **Not added yet:** Descendant of Meerlinda, Descendant of Marconius and
-    Reveal the Invisible Leash (no book or page recorded) and the Paths of
-    Enlightenment (the creator has no Paths).
+  - **Not added yet:** Reveal the Invisible Leash (no book or page recorded)
+    and the Paths of Enlightenment (the creator has no Paths). Meerlinda and
+    Marconius were added later (see Courts of the Damned bloodlines).
 - **Loresheet dots now apply their benefits and penalties.** Each dot can list
   what it grants (backgrounds, merits, flaws, bonuses and specialties) in
   `apps/character-app/src/data/loresheetRules.ts`, along with staff rulings:

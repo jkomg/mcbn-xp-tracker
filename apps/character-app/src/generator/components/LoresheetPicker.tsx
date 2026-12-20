@@ -7,6 +7,7 @@ import { SkillsKey } from "~/data/Skills"
 import { Loresheet, LoresheetDot, LORESHEETS, loresheetDotCost } from "~/data/Loresheets"
 import ConfirmActionModal from "~/components/ConfirmActionModal"
 import { anyDotSummary, bloodlineConflict, isDotBanned, isSheetClosed, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
+import { loresheetDotClash } from "~/data/loresheetClashes"
 import LoresheetDotEffects from "./LoresheetDotEffects"
 import { RAW_RED, rgba } from "~/theme/colors"
 import { cc } from "~/utils/api"
@@ -72,6 +73,8 @@ const SOURCE_LABELS: Record<string, string> = {
     "forbidden-religions": "Forbidden Religions",
     "trails-of-ash-and-bone": "Trails of Ash and Bone",
     "live-from-the-succubus-club": "Live From the Succubus Club",
+    "succubus-club": "Live From the Succubus Club",
+    "courts-of-the-damned": "Courts of the Damned",
     download: "Download / Choice of Games",
     "winters-teeth": "Winter's Teeth",
     custom: "Nashville",
@@ -612,7 +615,7 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                                                 <div style={{ padding: "8px 0" }}>
                                                     {loresheet.dots.map(dotEntry => {
                                                         const purchased = isPurchased(character, loresheet.id, dotEntry.dot)
-                                                        const bloodline = bloodlineConflict(loresheet, heldLoresheetDots)
+                                                        const bloodline = bloodlineConflict(loresheet, heldLoresheetDots) ?? (purchased ? undefined : loresheetDotClash(loresheet, dotEntry, character))
                                                         // A dot already bought can always be dropped.
                                                         const available = purchased || (isDotAvailable(dotEntry, character.clan ?? "") && !isSheetClosed(loresheet, bannedIds, character.clan ?? "") && !isDotBanned(loresheet, dotEntry) && !bloodline)
                                                         const cost = loresheetDotCost(dotEntry.dot)

@@ -156,6 +156,8 @@ _SOURCE_LABELS = {
     'forbidden-religions': 'Forbidden Religions',
     'trails-of-ash-and-bone': 'Trails of Ash and Bone',
     'live-from-the-succubus-club': 'Live From the Succubus Club',
+    'succubus-club': 'Live From the Succubus Club',
+    'courts-of-the-damned': 'Courts of the Damned',
     'download': 'Download / Choice of Games',
     'winters-teeth': "Winter's Teeth",
     'custom': 'Nashville (Custom)',

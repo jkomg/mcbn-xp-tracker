@@ -12,6 +12,7 @@ import {
     OpenLoresheetChoice,
     pickedLoresheetDots,
 } from "./loresheetEffects"
+import { getAllKnownMeritsAndFlaws } from "./MeritsAndFlaws"
 import { listsWithPredatorTypeGrants } from "./predatorTypeGrants"
 import type { Specialty } from "./Specialties"
 import type { SkillsKey } from "./Skills"
@@ -74,6 +75,27 @@ export const loresheetSpecialties = (character: EffectsInput): LoresheetSpecialt
             ...(grant.outside_limit ? { outsideLimit: true } : {}),
         }))
 
+let knownMeritsAndFlaws: Map<string, { excludes: string[] }> | undefined
+
+/** What a merit or flaw excludes, by name, from the creator's merit lists. */
+export const excludesOf = (name: string): string[] => {
+    knownMeritsAndFlaws ??= getAllKnownMeritsAndFlaws()
+    return knownMeritsAndFlaws.get(name)?.excludes ?? []
+}
+
+/**
+ * A merit a loresheet grants that takes the place of a lesser one of the same
+ * kind: a character with Beautiful who gains Stunning from a loresheet keeps
+ * paying for Beautiful (its dots count toward Stunning, no refund) and the
+ * sheet shows Stunning only (owner ruling, 2026-12-20). The lesser one stays
+ * in the saved merits so its cost still counts; displays hide it.
+ */
+export const GRANT_UPGRADES: Readonly<Record<string, readonly string[]>> = { Stunning: ["Beautiful"] }
+
+/** Names a loresheet grant has replaced, for displays to hide. */
+export const supersededByGrants = (granted: readonly { name: string }[]): Set<string> =>
+    new Set(granted.flatMap((g) => GRANT_UPGRADES[g.name] ?? []))
+
 const grantSummary = (grant: LoresheetGrant) =>
     `From ${grant.loresheet} • ${grant.dot_name}${grant.note ? ` (${grant.note})` : ""}`
 
@@ -91,7 +113,8 @@ export const loresheetGrantLists = (character: EffectsInput): GrantedLists => {
             name: grant.name,
             level: grant.level,
             summary: grantSummary(grant),
-            excludes: [],
+            // A granted Stunning excludes Beautiful like a bought one (loresheetClashes.ts).
+            excludes: grant.kind === "background" ? [] : excludesOf(grant.name),
             type: grant.kind === "flaw" ? "flaw" : "merit",
             source: `${grant.loresheet} • ${grant.dot_name}${grant.by_hand ? " (staff add by hand)" : ""}`,
         }
@@ -115,9 +138,10 @@ export const listsWithGrants = (
 ): GrantedLists => {
     const lists = listsWithPredatorTypeGrants(character)
     const granted = loresheetGrantLists(character)
+    const replaced = supersededByGrants(granted.merits)
     return {
         backgrounds: [...lists.backgrounds, ...granted.backgrounds],
-        merits: [...lists.merits, ...granted.merits],
+        merits: [...lists.merits.filter((m) => !replaced.has(m.name)), ...granted.merits],
         flaws: [...lists.flaws, ...granted.flaws],
     }
 }

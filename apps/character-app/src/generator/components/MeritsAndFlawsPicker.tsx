@@ -34,6 +34,8 @@ import { globals } from "../../globals"
 import { Loresheet, LORESHEETS, LoresheetDot } from "~/data/Loresheets"
 import { anyDotSummary, bloodlineConflict, isDotBanned, isSheetClosed, loresheetMeritName, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
 import { cc } from "~/utils/api"
+import { loresheetDotClash } from "~/data/loresheetClashes"
+import { loresheetGrantLists } from "~/data/loresheetGrants"
 import LoresheetDotEffects from "./LoresheetDotEffects"
 import { IconCheck } from "@tabler/icons-react"
 import { updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "../utils"
@@ -80,6 +82,8 @@ const SOURCE_LABELS: Record<string, string> = {
     "fall-of-london": "The Fall of London",
     "forbidden-religions": "Forbidden Religions",
     "trails-of-ash-and-bone": "Trails of Ash and Bone",
+    "succubus-club": "Live From the Succubus Club",
+    "courts-of-the-damned": "Courts of the Damned",
     download: "Download",
     "winters-teeth": "Winter's Teeth",
     custom: "Nashville",
@@ -454,6 +458,23 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
         [pickedMeritsAndFlaws, character.loresheet_purchases]
     )
 
+    // The sheet as it stands on this step, for loresheet grants and clashes.
+    const freebiesSheet = useMemo(
+        () => ({
+            clan: character.clan,
+            merits: pickedMeritsAndFlaws.filter((m) => m.type === "merit"),
+            flaws: pickedMeritsAndFlaws.filter((m) => m.type === "flaw"),
+            predatorType: character.predatorType,
+            loresheet_purchases: character.loresheet_purchases,
+            loresheet_choices: character.loresheet_choices,
+        }),
+        [pickedMeritsAndFlaws, character.clan, character.predatorType, character.loresheet_purchases, character.loresheet_choices]
+    )
+    // Why a dot not yet held can't be taken: a second bloodline, or a merit
+    // or flaw it grants that clashes with the sheet (loresheetClashes.ts).
+    const dotConflict = (ls: Loresheet, dot: LoresheetDot) =>
+        bloodlineConflict(ls, heldLoresheetDots) ?? loresheetDotClash(ls, dot, freebiesSheet)
+
     const predatorTypePickedNames = useMemo(
         () => new Set(character.predatorType.pickedMeritsAndFlaws.map((item) => item.name)),
         [character.predatorType.pickedMeritsAndFlaws]
@@ -495,6 +516,16 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
                 })
             })
         }
+        // Loresheet grants exclude like bought merits: a granted Stunning blocks Beautiful.
+        const granted = loresheetGrantLists(freebiesSheet)
+        ;[...granted.merits, ...granted.flaws].forEach((meritFlaw) => {
+            meritFlaw.excludes.forEach((excludedName) => {
+                if (!map.has(excludedName)) {
+                    map.set(excludedName, [])
+                }
+                map.get(excludedName)?.push(meritFlaw.name)
+            })
+        })
         const clan = clans[character.clan]
         if (clan?.excludedMeritsAndFlaws) {
             clan.excludedMeritsAndFlaws.forEach((excludedName) => {
@@ -505,7 +536,7 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
             })
         }
         return map
-    }, [pickedMeritsAndFlaws, character.predatorType.name, character.clan])
+    }, [pickedMeritsAndFlaws, character.predatorType.name, character.clan, freebiesSheet])
 
     const cardProps: Omit<MeritOrFlawCardProps, "meritOrFlaw" | "type"> = {
         pickedByName,
@@ -997,12 +1028,13 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
                                                                 const selected = isLoresheetDotSelected(ls, dot)
                                                                 const cost = dot.dot
                                                                 // A dot already held can always be dropped.
-                                                                const blocked = isSheetClosed(ls, bannedLoresheetIds, character.clan) || isDotBanned(ls, dot) || bloodlineConflict(ls, heldLoresheetDots) !== undefined
+                                                                const blocked = isSheetClosed(ls, bannedLoresheetIds, character.clan) || isDotBanned(ls, dot) || (!selected && dotConflict(ls, dot) !== undefined)
                                                                 const clickable = selected || (dotAvailable && !blocked && remainingMerits >= cost)
                                                                 return (
                                                                     <div key={dot.dot}>
                                                                     <button
                                                                         onClick={() => { if (clickable) toggleLoresheetDot(ls, dot) }}
+                                                                        disabled={!clickable}
                                                                         style={{
                                                                             display: "flex",
                                                                             alignItems: "flex-start",
@@ -1093,9 +1125,9 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
                                                                             </div>
                                                                         </div>
                                                                     </button>
-                                                                    {!selected && !isDotBanned(ls, dot) && bloodlineConflict(ls, heldLoresheetDots) && (
+                                                                    {!selected && !isDotBanned(ls, dot) && dotConflict(ls, dot) && (
                                                                         <p style={{ margin: "0 18px 8px 52px", fontFamily: "Inter, Segoe UI, sans-serif", fontSize: "0.7rem", color: "rgba(195, 155, 90, 0.75)" }}>
-                                                                            {bloodlineConflict(ls, heldLoresheetDots)}
+                                                                            {dotConflict(ls, dot)}
                                                                         </p>
                                                                     )}
                                                                     <LoresheetDotEffects

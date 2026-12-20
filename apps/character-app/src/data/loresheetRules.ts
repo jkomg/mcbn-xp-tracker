@@ -1078,7 +1078,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
     "child-of-the-angel-michael": {
         dots: {
             1: { effects: [split(2, ["Contacts", "Fame", "Herd", "Influence"]), bonus("Your followers verge on fanatical and dangerous.")] },
-            2: { effects: [merit("Stunning", 4), bonus("Hard to disguise; witnesses remember your face.")] },
+            2: { effects: [merit("Stunning", 4, "if you have Beautiful, this replaces it and what you paid for Beautiful counts toward it"), bonus("Hard to disguise; witnesses remember your face.")] },
             3: {
                 effects: [
                     bonus("+2 dice to score drugs, find a partner or get invited to a party."),
@@ -1186,6 +1186,34 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             3: BANNED,
             4: { effects: [bonus("A secret maze under your domain. Not a haven, but no one can follow you into it.")] },
             5: { effects: [bonus("See ley lines. Vampires sleeping where they converge roll 2 dice for the waking Rouse Check and keep the best. More secrets can be researched.")] },
+        },
+    },
+
+    // ── Courts of the Damned ──────────────────────────────────────────────────
+    "descendant-of-meerlinda": {
+        bloodline: true,
+        dots: {
+            1: { effects: [bonus("Assist any Blood Sorcery Ritual even if you don't know it. Once you've assisted a sorcerer, +2 dice to Persuasion to get them to share or cast a Ritual for you.")] },
+            2: BANNED,
+            3: {
+                effects: [
+                    spec("etiquette"),
+                    spec("politics"),
+                    bonus("Name both specialties for a Kindred or faction (staff check). Without Etiquette or Politics, staff add its first dot instead. Once per session with Kindred, use Etiquette or Politics in place of Insight, Persuasion or Subterfuge."),
+                ],
+            },
+            4: { effects: [bg("Status", 1, "max 5"), bonus("Once per session, your faction treats you as one Status higher, or use your full Status far from home or with another sect.")] },
+            5: { effects: [bonus("A Conviction about diplomacy or neutrality, not tied to a Touchstone, that can't be lost. Once per session acting on it, change one Hunger die showing 1 or 10 to a 2.")] },
+        },
+    },
+    "descendant-of-marconius": {
+        bloodline: true,
+        dots: {
+            1: { effects: [bonus("Learn ward Rituals as Oblivion Ceremonies with no power prerequisite; they deal Aggravated Willpower damage and disorient. Take a Folkloric Bane or Block Flaw the first time (staff add it then).")] },
+            2: { effects: [spec("occult", "Ceremonies"), bonus("Learn Ceremonies without the prerequisite power, taking a Folkloric Bane or Block Flaw each time (staff add it then); it goes when you learn the power.")] },
+            3: { effects: [merit("Stunning", 4, "if you have Beautiful, this replaces it and what you paid for Beautiful counts toward it"), bonus("−2 dice to disguise yourself, even supernaturally.")] },
+            4: { effects: [bonus("Once per session, Mesmerize can demand a secret. On a failure, shed bloody tears equal to the margin (seven if the power fails); four or more forces a Rouse Check.")] },
+            5: review("Under ST review: Oblivion lasts three rounds in sunlight, which deals Aggravated Willpower instead of Health damage."),
         },
     },
 

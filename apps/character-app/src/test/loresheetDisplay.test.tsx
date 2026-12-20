@@ -90,6 +90,29 @@ describe("the playable character sheet (#511 review)", () => {
         expect(screen.getByText(/Allies: Effectiveness/)).toBeInTheDocument()
     })
 
+    it.each(["bought", "Siren"])("upgrades %s Beautiful on the playable sheet and restores it when the dot is dropped", (source) => {
+        const character: Character = {
+            ...getBasicTestCharacter(),
+            merits: source === "bought"
+                ? [{ name: "Beautiful", level: 2, summary: "", excludes: [], type: "merit" }]
+                : [],
+            flaws: [],
+            backgrounds: [],
+            loresheet_purchases: [{ loresheet_id: "child-of-the-angel-michael", dot: 2 }],
+            loresheet_choices: {},
+        }
+        character.predatorType = { ...character.predatorType, name: source === "Siren" ? "Siren" : "", pickedMeritsAndFlaws: [] }
+        const savedMerits = structuredClone(character.merits)
+        const { rerender } = wrap(<SheetMeritsAndFlaws options={sheetOptions(character)} />)
+        expect(screen.getByText("Stunning")).toBeInTheDocument()
+        expect(screen.queryByText("Beautiful")).not.toBeInTheDocument()
+        expect(character.merits).toEqual(savedMerits)
+
+        rerender(<MantineProvider><SheetMeritsAndFlaws options={sheetOptions({ ...character, loresheet_purchases: [] })} /></MantineProvider>)
+        expect(screen.queryByText("Stunning")).not.toBeInTheDocument()
+        expect(screen.getByText("Beautiful")).toBeInTheDocument()
+    })
+
     it("shows a loresheet specialty under its skill", () => {
         const character: Character = {
             ...getBasicTestCharacter(),

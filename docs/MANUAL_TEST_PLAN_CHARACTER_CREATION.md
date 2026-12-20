@@ -306,6 +306,9 @@ other flaw to fill the flaw budget).
 | 11.20 | Take **The Circulatory System** dot 5 and put 1 dot in **Spare Plates** | The field shows "0 or at least 2" and the dot stays unfinished; 2 in Spare Plates and 1 in Contacts completes it |
 | 11.21 | As a Tremere, expand **Revenant Family: Ducheski** before buying any dot | "Any dot: Retainer •…" is shown; take dot 1 and approve: Retainer goes up by 1 |
 | 11.22 | As a Thin-blood, open Loresheets | **The Ashfinders** and **Student of Kirin Taunk** are offered |
+| 11.23 | As a Tremere, open Loresheets and search for **Meerlinda** | **Descendant of Meerlinda** is offered with a *Courts of the Damned* badge, and dot 2 can't be taken; as a Lasombra, search for **Marconius** instead. Taking either blocks a second bloodline |
+| 11.24 | As a Toreador, take **Ugly** in Freebies, then open **Child of the Angel Michael** (Freebies and Starting XP) | Dot 2 (Stunning) is disabled with "This dot grants Stunning, which clashes with Ugly."; drop Ugly and it can be taken, after which Ugly can't be taken in Freebies and a new Beautiful can't be bought in Freebies or Starting XP |
+| 11.25 | As a Toreador, take **Beautiful** in Freebies, then **Child of the Angel Michael** dot 2; separately, buy Beautiful with Starting XP and then take the dot in Starting XP | Both can be taken; the Freebies points and the 6 XP spent on Beautiful stay spent; the sidebar, PDF and playable sheet show Stunning and no Beautiful; dice rolls offer Stunning (+2); drop the loresheet dot and Beautiful returns on the playable sheet; staff review shows the Stunning grant with its note |
 
 ## Recording results
 
