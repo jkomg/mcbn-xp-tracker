@@ -25,6 +25,7 @@ import {
 } from "./sharedGeneratorScrollableLayout"
 import { nightfallScrollAreaStyles, nightfallScrollbarSize } from "./sharedScrollAreaStyles"
 import { GeneratorSectionDivider } from "./sharedGeneratorUi"
+import PowerDetails from "./PowerDetails"
 
 type DisciplinesPickerIMProps = {
     character: Character
@@ -116,6 +117,7 @@ function PowerCard({
             >
                 {upcase(power.summary)}
             </Text>
+            <PowerDetails power={power} />
             {power.amalgamPrerequisites.length > 0 && (
                 <List
                     size="xs"

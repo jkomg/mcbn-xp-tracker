@@ -79,7 +79,11 @@ def _has_mawla(character_data: dict) -> bool:
 def _has_trade_among_equals(character_data: dict) -> bool:
     """The four-dot Low Clan loresheet, bought with freebies (a merit) or XP."""
     return any(
-        _text(m.get('name')) == 'Low Clan: Trade Among Equals'
+        # Low Clan dot 4: by its sheet and dot when the Freebies merit names
+        # them (#479), so a renamed sheet still counts; else by name.
+        (m.get('loresheet_id') == 'low-clan' and type(m.get('loresheet_dot')) is int and m['loresheet_dot'] == 4)
+        if isinstance(m.get('loresheet_id'), str)
+        else _text(m.get('name')) == 'Low Clan: Trade Among Equals'
         for m in _dicts(character_data.get('merits'))
     ) or any(
         p.get('loresheet_id') == 'low-clan' and _as_int(p.get('dot')) == 4

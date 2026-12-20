@@ -33,7 +33,11 @@ export function loresheetCatalogPlugin(outPath: string = DEFAULT_LORESHEET_CATAL
                     `[loresheet-catalog] Wrote ${entries.length} entries to ${path.basename(outPath)}`
                 )
             } catch (e) {
-                console.warn("[loresheet-catalog] Failed to generate catalog:", e)
+                // Fail the build: the web app works out what loresheet dots
+                // grant from this file (#479), so an image without it would
+                // refuse every loresheet character's submission.
+                console.error("[loresheet-catalog] Failed to generate catalog:", e)
+                throw e
             }
         },
     }

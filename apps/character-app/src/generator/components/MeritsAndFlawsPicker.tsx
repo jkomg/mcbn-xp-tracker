@@ -31,7 +31,10 @@ import {
 } from "../../data/MeritsAndFlaws"
 import { PredatorTypes } from "../../data/PredatorType"
 import { globals } from "../../globals"
-import { LORESHEETS, LoresheetDot } from "~/data/Loresheets"
+import { Loresheet, LORESHEETS, LoresheetDot } from "~/data/Loresheets"
+import { bloodlineConflict, isDotBanned, isSheetClosed, loresheetMeritName, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
+import { cc } from "~/utils/api"
+import LoresheetDotEffects from "./LoresheetDotEffects"
 import { IconCheck } from "@tabler/icons-react"
 import { updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "../utils"
 import {
@@ -409,28 +412,47 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
             return next
         })
     }
-    const loresheetDotKey = (lsName: string, dotName: string) => `${lsName}: ${dotName}`
-    const isLoresheetDotSelected = (lsName: string, dotName: string) =>
-        pickedMeritsAndFlaws.some(m => m.name === loresheetDotKey(lsName, dotName) && m.type === "merit")
-    const toggleLoresheetDot = (lsName: string, dot: LoresheetDot) => {
-        const key = loresheetDotKey(lsName, dot.name)
-        const selected = isLoresheetDotSelected(lsName, dot.name)
+    // A Freebies loresheet dot is a merit carrying its sheet and dot (#479);
+    // older ones carry only the "<Loresheet>: <Dot>" name.
+    const isLoresheetDotMerit = (m: MeritFlaw, ls: Loresheet, dot: LoresheetDot) =>
+        m.type === "merit" &&
+        (m.loresheet_id !== undefined
+            ? m.loresheet_id === ls.id && m.loresheet_dot === dot.dot
+            : m.name === loresheetMeritName(ls, dot))
+    const isLoresheetDotSelected = (ls: Loresheet, dot: LoresheetDot) =>
+        pickedMeritsAndFlaws.some(m => isLoresheetDotMerit(m, ls, dot))
+    const toggleLoresheetDot = (ls: Loresheet, dot: LoresheetDot) => {
+        const selected = isLoresheetDotSelected(ls, dot)
         const cost = dot.dot
         if (selected) {
-            setPickedMeritsAndFlaws(prev => prev.filter(m => m.name !== key))
+            setPickedMeritsAndFlaws(prev => prev.filter(m => !isLoresheetDotMerit(m, ls, dot)))
             setRemainingMerits(prev => prev + cost)
         } else {
             if (remainingMerits < cost) return
             setPickedMeritsAndFlaws(prev => [...prev, {
-                name: key,
+                name: loresheetMeritName(ls, dot),
                 level: cost,
                 summary: dot.description,
                 excludes: [] as string[],
-                type: "merit" as const
+                type: "merit" as const,
+                loresheet_id: ls.id,
+                loresheet_dot: dot.dot,
             }])
             setRemainingMerits(prev => prev - cost)
         }
     }
+
+    // Loresheets staff banned in CC Admin; the Starting XP picker hides them too.
+    const [bannedLoresheetIds, setBannedLoresheetIds] = useState<Set<string>>(new Set())
+    useEffect(() => {
+        cc.getRestrictions().then(r => setBannedLoresheetIds(new Set(r.loresheets))).catch(() => {})
+    }, [])
+    // Every loresheet dot held, here or bought with Starting XP, for the
+    // one-bloodline rule.
+    const heldLoresheetDots = useMemo(
+        () => pickedLoresheetDots({ merits: pickedMeritsAndFlaws, loresheet_purchases: character.loresheet_purchases }, LORESHEETS),
+        [pickedMeritsAndFlaws, character.loresheet_purchases]
+    )
 
     const predatorTypePickedNames = useMemo(
         () => new Set(character.predatorType.pickedMeritsAndFlaws.map((item) => item.name)),
@@ -855,12 +877,14 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
                             <ScrollArea style={{ flex: 1, minHeight: 0 }} pb={8} type="always" scrollbarSize={nightfallScrollbarSize} styles={nightfallScrollAreaStyles}>
                                 <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 700, margin: "0 auto", paddingTop: 8, paddingBottom: 40 }}>
                                     {LORESHEETS
-                                        .filter(ls => !ls.clanRestriction?.length || ls.clanRestriction.includes(character.clan))
+                                        // Closed sheets (banned, or not open to the clan) stay listed
+                                        // while dots of them are held, so each can be dropped.
+                                        .filter(ls => showSheetInPicker(ls, bannedLoresheetIds, heldLoresheetDots, character.clan))
                                         .filter(ls => !lsSearch || ls.name.toLowerCase().includes(lsSearch.toLowerCase()))
                                         .sort((a, b) => a.name.localeCompare(b.name))
                                         .map(ls => {
                                             const isExpanded = expandedLoresheetIds.has(ls.id)
-                                            const purchasedCount = ls.dots.filter(d => isLoresheetDotSelected(ls.name, d.name)).length
+                                            const purchasedCount = ls.dots.filter(d => isLoresheetDotSelected(ls, d)).length
                                             return (
                                                 <div
                                                     key={ls.id}
@@ -911,6 +935,21 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
                                                                     Requires ST approval
                                                                 </p>
                                                             )}
+                                                            {ls.bloodline && (
+                                                                <p style={{ margin: "3px 0 0", fontFamily: "Inter, Segoe UI, sans-serif", fontSize: "0.68rem", letterSpacing: "0.08em", textTransform: "uppercase" as const, color: "rgba(195, 155, 90, 0.6)" }}>
+                                                                    Bloodline: one per character
+                                                                </p>
+                                                            )}
+                                                            {isSheetClosed(ls, bannedLoresheetIds, character.clan) && (
+                                                                <p data-testid={`ls-closed-${ls.id}`} style={{ margin: "3px 0 0", fontFamily: "Inter, Segoe UI, sans-serif", fontSize: "0.68rem", letterSpacing: "0.08em", textTransform: "uppercase" as const, color: "rgba(230, 120, 110, 0.9)" }}>
+                                                                    {sheetClosedReason(ls, bannedLoresheetIds, character.clan)}: you can only drop dots you hold
+                                                                </p>
+                                                            )}
+                                                            {ls.houseRule && isExpanded && (
+                                                                <p style={{ margin: "4px 0 0", fontFamily: "Crimson Text, Georgia, serif", fontSize: "0.82rem", fontStyle: "italic", color: "rgba(195, 155, 90, 0.85)" }}>
+                                                                    House rule: {ls.houseRule}
+                                                                </p>
+                                                            )}
                                                         </div>
                                                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                                                             {purchasedCount > 0 && (
@@ -950,13 +989,15 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
                                                         <div style={{ padding: "8px 0" }}>
                                                             {ls.dots.map(dot => {
                                                                 const dotAvailable = !dot.clanRestriction?.length || dot.clanRestriction.includes(character.clan)
-                                                                const selected = isLoresheetDotSelected(ls.name, dot.name)
+                                                                const selected = isLoresheetDotSelected(ls, dot)
                                                                 const cost = dot.dot
-                                                                const clickable = dotAvailable && (selected || remainingMerits >= cost)
+                                                                // A dot already held can always be dropped.
+                                                                const blocked = isSheetClosed(ls, bannedLoresheetIds, character.clan) || isDotBanned(ls, dot) || bloodlineConflict(ls, heldLoresheetDots) !== undefined
+                                                                const clickable = selected || (dotAvailable && !blocked && remainingMerits >= cost)
                                                                 return (
+                                                                    <div key={dot.dot}>
                                                                     <button
-                                                                        key={dot.dot}
-                                                                        onClick={() => { if (clickable) toggleLoresheetDot(ls.name, dot) }}
+                                                                        onClick={() => { if (clickable) toggleLoresheetDot(ls, dot) }}
                                                                         style={{
                                                                             display: "flex",
                                                                             alignItems: "flex-start",
@@ -1047,6 +1088,19 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
                                                                             </div>
                                                                         </div>
                                                                     </button>
+                                                                    {!selected && !isDotBanned(ls, dot) && bloodlineConflict(ls, heldLoresheetDots) && (
+                                                                        <p style={{ margin: "0 18px 8px 52px", fontFamily: "Inter, Segoe UI, sans-serif", fontSize: "0.7rem", color: "rgba(195, 155, 90, 0.75)" }}>
+                                                                            {bloodlineConflict(ls, heldLoresheetDots)}
+                                                                        </p>
+                                                                    )}
+                                                                    <LoresheetDotEffects
+                                                                        loresheet={ls}
+                                                                        dot={dot}
+                                                                        selected={selected}
+                                                                        choices={character.loresheet_choices ?? {}}
+                                                                        onChoicesChange={(next) => setCharacter({ ...character, loresheet_choices: next })}
+                                                                    />
+                                                                    </div>
                                                                 )
                                                             })}
                                                         </div>

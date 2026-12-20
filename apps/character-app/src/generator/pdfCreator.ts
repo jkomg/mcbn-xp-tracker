@@ -1,4 +1,5 @@
 import { notifications } from "@mantine/notifications"
+import { loresheetGrantLists, loresheetSpecialties } from "../data/loresheetGrants"
 import fontkit from "@pdf-lib/fontkit"
 import { PDFBool, PDFDocument, PDFFont, PDFForm, PDFImage, PDFName } from "pdf-lib"
 import { Character } from "../data/Character"
@@ -181,7 +182,8 @@ export const createPdf_nerdbert = async (character: Character): Promise<Uint8Arr
     const setSpecialty = (skillName: SkillsKey, textFieldKey: string) => {
         const allSpecialties = [
             ...character.skillSpecialties,
-            ...character.predatorType.pickedSpecialties
+            ...character.predatorType.pickedSpecialties,
+            ...loresheetSpecialties(character)
         ]
         const specialties = allSpecialties
             .filter((s) => s.skill === skillName)
@@ -405,15 +407,33 @@ export const createPdf_nerdbert = async (character: Character): Promise<Uint8Arr
         character.predatorType.name
     ].meritsAndFlaws.filter((m) => !characterMeritsFlaws.map((cm) => cm.name).includes(m.name))
     const pickedPredatorTypeMeritsFlaws = character.predatorType.pickedMeritsAndFlaws
+    // Backgrounds, merits and flaws loresheet dots grant (#479), listed after
+    // the rest with where they came from.
+    const loresheetGrantedItems = loresheetGrantLists(character)
+    const loresheetMeritsFlaws = [
+        ...loresheetGrantedItems.backgrounds,
+        ...loresheetGrantedItems.merits,
+        ...loresheetGrantedItems.flaws,
+    ]
     const meritsAndFlaws = [
         ...predatorTypeMeritsFlaws,
         ...pickedPredatorTypeMeritsFlaws,
-        ...characterMeritsFlaws
+        ...characterMeritsFlaws,
+        ...loresheetMeritsFlaws
     ]
     meritsAndFlaws.forEach(({ name, level, summary }, i) => {
         const fieldNum = i + 1
-        form.getTextField(`Merit${fieldNum}`).setText(name + ": " + summary)
-        for (let l = 1; l <= level; l++) {
+        // The form has a fixed number of merit rows (getTextField throws past
+        // them); anything beyond is left off rather than failing the export.
+        let meritField
+        try {
+            meritField = form.getTextField(`Merit${fieldNum}`)
+        } catch {
+            return
+        }
+        meritField.setText(name + ": " + summary)
+        // Five boxes a row; a rating above that (never legal) fills them all.
+        for (let l = 1; l <= Math.min(level, 5); l++) {
             form.getCheckBox(`Merit${fieldNum}-${l}`).check()
         }
     })

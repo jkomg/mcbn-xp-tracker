@@ -10,6 +10,7 @@
 import storyRules from "~rules/background_stories.json"
 import sphereRules from "~rules/influence_spheres.json"
 import { BackgroundStory, Character } from "./Character"
+import { characterLoresheetEffects } from "./loresheetGrants"
 import { predatorTypeGrants } from "./predatorTypeGrants"
 
 export type BackgroundStoryGroup = {
@@ -39,14 +40,55 @@ export type RequiredStory = {
     questions: string[]
 }
 
-const allPicks = (character: Character) => [
-    ...(character.backgrounds ?? []),
-    ...character.merits,
-    ...character.flaws,
-    ...character.predatorType.pickedMeritsAndFlaws,
-    // Sandman's Resources and the like are never on the sheet lists.
-    ...predatorTypeGrants(character),
-]
+// A background on the roster never goes above this (cc_background_stories.py).
+const MAX_BACKGROUND_DOTS = 5
+
+/**
+ * Every story-relevant pick with the rating approval gives it. Sheet and
+ * predator picks of one name take the highest rating; loresheet backgrounds
+ * add to that (the Wolves are not the Allies you bought), up to five, as
+ * roster_backgrounds() does on approval. Backgrounds staff place by hand
+ * (scoped ones, Status, Domain) aren't added to the roster, so they don't add
+ * here either: the write-up takes the higher of that total and the highest
+ * by-hand rating, whatever order the dots were taken in. Keep in step with
+ * _pick_levels() in cc_background_stories.py.
+ */
+const allPicks = (character: Character): { name: string; level: number }[] => {
+    const base = new Map<string, number>()
+    const added = new Map<string, number>()
+    const byHand = new Map<string, number>()
+    const max = (map: Map<string, number>, name: string, level: number) =>
+        map.set(name, Math.max(map.get(name) ?? 0, level))
+    for (const pick of [
+        ...(character.backgrounds ?? []),
+        ...character.merits,
+        ...character.flaws,
+        ...character.predatorType.pickedMeritsAndFlaws,
+        // Sandman's Resources and the like are never on the sheet lists.
+        ...predatorTypeGrants(character),
+    ]) {
+        max(base, pick.name, pick.level)
+    }
+    // Nor are the backgrounds and flaws loresheet dots grant (#479).
+    for (const grant of characterLoresheetEffects(character).grants) {
+        if (grant.kind === "background" && !grant.by_hand) {
+            added.set(grant.name, (added.get(grant.name) ?? 0) + grant.level)
+            if (!base.has(grant.name)) base.set(grant.name, 0)
+        } else if (grant.kind === "background") {
+            max(byHand, grant.name, grant.level)
+            if (!base.has(grant.name)) base.set(grant.name, 0)
+        } else if (grant.kind === "flaw") {
+            max(base, grant.name, grant.level)
+        }
+    }
+    return [...base.keys()].map((name) => ({
+        name,
+        level: Math.max(
+            (added.has(name) ? Math.min(MAX_BACKGROUND_DOTS, (base.get(name) ?? 0) + added.get(name)!) : base.get(name) ?? 0),
+            byHand.get(name) ?? 0
+        ),
+    }))
+}
 
 /** The write-ups this character needs, in the order of the rules file. */
 export const getRequiredStories = (character: Character): RequiredStory[] => {
@@ -59,9 +101,7 @@ export const getRequiredStories = (character: Character): RequiredStory[] => {
             entry = { group, picks: [], level: 0, questions: [] }
             found.set(group.key, entry)
         }
-        if (!entry.picks.some((p) => p.name === pick.name)) {
-            entry.picks.push({ name: pick.name, level: pick.level })
-        }
+        entry.picks.push({ name: pick.name, level: pick.level })
         entry.level = Math.max(entry.level, pick.level)
     }
     return backgroundStoryGroups

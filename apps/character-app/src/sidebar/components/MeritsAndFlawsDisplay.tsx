@@ -1,22 +1,39 @@
 import { Box, Grid, Group, List, Stack, Text, Title } from "@mantine/core"
-import { MeritFlaw } from "../../data/Character"
 import Tally from "../../components/Tally"
+import { GrantedMeritFlaw } from "../../data/loresheetGrants"
 
 export type MeritsAndFlawsProps = {
-    backgrounds: MeritFlaw[]
-    merits: MeritFlaw[]
-    flaws: MeritFlaw[]
+    backgrounds: GrantedMeritFlaw[]
+    merits: GrantedMeritFlaw[]
+    flaws: GrantedMeritFlaw[]
 }
+
+/**
+ * One sidebar row: the full name and its dots, and for a loresheet grant the
+ * sheet and dot it came from, so a granted Allies reads apart from the one
+ * the player bought.
+ */
+const Row = ({ item, color, textStyle }: { item: GrantedMeritFlaw; color: string; textStyle: React.CSSProperties }) => (
+    <List.Item>
+        <Group gap={6} wrap="nowrap" align="center">
+            <Text c={color} style={{ ...textStyle, flex: 1, minWidth: 0 }} title={item.name}>
+                {item.name}:
+            </Text>
+            <Box style={{ ...textStyle, flexShrink: 0 }}>
+                <Tally n={item.level} style={{ color: `var(--mantine-color-${color}-6)` }} />
+            </Box>
+        </Group>
+        {item.source ? (
+            <Text size="xs" c="dimmed" data-testid="sidebar-grant-source">
+                From {item.source}
+            </Text>
+        ) : null}
+    </List.Item>
+)
 
 const MeritsAndFlawsDisplay = ({ backgrounds, merits, flaws }: MeritsAndFlawsProps) => {
     const textStyle: React.CSSProperties = {
         fontFamily: "Courier New"
-    }
-    const nameStyle: React.CSSProperties = {
-        ...textStyle,
-        width: "8ch",
-        flexShrink: 0,
-        display: "inline-block"
     }
 
     return (
@@ -27,60 +44,25 @@ const MeritsAndFlawsDisplay = ({ backgrounds, merits, flaws }: MeritsAndFlawsPro
                     <Grid.Col span={12}>
                         <Title order={4} mb={4}>Backgrounds</Title>
                         <List>
-                            {backgrounds.map((bg) => (
-                                <List.Item key={bg.name}>
-                                    <Group gap={0} wrap="nowrap" align="center">
-                                        <Text c="blue" style={nameStyle}>{bg.name.slice(0, 7)}:</Text>
-                                        <Box style={textStyle}>
-                                            <Tally n={bg.level} style={{ color: "var(--mantine-color-blue-6)" }} />
-                                        </Box>
-                                    </Group>
-                                </List.Item>
+                            {backgrounds.map((bg, i) => (
+                                <Row key={`${bg.name}-${i}`} item={bg} color="blue" textStyle={textStyle} />
                             ))}
                         </List>
                     </Grid.Col>
                 ) : null}
                 <Grid.Col span={6}>
                     <List>
-                        {merits.map((merit) => {
-                            return (
-                                <List.Item key={merit.name}>
-                                    <Group gap={0} wrap="nowrap" align="center">
-                                        <Text c="green" style={nameStyle}>
-                                            {merit.name.slice(0, 7)}:
-                                        </Text>
-                                        <Box style={textStyle}>
-                                            <Tally
-                                                n={merit.level}
-                                                style={{ color: "var(--mantine-color-green-6)" }}
-                                            />
-                                        </Box>
-                                    </Group>
-                                </List.Item>
-                            )
-                        })}
+                        {merits.map((merit, i) => (
+                            <Row key={`${merit.name}-${i}`} item={merit} color="green" textStyle={textStyle} />
+                        ))}
                     </List>
                 </Grid.Col>
 
                 <Grid.Col span={6}>
                     <List>
-                        {flaws.map((flaw) => {
-                            return (
-                                <List.Item key={flaw.name}>
-                                    <Group gap={0} wrap="nowrap" align="center">
-                                        <Text c="red" style={nameStyle}>
-                                            {flaw.name.slice(0, 7)}:
-                                        </Text>
-                                        <Box style={textStyle}>
-                                            <Tally
-                                                n={flaw.level}
-                                                style={{ color: "var(--mantine-color-red-6)" }}
-                                            />
-                                        </Box>
-                                    </Group>
-                                </List.Item>
-                            )
-                        })}
+                        {flaws.map((flaw, i) => (
+                            <Row key={`${flaw.name}-${i}`} item={flaw} color="red" textStyle={textStyle} />
+                        ))}
                     </List>
                 </Grid.Col>
             </Grid>

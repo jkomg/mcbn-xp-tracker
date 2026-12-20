@@ -28,3 +28,40 @@ def shipped_calendar(monkeypatch):
     cal = ServerCalendar(parse_rules(load_json('packages/rules/server_calendar.json')))
     monkeypatch.setattr(game_calendar, 'server_calendar', lambda: cal)
     return cal
+
+
+# Loresheet effects come from loresheet-catalog.json, which the creator's build
+# writes into app/static (gitignored: present on some machines, absent in CI).
+# Every test gets this stand-in instead, so results never depend on the
+# machine. It lists the loresheet picks other tests' drafts hold (XP tests use
+# made-up ids such as "a"); submission and approval refuse a pick the
+# catalogue doesn't list. Tests about effects point cc_admin._CATALOG_JSON at
+# their own catalogue.
+def _stand_in(ls_id, *dots):
+    return {
+        'id': ls_id, 'name': f'Stand-in {ls_id}', 'source': 'core', 'clanRestriction': None,
+        'status': None, 'bloodline': False,
+        'dots': [{'dot': n, 'name': f'Dot {n}', 'clanRestriction': None, 'status': None, 'effects': []}
+                 for n in dots],
+    }
+
+
+_STAND_IN_CATALOG = [
+    _stand_in('a', 1, 2, 3, 4, 5),
+    _stand_in('b', 1, 2, 3, 4, 5),
+    _stand_in('descendant-of', 1, 2, 3, 4, 5),
+]
+
+
+@pytest.fixture(autouse=True)
+def _stand_in_loresheet_catalog(tmp_path, monkeypatch):
+    import json
+
+    import app.blueprints.cc_admin as cc_admin
+
+    path = tmp_path / 'stand-in-loresheet-catalog.json'
+    path.write_text(json.dumps(_STAND_IN_CATALOG), encoding='utf-8')
+    monkeypatch.setattr(cc_admin, '_CATALOG_JSON', str(path))
+    cc_admin._read_loresheet_catalog.cache_clear()
+    yield
+    cc_admin._read_loresheet_catalog.cache_clear()

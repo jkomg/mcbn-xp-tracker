@@ -57,13 +57,50 @@ describe("loresheet-catalog.json", () => {
                 name: sheet.name,
                 source: sheet.source,
                 clanRestriction: restriction(sheet.clanRestriction),
+                status: sheet.status ?? null,
+                bloodline: sheet.bloodline === true,
                 dots: sheet.dots.map((dot) => ({
                     dot: dot.dot,
                     name: dot.name,
                     clanRestriction: restriction(dot.clanRestriction),
+                    status: sheet.status === "banned" ? "banned" : (dot.status ?? null),
+                    effects: expect.any(Array),
                 })),
             }))
         )
+    })
+
+    it("carries each dot's effects, with each split option's top rating", () => {
+        const byId = new Map(generate().map((e) => [e.id, e]))
+        const cell = byId.get("the-nictuku")?.dots.flatMap((d) => d.effects).find(
+            (e) => e.kind === "split" && e.options.includes("Cell")
+        )
+        expect(cell).toMatchObject({ kind: "split", max: { Cell: 1, "Hidden Armory": 1, Watchmen: 1 } })
+        for (const sheet of LORESHEETS) {
+            for (const dot of sheet.dots) {
+                const entry = byId.get(sheet.id)?.dots.find((d) => d.dot === dot.dot)
+                expect(entry?.effects.length).toBe(dot.effects?.length ?? 0)
+            }
+        }
+    })
+
+    it("marks every Descendant-of sheet as a bloodline", () => {
+        const descendants = generate().filter((e) => e.id.startsWith("descendant-of-"))
+        expect(descendants.length).toBeGreaterThan(15)
+        expect(descendants.every((e) => e.bloodline)).toBe(true)
+    })
+
+    it("carries the server's rulings: banned sheets, dot statuses and bloodlines", () => {
+        const byId = new Map(generate().map((e) => [e.id, e]))
+        expect(byId.get("minneapolis")?.status).toBe("banned")
+        expect(byId.get("minneapolis")?.dots.every((d) => d.status === "banned")).toBe(true)
+        expect(byId.get("st-paul")?.status).toBe("banned")
+        expect(byId.get("the-pyramid")?.dots.find((d) => d.dot === 3)?.status).toBe("restricted")
+        expect(byId.get("the-pyramid")?.dots.find((d) => d.dot === 4)?.status).toBe("banned")
+        expect(byId.get("the-pyramid")?.dots.find((d) => d.dot === 1)?.status).toBeNull()
+        expect(byId.get("descendant-of-xaviar")?.bloodline).toBe(true)
+        expect(byId.get("victoria-ash")?.bloodline).toBe(false)
+        expect(byId.get("victoria-ash")?.status).toBeNull()
     })
 
     it("carries every sheet- and dot-level restriction in the source", () => {

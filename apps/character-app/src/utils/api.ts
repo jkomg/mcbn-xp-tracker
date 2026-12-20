@@ -1,4 +1,8 @@
+import { withLoresheetGrants } from "../data/loresheetGrants"
 import { withPredatorTypeGrants } from "../data/predatorTypeGrants"
+
+/** What every draft save sends: the sheet plus the grants the server cannot work out. */
+const withGrants = <T>(characterData: T): T => withLoresheetGrants(withPredatorTypeGrants(characterData))
 
 // All API calls go through /api — proxied to Flask in dev, same-origin in prod.
 const API_URL = "/api"
@@ -115,7 +119,7 @@ export const cc = {
     }) =>
         apiRequest<CharacterDraft>("/cc/characters", {
             method: "POST",
-            body: { ...data, character_data: withPredatorTypeGrants(data.character_data) },
+            body: { ...data, character_data: withGrants(data.character_data) },
         }),
 
     getDraft: (id: string) =>
@@ -136,7 +140,7 @@ export const cc = {
             method: "PUT",
             // Every save path (autosave, Save and start new, the staff editor)
             // goes through here, so the server always sees current grants.
-            body: { ...data, character_data: withPredatorTypeGrants(data.character_data) },
+            body: { ...data, character_data: withGrants(data.character_data) },
         }),
 
     submitDraft: (id: string) =>

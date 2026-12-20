@@ -2,6 +2,80 @@
 
 ## Unreleased
 
+- **Loresheet dots now apply their benefits and penalties.** Each dot can list
+  what it grants (backgrounds, merits, flaws, bonuses and specialties) in
+  `apps/character-app/src/data/loresheetRules.ts`, along with staff rulings:
+  banned sheets or dots, dots that need ST approval, house-ruled text and
+  bloodlines. Every "Descendant of …" sheet is a bloodline, one per character.
+  The 23 sheets in the staff review's first part are covered (22 existing
+  sheets plus St. Paul, which is new), and so is Descendant of Al-Ashrad
+  (Status 5 with the Banu Haqim, placed by hand, Adversary 3 and a free Ritual
+  at dot 5). Fiorenza Savona's Directorate gives its six dots whether the
+  player accepts or turns double agent. Dots the ST team still has to discuss
+  (Anarch Revolt 4–5, Descendant of Helena 5, Bahari 3, Carna 4, Sect War
+  Veteran 3, Kirin Taunk 3, Veins of the Earth 1, 3 and 5, every dot of The
+  Red Lady, Flesh-Eaters 3, Harbingers of Ashur 5, The Gorgons 5, Descendant
+  of Kerwiya 4, Eternal Arena 1, Child of Michael 5, Promise of 1528 2,
+  Amaranthan 5, One True Way 5, Starfall Ranch 5, Gehenna Cults 5 and Cult of
+  Shalim 4, plus Relics of the Veil) can be taken as printed and show "Under
+  ST review" with the question to settle. They add no backgrounds, merits or
+  flaws; at most their effects are listed as notes (Anarch Revolt 4's Status,
+  Herd and Resources among them) for staff to place by hand once ruled. Other
+  sheets follow the book text, which staff read at review.
+  - **In the creator.** Taking a dot shows what it gives. A dot that needs a
+    choice (how to split Allies dots, which option, which specialty) must have
+    it made before submitting. Each option of a split stays within that
+    background's own top rating (Cell 1, Contacts 3). The final page lists
+    everything a character's dots give. The sidebar lists granted backgrounds,
+    merits and flaws under their full names with the sheet and dot they came
+    from, and the PDF lists them and granted specialties. Power cards show the
+    full rules text for the powers that carry it (the reviewed ones, Atavism
+    included).
+  - **Background write-ups** cover granted backgrounds and flaws, rated by the
+    background's total with loresheet dots added, as on the roster.
+  - **On the server.** The web app never trusts the grants the creator sends.
+    It works them out again from the dots the draft holds, the player's
+    choices and the effects the build writes into `loresheet-catalog.json`
+    (`app/cc_loresheet_effects.py`). Submission is refused with
+    `missing_loresheet_choices` while a choice is open. A draft holding
+    loresheet dots can still be saved when the deploy's catalogue is missing,
+    unreadable, predates effects or doesn't list one of its picks, but
+    submission is refused with `503 loresheet_catalog_unavailable` and approval
+    is refused too, with the review page saying why. The build fails if it
+    can't write the catalogue. Freebies loresheet dots are now saved with their
+    sheet id and dot (optional `loresheet_id` and `loresheet_dot` on a merit;
+    the character schema version stays 9, since older drafts read as before).
+    Grants, the submit check, staff warnings and clan-change cleanup all go by
+    them, so a renamed sheet keeps its effects and its warnings, and two
+    sheets sharing a name (The Book of Nod) stay apart once tagged. Dots saved
+    before this carry only their name and are tagged on the draft's next save
+    when the name and text point to one sheet. Until they are tagged they are
+    matched by name, so one whose sheet has since been renamed reads as an
+    ordinary merit; a dot whose name and text fit more than one sheet (Book of
+    Nod's Precis) is never tagged and stays matched by name. A malformed dot
+    number is reported for staff to check by hand, and a tagged Low Clan:
+    Trade Among Equals keeps its discount after a rename.
+  - **On approval.** Background dots from loresheets are added to the roster,
+    up to 5 per background. Status, Domain and backgrounds that only count in
+    one place or faction are not: Cult of Mithras 4, Salvador Garcia 2 and 4,
+    and on banned sheets St. Paul 5's Mask and The Ruby Throat 4's Atlantic
+    City Herd. The review page marks them "place by hand". A write-up is rated
+    at the higher of the background's roster total and its highest by-hand
+    grant.
+  - **Staff draft review** has a "From Loresheets" card listing grants, banned
+    or approval-needed dots, more than one bloodline, open choices and any
+    background that would go over 5.
+  - **Pickers.** Banned sheets and dots can't be picked. The Freebies picker now
+    also hides loresheets staff have banned in CC Admin, as the Starting XP
+    picker already did. A sheet the character holds dots of but can no longer
+    take (banned, or not open to their clan) stays listed and marked, so
+    those dots can be dropped one by one.
+  - **PDF.** Merit rows past the form's last row are left off instead of
+    failing the export; loresheet items come last.
+  - **Powers.** Obdurate and Magnum Opus, four thin-blood alchemy formulas, an
+    updated Shape of the Sanguine Sacrament and Atavism's rules text are now
+    in the creator's power lists.
+
 - **Automatic play-period creation follows the Server Time calendar** (#501
   follow-up). While a cutover is set, each new period's night and dates come
   from the calendar: it runs from the night's start date to the date the next

@@ -7,6 +7,8 @@ import ErrorDetails from "~/components/ErrorDetails"
 import ResetModal from "../../components/ResetModal"
 import { Character, InMemoriamEra } from "../../data/Character"
 import { getMissingStories } from "../../data/backgroundStories"
+import { characterLoresheetEffects } from "../../data/loresheetGrants"
+import { describeGrant } from "../../data/loresheetEffects"
 import { cc } from "../../utils/api"
 import { GeneratorStepId } from "../steps"
 
@@ -112,7 +114,11 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
 
     // The server refuses a submission with these missing too (#494).
     const missingStories = getMissingStories(character)
-    const submitBlocked = submitStatus === "submitting" || missingStories.length > 0
+    // What loresheet dots grant, and choices about them still to make (#479).
+    // The server refuses a submission with an open choice too.
+    const loresheet = characterLoresheetEffects(character)
+    const submitBlocked =
+        submitStatus === "submitting" || missingStories.length > 0 || loresheet.open.length > 0
 
     const handleSubmit = async () => {
         setSubmitStatus("submitting")
@@ -520,6 +526,36 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                                 approved.
                             </p>
                         </div>
+
+                        {loresheet.grants.length > 0 ? (
+                            <div data-testid="final-loresheet-grants">
+                                <p style={{ margin: 0, fontFamily: FONT_DISPLAY, fontSize: "0.8rem", letterSpacing: "0.06em", color: C_FG }}>
+                                    From your loresheets
+                                </p>
+                                <ul style={{ margin: "6px 0 0 0", paddingLeft: 18, fontFamily: FONT_BODY, fontSize: "0.88rem", color: C_MUTED, lineHeight: 1.45 }}>
+                                    {loresheet.grants.map((grant, index) => (
+                                        <li key={index}>{describeGrant(grant)}</li>
+                                    ))}
+                                </ul>
+                            </div>
+                        ) : null}
+
+                        {loresheet.open.length > 0 ? (
+                            <Alert
+                                data-testid="final-open-loresheet-choices"
+                                color="yellow"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Loresheet choices needed"
+                            >
+                                Make these choices on the step where you took the loresheet, then submit:
+                                <ul style={{ margin: "4px 0 0 0", paddingLeft: 18 }}>
+                                    {loresheet.open.map((choice) => (
+                                        <li key={choice.key}>{choice.label}</li>
+                                    ))}
+                                </ul>
+                            </Alert>
+                        ) : null}
 
                         {missingStories.length > 0 ? (
                             <Alert

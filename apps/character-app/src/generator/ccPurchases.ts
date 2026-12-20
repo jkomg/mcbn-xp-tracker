@@ -50,8 +50,14 @@ const lowClanDisciplines = new Set<string>(
     clanDisciplines.low_clans.flatMap((name) => clans[name as Character["clan"]].nativeDisciplines)
 )
 
+// Low Clan dot 4. A Freebies merit naming its sheet and dot (#479) counts by
+// them, so a renamed sheet still counts; an older one by its name.
 const hasTradeAmongEquals = (character: Character): boolean =>
-    character.merits.some((m) => m.name === "Low Clan: Trade Among Equals") ||
+    character.merits.some((m) =>
+        typeof m.loresheet_id === "string"
+            ? m.loresheet_id === "low-clan" && m.loresheet_dot === 4
+            : m.name === "Low Clan: Trade Among Equals"
+    ) ||
     (character.loresheet_purchases ?? []).some((p) => p.loresheet_id === "low-clan" && p.dot === 4)
 
 /** Caitiff have every Discipline open, but pay more than the in-clan price. */

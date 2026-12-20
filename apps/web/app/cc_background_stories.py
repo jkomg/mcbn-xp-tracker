@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .cc_loresheet_effects import effects_unavailable, loresheet_effects
 from .shared_contract import load_json
 
 _STORIES = load_json('packages/rules/background_stories.json')
@@ -27,17 +28,54 @@ _GROUP_BY_NAME: dict[str, dict[str, Any]] = {
 _PICK_LISTS = ('backgrounds', 'merits', 'flaws')
 
 
-def _picks(char_data: dict) -> list[dict]:
-    picks: list[dict] = []
+def _pick_levels(char_data: dict) -> dict[str, int]:
+    """Every pick's name with the rating approval gives it, in sheet order.
+
+    Sheet and predator picks of one name take the highest rating; loresheet
+    backgrounds add to that, up to five, as roster_backgrounds() does.
+    Backgrounds staff place by hand (scoped ones, Status, Domain) aren't added
+    to the roster, so the write-up takes the higher of that total and the
+    highest by-hand rating, whatever order the dots were taken in.
+    backgroundStories.ts does the same.
+    """
+    base: dict[str, int] = {}
+    added: dict[str, int] = {}
+    by_hand: dict[str, int] = {}
+
+    def take(pick: dict) -> None:
+        name = pick.get('name')
+        if isinstance(name, str):
+            level = pick.get('level') if isinstance(pick.get('level'), int) else 0
+            base[name] = max(base.get(name, 0), level)
+
     for key in _PICK_LISTS:
         value = char_data.get(key)
         if isinstance(value, list):
-            picks.extend(p for p in value if isinstance(p, dict))
+            for p in value:
+                if isinstance(p, dict):
+                    take(p)
     predator = char_data.get('predatorType')
     if isinstance(predator, dict) and isinstance(predator.get('pickedMeritsAndFlaws'), list):
-        picks.extend(p for p in predator['pickedMeritsAndFlaws'] if isinstance(p, dict))
-    picks.extend(predator_type_grants(char_data))
-    return picks
+        for p in predator['pickedMeritsAndFlaws']:
+            if isinstance(p, dict):
+                take(p)
+    for p in predator_type_grants(char_data):
+        take(p)
+    # Backgrounds and flaws loresheet dots grant need a story too (#479).
+    for g in loresheet_grants(char_data):
+        if g['kind'] == 'background':
+            base.setdefault(g['name'], 0)
+            if g.get('by_hand'):
+                by_hand[g['name']] = max(by_hand.get(g['name'], 0), g['level'])
+            else:
+                added[g['name']] = added.get(g['name'], 0) + g['level']
+        elif g['kind'] == 'flaw':
+            take(g)
+    return {
+        name: max(min(MAX_BACKGROUND_DOTS, level + added[name]) if name in added else level,
+                  by_hand.get(name, 0))
+        for name, level in base.items()
+    }
 
 
 def predator_type_grants(char_data: Any) -> list[dict]:
@@ -58,10 +96,63 @@ def predator_type_grants(char_data: Any) -> list[dict]:
     ]
 
 
+# A background on the roster never goes above this, however many sources add to it.
+MAX_BACKGROUND_DOTS = 5
+
+
+def _read_catalog() -> tuple[list[dict], str | None]:
+    """loresheet-catalog.json as ``(entries, problem)``, as staff review reads it
+    (cached per process)."""
+    # Imported here: the blueprint owns the catalogue's path and cache, and
+    # imports this module.
+    from .blueprints.cc_admin import _read_loresheet_catalog
+    return _read_loresheet_catalog()
+
+
+def _catalog_entries() -> list[dict]:
+    return _read_catalog()[0]
+
+
+LORESHEET_CATALOG_UNAVAILABLE = (
+    "This character's loresheet dots can't be checked: the loresheet catalogue on this "
+    "deploy is missing, out of date or doesn't list one of them, so what they grant is unknown."
+)
+
+
+def loresheet_catalog_unavailable(char_data: Any) -> bool:
+    """Whether submission and approval must wait for a usable catalogue.
+
+    The roster's loresheet backgrounds and the submit check for open choices
+    both come from the catalogue, so a draft that holds loresheet dots can't
+    be finalised without one. Saving is unaffected.
+    """
+    entries, problem = _read_catalog()
+    return effects_unavailable(char_data, entries, problem)
+
+
+def loresheet_grants(char_data: Any) -> list[dict]:
+    """What the character's loresheet dots grant (#479).
+
+    Worked out here from the dots held, the player's choices and the
+    catalogue's effects (cc_loresheet_effects.py). The ``loresheet_grants``
+    the creator sends with each save is never read: the browser writes it.
+    Each is ``{loresheet_id, loresheet, dot, dot_name, kind, name, level, ...}``.
+    Without a readable catalogue there are none, and staff review says the
+    catalogue is missing.
+    """
+    return loresheet_effects(char_data, _catalog_entries())[0]
+
+
+def loresheet_open_choices(char_data: Any) -> list[str]:
+    """Loresheet choices the player hasn't made yet, worked out as grants are."""
+    return loresheet_effects(char_data, _catalog_entries())[1]
+
+
 def roster_backgrounds(char_data: Any) -> list[tuple[str, int]]:
     """(name, dots) for every background approval should put on the roster:
     the sheet's backgrounds plus backgrounds the predator type grants, at the
-    higher rating when both name one.
+    higher rating when both name one, plus backgrounds loresheet dots grant,
+    added on top (never above five).
 
     A sheet background with an unreadable rating raises, as approval always
     has, so a damaged draft is refused rather than approved without it.
@@ -80,7 +171,48 @@ def roster_backgrounds(char_data: Any) -> list[tuple[str, int]]:
     for grant in predator_type_grants(char_data):
         if grant.get('background') is True:
             add(grant['name'].strip(), grant['level'])
+    # Loresheet backgrounds are extra dots (the Wolves are not the Allies you
+    # bought), so they add to the rating, up to the maximum.
+    for name, total in _with_loresheet_backgrounds(dots, char_data).items():
+        dots[name] = min(MAX_BACKGROUND_DOTS, total)
     return list(dots.items())
+
+
+def _with_loresheet_backgrounds(dots: dict[str, int], char_data: Any) -> dict[str, int]:
+    """``dots`` plus loresheet background grants, uncapped."""
+    totals = dict(dots)
+    for grant in loresheet_grants(char_data):
+        # Scoped backgrounds, Status and Domain are placed by hand: the review
+        # page marks them (cc_loresheet_effects.BY_HAND_BACKGROUNDS).
+        if grant['kind'] == 'background' and not grant.get('by_hand'):
+            name = grant['name'].strip()
+            totals[name] = totals.get(name, 0) + grant['level']
+    return totals
+
+
+def background_overflow(char_data: Any) -> list[tuple[str, int]]:
+    """Backgrounds whose sheet, predator-type and loresheet dots add up past
+    five, with the uncapped total. Approval puts five on the roster; staff
+    review shows these so the extra dots can be placed elsewhere."""
+    if not isinstance(char_data, dict):
+        return []
+    base = {}
+    for bg in char_data.get('backgrounds') or []:
+        if not isinstance(bg, dict):
+            continue
+        name = (bg.get('name') or '').strip()
+        try:
+            level = int(bg.get('level') or 0)
+        except (TypeError, ValueError):
+            continue
+        if name and level > 0:
+            base[name] = max(base.get(name, 0), level)
+    for grant in predator_type_grants(char_data):
+        if grant.get('background') is True:
+            name = grant['name'].strip()
+            base[name] = max(base.get(name, 0), grant['level'])
+    return [(name, total) for name, total in _with_loresheet_backgrounds(base, char_data).items()
+            if total > MAX_BACKGROUND_DOTS]
 
 
 def roster_story_records(char_data: Any) -> list[dict[str, Any]]:
@@ -105,14 +237,12 @@ def required_groups(char_data: Any) -> list[dict[str, Any]]:
     if not isinstance(char_data, dict):
         return []
     found: dict[str, dict[str, Any]] = {}
-    for pick in _picks(char_data):
-        group = _GROUP_BY_NAME.get(pick.get('name'))
+    for name, level in _pick_levels(char_data).items():
+        group = _GROUP_BY_NAME.get(name)
         if group is None:
             continue
         entry = found.setdefault(group['key'], {'group': group, 'picks': [], 'level': 0})
-        level = pick.get('level') if isinstance(pick.get('level'), int) else 0
-        if not any(p['name'] == pick['name'] for p in entry['picks']):
-            entry['picks'].append({'name': pick['name'], 'level': level})
+        entry['picks'].append({'name': name, 'level': level})
         entry['level'] = max(entry['level'], level)
     return [found[g['key']] for g in GROUPS if g['key'] in found]
 

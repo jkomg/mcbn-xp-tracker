@@ -34,12 +34,17 @@ from app.cc_schema import (
     schema_changes_since,
 )
 from app.cc_background_stories import (
+    LORESHEET_CATALOG_UNAVAILABLE,
+    background_overflow,
+    loresheet_catalog_unavailable,
+    loresheet_grants,
+    loresheet_open_choices,
     predator_type_grants,
     review_rows as background_story_rows,
     roster_backgrounds,
     roster_story_records,
 )
-from app.cc_loresheets import loresheet_clan_check, read_catalog
+from app.cc_loresheets import loresheet_clan_check, loresheet_ruling_check, read_catalog
 from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows
 from app.db import CharacterDraft, CcRestriction, DbCharacter, DbCharacterBackground, db
 from app import db_service, sheets_sync
@@ -354,7 +359,8 @@ def draft_review(draft_id):
     char_data = _safe_char_data(draft)
     # Read-only: flags loresheet dots the clan cannot take. Approval is not
     # blocked on it, and the draft is not changed.
-    loresheet_check = loresheet_clan_check(char_data, catalog, _read_loresheet_catalog()[1])
+    catalog_problem = _read_loresheet_catalog()[1]
+    loresheet_check = loresheet_clan_check(char_data, catalog, catalog_problem)
     # Computed server-side with the same maths approval uses, so the figure
     # staff sign off on is the figure that lands on the roster.
     cc_xp_budget = compute_budget(char_data)
@@ -367,6 +373,11 @@ def draft_review(draft_id):
         loresheet_check=loresheet_check,
         background_stories=background_story_rows(char_data),
         predator_type_grants=predator_type_grants(char_data),
+        loresheet_grants=loresheet_grants(char_data),
+        loresheet_open_choices=loresheet_open_choices(char_data),
+        loresheet_catalog_unavailable=loresheet_catalog_unavailable(char_data),
+        loresheet_rulings=loresheet_ruling_check(char_data, catalog, catalog_problem),
+        background_overflow=background_overflow(char_data),
         cc_xp_budget=cc_xp_budget,
         cc_xp_spent=cc_xp_spent,
         xp_purchases=purchase_rows(char_data),
@@ -430,6 +441,12 @@ def draft_approve(draft_id):
     if not char_name:
         flash('This draft has no character name, so it can\'t go on the roster — '
               'approval aborted.', 'danger')
+        return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+
+    # Loresheet backgrounds on the roster come from the catalogue (#479).
+    if loresheet_catalog_unavailable(_safe_char_data(draft)):
+        flash(f'{LORESHEET_CATALOG_UNAVAILABLE} Approval aborted; redeploy so the '
+              'catalogue is rebuilt, then approve again.', 'danger')
         return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
 
     roster_row = _find_roster_row(draft, char_name)

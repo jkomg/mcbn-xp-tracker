@@ -160,6 +160,7 @@ export const getBasicTestCharacter = (): Character => {
         submission_notes: "",
         cc_xp_purchases: [],
         loresheet_purchases: [],
+        loresheet_choices: {},
         im_generation: "",
         im_discipline_spread: "",
         characterVersion: 1

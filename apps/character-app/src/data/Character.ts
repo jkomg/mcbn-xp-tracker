@@ -65,6 +65,11 @@ export const meritFlawSchema = z.object({
   summary: z.string(),
   excludes: z.string().array(),
   type: z.union([z.literal("merit"), z.literal("flaw")]),
+  // A loresheet dot bought with Freebies (#479): which sheet and dot, so the
+  // web app can place it even if the sheet's name changes or two sheets share
+  // one (The Book of Nod). Merits saved before this carry only the name.
+  loresheet_id: z.string().optional(),
+  loresheet_dot: z.number().int().optional(),
 });
 
 export type MeritFlaw = z.infer<typeof meritFlawSchema>;
@@ -181,6 +186,21 @@ export const characterSchema = z.object({
     }))
     .optional()
     .default([]),
+  // Choices the player made about what loresheet dots grant (#479): how dots
+  // are split, which option was taken, a specialty's name. Keyed by
+  // choiceKey() in loresheetEffects.ts; entries for dots no longer held are
+  // ignored.
+  loresheet_choices: z
+    .record(
+      z.string(),
+      z.object({
+        split: z.record(z.string(), z.number().int().min(0)).optional(),
+        pick: z.number().int().min(0).optional(),
+        specialty: z.string().optional(),
+      })
+    )
+    .optional()
+    .default({}),
   in_memoriam: inMemoriamSchema.optional(),
   im_generation: z.enum(["", "12", "11-10", "9-8"]).optional().default(""),
   im_discipline_spread: z.enum(["", "focused", "strategic"]).optional().default(""),
@@ -290,6 +310,7 @@ export const getEmptyCharacter = (): Character => {
     submission_notes: "",
     cc_xp_purchases: [],
     loresheet_purchases: [],
+    loresheet_choices: {},
     in_memoriam: undefined,
     im_generation: "",
     im_discipline_spread: "",
