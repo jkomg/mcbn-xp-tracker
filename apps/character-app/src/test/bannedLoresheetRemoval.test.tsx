@@ -150,3 +150,14 @@ describe("the Freebies picker", () => {
         ])
     })
 })
+
+describe("a sheet that gives something for any dot", () => {
+    for (const Picker of [LoresheetPicker, MeritsAndFlawsPicker]) {
+        it(`shows it before purchase in ${Picker === LoresheetPicker ? "Starting XP" : "Freebies"}`, () => {
+            renderPicker({ ...legacyDraft(), clan: "Tremere", loresheet_purchases: [], merits: [] }, Picker)
+            expect(screen.queryByTestId("ls-anydot-revenant-family-ducheski")).toBeNull()
+            fireEvent.click(screen.getByText("Revenant Family: Ducheski").closest("button")!)
+            expect(screen.getByTestId("ls-anydot-revenant-family-ducheski")).toHaveTextContent(/^Any dot: Retainer •/)
+        })
+    }
+})

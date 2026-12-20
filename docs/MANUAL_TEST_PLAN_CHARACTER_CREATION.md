@@ -297,7 +297,13 @@ other flaw to fill the flaw budget).
 | 11.14 | As Banu Haqim, take **Descendant of Al-Ashrad** dot 5 and submit; open the staff review | The Final page lists *Status ••••• (with the Banu Haqim) [staff add by hand]*, *Flaw: Adversary •••* and the free Ritual; the staff review's From Loresheets card shows Status (•5) with a *place by hand* badge; on approval Status is not added to the roster |
 | 11.14a | Take **Anarch Revolt** dot 4 and approve | The dot shows *Under ST review*; its Status, Herd and Resources appear only as a note; approval adds no Herd or Resources to the roster |
 | 11.15 | Take **Bahari** dot 3 | The dot shows *Under ST review* with the open question; it can be taken; nothing is granted |
-| 11.16 | As a Toreador, take **Low Clan: Trade Among Equals** in Freebies, then buy Potence in Starting XP | Potence costs ×5, as with the XP loresheet dot |
+| 11.16 | As a Gangrel, take **Low Clan: Trade Among Equals** in Freebies, then buy Potence in Starting XP | Potence costs ×5, as with the XP loresheet dot |
+| 11.17 | As a Toreador, open Loresheets | **Low Clan** isn't offered; **High Clan** is. As a Gangrel, the reverse |
+| 11.18 | As a Hecata, take **Bankers of Dunsirn** dots 1 and 4 and approve | Mask (••) is marked *place by hand* and not added to the roster; Resources goes up by 3 (never above 5); a dot of another Hecata family (e.g. **Little Siblings**) can't then be taken: one bloodline per character |
+| 11.19 | Open Loresheets and look for **Juggler** | Not offered: banned, tied to another city |
+| 11.20 | Take **The Circulatory System** dot 5 and put 1 dot in **Spare Plates** | The field shows "0 or at least 2" and the dot stays unfinished; 2 in Spare Plates and 1 in Contacts completes it |
+| 11.21 | As a Tremere, expand **Revenant Family: Ducheski** before buying any dot | "Any dot: Retainer •…" is shown; take dot 1 and approve: Retainer goes up by 1 |
+| 11.22 | As a Thin-blood, open Loresheets | **The Ashfinders** and **Student of Kirin Taunk** are offered |
 
 ## Recording results
 

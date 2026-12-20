@@ -14,9 +14,9 @@ The restrictions come from loresheet-catalog.json, which the creator's Vite
 build writes from its canonical ``LORESHEETS`` (src/vite/
 loresheetCatalogPlugin.ts); this module holds no game data of its own. The
 clan is compared exactly as the creator compares it: no case folding or
-aliases, so a restriction spelled differently from the clan name (the source
-has "Thin-Blood" where the clan is "Thin-blood") is flagged, as the creator
-would refuse it.
+aliases, so a restriction spelled differently from the clan name ("Thin-Blood"
+where the clan is "Thin-blood", as two sheets had until the creator fixed them)
+is flagged, as the creator would refuse it.
 
 A pick that cannot be checked is reported as unchecked, never as valid: the
 catalogue missing or unreadable, built before restrictions were included, or

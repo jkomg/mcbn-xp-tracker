@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+- **Loresheet review, part 2.** The rest of the ST team's full review is in
+  `loresheetRules.ts`: about 66 more sheets now grant their backgrounds,
+  merits, flaws and specialties, list their other effects as notes, and carry
+  the review's bans, ST-approval dots and changed text. Sheets tied to another
+  city are banned (Cultivar, Eletria, Juggler, Kevin Jackson, The Labyrinth,
+  Descendant of Lodin, Lost Secrets of the Milwaukee Chantry, Mark Decker,
+  Maxwell, The Milwaukee Null Zone, Modius, Nathaniel Bordruff, The Painted
+  Lady, Talley, Wauneka, Fires and Floods), as is Vienna Zero. The ten Hecata
+  families are bloodlines, one per character. The review bans the Book of
+  Nod's dots 4–5; the creator lists the sheet twice (Book of Nod Apocrypha and
+  Chicago by Night, with the same text in the creator), and we banned them on
+  both, our reading rather than the review's words. Vollgirre 1 and Ankou 1 ask
+  for their three specialties, which reach the sheet and PDF. Ankou is one
+  choice, the specialty to leave out, so the three always differ; Vollgirre
+  asks for a Skill and the name is typed in, so staff check it's one of the
+  seven arts. A sheet can now give something once for any dot held, shown in
+  the picker before purchase: Ducheski's revenant Retainer (•). Approval adds
+  it to the roster like other loresheet backgrounds, and with dot 3's
+  Retainer (••) the roster shows Retainer •••. Ankou 2's Folkloric Flaw is
+  left as a note for staff, since it comes with the first Oblivion dot, not the
+  loresheet dot.
+  - **Splits respect a merit's lowest rating.** Blood Sommelier's three dots
+    can't put one dot in Spare Plates or Business Establishment, which start at
+    two; the creator and the server's check both refuse it.
+  - **Thin-blood sheets.** Student of Kirin Taunk and The Ashfinders said
+    "Thin-Blood", but the clan is "Thin-blood" and matching is exact, so no
+    thin-blood could take them (#476). They now use the clan's spelling.
+  - **Clans.** High Clan and Low Clan are open only to their clans (the Dark
+    Ages lists), Descendant of Dracula only to Tzimisce, Descendant of
+    Vasantasena only to Malkavians, and Child of the Angel Michael to
+    everyone but Nosferatu. Older drafts that saved High or Low Clan dots by
+    their bare names (Sway the Low) are held to the same clans when the clan
+    changes. Staff review doesn't yet flag those bare-name dots on a draft that
+    already has the wrong clan; that is still open.
+  - **Masks** granted by a loresheet are placed by hand, like Status and
+    Domain: a Mask is a cover identity, not a rating the roster holds.
+  - **Powers.** The Sabbat powers already in the creator (Scent of Prey,
+    Unerring Pursuit, Transitive Bond, Reclamation of Vitae, Tabula Rasa,
+    Mask of Isolation) now show their rules text, and Umbrous Clutch and
+    Visceral Absorption are added. They and four Sabbat rituals (Beelzebeatit,
+    Communal Vigor, Galvanic Ruination, Simulacrum Gate) are marked Sabbat
+    restricted for staff to check; the creator doesn't enforce it.
+  - **Not added yet:** Descendant of Meerlinda, Descendant of Marconius and
+    Reveal the Invisible Leash (no book or page recorded) and the Paths of
+    Enlightenment (the creator has no Paths).
 - **Loresheet dots now apply their benefits and penalties.** Each dot can list
   what it grants (backgrounds, merits, flaws, bonuses and specialties) in
   `apps/character-app/src/data/loresheetRules.ts`, along with staff rulings:

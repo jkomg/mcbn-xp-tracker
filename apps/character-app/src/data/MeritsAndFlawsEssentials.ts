@@ -640,6 +640,10 @@ export const essentialMeritsAndFlaws: MeritsAndFlaws[] = [
 
 // Requirement function generators
 const isClan = (clan: ClanName) => (character: Character) => character.clan === clan
+const isOneOfClans = (clans: ClanName[]) => (character: Character) => clans.includes(character.clan)
+// The clans the loresheet review opens High Clan and Low Clan to (the Dark Ages lists).
+const HIGH_CLANS: ClanName[] = ["Brujah", "Hecata", "Lasombra", "Toreador", "Tzimisce", "Ventrue"]
+const LOW_CLANS: ClanName[] = ["Banu Haqim", "Gangrel", "Malkavian", "Ministry", "Nosferatu", "Ravnos", "Tremere"]
 
 export const loresheets: Loresheet[] = [
     {
@@ -1428,7 +1432,7 @@ export const loresheets: Loresheet[] = [
         summary:
             "Even though 'High' and 'Low' clans were abolished with the formation of the Camarilla, in your domain these rules still hold to some degree. Historically, High Clans include the Lasombra, Toreador, Tzimisce and Ventrue, sometimes the Brujah and Hecata and rarely the Tremere. In other parts of the world, the Banu Haqim and Ministry are considered High Clans.",
         source: "Core V5 p400",
-        requirementFunctions: [],
+        requirementFunctions: [isOneOfClans(HIGH_CLANS)],
         merits: [
             {
                 name: "Peacock",
@@ -1471,7 +1475,7 @@ export const loresheets: Loresheet[] = [
         summary:
             "You're a member of a Clan that is considered lowly in your domain (typically those are one or more of the Gangrel, Malkavians and Nosferatu. Sometimes also Brujah and Tremere). This means many treat you as less-than, but you also have access to rebels and counter culture.",
         source: "Core V5 p401",
-        requirementFunctions: [],
+        requirementFunctions: [isOneOfClans(LOW_CLANS)],
         merits: [
             {
                 name: "Thick Hide",

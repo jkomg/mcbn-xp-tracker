@@ -241,15 +241,23 @@ def test_says_nothing_when_every_pick_is_open_to_the_clan(app, catalog_path):
 
 
 def test_matches_the_clan_spelling_exactly_as_the_creator_does(app, catalog_path):
-    # The source restricts this sheet to "Thin-Blood"; the clan is "Thin-blood".
-    # The creator's exact match refuses it, so review shows the same. Whether
-    # that spelling should change is an open question on #476, not decided here.
+    # This fixture spells the restriction "Thin-Blood", as the source did before
+    # the creator was fixed; the clan is "Thin-blood". The creator's exact match
+    # would refuse it, so review shows the same, never folding case.
     _write(catalog_path, CATALOG)
     draft_id = _draft(app, 'Thin-blood',
                       purchases=[{'loresheet_id': 'student-of-kirin-taunk', 'dot': 1}])
     warning = _block(_review(app, draft_id), 'loresheet-clan-warning')
     assert warning is not None
     assert 'Student of Kirin Taunk is Thin-Blood only' in warning
+
+
+def test_a_thin_blood_sheet_spelled_like_the_clan_passes(app, catalog_path):
+    fixed = {**KIRIN_TAUNK, 'clanRestriction': ['Thin-blood']}
+    _write(catalog_path, [CARNA, HESHA, THEO_BELL, fixed])
+    draft_id = _draft(app, 'Thin-blood',
+                      purchases=[{'loresheet_id': 'student-of-kirin-taunk', 'dot': 1}])
+    assert _block(_review(app, draft_id), 'loresheet-clan-warning') is None
 
 
 # ── Picks that cannot be checked ────────────────────────────────────────────

@@ -21,9 +21,10 @@ from typing import Any
 DEFAULT_MAX_RATING = 5
 
 # Backgrounds the roster never takes from a loresheet automatically: Status is
-# held per faction and the roster has no Domain. Staff place them by hand, as
+# held per faction, and the roster has no Domain or Mask (a Mask is a whole
+# cover identity, not a rating). Staff place them by hand, as
 # they do backgrounds an effect marks ``scoped`` (only in one place or faction).
-BY_HAND_BACKGROUNDS = frozenset({'Status', 'Domain'})
+BY_HAND_BACKGROUNDS = frozenset({'Status', 'Domain', 'Mask'})
 
 
 def _by_hand(name: str, effect: dict) -> bool | None:
@@ -162,6 +163,8 @@ def effects_unavailable(char_data: Any, entries: list[dict], problem: str | None
 def _split_complete(effect: dict, choice: dict) -> bool:
     split = choice.get('split') if isinstance(choice.get('split'), dict) else {}
     maxes = effect.get('max') if isinstance(effect.get('max'), dict) else {}
+    # An older catalogue has no ``min``: any option may then take one dot.
+    mins = effect.get('min') if isinstance(effect.get('min'), dict) else {}
     total = _int(effect.get('total')) or 0
     used = 0
     for option in effect.get('options') or []:
@@ -170,6 +173,9 @@ def _split_complete(effect: dict, choice: dict) -> bool:
             return False
         cap = _int(maxes.get(option))
         if value > min(total, cap if cap is not None else DEFAULT_MAX_RATING):
+            return False
+        floor = _int(mins.get(option))
+        if 0 < value < (floor if floor is not None else 1):
             return False
         used += value
     return used <= total if effect.get('optional') else used == total
@@ -193,10 +199,16 @@ def loresheet_effects(char_data: Any, entries: list[dict]) -> tuple[list[dict], 
     grants: list[dict] = []
     open_choices: list[str] = []
 
+    # The lowest held dot of each sheet, for its once-per-sheet effects.
+    first_held: dict[str, tuple[dict, dict]] = {}
+
     for entry, dot in held_dots(char_data, entries):
         status = 'banned' if entry.get('status') == 'banned' else dot.get('status')
         if status == 'banned':
             continue
+        held = first_held.get(entry['id'])
+        if held is None or (_int(dot.get('dot')) or 0) < (_int(held[1].get('dot')) or 0):
+            first_held[entry['id']] = (entry, dot)
         base = {'loresheet_id': entry['id'], 'loresheet': entry['name'],
                 'dot': dot.get('dot'), 'dot_name': dot.get('name')}
         label = f'{entry["name"]} • {dot.get("name")}'
@@ -254,4 +266,21 @@ def loresheet_effects(char_data: Any, entries: list[dict]) -> tuple[list[dict], 
                     walk(option.get('effects'), f'{path}/{picked}')
 
         walk(dot.get('effects'), '')
+
+    for entry, dot in first_held.values():
+        base = {'loresheet_id': entry['id'], 'loresheet': entry['name'],
+                'dot': dot.get('dot'), 'dot_name': dot.get('name')}
+        any_dot = entry.get('anyDotEffects')
+        for effect in any_dot if isinstance(any_dot, list) else []:
+            if not isinstance(effect, dict):
+                continue
+            kind = effect.get('kind')
+            level = _int(effect.get('level'))
+            if kind == 'bonus' and isinstance(effect.get('text'), str):
+                grants.append({**base, 'kind': 'bonus', 'name': effect['text'], 'level': 0})
+            elif kind in ('background', 'merit', 'flaw') and isinstance(effect.get('name'), str) and level and level > 0:
+                extra = {'note': effect.get('note'),
+                         'by_hand': _by_hand(effect['name'], effect) if kind == 'background' else None}
+                grants.append({**base, 'kind': kind, 'name': effect['name'], 'level': level,
+                               **{k: v for k, v in extra.items() if v is not None}})
     return grants, open_choices

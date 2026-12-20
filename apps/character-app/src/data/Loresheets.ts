@@ -1,4 +1,4 @@
-import type { LoresheetEffect, LoresheetStatus } from "./loresheetEffects"
+import type { FixedLoresheetEffect, LoresheetEffect, LoresheetStatus } from "./loresheetEffects"
 import { LORESHEET_RULES } from "./loresheetRules"
 
 export type LoresheetDot = {
@@ -27,6 +27,8 @@ export type Loresheet = {
     /** "banned" when the whole loresheet is banned on this server (from loresheetRules.ts). */
     status?: "banned"
     /** A Descendant-of lineage: one per character (from loresheetRules.ts). */
+    /** Effects that apply once when any dot is held (from loresheetRules.ts). */
+    anyDotEffects?: FixedLoresheetEffect[]
     bloodline?: boolean
     /** House ruling text for the loresheet (from loresheetRules.ts). */
     houseRule?: string
@@ -694,6 +696,7 @@ const BOOK_LORESHEETS: Loresheet[] = [
         name: "Descendant of Vasantasena",
         source: "core",
         requiresStPermission: true,
+        clanRestriction: ["Malkavian"],
         dots: [
             {
                 dot: 1,
@@ -733,6 +736,7 @@ const BOOK_LORESHEETS: Loresheet[] = [
         name: "High Clan",
         source: "core",
         requiresStPermission: true,
+        clanRestriction: ["Brujah", "Hecata", "Lasombra", "Toreador", "Tzimisce", "Ventrue"],
         dots: [
             {
                 dot: 1,
@@ -771,6 +775,7 @@ const BOOK_LORESHEETS: Loresheet[] = [
         name: "Low Clan",
         source: "core",
         requiresStPermission: true,
+        clanRestriction: ["Banu Haqim", "Gangrel", "Malkavian", "Ministry", "Nosferatu", "Ravnos", "Tremere"],
         dots: [
             {
                 dot: 1,
@@ -2605,6 +2610,7 @@ const BOOK_LORESHEETS: Loresheet[] = [
         name: "Descendant of Dracula",
         source: "in-memoriam",
         requiresStPermission: true,
+        clanRestriction: ["Tzimisce"],
         dots: [
             {
                 dot: 1,
@@ -2878,7 +2884,7 @@ const BOOK_LORESHEETS: Loresheet[] = [
         name: "Student of Kirin Taunk",
         source: "blood-sigils",
         requiresStPermission: true,
-        clanRestriction: ["Thin-Blood"],
+        clanRestriction: ["Thin-blood"],
         dots: [
             {
                 dot: 1,
@@ -3082,6 +3088,7 @@ const BOOK_LORESHEETS: Loresheet[] = [
         name: "Child of the Angel Michael",
         source: "cults-of-the-blood-gods",
         requiresStPermission: true,
+        clanRestriction: ["Brujah", "Gangrel", "Malkavian", "Tremere", "Ventrue", "Toreador", "Lasombra", "Banu Haqim", "Ministry", "Ravnos", "Tzimisce", "Hecata", "Salubri", "Caitiff", "Thin-blood"],
         dots: [
             {
                 dot: 1,
@@ -3683,7 +3690,7 @@ const BOOK_LORESHEETS: Loresheet[] = [
         name: "The Ashfinders",
         source: "children-of-the-blood",
         requiresStPermission: true,
-        clanRestriction: ["Thin-Blood"],
+        clanRestriction: ["Thin-blood"],
         dots: [
             {
                 dot: 1,
@@ -5556,6 +5563,7 @@ export const applyLoresheetRules = (
             ...(rule.status ? { status: rule.status } : {}),
             ...(bloodline ? { bloodline: true } : {}),
             ...(rule.houseRule ? { houseRule: rule.houseRule } : {}),
+            ...(rule.anyDot ? { anyDotEffects: rule.anyDot } : {}),
             dots: sheet.dots.map((dot) => {
                 const dotRule = rule.dots?.[dot.dot]
                 if (!dotRule) return dot

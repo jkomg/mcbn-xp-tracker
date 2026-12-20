@@ -6,7 +6,7 @@ import { AttributesKey } from "~/data/Attributes"
 import { SkillsKey } from "~/data/Skills"
 import { Loresheet, LoresheetDot, LORESHEETS, loresheetDotCost } from "~/data/Loresheets"
 import ConfirmActionModal from "~/components/ConfirmActionModal"
-import { bloodlineConflict, isDotBanned, isSheetClosed, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
+import { anyDotSummary, bloodlineConflict, isDotBanned, isSheetClosed, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
 import LoresheetDotEffects from "./LoresheetDotEffects"
 import { RAW_RED, rgba } from "~/theme/colors"
 import { cc } from "~/utils/api"
@@ -585,6 +585,11 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                                                     {loresheet.houseRule && isExpanded && (
                                                         <p style={{ margin: "4px 0 0", fontFamily: FONT_BODY, fontSize: "0.82rem", fontStyle: "italic", color: C_GOLD }}>
                                                             House rule: {loresheet.houseRule}
+                                                        </p>
+                                                    )}
+                                                    {anyDotSummary(loresheet) && isExpanded && (
+                                                        <p data-testid={`ls-anydot-${loresheet.id}`} style={{ margin: "4px 0 0", fontFamily: FONT_BODY, fontSize: "0.82rem", color: C_GOLD }}>
+                                                            {anyDotSummary(loresheet)}
                                                         </p>
                                                     )}
                                                 </div>

@@ -168,7 +168,8 @@ export const disciplines: Record<DisciplineName, Discipline> = {
             },
             {
                 name: "Scent of Prey",
-                description: "",
+                description:
+                    "Sabbat restricted: former Sabbat, or a Mawla who is or was Sabbat (staff check). Sabbat, p. 47. Each success lets you sense and track one mortal who witnessed a Masquerade breach, closest first. Doesn't work on ghouls, retainers or hunters used to vampires. Lasts one scene, or one night on a critical.",
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary: "Detect Mortals who saw Masquerade breaches",
@@ -373,7 +374,8 @@ export const disciplines: Record<DisciplineName, Discipline> = {
             },
             {
                 name: "Unerring Pursuit",
-                description: "",
+                description:
+                    "Sabbat restricted: former Sabbat, or a Mawla who is or was Sabbat (staff check). Sabbat, p. 46. Difficulty 3 against a vampire. Lock eyes with the target. While active, concentrate a turn to see the last moment they saw their own reflection; Obfuscate doesn't block it. Identify the place with Intelligence + Streetwise or Survival (Difficulty 2–4). The target spots you in their reflection on Wits + Awareness (Difficulty 4), and recognizes you only on a critical. Lasts one night, +1 per success in the margin.",
                 rouseChecks: 1,
                 amalgamPrerequisites: [{ discipline: "dominate", level: 1 }],
                 summary: "create a bond with a target to spy on them",
@@ -794,12 +796,13 @@ export const disciplines: Record<DisciplineName, Discipline> = {
             },
             {
                 name: "Tabula Rasa",
-                description: "",
+                description:
+                    "Sabbat restricted: former Sabbat, or a Mawla who is or was Sabbat (staff check). Sabbat, p. 47. Extended: 10 successes over one scene. The victim must be restrained or submit; any interruption, or a critical by the victim, restarts it (2 more Rouse Checks). They permanently lose their name, memories, Convictions, Touchstones and Ambition, and most Backgrounds; they keep Attributes, Skills and Disciplines. Rare recovery: Resolve + Composure (Difficulty 5) when a former Touchstone is harmed (ST). The book says it should merit Stains.",
                 rouseChecks: 2,
                 amalgamPrerequisites: [],
                 summary:
                     "erase a restrained victim's memories and identity while leaving skills and powers",
-                dicePool: "Resolve + Dominate",
+                dicePool: "Resolve + Dominate vs. Composure + Resolve",
                 level: 4,
                 discipline: "dominate"
             },
@@ -1192,11 +1195,12 @@ export const disciplines: Record<DisciplineName, Discipline> = {
             },
             {
                 name: "Mask of Isolation",
-                description: "",
+                description:
+                    "Sabbat restricted: former Sabbat, or a Mawla who is or was Sabbat (staff check). Sabbat, p. 48. Requires Mask of a Thousand Faces. Force it onto the victim: no one recognizes them, even family (they can try Composure + Persuasion to convince someone). Ends if the victim learns of it, and can't be used on anyone aware of it; can be reapplied while they stay unaware. The book says it should merit Stains. Lasts one night, +1 per success in the margin.",
                 rouseChecks: 1,
                 amalgamPrerequisites: [{ discipline: "dominate", level: 1 }],
                 summary: "make a victim appear unrecognizable even to those who know them well",
-                dicePool: "Manipulation + Obfuscate",
+                dicePool: "Manipulation + Obfuscate vs. Charisma + Insight",
                 level: 3,
                 discipline: "obfuscate"
             },
@@ -1829,6 +1833,17 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 dicePool: "",
                 level: 5,
                 discipline: "protean"
+            },
+            {
+                name: "Visceral Absorption",
+                description:
+                    "Sabbat restricted: former Sabbat, or a Mawla who is or was Sabbat (staff check). Sabbat, p. 49. Absorb the blood of fresh corpses within about 5 m and erase their remains: one body per success, one turn each. Slake 1 Hunger per body, up to your Blood Sorcery rating, never below 1. Extremely overt. No effect on vampire remains.",
+                rouseChecks: 1,
+                amalgamPrerequisites: [{ discipline: "blood sorcery", level: 2 }],
+                summary: "absorb fresh corpses' blood and erase their remains",
+                dicePool: "Strength + Protean",
+                level: 3,
+                discipline: "protean"
             }
         ]
     },
@@ -1921,12 +1936,13 @@ export const disciplines: Record<DisciplineName, Discipline> = {
             },
             {
                 name: "Transitive Bond",
-                description: "",
+                description:
+                    "Sabbat restricted: former Sabbat, or a Mawla who is or was Sabbat (staff check). Sabbat, p. 49. Three Rouse Checks' worth of your Blood, stored or fed to a ghoul, keeps its Bonding power. Anyone who drinks it, or drinks from the ghoul, is Bonded as if they drank from you, and doesn't know it until they see you.",
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary:
                     "your blood can retain Blood Bonding properties even when stored in an object or a ghoul",
-                dicePool: "Intelligence + Blood Sorcery",
+                dicePool: "",
                 level: 3,
                 discipline: "blood sorcery"
             },
@@ -1996,7 +2012,8 @@ export const disciplines: Record<DisciplineName, Discipline> = {
             },
             {
                 name: "Reclamation of Vitae",
-                description: "",
+                description:
+                    "Sabbat restricted: former Sabbat, or a Mawla who is or was Sabbat (staff check). Sabbat, p. 50. Costs one or more Stains. Concentrate a turn and choose any of your ghouls, at any distance. Slake 2 Hunger per ghoul; each ghoul takes 5 Aggravated damage. No Rouse Check needed.",
                 rouseChecks: 0,
                 amalgamPrerequisites: [],
                 summary:
@@ -2226,6 +2243,17 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                     "draw out a victim's violent shadow-self as a hostile double bent on destroying them",
                 dicePool: "Manipulation + Oblivion",
                 level: 5,
+                discipline: "oblivion"
+            },
+            {
+                name: "Umbrous Clutch",
+                description:
+                    "Sabbat restricted: former Sabbat, or a Mawla who is or was Sabbat (staff check). Sabbat, p. 49. Also costs 1 Stain. With clear sight of the victim and their shadow, they fall through their shadow and out of yours. A stationary, unaware victim may be caught automatically (ST). Mortals are terrified or catatonic; vampires test fury or fear frenzy (Difficulty 4). Fails if you have no shadow.",
+                rouseChecks: 1,
+                amalgamPrerequisites: [],
+                summary: "pull a victim through their own shadow and out of yours",
+                dicePool: "Wits + Oblivion vs. Dexterity + Wits",
+                level: 4,
                 discipline: "oblivion"
             }
         ]

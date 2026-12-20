@@ -16,14 +16,15 @@
  *
  * So do each dot's `effects`, which the web app uses to work out what the
  * character's dots grant itself rather than trusting the draft (#479). A
- * split carries `max`, the most dots each option can take.
+ * split carries `max`, the most dots each option can take, and `min`, the
+ * fewest it can take if it takes any (Spare Plates starts at two).
  */
-import { type LoresheetEffect, splitOptionMax } from "./loresheetEffects"
+import { type LoresheetEffect, splitOptionMax, splitOptionMin } from "./loresheetEffects"
 import type { Loresheet } from "./Loresheets"
 
 export type LoresheetCatalogEffect =
     | Exclude<LoresheetEffect, { kind: "split" } | { kind: "pick" }>
-    | (Extract<LoresheetEffect, { kind: "split" }> & { max: Record<string, number> })
+    | (Extract<LoresheetEffect, { kind: "split" }> & { max: Record<string, number>; min: Record<string, number> })
     | { kind: "pick"; prompt: string; options: { label: string; effects: LoresheetCatalogEffect[] }[] }
 
 export type LoresheetCatalogDot = {
@@ -41,6 +42,8 @@ export type LoresheetCatalogEntry = {
     clanRestriction: string[] | null
     status: string | null
     bloodline: boolean
+    /** Effects applied once when any dot of the sheet is held. */
+    anyDotEffects: LoresheetCatalogEffect[]
     dots: LoresheetCatalogDot[]
 }
 
@@ -49,7 +52,11 @@ const restriction = (clans?: string[]): string[] | null => (clans?.length ? [...
 const catalogEffects = (effects: LoresheetEffect[]): LoresheetCatalogEffect[] =>
     effects.map((effect) => {
         if (effect.kind === "split") {
-            return { ...effect, max: Object.fromEntries(effect.options.map((o) => [o, splitOptionMax(effect, o)])) }
+            return {
+                ...effect,
+                max: Object.fromEntries(effect.options.map((o) => [o, splitOptionMax(effect, o)])),
+                min: Object.fromEntries(effect.options.map((o) => [o, splitOptionMin(o)])),
+            }
         }
         if (effect.kind === "pick") {
             return { ...effect, options: effect.options.map((o) => ({ label: o.label, effects: catalogEffects(o.effects) })) }
@@ -65,6 +72,7 @@ export const buildLoresheetCatalog = (sheets: Loresheet[]): LoresheetCatalogEntr
         clanRestriction: restriction(sheet.clanRestriction),
         status: sheet.status ?? null,
         bloodline: sheet.bloodline === true,
+        anyDotEffects: catalogEffects(sheet.anyDotEffects ?? []),
         dots: sheet.dots.map((dot) => ({
             dot: dot.dot,
             name: dot.name,

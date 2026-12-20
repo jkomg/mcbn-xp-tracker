@@ -4,6 +4,7 @@ import { getAllKnownMeritsAndFlaws, getKnownBackgroundNames } from "~/data/Merit
 import { getRequiredStories } from "~/data/backgroundStories"
 import { getLoresheetById, Loresheet, LORESHEETS } from "~/data/Loresheets"
 import {
+    anyDotSummary,
     bloodlineConflict,
     choiceKey,
     LoresheetEffect,
@@ -16,7 +17,9 @@ import {
     splitOptionMax,
 } from "~/data/loresheetEffects"
 import { listsWithGrants, loresheetSpecialties, withLoresheetGrants } from "~/data/loresheetGrants"
-import { LORESHEET_RULES } from "~/data/loresheetRules"
+import { disciplines } from "~/data/Disciplines"
+import { HAVEN_MERITS, LORESHEET_RULES } from "~/data/loresheetRules"
+import { Rituals } from "~/data/Rituals"
 import { clanChange } from "~/generator/clanMerits"
 import { getBasicTestCharacter } from "./testUtils"
 
@@ -91,6 +94,138 @@ describe("loresheet grants", () => {
         }
         const revolt = effectsOf(withDots([["anarch-revolt", 4, "xp"]])).grants
         expect(revolt).toEqual([expect.objectContaining({ kind: "bonus", name: expect.stringContaining("Herd 2") })])
+    })
+
+    it("applies part 2 of the review: backgrounds, merits, flaws and by-hand Masks", () => {
+        const grants = (id: string, n: number) => effectsOf(withDots([[id, n, "xp"]])).grants.filter((g) => g.kind !== "bonus")
+        expect(grants("bankers-of-dunsirn", 4)).toEqual([expect.objectContaining({ kind: "background", name: "Resources", level: 3 })])
+        expect(grants("meneleans", 5)).toEqual([expect.objectContaining({ kind: "merit", name: "Unbondable", level: 5 })])
+        expect(grants("tegyrius-the-vizier", 2).map((g) => [g.kind, g.name, g.level])).toEqual([
+            ["background", "Haven", 2], ["background", "Library", 2], ["flaw", "Adversary", 2],
+        ])
+        // A Mask is a cover identity, so staff place it, like Status and Domain.
+        const masks = grants("ambrus-maropis", 5).filter((g) => g.name === "Mask")
+        expect(masks).toHaveLength(2)
+        expect(masks.every((g) => g.by_hand)).toBe(true)
+        // Limited-use Mawla is placed by hand too.
+        expect(grants("voerman-twins", 3)).toEqual([expect.objectContaining({ name: "Mawla", level: 4, by_hand: true })])
+    })
+
+    it("bans the part-2 sheets tied to another city and the dots the review bans", () => {
+        for (const id of [
+            "cultivar", "eletria", "fires-and-floods", "juggler", "kevin-jackson", "the-labyrinth", "descendant-of-lodin",
+            "lost-secrets-milwaukee-chantry", "mark-decker", "maxwell", "milwaukee-null-zone", "modius", "nathaniel-bordruff",
+            "the-painted-lady", "talley", "wauneka", "vienna-zero",
+        ]) {
+            expect(sheet(id).status, id).toBe("banned")
+        }
+        const dot = (id: string, n: number) => sheet(id).dots.find((d) => d.dot === n)!
+        expect(dot("book-of-nod", 4).status).toBe("banned")
+        // The same loresheet printed in Chicago by Night carries the same ban.
+        expect(dot("the-book-of-nod", 4).status).toBe("banned")
+        expect(dot("the-book-of-nod", 5).status).toBe("banned")
+        expect(dot("circulatory-system", 3).status).toBe("restricted")
+        expect(dot("the-vanderbilt-ventrue", 1).status).toBe("banned")
+        expect(dot("the-vanderbilt-ventrue", 2).houseRule).toMatch(/^Changed/)
+    })
+
+    it("leaves the Society of St. Leopold's diocese Influence for staff, and imports its Haven", () => {
+        const grants = effectsOf(withDots([["society-of-st-leopold", 4, "xp"]])).grants
+        expect(grants.find((g) => g.name === "Influence")).toEqual(expect.objectContaining({ level: 3, by_hand: true }))
+        expect(grants.find((g) => g.name === "Haven")?.by_hand).toBeUndefined()
+    })
+
+    it("splits Blood Sommelier's dots among real Haven merits, not the Haven rating", () => {
+        expect(HAVEN_MERITS).not.toContain("Haven")
+        for (const name of ["Furcus", "Location", "Business Establishment", "Machine Shop", "Postern"]) expect(HAVEN_MERITS).toContain(name)
+        const key = choiceKey("circulatory-system", 5, "1")
+        const held = (split: Record<string, number>) => effectsOf(withDots([["circulatory-system", 5, "xp"]], { [key]: { split } }))
+        expect(held({ Haven: 3 }).open).toHaveLength(1)
+        expect(held({ Furcus: 1, Contacts: 2 }).grants.filter((g) => g.kind === "background").map((g) => [g.name, g.level]))
+            .toEqual([["Contacts", 2], ["Furcus", 1]])
+    })
+
+    it("won't put one dot in a split option that starts at two", () => {
+        const key = choiceKey("circulatory-system", 5, "1")
+        const held = (split: Record<string, number>) => effectsOf(withDots([["circulatory-system", 5, "xp"]], { [key]: { split } }))
+        expect(held({ "Spare Plates": 1, Contacts: 2 }).open).toHaveLength(1)
+        expect(held({ "Business Establishment": 1, Contacts: 2 }).open).toHaveLength(1)
+        expect(held({ "Spare Plates": 2, Contacts: 1 }).open).toEqual([])
+        expect(held({ "Business Establishment": 3 }).open).toEqual([])
+    })
+
+    it("gives Vollgirre 1 and Ankou 1 three real specialties, even in Skills with no dots", () => {
+        const vollgirre = (n: number) => choiceKey("descendant-of-baron-vollgirre", 1, String(n))
+        const art = (n: number, path: string) => choiceKey("descendant-of-baron-vollgirre", 1, `${n}/${path}`)
+        const open = effectsOf(withDots([["descendant-of-baron-vollgirre", 1, "xp"]])).open
+        expect(open).toHaveLength(3)
+        const character = withDots([["descendant-of-baron-vollgirre", 1, "xp"]], {
+            [vollgirre(1)]: { pick: 0 }, [art(1, "0/0")]: { specialty: "Rhetoric" },
+            [vollgirre(2)]: { pick: 5 }, [art(2, "5/0")]: { specialty: "Astronomy" },
+            [vollgirre(3)]: { pick: 6 }, [art(3, "6/0")]: { specialty: "Logic" },
+        })
+        expect(effectsOf(character).open).toEqual([])
+        expect(loresheetSpecialties(character).map((s) => [s.skill, s.name])).toEqual([
+            ["academics", "rhetoric"], ["science", "astronomy"], ["subterfuge", "logic"],
+        ])
+        // Ankou: one choice, the specialty left out, so the other three are always different.
+        const ankou = choiceKey("descendant-of-the-ankou", 1, "1")
+        expect(effectsOf(withDots([["descendant-of-the-ankou", 1, "xp"]])).open).toHaveLength(1)
+        const bleeder = withDots([["descendant-of-the-ankou", 1, "xp"]], { [ankou]: { pick: 1 } })
+        expect(effectsOf(bleeder).open).toEqual([])
+        expect(loresheetSpecialties(bleeder).map((s) => [s.skill, s.name])).toEqual([["brawl", "fangs"], ["occult", "blood"], ["science", "hematology"]])
+    })
+
+    it("leaves Ankou 2's Folkloric Flaw for when the first Oblivion dot is learned", () => {
+        const { grants, open } = effectsOf(withDots([["descendant-of-the-ankou", 2, "xp"]]))
+        expect(open).toEqual([])
+        expect(grants.filter((g) => g.kind !== "bonus")).toEqual([])
+    })
+
+    it("gives Ducheski's Retainer once for any dot", () => {
+        const retainers = (dots: number[]) =>
+            effectsOf(withDots(dots.map((n): [string, number, "xp"] => ["revenant-family-ducheski", n, "xp"]))).grants.filter((g) => g.name === "Retainer")
+        expect(retainers([2]).map((g) => [g.level, g.dot])).toEqual([[1, 2]])
+        expect(retainers([5, 2, 4]).map((g) => [g.level, g.dot])).toEqual([[1, 2]])
+        // Dot 3's own Retainer comes on top of the once-per-sheet one.
+        expect(retainers([3, 1]).map((g) => [g.level, g.dot]).sort()).toEqual([[1, 1], [2, 3]])
+        expect(anyDotSummary(LORESHEETS.find((l) => l.id === "revenant-family-ducheski")!)).toMatch(/^Any dot: Retainer •/)
+        expect(anyDotSummary(LORESHEETS.find((l) => l.id === "the-book-of-nod")!)).toBeUndefined()
+    })
+
+    it("applies the new clan limits to older drafts' bare merit names too", () => {
+        const sway = { name: "Sway the Low", level: 2, summary: "", excludes: [], type: "merit" as const }
+        const toreador = { ...getBasicTestCharacter(), clan: "Toreador" as const, merits: [sway], loresheet_purchases: [] }
+        expect(clanChange("Gangrel", toreador).merits).toEqual([])
+        expect(clanChange("Ventrue", toreador).merits).toEqual([sway])
+        const hide = { ...sway, name: "Thick Hide", level: 1 }
+        expect(clanChange("Toreador", { ...toreador, clan: "Gangrel", merits: [hide] }).merits).toEqual([])
+    })
+
+    it("restricts High Clan, Low Clan and the review's bloodlines to their clans", () => {
+        expect(isSheetClosed(sheet("high-clan"), new Set(), "Gangrel")).toBe(true)
+        expect(isSheetClosed(sheet("low-clan"), new Set(), "Toreador")).toBe(true)
+        expect(isSheetClosed(sheet("low-clan"), new Set(), "Gangrel")).toBe(false)
+        expect(isSheetClosed(sheet("high-clan"), new Set(), "Toreador")).toBe(false)
+        expect(isSheetClosed(sheet("child-of-the-angel-michael"), new Set(), "Nosferatu")).toBe(true)
+        expect(isSheetClosed(sheet("child-of-the-angel-michael"), new Set(), "Thin-blood")).toBe(false)
+        expect(sheet("descendant-of-dracula").clanRestriction).toEqual(["Tzimisce"])
+        expect(sheet("descendant-of-vasantasena").clanRestriction).toEqual(["Malkavian"])
+        for (const id of [
+            "bankers-of-dunsirn", "children-of-tenochtitlan", "criminal-puttanesca", "flesh-eaters", "the-gorgons",
+            "grudge-masters", "harbingers-of-ashur", "la-famiglia-giovanni", "little-siblings", "nasyon-san-an",
+        ]) expect(sheet(id).bloodline, id).toBe(true)
+    })
+
+    it("shows the Sabbat powers' rules text, Sabbat restricted", () => {
+        const powers = Object.values(disciplines).flatMap((d) => d.powers)
+        for (const name of ["Scent of Prey", "Unerring Pursuit", "Transitive Bond", "Reclamation of Vitae", "Tabula Rasa", "Mask of Isolation", "Umbrous Clutch", "Visceral Absorption"]) {
+            const power = powers.find((p) => p.name === name)
+            expect(power?.description, name).toMatch(/^Sabbat restricted: .+ Sabbat, p\. \d+\. ./)
+        }
+        for (const name of ["Beelzebeatit", "Communal Vigor", "Galvanic Ruination", "Simulacrum Gate"]) {
+            expect(Rituals.find((r) => r.name === name)?.summary, name).toMatch(/^Sabbat restricted: /)
+        }
     })
 
     it("finds Freebies dots by their merit name", () => {
