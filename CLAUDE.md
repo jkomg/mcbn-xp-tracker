@@ -147,7 +147,7 @@ Log retention env vars: `BOT_LOG_MAX_SIZE` (default `25m`), `BOT_LOG_MAX_FILE` (
 
 | Job | Triggers on |
 |-----|------------|
-| `web-test-and-lint` | `apps/web/**`, `packages/**` |
+| `web-test-and-lint` | `apps/web/**`, `packages/**`, creator loresheet-catalogue sources (`apps/character-app/src/data/**` and others) |
 | `bot-test-and-lint` | `apps/bot/**`, `packages/**` |
 | `character-app-test-and-lint` | `apps/character-app/**`, `packages/**` |
 | `contract-tests` | `packages/api-contract/**`, `packages/rules/**` |
