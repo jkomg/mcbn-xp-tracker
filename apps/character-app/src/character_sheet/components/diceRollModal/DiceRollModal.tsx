@@ -1,4 +1,5 @@
 import { Button, Group, Stack, Text, useMantineTheme } from "@mantine/core"
+import { rollSpecialties } from "../../utils/rollSpecialties"
 import { useMediaQuery } from "@mantine/hooks"
 import { notifications } from "@mantine/notifications"
 import { AnimatePresence, motion, useMotionValue } from "framer-motion"
@@ -149,16 +150,10 @@ const DiceRollModal = ({
         return Math.max(0, totalDice)
     }, [character, selectedDicePool, selectedPoolBonuses])
 
-    const skillSpecialties = useMemo(() => {
-        if (!character || !selectedDicePool.skill) return []
-        return [
-            ...character.skillSpecialties,
-            ...character.predatorType.pickedSpecialties.map((specialty) => ({
-                ...specialty,
-                fromPredatorType: true
-            }))
-        ].filter((s) => s.skill === selectedDicePool.skill && s.name !== "")
-    }, [character, selectedDicePool.skill])
+    const skillSpecialties = useMemo(
+        () => (character && selectedDicePool.skill ? rollSpecialties(character, selectedDicePool.skill) : []),
+        [character, selectedDicePool.skill]
+    )
 
     useEffect(() => {
         if (!opened) {

@@ -59,6 +59,8 @@ const flaw = (name: string, level: number, note?: string): LoresheetEffect => ({
 const bonus = (text: string): LoresheetEffect => ({ kind: "bonus", text })
 const merit = (name: string, level: number, note?: string): LoresheetEffect => ({ kind: "merit", name, level, note })
 const spec = (skill: SkillsKey, name?: string): LoresheetEffect => ({ kind: "specialty", skill, name })
+/** A specialty the sheet says doesn't count toward the skill's one-per-dot limit. */
+const extraSpec = (skill: SkillsKey, name?: string): LoresheetEffect => ({ kind: "specialty", skill, name, outsideLimit: true })
 const split = (total: number, options: string[], note?: string): LoresheetEffect => ({ kind: "split", total, options, note })
 const pick = (prompt: string, options: [string, LoresheetEffect[]][]): LoresheetEffect => ({
     kind: "pick",
@@ -504,7 +506,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             1: {
                 effects: [
                     bonus("Three specialties, each one of grammar, logic, rhetoric, geometry, mathematics, astronomy or music, in Academics, Craft, Etiquette, Performance, Persuasion, Science or Subterfuge. They don't count toward the usual limit and work without Skill dots."),
-                    ...[1, 2, 3].map((n) => pick(`Seven Arts specialty ${n} of 3: which Skill (name it grammar, logic, rhetoric, geometry, mathematics, astronomy or music; staff check)`, SEVEN_ARTS_SKILLS.map((skill): [string, LoresheetEffect[]] => [capitalize(skill), [spec(skill)]]))),
+                    ...[1, 2, 3].map((n) => pick(`Seven Arts specialty ${n} of 3: which Skill (name it grammar, logic, rhetoric, geometry, mathematics, astronomy or music; staff check)`, SEVEN_ARTS_SKILLS.map((skill): [string, LoresheetEffect[]] => [capitalize(skill), [extraSpec(skill)]]))),
                     flaw("Disliked", 1),
                 ],
             },
@@ -1099,7 +1101,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
                         "Bleed Them Dry: which specialty to leave out",
                         ANKOU_SPECIALTIES.map(([skill, name], omit): [string, LoresheetEffect[]] => [
                             `Leave out ${capitalize(skill)} (${name})`,
-                            ANKOU_SPECIALTIES.filter((_, i) => i !== omit).map(([s2, n2]) => spec(s2, n2)),
+                            ANKOU_SPECIALTIES.filter((_, i) => i !== omit).map(([s2, n2]) => extraSpec(s2, n2)),
                         ])
                     ),
                     flaw("Creepy", 1, "every haven you occupy"),

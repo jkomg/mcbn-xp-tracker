@@ -22,6 +22,7 @@ import MeritFlawSelectModal from "../components/MeritFlawSelectModal"
 import { MeritFlaw } from "~/data/Character"
 import { IconPlus, IconX } from "@tabler/icons-react"
 import { PredatorTypes } from "~/data/PredatorType"
+import { loresheetGrantLists } from "~/data/loresheetGrants"
 
 type MeritsAndFlawsProps = {
     options: SheetOptions
@@ -70,28 +71,38 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
     //     return character.predatorType.pickedMeritsAndFlaws.filter((mf) => mf.type === "flaw")
     // }, [character.predatorType?.pickedMeritsAndFlaws])
 
+    // Backgrounds, merits and flaws the character's loresheet dots grant.
+    const granted = useMemo(
+        () => loresheetGrantLists(character),
+        [character.merits, character.loresheet_purchases, character.loresheet_choices]
+    )
+
     // Combine regular merits with predator type merits (both automatic and picked)
     const allMerits = useMemo(() => {
         const regularMerits = character.merits.map((merit) => ({
             merit,
-            isFromPredatorType: false
+            isFromPredatorType: false,
+            addedBy: undefined as string | undefined
         }))
-        const autoMerits = predatorTypeMerits.map((merit) => ({ merit, isFromPredatorType: true }))
-        return [...regularMerits, ...autoMerits]
-    }, [character.merits, predatorTypeMerits])
+        const autoMerits = predatorTypeMerits.map((merit) => ({ merit, isFromPredatorType: true, addedBy: undefined as string | undefined }))
+        // Loresheet grants stay out of character.merits (#479); shown read-only.
+        const loresheetMerits = granted.merits.map((merit) => ({ merit, isFromPredatorType: true, addedBy: merit.source }))
+        return [...regularMerits, ...autoMerits, ...loresheetMerits]
+    }, [character.merits, predatorTypeMerits, granted])
 
     // Combine regular flaws with predator type flaws (both automatic and picked)
     const allFlaws = useMemo(() => {
-        const regularFlaws = character.flaws.map((flaw) => ({ flaw, isFromPredatorType: false }))
-        const autoFlaws = predatorTypeFlaws.map((flaw) => ({ flaw, isFromPredatorType: true }))
-        return [...regularFlaws, ...autoFlaws]
-    }, [character.flaws, predatorTypeFlaws])
+        const regularFlaws = character.flaws.map((flaw) => ({ flaw, isFromPredatorType: false, addedBy: undefined as string | undefined }))
+        const autoFlaws = predatorTypeFlaws.map((flaw) => ({ flaw, isFromPredatorType: true, addedBy: undefined as string | undefined }))
+        const loresheetFlaws = granted.flaws.map((flaw) => ({ flaw, isFromPredatorType: true, addedBy: flaw.source }))
+        return [...regularFlaws, ...autoFlaws, ...loresheetFlaws]
+    }, [character.flaws, predatorTypeFlaws, granted])
 
-    const allBackgrounds = character.backgrounds ?? []
+    const allBackgrounds = [...(character.backgrounds ?? []), ...granted.backgrounds]
 
     if (
-        character.merits.length === 0 &&
-        character.flaws.length === 0 &&
+        allMerits.length === 0 &&
+        allFlaws.length === 0 &&
         allBackgrounds.length === 0 &&
         predatorTypeMerits.length === 0 &&
         predatorTypeFlaws.length === 0 &&
@@ -166,7 +177,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                 Merits
                             </Title>
                             <Stack gap="xs">
-                                {allMerits.map(({ merit, isFromPredatorType }, index) => {
+                                {allMerits.map(({ merit, isFromPredatorType, addedBy }, index) => {
                                     const meritPaper = (
                                         <Paper
                                             key={index}
@@ -237,7 +248,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                         return (
                                             <Tooltip
                                                 key={index}
-                                                label="Added by predator type"
+                                                label={addedBy ? `Added by loresheet: ${addedBy}` : "Added by predator type"}
                                                 withArrow
                                             >
                                                 <Box>{meritPaper}</Box>
@@ -286,7 +297,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                 Flaws
                             </Title>
                             <Stack gap="xs">
-                                {allFlaws.map(({ flaw, isFromPredatorType }, index) => {
+                                {allFlaws.map(({ flaw, isFromPredatorType, addedBy }, index) => {
                                     const flawPaper = (
                                         <Paper
                                             key={index}
@@ -357,7 +368,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                         return (
                                             <Tooltip
                                                 key={index}
-                                                label="Added by predator type"
+                                                label={addedBy ? `Added by loresheet: ${addedBy}` : "Added by predator type"}
                                                 withArrow
                                             >
                                                 <Box>{flawPaper}</Box>

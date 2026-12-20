@@ -22,6 +22,7 @@ import {
     MeritOrFlaw,
 } from "~/data/MeritsAndFlaws"
 import { PredatorTypes } from "~/data/PredatorType"
+import { characterLoresheetEffects, loresheetSpecialties } from "~/data/loresheetGrants"
 import { Rituals } from "~/data/Rituals"
 import { SkillsKey } from "~/data/Skills"
 import clanDisciplines from "~rules/clan_disciplines.json"
@@ -80,7 +81,12 @@ export const isTradePick = (character: Character, discipline: string): boolean =
 /** What lets this character learn this out-of-clan Discipline, or null. */
 export const outOfClanTeacher = (character: Character, discipline: string): string | null => {
     if (isTradePick(character, discipline)) return "Trade Among Equals"
-    return (character.backgrounds ?? []).some((b) => b.name === "Mawla") ? "Mawla" : null
+    if ((character.backgrounds ?? []).some((b) => b.name === "Mawla")) return "Mawla"
+    // A Mawla a loresheet dot grants (Fiorenza Savona 3) teaches as well (#479).
+    const granted = characterLoresheetEffects(character).grants.some(
+        (g) => g.kind === "background" && g.name === "Mawla" && g.level > 0
+    )
+    return granted ? "Mawla" : null
 }
 
 /** In-clan and the predator type's Discipline are open; others need a teacher. */
@@ -189,12 +195,23 @@ export const specialtyProblem = (
     if (!name.trim()) return "Name the specialty"
     const dots = character.skills[skill as SkillsKey] ?? 0
     if (dots < 1) return "Needs at least one dot in the skill"
+    // Loresheet specialties count like predator-type ones: one already granted
+    // can't be bought again, and they take up the skill's specialty slots,
+    // except those their sheet says don't (Baron Vollgirre 1, the Ankou 1).
     const existing = [
         ...character.skillSpecialties,
         ...character.predatorType.pickedSpecialties,
+        ...loresheetSpecialties(character),
     ].filter((s) => s.skill === skill)
     if (existing.some((s) => same(s.name, name))) return "Already known"
-    if (existing.length >= dots) return "A skill cannot have more specialties than dots"
+    // The same specialty from two sources (two loresheets, or a loresheet and
+    // the predator type) takes one slot.
+    const distinct = new Set(
+        existing
+            .filter((s) => !("outsideLimit" in s && s.outsideLimit))
+            .map((s) => s.name.trim().toLowerCase())
+    )
+    if (distinct.size >= dots) return "A skill cannot have more specialties than dots"
     return null
 }
 

@@ -23,7 +23,7 @@ import { useMemo } from "react"
 type SelectedDicePoolDisplayProps = {
     character?: Character
     primaryColor: string
-    skillSpecialties: Array<{ name: string; skill: string; fromPredatorType?: boolean }>
+    skillSpecialties: Array<{ name: string; skill: string; fromPredatorType?: boolean; fromLoresheet?: boolean }>
 }
 
 const SelectedDicePoolDisplay = ({
@@ -178,11 +178,13 @@ const SelectedDicePoolDisplay = ({
                                 <Group gap="xs">
                                     {skillSpecialties.map((specialty) => (
                                         <Checkbox
-                                            key={`${specialty.fromPredatorType ? "predator" : "direct"}-${specialty.skill}-${specialty.name}`}
+                                            key={`${specialty.fromPredatorType ? "predator" : specialty.fromLoresheet ? "loresheet" : "direct"}-${specialty.skill}-${specialty.name}`}
                                             label={
                                                 specialty.fromPredatorType
                                                     ? `${specialty.name} (Predator Type)`
-                                                    : specialty.name
+                                                    : specialty.fromLoresheet
+                                                      ? `${specialty.name} (Loresheet)`
+                                                      : specialty.name
                                             }
                                             checked={selectedDicePool.selectedSpecialties.includes(
                                                 specialty.name
