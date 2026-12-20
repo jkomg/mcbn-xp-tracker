@@ -32,7 +32,7 @@ import {
 import { PredatorTypes } from "../../data/PredatorType"
 import { globals } from "../../globals"
 import { Loresheet, LORESHEETS, LoresheetDot } from "~/data/Loresheets"
-import { bloodlineConflict, isDotBanned, isSheetClosed, loresheetMeritName, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
+import { anyDotSummary, bloodlineConflict, isDotBanned, isSheetClosed, loresheetMeritName, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
 import { cc } from "~/utils/api"
 import LoresheetDotEffects from "./LoresheetDotEffects"
 import { IconCheck } from "@tabler/icons-react"
@@ -948,6 +948,11 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
                                                             {ls.houseRule && isExpanded && (
                                                                 <p style={{ margin: "4px 0 0", fontFamily: "Crimson Text, Georgia, serif", fontSize: "0.82rem", fontStyle: "italic", color: "rgba(195, 155, 90, 0.85)" }}>
                                                                     House rule: {ls.houseRule}
+                                                                </p>
+                                                            )}
+                                                            {anyDotSummary(ls) && isExpanded && (
+                                                                <p data-testid={`ls-anydot-${ls.id}`} style={{ margin: "4px 0 0", fontFamily: "Crimson Text, Georgia, serif", fontSize: "0.82rem", color: "rgba(195, 155, 90, 0.85)" }}>
+                                                                    {anyDotSummary(ls)}
                                                                 </p>
                                                             )}
                                                         </div>

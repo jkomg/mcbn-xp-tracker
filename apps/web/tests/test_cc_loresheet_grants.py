@@ -186,6 +186,20 @@ def test_split_options_stay_within_their_top_rating():
     ], [])
 
 
+@pytest.mark.parametrize('split,complete', [
+    ({'Spare Plates': 1, 'Postern': 3}, False),     # Spare Plates starts at two
+    ({'Spare Plates': 2, 'Postern': 2}, True),
+    ({'Postern': 4}, True),
+])
+def test_split_options_respect_their_lowest_rating(split, complete):
+    wolves = {**WOLVES, 'dots': [_fx_dot(5, 'The Shepherd', [
+        {'kind': 'split', 'total': 4, 'options': ['Spare Plates', 'Postern'],
+         'max': {'Spare Plates': 2, 'Postern': 4}, 'min': {'Spare Plates': 2, 'Postern': 1}}])]}
+    data = {**_held(('wolves-in-sheeps-clothing', 5)),
+            'loresheet_choices': {'wolves-in-sheeps-clothing:5:0': {'split': split}}}
+    assert (loresheet_effects(data, [wolves])[1] == []) is complete
+
+
 def test_picks_walk_into_the_chosen_option():
     data = _held(('the-nictuku', 3))
     assert loresheet_open_choices(data) == ['The Nictuku • Hunter: choose your quarry']
@@ -284,6 +298,44 @@ def test_loresheet_status_is_left_for_staff_to_place(effects_catalog, review_app
     assert background_overflow({**data, 'backgrounds': [{'name': 'Status', 'level': 5}]}) == []
     body = _review_page(review_app, {'clan': 'Gangrel', 'age_category': 'neonate', **data})
     assert 'data-testid="loresheet-by-hand"' in body
+
+
+def test_a_mask_is_left_for_staff_to_place(effects_catalog):
+    """A Mask is a cover identity, not a rating: never written to the roster."""
+    bankers = {'id': 'bankers-of-dunsirn', 'name': 'Bankers of Dunsirn', 'source': 'players-guide',
+               'clanRestriction': ['Hecata'], 'status': None, 'bloodline': True,
+               'dots': [_fx_dot(1, 'Money Obfuscates', [{'kind': 'background', 'name': 'Mask', 'level': 2}]),
+                        _fx_dot(4, 'Money Multiplies', [{'kind': 'background', 'name': 'Resources', 'level': 3}])]}
+    _write(effects_catalog, [bankers])
+    _clear_catalog_cache()
+    data = _held(('bankers-of-dunsirn', 1), ('bankers-of-dunsirn', 4))
+    assert {g['name']: g.get('by_hand', False) for g in loresheet_grants(data)} == {'Mask': True, 'Resources': False}
+    assert dict(roster_backgrounds(data)) == {'Resources': 3}
+
+
+def test_an_any_dot_effect_applies_once_per_sheet(effects_catalog):
+    """"Any dot gives Retainer (•)": once, at the lowest held dot, never per dot."""
+    ducheski = {'id': 'revenant-family-ducheski', 'name': 'Revenant Family: Ducheski', 'source': 'chicago',
+                'clanRestriction': ['Tremere'], 'status': None, 'bloodline': False,
+                'anyDotEffects': [{'kind': 'background', 'name': 'Retainer', 'level': 1, 'note': 'a revenant'}],
+                'dots': [_fx_dot(n, f'Dot {n}', []) for n in (1, 2, 4, 5)]
+                + [_fx_dot(3, 'Research Team', [{'kind': 'background', 'name': 'Retainer', 'level': 2}])]}
+    _write(effects_catalog, [ducheski])
+    _clear_catalog_cache()
+
+    def retainers(*dots):
+        data = _held(*[('revenant-family-ducheski', d) for d in dots])
+        return sorted((g['level'], g['dot']) for g in loresheet_grants(data) if g['name'] == 'Retainer')
+
+    assert retainers(2) == [(1, 2)]
+    assert retainers(5, 2, 4) == [(1, 2)]
+    assert retainers(3, 1) == [(1, 1), (2, 3)]
+    assert dict(roster_backgrounds(_held(('revenant-family-ducheski', 4)))) == {'Retainer': 1}
+    # A catalogue built before once-per-sheet effects simply has none.
+    del ducheski['anyDotEffects']
+    _write(effects_catalog, [ducheski])
+    _clear_catalog_cache()
+    assert retainers(2) == []
 
 
 def test_scoped_backgrounds_and_domain_are_left_for_staff_to_place(effects_catalog):
@@ -503,6 +555,8 @@ def test_review_page_lists_grants_open_choices_and_overflow(review_app):  # noqa
     assert 'Extended Web: place 3 dots' in body
     assert 'data-testid="loresheet-overflow"' in body
     assert 'Allies: Effectiveness (6)' in body
+    # The page tells staff which grants approval leaves to them.
+    assert 'Status, Domain, Mask, and backgrounds that only count in one place' in body
 
 
 def test_review_page_has_no_loresheet_section_without_grants(review_app):  # noqa: F811
@@ -624,6 +678,23 @@ def test_dots_under_st_review_add_nothing_to_the_roster_in_the_built_catalogue(m
         entries = json.load(f)
     under_review = [(e['id'], d['dot']) for e in entries for d in e['dots'] if d.get('status') == 'needs-review']
     assert ('anarch-revolt', 4) in under_review
+    # Part 2's by-hand and split fixes, on the real catalogue.
+    society = _held(('society-of-st-leopold', 4))
+    assert {g['name']: g.get('by_hand', False) for g in loresheet_grants(society) if g['kind'] == 'background'} == {
+        'Influence': True, 'Haven': False}
+    assert dict(roster_backgrounds(society)) == {'Haven': 2}
+    haven_only = _held(('circulatory-system', 5), choices={'circulatory-system:5:1': {'split': {'Haven': 3}}})
+    assert loresheet_open_choices(haven_only) != []
+    assert dict(roster_backgrounds(haven_only)) == {}
+    one_plate = _held(('circulatory-system', 5),
+                      choices={'circulatory-system:5:1': {'split': {'Spare Plates': 1, 'Contacts': 2}}})
+    assert loresheet_open_choices(one_plate) != []
+    two_plates = _held(('circulatory-system', 5),
+                       choices={'circulatory-system:5:1': {'split': {'Spare Plates': 2, 'Contacts': 1}}})
+    assert loresheet_open_choices(two_plates) == []
+    ducheski = next(e for e in entries if e['id'] == 'revenant-family-ducheski')
+    assert [(x['name'], x['level']) for x in ducheski['anyDotEffects']] == [('Retainer', 1)]
+    assert dict(roster_backgrounds(_held(('revenant-family-ducheski', 2)))) == {'Retainer': 1}
     for ls_id, dot in under_review:
         data = {'merits': [], 'backgrounds': [], 'loresheet_purchases': [{'loresheet_id': ls_id, 'dot': dot}]}
         assert loresheet_catalog_unavailable(data) is False, (ls_id, dot)

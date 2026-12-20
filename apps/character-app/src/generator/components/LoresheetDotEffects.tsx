@@ -7,6 +7,7 @@ import {
     LoresheetChoice,
     LoresheetEffect,
     splitOptionMax,
+    splitOptionMin,
     splitRemaining,
     statusLabel,
 } from "~/data/loresheetEffects"
@@ -66,10 +67,12 @@ const LoresheetDotEffects = ({
                             {effect.options.map((option) => {
                                 const value = choice?.split?.[option] ?? 0
                                 const max = Math.min(splitOptionMax(effect, option), value + remaining)
+                                const min = splitOptionMin(option)
                                 return (
                                     <NumberInput
                                         key={option}
-                                        label={option}
+                                        label={min > 1 ? `${option} (${min}+)` : option}
+                                        error={value > 0 && value < min ? `0 or at least ${min}` : undefined}
                                         size="xs"
                                         w={130}
                                         min={0}

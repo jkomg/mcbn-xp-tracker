@@ -59,6 +59,7 @@ describe("loresheet-catalog.json", () => {
                 clanRestriction: restriction(sheet.clanRestriction),
                 status: sheet.status ?? null,
                 bloodline: sheet.bloodline === true,
+                anyDotEffects: expect.any(Array),
                 dots: sheet.dots.map((dot) => ({
                     dot: dot.dot,
                     name: dot.name,
@@ -125,13 +126,21 @@ describe("loresheet-catalog.json", () => {
         }
     })
 
-    it("keeps the spelling the source uses, without normalising it", () => {
-        // Two sheets say "Thin-Blood"; the clan is "Thin-blood". The creator
-        // matches exactly, so staff review must see the same strings. Reported
-        // for an owner decision in #476, not reinterpreted here.
+    it("spells the thin-blood sheets' restriction like the clan, so thin-bloods can take them", () => {
+        // The source said "Thin-Blood"; the clan is "Thin-blood", and matching is
+        // exact, so no thin-blood could take either sheet (#476).
         const byId = new Map(generate().map((e) => [e.id, e]))
-        expect(byId.get("student-of-kirin-taunk")?.clanRestriction).toEqual(["Thin-Blood"])
-        expect(byId.get("ashfinders")?.clanRestriction).toEqual(["Thin-Blood"])
+        expect(byId.get("student-of-kirin-taunk")?.clanRestriction).toEqual(["Thin-blood"])
+        expect(byId.get("ashfinders")?.clanRestriction).toEqual(["Thin-blood"])
+    })
+
+    it("carries Ducheski's any-dot Retainer and each split's minimums", () => {
+        const byId = new Map(generate().map((e) => [e.id, e]))
+        expect(byId.get("revenant-family-ducheski")?.anyDotEffects).toEqual([
+            expect.objectContaining({ kind: "background", name: "Retainer", level: 1 }),
+        ])
+        const split = byId.get("circulatory-system")?.dots.find((d) => d.dot === 5)?.effects.find((e) => e.kind === "split")
+        expect(split).toMatchObject({ min: { "Spare Plates": 2, "Business Establishment": 2, Contacts: 1 } })
     })
 
     it("still has everything the old regex extractor gave the admin pages", () => {

@@ -13,7 +13,7 @@ export const Rituals: Ritual[] = [
     },
     {
         name: "Beelzebeatit",
-        summary: "Make a small area repellent to animals, vermin, plants, and other lesser living creatures. Directed or controlled creatures are not prevented from entering.",
+        summary: "Sabbat restricted: former Sabbat, or a Mawla who is or was Sabbat (staff check). Make a small area repellent to animals, vermin, plants, and other lesser living creatures. Directed or controlled creatures are not prevented from entering.",
         rouseChecks: 1,
         requiredTime: "5 min",
         dicePool: "Intelligence + Blood Sorcery",
@@ -420,7 +420,7 @@ export const Rituals: Ritual[] = [
     },
     {
         name: "Communal Vigor",
-        summary: "Strengthen a pack's Vaulderie so members share the priest's Blood Potency for the night. The Priest gains +3 bonus dice on Dominate and Presence tests against packmates.",
+        summary: "Sabbat restricted: former Sabbat, or a Mawla who is or was Sabbat (staff check). Strengthen a pack's Vaulderie so members share the priest's Blood Potency for the night. The Priest gains +3 bonus dice on Dominate and Presence tests against packmates.",
         rouseChecks: 1,
         requiredTime: "15 min",
         dicePool: "Intelligence + Blood Sorcery",
@@ -492,7 +492,7 @@ export const Rituals: Ritual[] = [
     },
     {
         name: "Galvanic Ruination",
-        summary: "Destroy nearby electrical systems, knocking out lights, alarms, cars, and cameras in a warehouse or three-story building. Extend to additional buildings by increasing Difficulty by 1 per building.",
+        summary: "Sabbat restricted: former Sabbat, or a Mawla who is or was Sabbat (staff check). Destroy nearby electrical systems, knocking out lights, alarms, cars, and cameras in a warehouse or three-story building. Extend to additional buildings by increasing Difficulty by 1 per building.",
         rouseChecks: 1,
         requiredTime: "15 min",
         dicePool: "Intelligence + Blood Sorcery",
@@ -926,7 +926,7 @@ export const Rituals: Ritual[] = [
     },
     {
         name: "Simulacrum Gate",
-        summary: "Build a sacrificial replica doorway that allows multiple vampires to cross vast distances. May incur Stains.",
+        summary: "Sabbat restricted: former Sabbat, or a Mawla who is or was Sabbat (staff check). Build a sacrificial replica doorway that allows multiple vampires to cross vast distances. May incur Stains.",
         rouseChecks: 1,
         requiredTime: "weeks",
         dicePool: "Intelligence + Blood Sorcery",

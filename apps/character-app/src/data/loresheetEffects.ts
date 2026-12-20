@@ -22,7 +22,7 @@
  */
 import type { Character } from "./Character"
 import type { Loresheet, LoresheetDot } from "./Loresheets"
-import { maxRating } from "./meritRatings"
+import { maxRating, minRating } from "./meritRatings"
 import type { SkillsKey } from "./Skills"
 
 export type LoresheetEffect =
@@ -64,6 +64,9 @@ export type LoresheetChoice = {
     specialty?: string
 }
 
+/** An effect with no choice to make, so it can apply once for a whole loresheet. */
+export type FixedLoresheetEffect = Extract<LoresheetEffect, { kind: "background" | "merit" | "flaw" | "bonus" }>
+
 export type LoresheetGrantKind = "background" | "merit" | "flaw" | "specialty" | "bonus"
 
 export type LoresheetGrant = {
@@ -87,7 +90,7 @@ export type LoresheetGrant = {
 }
 
 /** Backgrounds the roster never takes from a loresheet automatically. */
-export const BY_HAND_BACKGROUNDS = new Set(["Status", "Domain"])
+export const BY_HAND_BACKGROUNDS = new Set(["Status", "Domain", "Mask"])
 
 const byHand = (name: string, scopedEffect: boolean | undefined) =>
     scopedEffect === true || BY_HAND_BACKGROUNDS.has(name) ? { by_hand: true } : {}
@@ -235,9 +238,12 @@ const splitTotal = (split: Record<string, number> | undefined, options: string[]
 export const splitOptionMax = (effect: Extract<LoresheetEffect, { kind: "split" }>, option: string) =>
     Math.min(effect.total, maxRating(option))
 
+/** The fewest dots an option of a split can take if it takes any: Spare Plates starts at two. */
+export const splitOptionMin = (option: string) => minRating(option)
+
 /**
- * Whether a split choice is complete: each option within its top rating, and
- * adding up to the total. A saved allocation that breaks a limit counts as
+ * Whether a split choice is complete: each option zero or between its lowest
+ * and top rating, and adding up to the total. A saved allocation that breaks a limit counts as
  * not made, so the player is asked again.
  */
 export const splitComplete = (
@@ -247,6 +253,7 @@ export const splitComplete = (
     for (const option of effect.options) {
         const value = choice?.split?.[option] ?? 0
         if (!Number.isInteger(value) || value < 0 || value > splitOptionMax(effect, option)) return false
+        if (value > 0 && value < splitOptionMin(option)) return false
     }
     const used = splitTotal(choice?.split, effect.options)
     return effect.optional ? used <= effect.total : used === effect.total
@@ -280,6 +287,10 @@ export const describeEffect = (effect: LoresheetEffect): string => {
     }
 }
 
+/** What holding any dot of the sheet gives, once ("Any dot: Retainer •, …"), for the pickers; undefined when nothing. */
+export const anyDotSummary = (loresheet: Loresheet): string | undefined =>
+    loresheet.anyDotEffects?.length ? `Any dot: ${loresheet.anyDotEffects.map(describeEffect).join("; ")} (once per sheet)` : undefined
+
 const capitalize = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase())
 
 /**
@@ -294,8 +305,13 @@ export const loresheetEffects = (
     const open: OpenLoresheetChoice[] = []
     const choices = character.loresheet_choices ?? {}
 
+    // The lowest held dot of each sheet, for its once-per-sheet effects.
+    const firstHeld = new Map<string, { loresheet: Loresheet; dot: LoresheetDot }>()
+
     for (const { loresheet, dot } of pickedLoresheetDots(character, loresheets)) {
         if (isDotBanned(loresheet, dot)) continue
+        const held = firstHeld.get(loresheet.id)
+        if (!held || dot.dot < held.dot.dot) firstHeld.set(loresheet.id, { loresheet, dot })
         const base = { loresheet_id: loresheet.id, loresheet: loresheet.name, dot: dot.dot, dot_name: dot.name }
         const label = `${loresheet.name} • ${dot.name}`
 
@@ -350,6 +366,15 @@ export const loresheetEffects = (
             })
         }
         walk(dot.effects ?? [], "")
+    }
+
+    for (const { loresheet, dot } of firstHeld.values()) {
+        const base = { loresheet_id: loresheet.id, loresheet: loresheet.name, dot: dot.dot, dot_name: dot.name }
+        for (const effect of loresheet.anyDotEffects ?? []) {
+            if (effect.kind === "bonus") grants.push({ ...base, kind: "bonus", name: effect.text, level: 0 })
+            else if (effect.kind === "background") grants.push({ ...base, kind: "background", name: effect.name, level: effect.level, note: effect.note, ...byHand(effect.name, effect.scoped) })
+            else grants.push({ ...base, kind: effect.kind, name: effect.name, level: effect.level, note: effect.note })
+        }
     }
     return { grants, open }
 }

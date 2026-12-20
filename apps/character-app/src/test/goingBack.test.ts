@@ -54,18 +54,18 @@ describe("changing clan", () => {
     })
     const malkavian = brujah({
         clan: "Malkavian",
-        merits: [merit("Descendant of the Ankou: Bleed Them Dry"), merit("Low Clan: Thick Hide")],
+        merits: [merit("Descendant of the Ankou: Bleed Them Dry"), merit("Golconda: Seeds of Golconda")],
         loresheet_purchases: [
             { loresheet_id: "descendant-of-the-ankou", dot: 2 },
-            { loresheet_id: "low-clan", dot: 1 },
+            { loresheet_id: "golconda", dot: 1 },
         ],
     })
 
     it("drops loresheets the new clan cannot have", () => {
         expect(loresheetPurchasesForClan("Toreador", malkavian).map((p) => p.loresheet_id))
-            .toEqual(["low-clan"])
+            .toEqual(["golconda"])
         expect(meritsForClan("Toreador", malkavian).map((m) => m.name))
-            .toEqual(["Low Clan: Thick Hide"])
+            .toEqual(["Golconda: Seeds of Golconda"])
     })
 
     it("keeps them for the clan they belong to", () => {
