@@ -60,6 +60,7 @@ describe("loresheet-catalog.json", () => {
                 status: sheet.status ?? null,
                 bloodline: sheet.bloodline === true,
                 anyDotEffects: expect.any(Array),
+                legacyMeritNames: expect.any(Object),
                 dots: sheet.dots.map((dot) => ({
                     dot: dot.dot,
                     name: dot.name,
@@ -141,6 +142,18 @@ describe("loresheet-catalog.json", () => {
         ])
         const split = byId.get("circulatory-system")?.dots.find((d) => d.dot === 5)?.effects.find((e) => e.kind === "split")
         expect(split).toMatchObject({ min: { "Spare Plates": 2, "Business Establishment": 2, Contacts: 1 } })
+    })
+
+    it("maps the older list's bare dot names to their dots, spelling and all", () => {
+        const byId = new Map(generate().map((e) => [e.id, e]))
+        expect(byId.get("high-clan")?.legacyMeritNames).toMatchObject({ Peacock: 1, "Sway the Low": 2, "Blessed, not Cursed": 5 })
+        expect(byId.get("low-clan")?.legacyMeritNames).toMatchObject({ "Thick Hide": 1, "Trade Among Equals": 4 })
+        // The older list spelled some dots differently; it's the saved name that counts.
+        expect(byId.get("la-famiglia-giovanni")?.legacyMeritNames).toMatchObject({ "Faded Glamour": 2, "Aspiring Anziani": 5 })
+        expect(byId.get("minneapolis")?.legacyMeritNames).toEqual({})
+        // Renamed sheets pair through LEGACY_TITLE_IDS.
+        expect(byId.get("flesh-eaters")?.legacyMeritNames).toMatchObject({ Viscus: 1 })
+        expect(byId.get("nasyon-san-an")?.legacyMeritNames).toMatchObject({ "CSI Shit": 1 })
     })
 
     it("still has everything the old regex extractor gave the admin pages", () => {

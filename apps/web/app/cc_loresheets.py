@@ -4,7 +4,8 @@ Changing clan in the character creator removes loresheet dots the new clan
 cannot take. A draft saved before that, or edited some other way, can still
 hold them, in either of the two places a loresheet dot lives:
 
-- ``merits``: bought with Freebies, named ``"<Loresheet>: <Dot>"``;
+- ``merits``: bought with Freebies, named ``"<Loresheet>: <Dot>"`` (older
+  drafts: the bare dot name, which the catalogue's ``legacyMeritNames`` maps);
 - ``loresheet_purchases``: bought with Starting XP, ``{loresheet_id, dot}``.
 
 Staff review flags those as a read-only warning. Nothing here blocks submission
@@ -115,6 +116,26 @@ def _items(char_data, key):
     return value if isinstance(value, list) else []
 
 
+def _legacy_dots(entries, valid):
+    """Bare dot names from the older loresheet list: ``{name: (ls_id, dot)}``.
+
+    Older drafts saved "Sway the Low", not "High Clan: Sway the Low"; the
+    catalogue's ``legacyMeritNames`` maps each to its dot. A name two sheets
+    claim is left out, and a catalogue without the map gives none, as before.
+    ``valid(ls_id, dot)`` says whether a pairing can be used.
+    """
+    found, claims = {}, {}
+    for entry in entries:
+        names = entry.get('legacyMeritNames')
+        if not isinstance(names, dict):
+            continue
+        for name, number in names.items():
+            if isinstance(number, int) and not isinstance(number, bool) and valid(entry['id'], number):
+                claims[name] = claims.get(name, 0) + 1
+                found[name] = (entry['id'], number)
+    return {name: v for name, v in found.items() if claims[name] == 1}
+
+
 def loresheet_clan_check(char_data, entries, problem):
     """Loresheet dots in this draft the clan cannot take, and any not checked.
 
@@ -186,6 +207,7 @@ def loresheet_clan_check(char_data, entries, problem):
         for number, dot in restrictions['dots'].items():
             dot_by_merit[f'{by_id[ls_id]["name"]}: {dot["name"]}'] = (ls_id, number)
     prefixes = {f'{e["name"]}: ': e['id'] for e in entries}
+    legacy = _legacy_dots(entries, lambda ls_id, number: ls_id in checkable and number in checkable[ls_id]['dots'])
 
     for index, m in enumerate(_items(char_data, 'merits')):
         name = m.get('name') if isinstance(m, dict) else None
@@ -220,8 +242,8 @@ def loresheet_clan_check(char_data, entries, problem):
                 flag('unchecked', flags, index, FREEBIES, name,
                      'named like a loresheet dot; loresheet catalogue unavailable')
             continue
-        if name in dot_by_merit:
-            ls_id, number = dot_by_merit[name]
+        if name in dot_by_merit or name in legacy:
+            ls_id, number = dot_by_merit[name] if name in dot_by_merit else legacy[name]
             reason = _closed_reason(clan, by_id[ls_id], checkable[ls_id], number)
             if reason:
                 flag('incompatible', flags, index, FREEBIES, name, reason)
@@ -289,6 +311,7 @@ def loresheet_ruling_check(char_data, entries, problem):
         for dot in entry.get('dots') or []:
             if isinstance(dot, dict) and isinstance(dot.get('name'), str):
                 by_merit[f'{entry["name"]}: {dot["name"]}'] = (entry, dot)
+    legacy = _legacy_dots(entries, lambda ls_id, number: dot_entry(by_id[ls_id], number) is not None)
     for m in _items(char_data, 'merits'):
         if not isinstance(m, dict):
             continue
@@ -305,6 +328,9 @@ def loresheet_ruling_check(char_data, entries, problem):
         if isinstance(name, str) and name in by_merit:
             entry, dot = by_merit[name]
             held.append((FREEBIES, entry, dot))
+        elif isinstance(name, str) and name in legacy:
+            ls_id, number = legacy[name]
+            held.append((FREEBIES, by_id[ls_id], dot_entry(by_id[ls_id], number)))
 
     bloodlines = []
     for where, entry, dot in held:

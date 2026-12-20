@@ -57,8 +57,15 @@
     Vasantasena only to Malkavians, and Child of the Angel Michael to
     everyone but Nosferatu. Older drafts that saved High or Low Clan dots by
     their bare names (Sway the Low) are held to the same clans when the clan
-    changes. Staff review doesn't yet flag those bare-name dots on a draft that
-    already has the wrong clan; that is still open.
+    changes. Staff review flags them too on a draft that already has the
+    wrong clan, and flags bare-name dots that are banned, need ST approval, or
+    are a second bloodline: the catalogue now carries every older-list sheet's
+    bare dot names
+    (`legacyMeritNames`, renamed sheets such as Flesh-Eaters and Nasyon san an
+    included), so "Sway the Low" is checked like "High Clan: Sway the Low". The
+    creator's clan change uses the same pairing, so both judge an older dot by
+    the current sheet's limits: bare Carna dots, which the older list let any
+    clan keep, now go with a change away from Tremere.
   - **Masks** granted by a loresheet are placed by hand, like Status and
     Domain: a Mask is a cover identity, not a rating the roster holds.
   - **Powers.** The Sabbat powers already in the creator (Scent of Prey,

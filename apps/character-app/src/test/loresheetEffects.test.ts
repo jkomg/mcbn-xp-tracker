@@ -19,6 +19,8 @@ import {
 import { listsWithGrants, loresheetSpecialties, withLoresheetGrants } from "~/data/loresheetGrants"
 import { disciplines } from "~/data/Disciplines"
 import { HAVEN_MERITS, LORESHEET_RULES } from "~/data/loresheetRules"
+import { LEGACY_TITLE_IDS, legacyMeritNames } from "~/data/legacyLoresheetNames"
+import { loresheets as legacyLoresheets } from "~/data/MeritsAndFlawsEssentials"
 import { Rituals } from "~/data/Rituals"
 import { clanChange } from "~/generator/clanMerits"
 import { getBasicTestCharacter } from "./testUtils"
@@ -191,6 +193,24 @@ describe("loresheet grants", () => {
         expect(retainers([3, 1]).map((g) => [g.level, g.dot]).sort()).toEqual([[1, 1], [2, 3]])
         expect(anyDotSummary(LORESHEETS.find((l) => l.id === "revenant-family-ducheski")!)).toMatch(/^Any dot: Retainer •/)
         expect(anyDotSummary(LORESHEETS.find((l) => l.id === "the-book-of-nod")!)).toBeUndefined()
+    })
+
+    it("pairs every older-list loresheet, and every dot it lists, with a current sheet", () => {
+        for (const category of legacyLoresheets) {
+            const sheet = LORESHEETS.find((l) => l.name === category.title || LEGACY_TITLE_IDS[category.title] === l.id)
+            expect(sheet, category.title).toBeDefined()
+            expect(Object.keys(legacyMeritNames(sheet!)).sort(), category.title).toEqual(category.merits.map((m) => m.name).sort())
+        }
+    })
+
+    it("holds older bare-name dots to the current sheet's clan, as staff review does", () => {
+        const bare = (name: string, level: number) => ({ name, level, summary: "", excludes: [], type: "merit" as const })
+        const tremere = { ...getBasicTestCharacter(), clan: "Tremere" as const, merits: [bare("Embrace the Vision", 1)], loresheet_purchases: [] }
+        // The older list let anyone keep Carna; the sheet is Tremere only.
+        expect(clanChange("Brujah", tremere).removedLoresheetMerits.map((m) => m.name)).toEqual(["Embrace the Vision"])
+        const hecata = { ...tremere, clan: "Hecata" as const, merits: [bare("Viscus", 1), bare("CSI Shit", 1)] }
+        expect(clanChange("Gangrel", hecata).merits).toEqual([])
+        expect(clanChange("Hecata", { ...hecata, clan: "Tremere" }).merits).toHaveLength(2)
     })
 
     it("applies the new clan limits to older drafts' bare merit names too", () => {

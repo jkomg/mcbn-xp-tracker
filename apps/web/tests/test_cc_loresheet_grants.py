@@ -607,6 +607,19 @@ def test_ruling_check_flags_banned_restricted_and_second_bloodlines():
     assert loresheet_ruling_check(data, [], 'missing') == {'banned': [], 'needs_approval': [], 'bloodlines': []}
 
 
+def test_ruling_check_sees_older_bare_dot_names():
+    # Older drafts saved "Martyred Ancestor", not "Descendant of Xaviar: Martyred Ancestor".
+    entries = [{**XAVIAR, 'legacyMeritNames': {'Martyred Ancestor': 1}},
+               {**MINNEAPOLIS, 'legacyMeritNames': {'The Nod Lot': 1}}, TYLER]
+    data = {'merits': [_merit('Martyred Ancestor', 1), _merit('The Nod Lot', 1), _merit('Beautiful', 2)],
+            'loresheet_purchases': [{'loresheet_id': 'descendant-of-tyler', 'dot': 1}]}
+    result = loresheet_ruling_check(data, entries, None)
+    assert [f['pick'] for f in result['banned']] == ['Minneapolis • 1 (The Nod Lot)']
+    assert result['bloodlines'] == ['Descendant of Tyler', 'Descendant of Xaviar']
+    # Without the map, bare names are not recognised, as before.
+    assert loresheet_ruling_check(data, [XAVIAR, MINNEAPOLIS, TYLER], None)['banned'] == []
+
+
 def test_review_page_shows_ruling_flags_from_the_catalogue(app, catalog_path):  # noqa: F811
     _write(catalog_path, RULED)
     draft_id = _draft(app, 'Gangrel', merits=[_merit('The Pyramid: Pontifex', 4)],
@@ -701,6 +714,12 @@ def test_dots_under_st_review_add_nothing_to_the_roster_in_the_built_catalogue(m
     ducheski = next(e for e in entries if e['id'] == 'revenant-family-ducheski')
     assert [(x['name'], x['level']) for x in ducheski['anyDotEffects']] == [('Retainer', 1)]
     assert dict(roster_backgrounds(_held(('revenant-family-ducheski', 2)))) == {'Retainer': 1}
+    # Older bare names pair with the real sheets, renamed ones included.
+    gangrel = {'clan': 'Gangrel', 'merits': [_merit('Viscus', 1), _merit('Sway the Low', 2)]}
+    assert sorted(f['pick'] for f in loresheet_clan_check(gangrel, entries, None)['incompatible']) == [
+        'Sway the Low', 'Viscus']
+    carna = loresheet_clan_check({'clan': 'Brujah', 'merits': [_merit('Embrace the Vision', 1)]}, entries, None)
+    assert [f['reason'] for f in carna['incompatible']] == ['Carna is Tremere only']
     for ls_id, dot in under_review:
         data = {'merits': [], 'backgrounds': [], 'loresheet_purchases': [{'loresheet_id': ls_id, 'dot': dot}]}
         assert loresheet_catalog_unavailable(data) is False, (ls_id, dot)

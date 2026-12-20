@@ -21,6 +21,7 @@
  */
 import { type LoresheetEffect, splitOptionMax, splitOptionMin } from "./loresheetEffects"
 import type { Loresheet } from "./Loresheets"
+import { legacyMeritNames } from "./legacyLoresheetNames"
 
 export type LoresheetCatalogEffect =
     | Exclude<LoresheetEffect, { kind: "split" } | { kind: "pick" }>
@@ -44,6 +45,12 @@ export type LoresheetCatalogEntry = {
     bloodline: boolean
     /** Effects applied once when any dot of the sheet is held. */
     anyDotEffects: LoresheetCatalogEffect[]
+    /**
+     * Bare merit names older drafts saved this sheet's dots under (the older
+     * loresheet list stored "Sway the Low", not "High Clan: Sway the Low"),
+     * mapped to the dot. Staff review checks them against the clan too.
+     */
+    legacyMeritNames: Record<string, number>
     dots: LoresheetCatalogDot[]
 }
 
@@ -73,6 +80,7 @@ export const buildLoresheetCatalog = (sheets: Loresheet[]): LoresheetCatalogEntr
         status: sheet.status ?? null,
         bloodline: sheet.bloodline === true,
         anyDotEffects: catalogEffects(sheet.anyDotEffects ?? []),
+        legacyMeritNames: legacyMeritNames(sheet),
         dots: sheet.dots.map((dot) => ({
             dot: dot.dot,
             name: dot.name,
