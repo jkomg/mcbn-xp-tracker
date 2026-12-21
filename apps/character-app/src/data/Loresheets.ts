@@ -5624,6 +5624,46 @@ const BOOK_LORESHEETS: Loresheet[] = [
             },
         ],
     },
+    // Courts of the Damned, p. 218.
+    {
+        id: "descendant-of-count-jocalo",
+        name: "Descendant of Count Jocalo",
+        source: "courts-of-the-damned",
+        requiresStPermission: true,
+        clanRestriction: ["Ministry"],
+        dots: [
+            {
+                dot: 1,
+                name: "A Name You Can't Refuse",
+                description:
+                    "Your reputation precedes you, providing the equivalent of one dot of Status with both the Anarchs and Camarilla — even autarks, the Hecata, and most blood cults won't refuse you entry into their domains so long as you don't overstay your welcome or cause obvious trouble. Most domains will also watch you like a hawk, with the fame of Jocalo's schemes coloring your reputation.",
+            },
+            {
+                dot: 2,
+                name: "Tools of the Trade",
+                description:
+                    "Jocalo's Blood gives you an understanding of his methods. You gain a free specialty in your choice of three of the following Skills, or the first dot in the Skill if you don't already possess one dot: Insight, Larceny, Persuasion, Streetwise, or Subterfuge. You are, however, known for inheriting Jocalo's teachings, and local authorities or boon holders often come to you to get underhanded tasks done — or consider you a suspect.",
+            },
+            {
+                dot: 3,
+                name: "A Taste So Sweet",
+                description:
+                    "Your Blood and Kiss are more potent when ensnaring others. You gain the Enduring Bond Merit (complete and partial Blood Bonds to you weaken every other month; see Gehenna War, p. 44), and gain a two-dice bonus to interact with any mortals during or immediately after feeding from them. Your Discipline powers relying on others drinking your Blood or receiving your Kiss (such as Lingering Kiss, Draught of Might, or using Scorpion's Touch to affect the Blood in your own body) have their durations doubled.",
+            },
+            {
+                dot: 4,
+                name: "Relic Hound",
+                description:
+                    "Following in Jocalo's footsteps, you're a collector of lore and relics. You gain a two-dice bonus to all dice pools directly related to seeking out texts or items pertaining to Kindred history or sorcery (including Blood Sorcery, Oblivion, and Thin-Blood Alchemy), and you may turn a single 1 or 10 on a Hunger die (your choice) to a 2 for these tests.",
+            },
+            {
+                dot: 5,
+                name: "Rapid Entanglement",
+                description:
+                    "The Blood teaches you to shed connections and forge new ones. Once per story or month of game time (whichever is shorter), you can exchange all the dots invested in an Ally, Contact, Influence, or Retainer for another, whether the same category (such as Influence with local law enforcement for Influence within the local funeral industry) or another Background (such as Influence with local law enforcement for a Retainer).",
+            },
+        ],
+    },
 ]
 
 /** Applies the server's rulings and sheet effects from loresheetRules.ts. */

@@ -192,6 +192,7 @@ export const advantageProblem = (
             (o.excludes.includes(merit.name) || merit.excludes.includes(o.name))
     )
     if (clash) return `Excluded by ${clash.name}`
+    if (!replay && granted.merits.some((g) => g.name === merit.name)) return "A loresheet you hold already gives this"
     if (clans[character.clan]?.excludedMeritsAndFlaws?.includes(merit.name)) {
         return `Excluded by ${character.clan} clan`
     }

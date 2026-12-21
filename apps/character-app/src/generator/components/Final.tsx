@@ -8,7 +8,7 @@ import ResetModal from "../../components/ResetModal"
 import { Character, InMemoriamEra } from "../../data/Character"
 import { getMissingStories } from "../../data/backgroundStories"
 import { characterLoresheetEffects } from "../../data/loresheetGrants"
-import { heldSpecialtyConflicts } from "~/data/loresheetClashes"
+import { heldSpecialtyConflicts, loresheetGrantProblems } from "~/data/loresheetClashes"
 import { describeGrant } from "../../data/loresheetEffects"
 import { cc } from "../../utils/api"
 import { GeneratorStepId } from "../steps"
@@ -121,11 +121,15 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
     // Specialties a held loresheet dot forbids (Descendant of Phaedyme 1).
     // The server doesn't check this.
     const forbiddenSpecialties = heldSpecialtyConflicts(character)
+    // Specialties past the limit or in a Skill with no dots, and merits both
+    // bought and granted. The server doesn't check these either.
+    const grantProblems = loresheetGrantProblems(character)
     const submitBlocked =
         submitStatus === "submitting" ||
         missingStories.length > 0 ||
         loresheet.open.length > 0 ||
-        forbiddenSpecialties.length > 0
+        forbiddenSpecialties.length > 0 ||
+        grantProblems.length > 0
 
     const handleSubmit = async () => {
         setSubmitStatus("submitting")
@@ -574,6 +578,18 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                             >
                                 A loresheet dot you hold forbids {forbiddenSpecialties.join(", ")}. Change those
                                 specialties or drop the dot, then submit.
+                            </Alert>
+                        ) : null}
+
+                        {grantProblems.length > 0 ? (
+                            <Alert
+                                data-testid="final-loresheet-grant-problems"
+                                color="yellow"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Fix your loresheet choices"
+                            >
+                                {grantProblems.join(" ")} Then submit.
                             </Alert>
                         ) : null}
 

@@ -83,6 +83,8 @@ const ANKOU_SPECIALTIES: [SkillsKey, string][] = [["brawl", "fangs"], ["melee", 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 /** Ballard Industries 5's choices: two different Backgrounds, one at •••• and one at •••. */
 const BALLARD_BACKGROUNDS = ["Haven", "Herd", "Influence", "Resources", "Retainer"]
+/** Ends every "or its first dot" pick option's label; loresheetClashes.ts finds those picks by it. */
+export const FIRST_DOT_OPTION = "•, if you have no dots in it (staff add it)"
 /**
  * "Select a specialty in one of these Skills (or gain the first dot if you
  * lack a rating)": each Skill offers an outside-the-limit specialty, or, for a
@@ -93,8 +95,21 @@ const specialtyOrFirstDot = (prompt: string, skills: SkillsKey[]): LoresheetEffe
     pick(`${prompt}: a specialty, or the first dot of a Skill you have none in`, [
         ...skills.map((skill): [string, LoresheetEffect[]] => [`${capitalize(skill)} specialty`, [extraSpec(skill)]]),
         // The pick itself is listed on the sheet for staff ("…: Brawl •, …").
-        ...skills.map((skill): [string, LoresheetEffect[]] => [`${capitalize(skill)} •, if you have no dots in it (staff add it)`, []]),
+        ...skills.map((skill): [string, LoresheetEffect[]] => [`${capitalize(skill)} ${FIRST_DOT_OPTION}`, []]),
     ])
+/**
+ * Descendant of Count Jocalo 2: a free specialty in the Skill, outside the
+ * usual limit (owner ruling 2026-12-21), or its first dot (staff add it).
+ */
+const specialtyOrFirstDotIn = (skill: SkillsKey): LoresheetEffect =>
+    pick(capitalize(skill), [
+        [`${capitalize(skill)} specialty`, [extraSpec(skill)]],
+        [`${capitalize(skill)} ${FIRST_DOT_OPTION}`, []],
+    ])
+const JOCALO_SKILLS: SkillsKey[] = ["insight", "larceny", "persuasion", "streetwise", "subterfuge"]
+/** Every way to choose three different items, in order. */
+const threeOf = <T,>(items: T[]): T[][] =>
+    items.flatMap((a, i) => items.slice(i + 1).flatMap((b, j) => items.slice(i + j + 2).map((c) => [a, b, c])))
 /** A dot banned on this server. */
 const BANNED: LoresheetDotRule = { status: "banned" }
 
@@ -710,7 +725,8 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
         dots: {
             1: { effects: [bonus("Once per story, +1 die to all Physical tests for a scene.")] },
             2: { effects: [bonus("Once per story, bury yourself (Earth Meld or a shovel) to heal all Aggravated Willpower or Physical damage over 48 hours.")] },
-            3: { effects: [spec("persuasion"), bonus("+1 die to all seduction or charm tests.")] },
+            // "A free specialty": outside the usual limit, like Count Jocalo 2 (owner ruling 2026-12-21).
+            3: { effects: [extraSpec("persuasion"), bonus("+1 die to all seduction or charm tests. The specialty doesn't count toward the usual limit.")] },
             4: { effects: [bonus("Once per story, use any power you don't know, at or below your current level in a Discipline you have.")] },
             5: BANNED,
         },
@@ -1241,6 +1257,38 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             3: { effects: [merit("Stunning", 4, "if you have Beautiful, this replaces it and what you paid for Beautiful counts toward it"), bonus("−2 dice to disguise yourself, even supernaturally.")] },
             4: { effects: [bonus("Once per session, Mesmerize can demand a secret. On a failure, shed bloody tears equal to the margin (seven if the power fails); four or more forces a Rouse Check.")] },
             5: review("Under ST review: Oblivion lasts three rounds in sunlight, which deals Aggravated Willpower instead of Health damage."),
+        },
+    },
+    // Not in the ST review: each dot grants what its book text prints.
+    "descendant-of-count-jocalo": {
+        bloodline: true,
+        dots: {
+            1: {
+                effects: [
+                    scoped(bg("Status", 1, "with both the Anarchs and the Camarilla")),
+                    bonus("Autarks, the Hecata and most blood cults let you into their domains if you don't overstay or cause trouble. Most domains watch you closely."),
+                ],
+            },
+            2: {
+                effects: [
+                    pick(
+                        "Tools of the Trade: three Skills",
+                        threeOf(JOCALO_SKILLS).map((skills): [string, LoresheetEffect[]] => [
+                            skills.map(capitalize).join(", "),
+                            skills.map((skill) => specialtyOrFirstDotIn(skill)),
+                        ])
+                    ),
+                    bonus("The specialties don't count toward the usual limit. Local authorities and boon holders bring you underhanded jobs, or suspect you."),
+                ],
+            },
+            3: {
+                effects: [
+                    merit("Enduring Bond", 1),
+                    bonus("+2 dice to interact with mortals while or just after feeding from them. Discipline powers that rely on others drinking your Blood or receiving your Kiss last twice as long."),
+                ],
+            },
+            4: { effects: [bonus("+2 dice to pools for seeking texts or items about Kindred history or sorcery; on those tests, turn one Hunger die showing 1 or 10 into a 2.")] },
+            5: { effects: [bonus("Once per story or game month, whichever is shorter, move all the dots in one Allies, Contacts, Influence or Retainer to another of the same kind or to another Background (staff make the change).")] },
         },
     },
 
