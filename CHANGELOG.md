@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **Descendant of Count Jocalo is in the creator.** It's a Ministry-only
+  bloodline from Courts of the Damned (p. 218), and its dots grant what the
+  book text prints; the STs haven't reviewed it. Dot 1 gives Status • with the
+  Anarchs and the Camarilla, which staff place by hand. Dot 2 has the player
+  choose three different Skills from Insight, Larceny, Persuasion, Streetwise
+  and Subterfuge, each a specialty or, with no dots in it, its first dot
+  (staff add the dot, and check the player had none). By owner ruling
+  (2026-12-21), they don't count toward the usual limit. Dot 3 gives
+  Enduring Bond. Dots 4 and 5 are notes. By the same ruling, Descendant of
+  Dracula 3's free Persuasion specialty no longer counts toward it either.
+- **Loresheet grants are checked against the rest of the sheet.** A merit a
+  held loresheet gives (Enduring Bond, Zeroed, Side Hustler, Unbondable,
+  Stunning) can't also be bought, and a dot that grants a merit the player
+  already bought can't be taken until they remove theirs. The final step
+  blocks submission when a loresheet specialty takes a Skill past one
+  specialty per dot, when a specialty was chosen for a Skill with no dots on
+  a sheet that offered its first dot instead (Descendant of Phaedyme, the
+  Fallen Lord, Count Jocalo), or when an older draft holds a merit both
+  bought and granted. The web app doesn't check these.
+
 - **The 40 loresheets the ST review didn't cover now have rules.** Their dot
   text was in the creator, but taking one added nothing to the sheet.
   Nineteen are on the server's banned-content list and are now banned:

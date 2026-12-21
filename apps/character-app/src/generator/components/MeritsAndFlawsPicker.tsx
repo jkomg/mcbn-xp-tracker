@@ -527,6 +527,13 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
                 map.get(excludedName)?.push(meritFlaw.name)
             })
         })
+        // A merit a loresheet grants can't be bought as well.
+        granted.merits.forEach((meritFlaw) => {
+            if (!map.has(meritFlaw.name)) {
+                map.set(meritFlaw.name, [])
+            }
+            map.get(meritFlaw.name)?.push(meritFlaw.source ?? "a loresheet")
+        })
         const clan = clans[character.clan]
         if (clan?.excludedMeritsAndFlaws) {
             clan.excludedMeritsAndFlaws.forEach((excludedName) => {
