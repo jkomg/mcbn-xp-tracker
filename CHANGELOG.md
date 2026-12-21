@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Reveal the Invisible Leash is in the creator** as an Auspex 3 power
+  (Courts of the Damned, p. 214): 1 Rouse Check, Intelligence + Auspex vs.
+  Composure + Resolve. By touch, learn who in the room the target considers
+  their most immediate superior; every 2 points of margin reveal the next one
+  up the chain. The rules text is the ST review's summary; it was held back
+  only because no source was recorded.
+- **Opposed dice pools use only the character's side.** For a power whose
+  pool is opposed ("Intelligence + Auspex vs. Composure + Resolve"), the
+  sheet's pool tooltip and the Foundry export read the whole string as one
+  pool: the Discipline counted as 0 in the tooltip and was missing from the
+  export, and the defender's last trait was usually counted as the
+  character's. Both now use only the acting side.
+
 - **The 40 loresheets the ST review didn't cover now have rules.** Their dot
   text was in the creator, but taking one added nothing to the sheet.
   Nineteen are on the server's banned-content list and are now banned:
@@ -132,7 +145,8 @@
     restricted for staff to check; the creator doesn't enforce it.
   - **Not added yet:** Reveal the Invisible Leash (no book or page recorded)
     and the Paths of Enlightenment (the creator has no Paths). Meerlinda and
-    Marconius were added later (see Courts of the Damned bloodlines).
+    Marconius were added later (see Courts of the Damned bloodlines), and
+    Reveal the Invisible Leash later still (Courts of the Damned, p. 214).
 - **Loresheet dots now apply their benefits and penalties.** Each dot can list
   what it grants (backgrounds, merits, flaws, bonuses and specialties) in
   `apps/character-app/src/data/loresheetRules.ts`, along with staff rulings:

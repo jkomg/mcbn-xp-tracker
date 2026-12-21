@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import { createWoD5EVttJson } from "~/generator/foundryWoDJsonCreator"
 import { Character } from "~/data/Character"
 import { getBasicTestCharacter } from "./testUtils"
+import { disciplines } from "~/data/Disciplines"
 
 describe("createWoD5EVttJson", () => {
     it("should create a valid WoD5E VTT JSON for a basic character (happy path)", () => {
@@ -241,5 +242,18 @@ describe("createWoD5EVttJson", () => {
         expect(result).toHaveProperty("json")
         expect(result).toHaveProperty("validationErrors")
         expect(Array.isArray(result.validationErrors)).toBe(true)
+    })
+
+    it("exports only the acting side of an opposed dice pool", () => {
+        const character = getBasicTestCharacter()
+        const leash = disciplines.auspex.powers.find((p) => p.name === "Reveal the Invisible Leash")!
+        character.disciplines = [...character.disciplines, leash]
+        const { json, validationErrors } = createWoD5EVttJson(character)
+        expect(validationErrors).toHaveLength(0)
+        const item = json.items.find((i: any) => i.type === "power" && i.name === "Reveal the Invisible Leash")
+        expect((item!.system as any).dicepool).toEqual({
+            intelligence: { path: "attributes.intelligence" },
+            auspex: { path: "disciplines.auspex" },
+        })
     })
 })

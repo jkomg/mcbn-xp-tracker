@@ -27,6 +27,7 @@ import { clanChange } from "~/generator/clanMerits"
 import { specialtyProblem } from "~/generator/ccPurchases"
 import { heldSpecialtyConflicts, loresheetDotClash } from "~/data/loresheetClashes"
 import { getBasicTestCharacter } from "./testUtils"
+import { calculateDicePoolValues } from "~/character_sheet/components/DisciplinePowerCard"
 
 const sheet = (id: string): Loresheet => {
     const found = getLoresheetById(id)
@@ -356,6 +357,18 @@ describe("loresheet grants", () => {
         for (const name of ["Beelzebeatit", "Communal Vigor", "Galvanic Ruination", "Simulacrum Gate"]) {
             expect(Rituals.find((r) => r.name === name)?.summary, name).toMatch(/^Sabbat restricted: /)
         }
+    })
+
+    it("adds Reveal the Invisible Leash to Auspex 3", () => {
+        const power = disciplines.auspex.powers.find((p) => p.name === "Reveal the Invisible Leash")
+        expect(power).toMatchObject({ level: 3, rouseChecks: 1, amalgamPrerequisites: [], dicePool: "Intelligence + Auspex vs. Composure + Resolve" })
+        expect(power?.description).toMatch(/^Courts of the Damned, p\. 214\. /)
+        // The sheet's pool tooltip counts only the acting side of an opposed pool.
+        const seer = getBasicTestCharacter()
+        seer.attributes = { ...seer.attributes, intelligence: 4, resolve: 1, composure: 2 }
+        seer.disciplines = disciplines.auspex.powers.filter((p) => p.level <= 3).slice(0, 3)
+        expect(calculateDicePoolValues(power!.dicePool, seer)).toBe("4 + 3")
+        expect(calculateDicePoolValues("Manipulation + Dominate vs Intelligence + Resolve", { ...seer, attributes: { ...seer.attributes, manipulation: 2 } })).toBe("2 + 0")
     })
 
     it("finds Freebies dots by their merit name", () => {
