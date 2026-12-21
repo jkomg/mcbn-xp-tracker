@@ -8,6 +8,7 @@ import ResetModal from "../../components/ResetModal"
 import { Character, InMemoriamEra } from "../../data/Character"
 import { getMissingStories } from "../../data/backgroundStories"
 import { characterLoresheetEffects } from "../../data/loresheetGrants"
+import { heldSpecialtyConflicts } from "~/data/loresheetClashes"
 import { describeGrant } from "../../data/loresheetEffects"
 import { cc } from "../../utils/api"
 import { GeneratorStepId } from "../steps"
@@ -117,8 +118,14 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
     // What loresheet dots grant, and choices about them still to make (#479).
     // The server refuses a submission with an open choice too.
     const loresheet = characterLoresheetEffects(character)
+    // Specialties a held loresheet dot forbids (Descendant of Phaedyme 1).
+    // The server doesn't check this.
+    const forbiddenSpecialties = heldSpecialtyConflicts(character)
     const submitBlocked =
-        submitStatus === "submitting" || missingStories.length > 0 || loresheet.open.length > 0
+        submitStatus === "submitting" ||
+        missingStories.length > 0 ||
+        loresheet.open.length > 0 ||
+        forbiddenSpecialties.length > 0
 
     const handleSubmit = async () => {
         setSubmitStatus("submitting")
@@ -554,6 +561,19 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                                         <li key={choice.key}>{choice.label}</li>
                                     ))}
                                 </ul>
+                            </Alert>
+                        ) : null}
+
+                        {forbiddenSpecialties.length > 0 ? (
+                            <Alert
+                                data-testid="final-forbidden-specialties"
+                                color="yellow"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Specialties your loresheet forbids"
+                            >
+                                A loresheet dot you hold forbids {forbiddenSpecialties.join(", ")}. Change those
+                                specialties or drop the dot, then submit.
                             </Alert>
                         ) : null}
 

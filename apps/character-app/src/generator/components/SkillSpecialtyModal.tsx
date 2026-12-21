@@ -3,6 +3,7 @@ import { RAW_GOLD, RAW_GREY, RAW_RED, rgba } from "~/theme/colors"
 import { IconSparkles } from "@tabler/icons-react"
 import { useMemo, useState } from "react"
 import { Character } from "../../data/Character"
+import { bannedSpecialtySkills } from "../../data/loresheetClashes"
 import { Skills, SkillsKey, allSkills, skillsKeySchema } from "../../data/Skills"
 import { Specialty } from "../../data/Specialties"
 import { globals } from "../../globals"
@@ -27,13 +28,19 @@ export const SpecialtyModal = ({
     setCharacter,
     nextStep,
     character,
-    pickedSkillNames,
+    pickedSkillNames: pickedSkills,
     skills,
     isImAncilla = false,
 }: SpecialtyModalProps) => {
     const phoneScreen = globals.isPhoneScreen
 
     const RED = rgba(RAW_RED, 1)
+
+    // A held loresheet dot can forbid specialties in some Skills (Descendant of Phaedyme 1).
+    const pickedSkillNames = useMemo(() => {
+        const banned = bannedSpecialtySkills(character)
+        return pickedSkills.filter((s) => !banned.includes(s))
+    }, [pickedSkills, character])
 
     const bonusSkills = useMemo(
         () => BONUS_SPECIALTY_SKILLS.filter((s) => pickedSkillNames.includes(s as SkillsKey)),
