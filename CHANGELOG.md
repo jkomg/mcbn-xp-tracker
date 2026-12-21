@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **The 40 loresheets the ST review didn't cover now have rules.** Their dot
+  text was in the creator, but taking one added nothing to the sheet.
+  Nineteen are on the server's banned-content list and are now banned:
+  Annabelle, Archons, Amanda Chastain, Ballard Industries, Blacksite 24, The
+  Blue Velvet, Capone Gang, The Convention of Chicago, Court of Shadows,
+  Goblin Roads, Hunt Club, Justicar Lucinde, Khalid al-Rashid, London Under
+  London, Operation Antigen, Oskar Anasov, Sheriff Damien, Sheriff Qui and
+  Temple of Boom Contract. The rest grant what their book text prints, not an
+  ST ruling (for example Nashville Sewers 3 gives Side Hustler and Contacts •,
+  Malkavian Family 5 a Mawla •••••). Once-per-story favours are notes; a
+  standing dot usable only once per story or in one narrow field (Plagues of
+  Gehenna 2's Herd, 4's Influence) is left for staff to place by hand.
+  Succubus Club Copycat and Occult Artifacts stay Under ST review and grant
+  nothing until the STs rule. Descendant of Phaedyme 1 and Descendant of the
+  Fallen Lord 1 give specialties outside the usual limit, or the first dot of
+  a Skill the character has none in (staff add the dot). Phaedyme 1 forbids
+  Academics, Science and Medicine specialties: the dot can't be taken over
+  one, the Skills step stops offering them, Starting XP won't buy one, and the
+  final step won't submit a draft holding both (the web app doesn't check
+  this). A draft already holding one of these sheets shows its new grants and
+  choices the next time it's opened; one holding a newly banned sheet shows it
+  as banned, and staff review flags it.
+
 - **Courts of the Damned bloodlines.** Descendant of Meerlinda (Tremere,
   p. 220) and Descendant of Marconius (Lasombra, p. 219) are in the creator,
   each a bloodline (one per character). Their text is the ST review's summary,

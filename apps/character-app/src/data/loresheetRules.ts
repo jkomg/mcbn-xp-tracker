@@ -10,8 +10,14 @@
  * plus Descendant of Al-Ashrad. The discussion batch is flagged "Under ST
  * review": its dots add no backgrounds, merits or flaws, only notes, until
  * the ST team rules (a test holds every needs-review dot to this).
- * Loresheets not listed here follow the book text and grant nothing
- * automatically yet; staff read the dot text at review.
+ *
+ * The sheets the review didn't cover (the "Unreviewed sheets" section at the
+ * end) take their effects straight from the book text. Those on the
+ * server's banned-content list are banned, and the Succubus Club Copycat and
+ * Occult Artifacts dots stay Under ST review until the STs rule. Once-per-story
+ * favours are notes; standing dots usable only once per story or in one narrow
+ * field are scoped, for staff to place. Every loresheet has an entry here (a
+ * test holds to this).
  *
  * Conventions:
  * - "Allies (N)" grants N dots split between Allies: Effectiveness and
@@ -75,11 +81,32 @@ export const HAVEN_MERITS = [...essentialMeritsAndFlaws, ...advancedMeritsAndFla
 const SEVEN_ARTS_SKILLS: SkillsKey[] = ["academics", "craft", "etiquette", "performance", "persuasion", "science", "subterfuge"]
 const ANKOU_SPECIALTIES: [SkillsKey, string][] = [["brawl", "fangs"], ["melee", "blades"], ["occult", "blood"], ["science", "hematology"]]
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+/** Ballard Industries 5's choices: two different Backgrounds, one at •••• and one at •••. */
+const BALLARD_BACKGROUNDS = ["Haven", "Herd", "Influence", "Resources", "Retainer"]
+/**
+ * "Select a specialty in one of these Skills (or gain the first dot if you
+ * lack a rating)": each Skill offers an outside-the-limit specialty, or, for a
+ * Skill with no dots, its first dot, which staff add (the creator has no
+ * Skill-dot grant). Staff check the first-dot pick against the sheet.
+ */
+const specialtyOrFirstDot = (prompt: string, skills: SkillsKey[]): LoresheetEffect =>
+    pick(`${prompt}: a specialty, or the first dot of a Skill you have none in`, [
+        ...skills.map((skill): [string, LoresheetEffect[]] => [`${capitalize(skill)} specialty`, [extraSpec(skill)]]),
+        // The pick itself is listed on the sheet for staff ("…: Brawl •, …").
+        ...skills.map((skill): [string, LoresheetEffect[]] => [`${capitalize(skill)} •, if you have no dots in it (staff add it)`, []]),
+    ])
 /** A dot banned on this server. */
 const BANNED: LoresheetDotRule = { status: "banned" }
 
 const OTHER_CITY =
     "Banned: tied to another city. STs may lift the ban if the sheet is adapted to Nashville."
+
+/**
+ * On the server's banned-content list (owner, 2026-12-20). The dots keep
+ * their book effects, so lifting a ban means removing the sheet's `status`
+ * and `houseRule` lines; a banned sheet grants nothing.
+ */
+const SERVER_BAN = "Banned: on the server's banned-content list."
 
 const REVOLT_REVIEW =
     "Under ST review: the guideline ban covers Birth of the Anarch Free States; Anarch Revolt may need its own ruling."
@@ -1231,6 +1258,500 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
                     flaw("Adversary", 3, "a leader of ur-Shulgi's sorcerers"),
                 ],
             },
+        },
+    },
+
+    // ── Unreviewed sheets: from the book text, no ST review yet ──────────────
+    // The ST review didn't cover these. Each dot grants what its book text
+    // prints. Sheets on the server's banned-content list are banned; the
+    // Copycat and Occult Artifacts dots stay Under ST review until the STs
+    // rule. Grants the book says can be lost (Chamber 1444 3, Stories of the
+    // Daughters 3) are granted with that condition in their note; staff
+    // remove them if it happens.
+
+    // Chicago by Night
+    annabelle: {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("Once per story, ask Annabelle's guidance on a matter; whether it helps you is questionable.")] },
+            2: { effects: [bonus("Once per story, get on the guest list for an event you weren't invited to.")] },
+            3: { effects: [bonus("Once per story, Annabelle gets you a meeting with someone in charge at a museum or recording studio.")] },
+            4: { effects: [bonus("Once per story, when you perform for her associates or she brokers your art, +1 Resources until the end of the story.")] },
+            5: { effects: [bonus("Once per story, Annabelle presents an issue of your choice to the Primogen council.")] },
+        },
+    },
+    "ballard-industries": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("Once per story, after anything that lowers your Resources, restore them to their original value.")] },
+            2: { effects: [bonus("Once per story, +3 dice to a Social test in a corporate setting using one of Ballard's false identities; using his real name succeeds automatically but may breach the Masquerade.")] },
+            3: { effects: [scoped(bg("Influence", 3, "police, in your home state or district"))] },
+            4: { effects: [bonus("Spend your resources for an SPC and declare a debt: +2 dice to Intimidation or Persuasion if they resist. Hold as many debts as your total Status.")] },
+            5: {
+                effects: [
+                    pick(
+                        "The View from the Top: your company's •••• and ••• Backgrounds",
+                        BALLARD_BACKGROUNDS.flatMap((four) =>
+                            BALLARD_BACKGROUNDS.filter((three) => three !== four).map((three): [string, LoresheetEffect[]] => [
+                                `${four} (••••) and ${three} (•••)`,
+                                [bg(four, 4, "your company"), bg(three, 3, "your company")],
+                            ])
+                        )
+                    ),
+                    flaw("Enemy", 2, "business rivals"),
+                    bonus("The book adds a second business rival, Enemy (•); staff add it."),
+                ],
+            },
+        },
+    },
+    "blacksite-24": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("Once per story, the ST feeds you one rumor about the people in unmarked vans, true or not.")] },
+            2: { effects: [bonus("Once per story, ask the ST for a solid piece of information about the weirdness you've seen.")] },
+            3: { effects: [scoped(bg("Contacts", 4, "FIRSTLIGHT or government vampire-hunting; once per story before they go dark"))] },
+            4: { effects: [bg("Status", 2, "among Kindred, as a security specialist"), bg("Influence", 2, "among kine")] },
+            5: { effects: [bonus("Once per story, ask the ST for a clear memory of your imprisonment. Immune to FIRSTLIGHT-induced Rötschreck. Your former captors likely hunt you.")] },
+        },
+    },
+    "the-blue-velvet": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("+2 dice to rolls recalling and using the club's history.")] },
+            2: { effects: [bonus("Once per story, ask the ST about a club-goer's movements: when they last visited, how they acted, who they were with.")] },
+            3: { effects: [bonus("Once per story when you perform, gain Resources (•••) or Herd (•••) of fans until the end of the story.")] },
+            4: { effects: [bg("Mawla", 4, "Bronwyn"), bonus("A table is always ready for you, and a private VIP room for meetings and feeding.")] },
+            5: { effects: [bonus("Once per story, request and receive Bronwyn's aid: influence, money, or the club for a private endeavor.")] },
+        },
+    },
+    "capone-gang": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [scoped(bg("Contacts", 1, "Capone Gang; one use per story")), scoped(allies(1, "Capone Gang; one use per story"))] },
+            2: { effects: [bonus("Once per story, the gang fixes a problem for you; Eddie will call in a favor in return.")] },
+            3: { effects: [bonus("Resources (•••) from a successfully completed heist with the gang.")] },
+            4: { effects: [bg("Resources", 2), allies(2, "Capone Gang, with Eddie Wu's permission"), bonus("+1 die to Streetwise rolls about organized crime.")] },
+            5: {
+                effects: [
+                    allies(4, "Capone Gang"),
+                    bg("Mawla", 2, "Eddie Wu"),
+                    bg("Haven", 2, "Capone Gang safehouse"),
+                    bonus("Put your interests before the gang's and you lose all these benefits, and may gain Eddie as an Enemy."),
+                ],
+            },
+        },
+    },
+
+    // Chicago Folios
+    archons: {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("A false identity as a minor member of the faction you investigate: +1 die to rolls to keep your cover. The book lets you buy this more than once.")] },
+            2: { effects: [bonus("Once per chapter, 2 automatic successes on an Investigation or Academics test about the subject of your investigation.")] },
+            3: { effects: [bonus("A reliable line to your patron Justicar; what they do is up to the ST.")] },
+            4: { effects: [bonus("Counts as Status (••••) in most Camarilla domains, with the right to judge and destroy Camarilla Kindred. Judging arbitrarily risks Adversaries.")] },
+            5: { effects: [bonus("Once per story, your Justicar's vitae: +3 dice for the night to rolls with one of their three clan Disciplines.")] },
+        },
+    },
+    "convention-of-chicago": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("Once per story, a small group of fledgling Anarchs acts as Allies (•••) for one dangerous action.")] },
+            2: { effects: [split(2, [...ALLIES, "Contacts"]), bonus("Once per story, ask the ST for a piece of information about the convention.")] },
+            3: { effects: [scoped(bg("Status", 2, "among the Kindred of Chicago")), bonus("Once per chronicle, your domain's authorities overlook a minor breach of the Traditions.")] },
+            4: { effects: [split(4, [...ALLIES, "Contacts", "Retainer", "Resources"], "related to the convention"), bonus("A standing invitation to Elysium in Chicago or your home domain.")] },
+            5: { effects: [bonus("Once per story, collect a Major Boon from a convention attendee in your debt (ST picks who).")] },
+        },
+    },
+    "descendant-of-menele": {
+        dots: {
+            1: { effects: [bonus("Reroll a single die on any Persuasion roll.")] },
+            2: { effects: [split(3, ["Retainer", "Influence", ...ALLIES, "Resources"], "Helena and her agents will try to take them")] },
+            3: { effects: [bonus("Once per session, spend a Willpower to reroll a frenzy check affected by the Brujah bane.")] },
+            4: { effects: [bonus("Once per story, ask the ST for a secret about a clan or Kindred where Menele had influence.")] },
+            5: { effects: [bonus("Aware during day-sleep: −2 Difficulty to Humanity tests to wake by day. Once per session, Resolve + Occult to read daytime visions; each success may bring a cryptic hint.")] },
+        },
+    },
+    "goblin-roads": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("+2 dice to Survival tests to survive the Goblin Roads if isolated in the Weird.")] },
+            2: { effects: [bonus("Once per story, a Psychopomp ferries you and your coterie between Chicago and Milwaukee, for a price.")] },
+            3: { effects: [bg("Status", 2, "as a Psychopomp"), bonus("Travel the Goblin Roads at will after 24 hours' preparation.")] },
+            4: { effects: [scoped(allies(4, "a denizen of the Weird; comes within 10 hours of your summons once per game"))] },
+            5: { effects: [bonus("You know one of the Weird's deeper mysteries, defined with the ST. There will be a price.")] },
+        },
+    },
+    "justicar-lucinde": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("+1 die to Investigation rolls about the Ministry.")] },
+            2: { effects: [bonus("Once per story, automatically succeed on an Investigation test about an Anathema or other threat to the Camarilla.")] },
+            3: { effects: [bonus("Once per chronicle, automatically succeed on a test where the tale of your Red List kill helps.")] },
+            4: { effects: [bonus("Once per story, immune to one use of Presence from a vampire of equal or higher generation than you.")] },
+            5: {
+                effects: [
+                    bg("Mask", 2, "Alastor cover"),
+                    merit("Zeroed", 1),
+                    bonus("+3 dice to resist attempts to uncover your identity; immune to prosecution by any Prince. Revealing yourself counts as Status (••••), and an Anathema the ST picks hunts you as an Adversary."),
+                ],
+            },
+        },
+    },
+    "khalid-al-rashid": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [split(2, ["Postern", "Security System"])] },
+            2: { effects: [bonus("+1 damage with any sword you wield.")] },
+            3: { effects: [bonus("Once per story, ask the ST for a secret Khalid would know about Helena, Menele, or a Kindred under their control.")] },
+            4: { effects: [bonus("Once per story, −4 Difficulty on Investigation tests about Nerissa Blackwater or what she serves. On a total failure she learns of it.")] },
+            5: { effects: [bonus("Once per chronicle, automatically escape one attempt by an ancient to draw you into their Jyhad.")] },
+        },
+    },
+    "kindred-dueling": {
+        dots: {
+            1: { effects: [bonus("+2 dice to Etiquette tests about Kindred dueling.")] },
+            2: { effects: [split(3, ["Resources", ...ALLIES, "Contacts"], "your dueling society"), bonus("The Prince or Primogen frown on it.")] },
+            3: { effects: [bonus("No −2 called-shot penalty when trying to stake a vampire.")] },
+            4: { effects: [bonus("Once per chapter, ignore a bonfire's provocation to terror frenzy; −1 Difficulty to resist terror frenzy from being burned for the scene.")] },
+            5: { effects: [bonus("No called-shot penalty to bite outside a grapple; opponents biting you outside a grapple take a −2 called-shot penalty. Your successful bites raise their Hunger by 2.")] },
+        },
+    },
+    "malkavian-family": {
+        dots: {
+            1: { effects: [bonus("+2 dice to an Awareness or Insight roll involving another Malkavian.")] },
+            2: { effects: [bg("Haven", 2, "shared with a clan sibling"), bg("Herd", 1, "shared with a clan sibling"), bonus("Once per story, a significant favor from your sibling; they'll ask the same of you.")] },
+            3: { effects: [bonus("Once per story, follow the Cobweb to a clan member in the city: a glimpse of where they are and who with, or one sentence into their mind.")] },
+            4: { effects: [bonus("Once per story, use an Auspex, Dominate or Obfuscate power you haven't learned (at your level or below) to hide, escape a crowd or avoid detection.")] },
+            5: { effects: [bg("Mawla", 5, "a clan elder who adopted you"), bonus("Once per story, they shield you from an obligation Son tries to impose.")] },
+        },
+    },
+    "occult-artifacts": {
+        houseRule: "Under ST review: waits on the Occult Artifacts ruling the review refers to.",
+        dots: {
+            1: review("Rowan Ring: after a Rouse Check, becomes a stake for one stake attack, then falls off."),
+            2: review("Cloak of Abalone: after a Rouse Check, one Toreador target acts as on a Bestial Failure with their Obsession in effect."),
+            3: review("Powder of Rigidity: opposed Dexterity + Athletics; on a hit, the target can't change shape for four hours."),
+            4: review("Monocle of Clarity: after a Rouse Check, Wits or Resolve + 3 dice against Wits + Obfuscate pierces Obfuscate. Total failure: 1 Aggravated Willpower damage."),
+            5: review("Tapestry of Blood: five Rouse Checks and a night's contemplation; Wits or Resolve + Occult at dawn for visions of your fate. Total failure: a Compulsion."),
+        },
+    },
+    "pony-express": {
+        dots: {
+            1: { effects: [bonus("Send or receive a secure message or packet to any domain the Express serves, within three nights to a week.")] },
+            2: { effects: [bg("Mask", 2, "Express station agent"), merit("Zeroed", 1), bonus("Use of the local station, Haven (••) with Postern (•), while on Express business.")] },
+            3: { effects: [bonus("Once per story, a vehicle suited to your journey. Use of the national station network, Havens (••) a night apart.")] },
+            4: { effects: [bonus("Once per story, international travel suited to Kindred, with Haven (••) stations at each end.")] },
+            5: { effects: [bonus("Once per story, passage for you and your coterie to any destination the Express serves.")] },
+        },
+    },
+    "sheriff-damien": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [scoped(bg("Influence", 2, "among Baby Chorus fans"))] },
+            2: { effects: [bonus("Once per story, +3 dice to an Insight, Intimidation or Streetwise roll. Some call you a snitch.")] },
+            3: { effects: [bonus("Once per story, Damien acts as Mawla (•••) in the entertainment world.")] },
+            4: { effects: [bg("Mawla", 4, "Damien"), bonus("Once per story, he puts you in touch with one of his contacts around the country.")] },
+            5: { effects: [bg("Contacts", 4, "the Hound's agents"), bg("Status", 2, "Camarilla"), bonus("Act with the Sheriff's authority on Kindred matters; you must answer when Damien calls.")] },
+        },
+    },
+    "wolf-pack": {
+        dots: {
+            1: { effects: [bonus("−1 Difficulty on Survival rolls for travel and outdoorsmanship.")] },
+            2: { effects: [bonus("+2 dice to Drive tests on a motorcycle.")] },
+            3: { effects: [bonus("Once per chapter, a custom motorcycle: Influence (•••) among biker gangs, or Resources (••) if sold (earning the gang's ire).")] },
+            4: { effects: [bonus("Once per story, hundreds of bikers anywhere in the continental US within three nights: Allies (•••••) for one objective, with collateral damage.")] },
+            5: { effects: [bonus("Once per session, ignore one attempt to intimidate you or make you back down, mundane or supernatural, until the next scene.")] },
+        },
+    },
+
+    // Fall of London
+    "court-of-shadows": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("Once per session, a willing vessel of random Resonance, no Dyscrasia, that suits your feeding restrictions.")] },
+            2: { effects: [bonus("Once per session, trade information with the network; what you get matches what you give, or the King asks a service.")] },
+            3: { effects: [bonus("Once per story, contraband from the Court, always at a high price.")] },
+            4: { effects: [bonus("Once per story, request sanctuary: taken blindfolded somewhere safe for as long as you need.")] },
+            5: { effects: [bonus("Once per story, call on the King of Shadows directly for aid (ST decides how).")] },
+        },
+    },
+    "hunt-club": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("Once per story, notice of Blood Hunts declared in Avalon and western Europe.")] },
+            2: { effects: [bonus("+1 die to Strength + Resolve tests to commit diablerie. Signs of diablerie may show in your aura.")] },
+            3: { effects: [bonus("Once per story, ask the Club where a named local Kindred is or likes to go.")] },
+            4: { effects: [bonus("An armored van or truck with a soundproofed cage that holds a Kindred, registered to you or a Mask.")] },
+            5: { effects: [bonus("Once per story, name a Kindred as the Club's next quarry; members harass and attack them.")] },
+        },
+    },
+    "london-under-london": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("Wits + Stealth (Difficulty 3) to pass through or hunt in any tube station undetected; companions can benefit.")] },
+            2: { effects: [bonus("Wits + Larceny (Difficulty 3) to find an underground hiding place others would miss.")] },
+            3: { effects: [bonus("+1 die to Animalism powers with creatures below the surface of London.")] },
+            4: { effects: [bonus("A secret underground bolt-hole, safe from the sun and mundane discovery, not from Auspex or Blood Sorcery.")] },
+            5: { effects: [bonus("Once per story, travel undetected underground between two surface locations.")] },
+        },
+    },
+    "operation-antigen": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("Once, an insider warns you before Antigen comes for you.")] },
+            2: { effects: [bonus("A dossier on Antigen's procedures helps you outwit them in a scene, until they change methods.")] },
+            3: { effects: [scoped(bg("Contacts", 4, "an Antigen insider; once per story"))] },
+            4: { effects: [bonus("Once, blackmail an Antigen leader into one service; afterwards you're on Antigen's watch list.")] },
+            5: { effects: [bonus("Once, false credentials let you command Antigen personnel, take custody of prisoners or evidence, or infiltrate.")] },
+        },
+    },
+    "oskar-anasov": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("Message any Kindred in London through Anasov's network without interception.")] },
+            2: { effects: [bonus("Once per story, for a fee, a face-to-face meeting with any Kindred in London.")] },
+            3: { effects: [bonus("Once per story, smuggle up to six people in or out of London.")] },
+            4: { effects: [bg("Mawla", 4, "Oskar Anasov"), bonus("A discount on his services; he may call on you once per story.")] },
+            5: { effects: [bonus("Invited to every meeting of London's Landlords; once per story, ask Anasov to call one.")] },
+        },
+    },
+
+    // Forbidden Religions
+    "chamber-1444": {
+        dots: {
+            1: { effects: [bonus("Counts as Status (••) among the Hecata, only to force compliance or intimidate.")] },
+            2: { effects: [bonus("Once per story, arrange Hecata mercenaries for a vampire outside your coterie or clan: up to 3 dots in a fitting Background.")] },
+            3: { effects: [bg("Resources", 4, "lost while you disappoint your patron")] },
+            4: { effects: [bonus("Once per story, your patron compels a wraith to perform one task for you.")] },
+            5: { effects: [bonus("Once per chronicle, your anziani patron calls all loyal Hecata in the region to your aid. The Chamber expects repayment.")] },
+        },
+    },
+    "blood-asceticism": {
+        dots: {
+            1: { effects: [bonus("Once per session, if you haven't fed tonight, +2 dice to prove your strength of will or dedication.")] },
+            2: { effects: [bonus("Alone in your place of contemplation, reroll one Rouse Check per session.")] },
+            3: { effects: [bonus("Alone, animal blood slakes 1 more Hunger than it usually would, but never more than one level per scene. If word gets out, gain Infamy (•) Animal Drinker.")] },
+            4: { effects: [bonus("Counts as Status (•••••) among vampires who see you as holy; lost for the scene they see you drink and the next.")] },
+            5: { effects: [bonus("Your Hunger frenzy Difficulty is always 2.")] },
+        },
+    },
+    "plagues-of-gehenna": {
+        dots: {
+            1: { effects: [bonus("A successful Medicine roll on a mortal also tells you whether a Kindred inflicted their disease.")] },
+            2: { effects: [scoped(bg("Herd", 3, "kept clean; drawn on once per story; sharing it costs you access for the story"))] },
+            3: { effects: [bonus("Once per scene, contracting a spreadable disease from a mortal mends 1 Superficial Health and 1 Superficial Willpower. You sense infectious blood.")] },
+            4: { effects: [scoped(bg("Influence", 5, "only to control disease outbreaks that would affect Kindred")), bonus("Use it successfully and gain Status (••) with your sect for the story.")] },
+            5: { effects: [bonus("A phial of plague blood lethal to Kindred; the ST decides what it does.")] },
+        },
+    },
+    praepositor: {
+        dots: {
+            1: { effects: [bonus("Reroll one die in a pool to directly harm a Tremere you believe is a renegade.")] },
+            2: { effects: [bonus("Once per story, Status (••) with any sect or clan for one interaction; they'll want something back.")] },
+            3: { effects: [bonus("Rousing the Blood to protect your clan's members or secrets: roll two dice and take the higher.")] },
+            4: { effects: [bonus("Once per story, set up a safehouse: up to Haven (•••••) for you or another for the scene; costs Resources (•••) for the story.")] },
+            5: { effects: [bonus("Blood contracts: one Rouse Check per Bond level; breaching takes Resolve + Intelligence vs Bond Strength. Ends when the contract does.")] },
+        },
+    },
+    "spear-of-orthia": {
+        dots: {
+            1: { effects: [bonus("Once per session, ask the ST whether a Ventrue would welcome, tolerate or oppose your faith.")] },
+            2: { effects: [bonus("Pick a Conviction of the Spear; once per story, use it to mitigate Stains as if it were yours.")] },
+            3: {
+                effects: [
+                    pick("The Enduring Faith: what the secret followers of Orthia give you, once you enlist them", [
+                        ["Allies (••••)", [allies(4, "secret followers of Orthia")]],
+                        ["Mawla (••••)", [bg("Mawla", 4, "secret followers of Orthia")]],
+                    ]),
+                ],
+            },
+            4: { effects: [bonus("Once per scene, after rolling to convince, exhort or lead Ventrue, turn all 1s into 10s.")] },
+            5: { effects: [bonus("Carrying the splinter: 2 automatic successes on Melee with spears or piercing weapons, stakes included. Cowardice deals 1 Aggravated Willpower damage.")] },
+        },
+    },
+
+    // Succubus Club
+    "descendant-of-idder": {
+        dots: {
+            1: { effects: [bonus("Reroll Rouse Checks to maintain animal ghouls. With Bond Famulus, keep two Famuli.")] },
+            2: { effects: [bonus("Slake one extra Hunger from your Herd per session.")] },
+            3: { effects: [bonus("+2 dice the first time you hunt mortals in a new city or setting.")] },
+            4: { effects: [bonus("Unrestrained with 30 minutes before sunrise, your Beast finds you shelter for 1 Hunger.")] },
+            5: { effects: [bonus("+2 dice to defend or avenge threatened Relationship Map connections for the scene. Once per story, declare a vendetta: +2 dice against one target until it's settled.")] },
+        },
+    },
+    "descendant-of-phaedyme": {
+        dots: {
+            1: {
+                effects: [
+                    specialtyOrFirstDot("Skilled Traveler: first", ["athletics", "brawl", "melee"]),
+                    specialtyOrFirstDot("Skilled Traveler: second", ["drive", "stealth"]),
+                    bonus("The specialties don't count toward the usual limit. You can't take Academics, Science or Medicine specialties."),
+                ],
+            },
+            2: { effects: [bonus("Once per session, evade roadblocks and obstacles by the longer route, perhaps arriving late.")] },
+            3: { effects: [bonus("Once per story, the local authority grants you a security role, perhaps as a temporary Hound or Archon.")] },
+            4: { effects: [bonus("An extra Conviction about duty, honor or chivalry that needs no Touchstone.")] },
+            5: { effects: [bonus("Once per story, defending a charge (not just yourself), reroll Blood Surge Rouse Checks for the scene.")] },
+        },
+    },
+    "descendant-of-the-fallen-lord": {
+        dots: {
+            1: {
+                effects: [
+                    ...[1, 2].map((n) => specialtyOrFirstDot(`Instinct for Death: combat specialty ${n} of 2`, ["athletics", "brawl", "firearms", "melee"])),
+                    bonus("The specialties don't count toward the usual limit. +1 Difficulty to Social tests with Kindred of Humanity 9–10 or especially humane mortals."),
+                ],
+            },
+            2: { effects: [bonus("+2 dice to track any opponent you've attacked in combat.")] },
+            3: { effects: [bonus("Once per scene, after a close-combat hit, use a Discipline power on that target as if you had eye contact or touch.")] },
+            4: { effects: [bonus("An extra Conviction about destroying your enemies that can't be lost and needs no Touchstone.")] },
+            5: { effects: [bonus("Spending Willpower to reroll in melee, reroll one more die, which can be a Hunger die. Your third eye shows, which may breach the Masquerade.")] },
+        },
+    },
+    "succubus-club-copycat": {
+        houseRule: "Under ST review until the STs rule.",
+        dots: {
+            1: review("+1 die to Social pools with important mortals."),
+            2: review("All Resonance counts as Intense when you hunt in the club."),
+            3: review("Once per session hunting in the club, reroll all dice after a Messy Critical or failed Frenzy test."),
+            4: review("Other Kindred's Blood Bonds, Dominate or Presence on your staff fail if they'd harm you or the club."),
+            5: review("Once per session, have the city's leaders host a gathering at your club."),
+        },
+    },
+    "temple-of-boom-contract": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bg("Fame", 1), bg("Contacts", 1), flaw("Stalkers", 1)] },
+            2: { effects: [bonus("At ST discretion, an advance: +2 Resources or Contacts for the story, in exchange for recruiting new talent.")] },
+            3: { effects: [bonus("Once per story, name-drop Victor Temple: +3 dice to Social tests in business or entertainment for the scene, and Enemy (•) for the story.")] },
+            4: {
+                effects: [
+                    bg("Haven", 1, "your franchise club"),
+                    bg("Fame", 1),
+                    bg("Resources", 1),
+                    bg("Herd", 1),
+                    pick("Maharaja/Maharani: specialty", [
+                        ["Finance (Accounting)", [spec("finance", "Accounting")]],
+                        ["Performance (Showmanship)", [spec("performance", "Showmanship")]],
+                    ]),
+                    flaw("Compromised", 2),
+                ],
+            },
+            5: { effects: [bonus("Victor Temple owes you a Major Boon. Calling it in exposes your Anarch ties: gain Shunned (Camarilla).")] },
+        },
+    },
+
+    // Downloads
+    "stories-of-the-daughters": {
+        dots: {
+            1: { effects: [bonus("+2 dice to rolls involving singing; on a failure, an immediate Compulsion.")] },
+            2: { effects: [bonus("Once per story, +2 successes on a public-speaking roll, after rolling; works with Presence.")] },
+            3: { effects: [split(4, ["Status", "Herd", "Mawla"]), bonus("Someone knows you aren't a real Daughter. If exposed, lose these dots and gain Suspect with your main faction.")] },
+            4: { effects: [flaw("Stalkers", 1), bonus("+4 dice to vocal performances. A powerful Adversary, jealous or possessive, chosen by the ST.")] },
+            5: { effects: [bonus("+2 dice to non-intimidating Presence, Quell the Beast and Obeah. Once per story, a scene-long song restores 3 Superficial Willpower to all who hear; if interrupted, they take 1 instead.")] },
+        },
+    },
+    "road-courier": {
+        dots: {
+            1: { effects: [bonus("+2 dice to Intelligence + Streetwise to find a temporary vehicle in a city or along a major road.")] },
+            2: { effects: [bonus("Once per story, with a vehicle on a road, +4 dice to a Survival test to find shelter.")] },
+            3: { effects: [bonus("+3 dice to operate or work on one vehicle you've had for a whole story.")] },
+            4: { effects: [bonus("Your first three nights in a new city after announcing yourself: +3 dice to Intimidation, Investigation and Streetwise with vampires, and Adversary (••) while you stay.")] },
+            5: { effects: [bg("Contacts", 2, "spotters and couriers across the country"), bonus("Once per story, they clear the roads for a night.")] },
+        },
+    },
+    "amanda-chastain": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("Once per story, +3 dice to a Finance pool.")] },
+            2: { effects: [bg("Mawla", 2, "Amanda Chastain"), bonus("Too public about it and one of her enemies (•) may notice you.")] },
+            3: { effects: [bg("Contacts", 1, "mortal hackers"), bonus("Once per story, +3 dice while hacking; failures may compromise your Mask or Haven.")] },
+            4: { effects: [bonus("Up to twice per story, a task for Chastain (Difficulty 4) earns a vessel of the Resonance you choose.")] },
+            5: { effects: [bg("Influence", 2), bonus("+2 dice to Social pools with mortal politicians, police or media. Once per story, Chastain's help (ST discretion).")] },
+        },
+    },
+    "sheriff-qui": {
+        status: "banned",
+        houseRule: SERVER_BAN,
+        dots: {
+            1: { effects: [bonus("Once per story, talk your way out of (or into) trouble by invoking Qui's name.")] },
+            2: { effects: [bonus("+2 dice to Finance, Streetwise or Persuasion tests buying or selling vehicles and parts.")] },
+            3: {
+                effects: [
+                    pick("Private Eye: specialty", [
+                        ["Investigation (Sleuthing)", [spec("investigation", "Sleuthing")]],
+                        ["Streetwise (Sleuthing)", [spec("streetwise", "Sleuthing")]],
+                    ]),
+                    bonus("Once per story, +4 dice to a roll using it."),
+                ],
+            },
+            4: { effects: [bg("Mawla", 3, "Qui's comrades from Ottawa"), bonus("They fight for you once per story with 24 hours' notice, and give 1 automatic success in conflicts involving the Sabbat.")] },
+            5: {
+                effects: [
+                    pick("Dangerous Secrets: sell Qui's secret or keep it", [
+                        ["Sell it", [split(6, ["Contacts", "Influence", "Haven", "Resources"]), flaw("Adversary", 4, "Qui")]],
+                        ["Keep it", [bonus("Once per chronicle, call on Qui as Mawla (••••).")]],
+                    ]),
+                ],
+            },
+        },
+    },
+    "parthenon-troupe": {
+        dots: {
+            1: { effects: [bonus("Once per story, ask the ST for a piece of information hidden from everyone but you.")] },
+            2: { effects: [bg("Fame", 1), flaw("Enemy", 1, "a jealous troupe ghoul"), bonus("+2 dice performing plays you learned with the troupe.")] },
+            3: { effects: [bonus("When your coterie tries to stay low around you, make them fail for +3 dice on your next Charisma roll.")] },
+            4: { effects: [split(3, ["Fame", "Herd"]), flaw("Enemy", 2, "a stalker"), bonus("+2 dice to performances on stage.")] },
+            5: { effects: [split(3, ["Influence", "Status"]), bonus("Once per story, +3 dice to a Performance roll to sway others; a Messy Critical or Bestial Failure can go disastrously.")] },
+        },
+    },
+
+    // Nashville
+    "castoff-court": {
+        dots: {
+            1: { effects: [bonus("+1 die to Social tests with scavengers, outcasts, sewer denizens or frightened people; lesser chimera and nightmare-things hesitate to attack you.")] },
+            2: { effects: [bonus("−1 Difficulty on Social rolls with Thallain, hostile changelings, scavenger spirits or supernatural predators if you come without aggression. Once per session, a symbolic gift de-escalates long enough to talk.")] },
+            3: { effects: [bonus("Once per story, \"Something down here remembers me\": a chimera stands down, a watcher leaves information, an object reveals a clue, or a scavenger warns you. +1 die to resist ambush or stalking in abandoned or underground places.")] },
+            4: { effects: [bonus("Once per story, Crackjaw Mercy gives shelter, intelligence, protection or intervention, as Allies 3/2 or Contacts 3/2. Their help makes more problems.")] },
+            5: { effects: [bonus("Once per story, without a roll, vanish into the urban underside, break off pursuit, shelter among nightmare-things or cross a dangerous underground space. Predators need Resolve + Awareness (Difficulty 4) to attack you on first meeting below.")] },
+        },
+    },
+    "langford-plantation": {
+        dots: {
+            1: { effects: [bonus("+1 die to Lien, Portillon or similar spirit- or place-mediated actions at or tied to the Plantation; its spirits don't treat you as an intruder.")] },
+            2: { effects: [bonus("−1 Difficulty to open, stabilize or cross a known threshold on the Langford ley line.")] },
+            3: { effects: [bonus("+1 die to rituals or extended occult actions drawing on Langford's land, spirits or ley flow; spirits or Fae you convince can help.")] },
+            4: { effects: [bonus("Once per story, a binding directive to a spirit, guardian or trod function of the Langford line: Allies 4/2, played by the ST, who may twist your words.")] },
+            5: { effects: [bonus("Once per story, without a roll, open, close, reroute or deny passage on the Langford Trod unless opposed by an equal power. Expect friction and trouble from the Deep Dreaming.")] },
+        },
+    },
+    "nashville-sewers": {
+        dots: {
+            1: { effects: [spec("streetwise", "Sewer Echoes")] },
+            2: { effects: [bonus("Navigate the sewers freely and safely, appearing almost anywhere in Nashville given time; useful for escaping pursuit.")] },
+            3: { effects: [merit("Side Hustler", 2), bg("Contacts", 1, "The Liminals")] },
+            4: { effects: [bg("Mawla", 4, "an emissary of the Whispered Court; at your own peril")] },
+            5: { effects: [allies(4, "a Thallain motley"), bonus("They may not stay in check, or leave, once pointed at a task.")] },
         },
     },
 }

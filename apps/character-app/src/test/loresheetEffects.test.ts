@@ -24,6 +24,8 @@ import { LEGACY_TITLE_IDS, legacyMeritNames } from "~/data/legacyLoresheetNames"
 import { loresheets as legacyLoresheets } from "~/data/MeritsAndFlawsEssentials"
 import { Rituals } from "~/data/Rituals"
 import { clanChange } from "~/generator/clanMerits"
+import { specialtyProblem } from "~/generator/ccPurchases"
+import { heldSpecialtyConflicts, loresheetDotClash } from "~/data/loresheetClashes"
 import { getBasicTestCharacter } from "./testUtils"
 
 const sheet = (id: string): Loresheet => {
@@ -81,7 +83,11 @@ describe("loresheet grants", () => {
         ]
         const relics = [1, 2, 3, 4, 5].map((n): [string, number] => ["relics-of-the-veil", n])
         const redLady = [2, 3, 4].map((n): [string, number] => ["the-red-lady", n])
-        const expected = [...flagged, ...relics, ...redLady].map(([id, n]) => `${id} ${n}`).sort()
+        // Unreviewed sheets waiting on the rulings the review refers to.
+        const awaitingRulings = ["succubus-club-copycat", "occult-artifacts"].flatMap((id) =>
+            [1, 2, 3, 4, 5].map((n): [string, number] => [id, n])
+        )
+        const expected = [...flagged, ...relics, ...redLady, ...awaitingRulings].map(([id, n]) => `${id} ${n}`).sort()
         const underReview = LORESHEETS.flatMap((ls) =>
             ls.dots.filter((d) => d.status === "needs-review").map((d): [string, number] => [ls.id, d.dot])
         )
@@ -130,6 +136,97 @@ describe("loresheet grants", () => {
         expect(dot("circulatory-system", 3).status).toBe("restricted")
         expect(dot("the-vanderbilt-ventrue", 1).status).toBe("banned")
         expect(dot("the-vanderbilt-ventrue", 2).houseRule).toMatch(/^Changed/)
+    })
+
+    it("gives every loresheet a rule, the unreviewed ones from their book text", () => {
+        expect(LORESHEETS.filter((ls) => !LORESHEET_RULES[ls.id]).map((ls) => ls.id)).toEqual([])
+        const grants = (id: string, n: number, choices: Character["loresheet_choices"] = {}) =>
+            effectsOf(withDots([[id, n, "xp"]], choices)).grants.filter((g) => g.kind !== "bonus").map((g) => [g.kind, g.name, g.level, !!g.by_hand])
+        expect(grants("nashville-sewers", 3)).toEqual([["merit", "Side Hustler", 2, false], ["background", "Contacts", 1, false]])
+        expect(grants("malkavian-family", 5)).toEqual([["background", "Mawla", 5, false]])
+        expect(grants("parthenon-troupe", 2)).toEqual([["background", "Fame", 1, false], ["flaw", "Enemy", 1, false]])
+        // Once-per-story dots and narrow Influence are for staff to place.
+        expect(grants("plagues-of-gehenna", 2)).toEqual([["background", "Herd", 3, true]])
+        expect(grants("plagues-of-gehenna", 4)).toEqual([["background", "Influence", 5, true]])
+        // Once-per-story favours stay notes.
+        expect(grants("road-courier", 4)).toEqual([])
+        expect(grants("court-of-shadows", 5)).toEqual([])
+    })
+
+    it("bans the unreviewed sheets on the server's banned-content list", () => {
+        const banned = [
+            "annabelle", "ballard-industries", "blacksite-24", "the-blue-velvet", "capone-gang", "archons", "convention-of-chicago",
+            "goblin-roads", "justicar-lucinde", "khalid-al-rashid", "sheriff-damien", "court-of-shadows", "hunt-club",
+            "london-under-london", "operation-antigen", "oskar-anasov", "temple-of-boom-contract", "amanda-chastain", "sheriff-qui",
+        ]
+        for (const id of banned) {
+            expect(sheet(id).status, id).toBe("banned")
+            expect(sheet(id).houseRule, id).toMatch(/banned-content list/)
+            // Its book effects are kept for if the ban is lifted, but grant nothing.
+            for (const dot of sheet(id).dots) {
+                const { grants, open } = effectsOf(withDots([[id, dot.dot, "xp"]]))
+                expect(grants, `${id} ${dot.dot}`).toEqual([])
+                expect(open, `${id} ${dot.dot}`).toEqual([])
+            }
+        }
+        // Chicago sheets left off the list follow the book.
+        for (const id of ["malkavian-family", "wolf-pack", "descendant-of-menele", "kindred-dueling"]) {
+            expect(sheet(id).status, id).toBeUndefined()
+            expect(sheet(id).houseRule, id).toBeUndefined()
+        }
+    })
+
+    it("keeps Phaedyme's and the Fallen Lord's specialties outside the limit", () => {
+        const phaedyme = withDots([["descendant-of-phaedyme", 1, "xp"]], {
+            [choiceKey("descendant-of-phaedyme", 1, "0")]: { pick: 2 },
+            [choiceKey("descendant-of-phaedyme", 1, "0/2/0")]: { specialty: "Knives" },
+            [choiceKey("descendant-of-phaedyme", 1, "1")]: { pick: 0 },
+            [choiceKey("descendant-of-phaedyme", 1, "1/0/0")]: { specialty: "Motorcycles" },
+        })
+        expect(effectsOf(phaedyme).open).toEqual([])
+        expect(loresheetSpecialties(phaedyme).map((s) => [s.skill, s.outsideLimit])).toEqual([["melee", true], ["drive", true]])
+        expect(effectsOf(withDots([["descendant-of-the-fallen-lord", 1, "xp"]])).open).toHaveLength(2)
+        // "Or gain the first dot if you lack a rating": that pick grants no
+        // specialty and is listed for staff to add the dot.
+        const firstDot = withDots([["descendant-of-phaedyme", 1, "xp"]], {
+            [choiceKey("descendant-of-phaedyme", 1, "0")]: { pick: 5 },
+            [choiceKey("descendant-of-phaedyme", 1, "1")]: { pick: 0 },
+            [choiceKey("descendant-of-phaedyme", 1, "1/0/0")]: { specialty: "Motorcycles" },
+        })
+        expect(effectsOf(firstDot).open).toEqual([])
+        expect(loresheetSpecialties(firstDot).map((s) => s.skill)).toEqual(["drive"])
+        expect(effectsOf(firstDot).grants.map((g) => g.name)).toContainEqual(expect.stringMatching(/Melee •, if you have no dots/))
+    })
+
+    it("keeps a Phaedyme 1 holder out of Academics, Science and Medicine specialties", () => {
+        const phaedyme = sheet("descendant-of-phaedyme")
+        const dot1 = phaedyme.dots.find((d) => d.dot === 1)!
+        const scholar = withDots([])
+        scholar.skills = { ...scholar.skills, academics: 2, medicine: 2 }
+        scholar.skillSpecialties = [{ skill: "academics", name: "history" }]
+        scholar.predatorType = { ...scholar.predatorType, pickedSpecialties: [] }
+        expect(loresheetDotClash(phaedyme, dot1, scholar)).toBe("This dot forbids Academics specialties, and you have Academics (history).")
+        expect(loresheetDotClash(phaedyme, dot1, { ...scholar, skillSpecialties: [] })).toBeUndefined()
+        // A predator type's specialty counts too.
+        const predator = { ...scholar, skillSpecialties: [], predatorType: { ...scholar.predatorType, pickedSpecialties: [{ skill: "medicine" as const, name: "phlebotomy" }] } }
+        expect(loresheetDotClash(phaedyme, dot1, predator)).toMatch(/Medicine \(phlebotomy\)/)
+        const holder = withDots([["descendant-of-phaedyme", 1, "xp"]])
+        holder.skills = { ...holder.skills, medicine: 2, occult: 2 }
+        expect(specialtyProblem(holder, "medicine", "Surgery")).toBe("A loresheet you hold forbids specialties in this skill")
+        expect(specialtyProblem(holder, "occult", "Ghosts")).toBeNull()
+        // Held already (an older draft, or a specialty added on an earlier step): the final step blocks.
+        holder.skillSpecialties = [{ skill: "science", name: "chemistry" }]
+        holder.predatorType = { ...holder.predatorType, pickedSpecialties: [] }
+        expect(heldSpecialtyConflicts(holder)).toEqual(["Science (chemistry)"])
+        expect(heldSpecialtyConflicts({ ...holder, loresheet_purchases: [] })).toEqual([])
+    })
+
+    it("keeps banned Ballard Industries 5's choice to two different Backgrounds", () => {
+        const ballard = LORESHEET_RULES["ballard-industries"].dots![5]!.effects![0]
+        if (ballard.kind !== "pick") throw new Error("expected a pick")
+        expect(ballard.options).toHaveLength(20)
+        expect(ballard.options.every((o) => new Set(o.effects.map((e) => (e.kind === "background" ? e.name : ""))).size === 2)).toBe(true)
+        expect(LORESHEET_RULES["sheriff-damien"].dots![1]!.effects).toEqual([expect.objectContaining({ kind: "background", scoped: true })])
     })
 
     it("leaves the Society of St. Leopold's diocese Influence for staff, and imports its Haven", () => {

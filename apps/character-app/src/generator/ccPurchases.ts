@@ -22,6 +22,7 @@ import {
     MeritOrFlaw,
 } from "~/data/MeritsAndFlaws"
 import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
+import { bannedSpecialtySkills } from "~/data/loresheetClashes"
 import { PredatorTypes } from "~/data/PredatorType"
 import { characterLoresheetEffects, loresheetSpecialties } from "~/data/loresheetGrants"
 import { Rituals } from "~/data/Rituals"
@@ -208,6 +209,7 @@ export const specialtyProblem = (
     if (!name.trim()) return "Name the specialty"
     const dots = character.skills[skill as SkillsKey] ?? 0
     if (dots < 1) return "Needs at least one dot in the skill"
+    if (bannedSpecialtySkills(character).includes(skill as SkillsKey)) return "A loresheet you hold forbids specialties in this skill"
     // Loresheet specialties count like predator-type ones: one already granted
     // can't be bought again, and they take up the skill's specialty slots,
     // except those their sheet says don't (Baron Vollgirre 1, the Ankou 1).

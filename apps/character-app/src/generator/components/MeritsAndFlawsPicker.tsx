@@ -467,8 +467,9 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
             predatorType: character.predatorType,
             loresheet_purchases: character.loresheet_purchases,
             loresheet_choices: character.loresheet_choices,
+            skillSpecialties: character.skillSpecialties,
         }),
-        [pickedMeritsAndFlaws, character.clan, character.predatorType, character.loresheet_purchases, character.loresheet_choices]
+        [pickedMeritsAndFlaws, character.clan, character.predatorType, character.loresheet_purchases, character.loresheet_choices, character.skillSpecialties]
     )
     // Why a dot not yet held can't be taken: a second bloodline, or a merit
     // or flaw it grants that clashes with the sheet (loresheetClashes.ts).

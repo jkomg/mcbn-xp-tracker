@@ -14,19 +14,52 @@
  */
 import type { Character } from "./Character"
 import { clans } from "./Clans"
-import type { Loresheet, LoresheetDot } from "./Loresheets"
+import { LORESHEETS, type Loresheet, type LoresheetDot } from "./Loresheets"
+import { pickedLoresheetDots } from "./loresheetEffects"
 import { characterLoresheetEffects, excludesOf, GRANT_UPGRADES } from "./loresheetGrants"
 import { PredatorTypes } from "./PredatorType"
+import type { SkillsKey } from "./Skills"
+
+/**
+ * Skills a held dot forbids specialties in. Descendant of Phaedyme 1: "you
+ * can't take specialties in Academics, Science, or Medicine." The dot can't
+ * be taken over such a specialty, and none can be bought while it's held.
+ */
+const SPECIALTY_BANS: { loresheet_id: string; dot: number; skills: SkillsKey[] }[] = [
+    { loresheet_id: "descendant-of-phaedyme", dot: 1, skills: ["academics", "science", "medicine"] },
+]
+
+/** Skills the character's loresheet dots forbid specialties in. */
+export const bannedSpecialtySkills = (character: Pick<Character, "merits" | "loresheet_purchases">): SkillsKey[] => {
+    const held = pickedLoresheetDots(character, LORESHEETS)
+    return SPECIALTY_BANS.filter((ban) => held.some((p) => p.loresheet.id === ban.loresheet_id && p.dot.dot === ban.dot)).flatMap(
+        (ban) => ban.skills
+    )
+}
 
 /** Merit and flaw names a dot puts on the sheet whatever the player chooses. */
 export const dotFixedAdvantages = (loresheet: Loresheet, dot: LoresheetDot): string[] =>
     [...(dot.effects ?? []), ...(loresheet.anyDotEffects ?? [])]
         .flatMap((effect) => (effect.kind === "merit" || effect.kind === "flaw" ? [effect.name] : []))
 
+/**
+ * Specialties the character holds in Skills a held dot forbids, for the final
+ * step to block submission on (an older draft, or a specialty added on an
+ * earlier step after the dot was taken).
+ */
+export const heldSpecialtyConflicts = (character: Character): string[] => {
+    const banned = bannedSpecialtySkills(character)
+    if (banned.length === 0) return []
+    return [...character.skillSpecialties, ...(character.predatorType?.pickedSpecialties ?? [])]
+        .filter((s) => banned.includes(s.skill))
+        .map((s) => `${s.skill.charAt(0).toUpperCase() + s.skill.slice(1)} (${s.name})`)
+}
+
 type ClashInput = Pick<
     Character,
     "clan" | "merits" | "flaws" | "predatorType" | "loresheet_purchases" | "loresheet_choices"
->
+> &
+    Partial<Pick<Character, "skillSpecialties">>
 
 /**
  * Why a dot can't be taken because a merit or flaw it grants clashes with the
@@ -39,6 +72,14 @@ export const loresheetDotClash = (
     dot: LoresheetDot,
     character: ClashInput
 ): string | undefined => {
+    const ban = SPECIALTY_BANS.find((b) => b.loresheet_id === loresheet.id && b.dot === dot.dot)
+    const forbidden = ban
+        ? [...(character.skillSpecialties ?? []), ...(character.predatorType?.pickedSpecialties ?? [])].find((s) => ban.skills.includes(s.skill))
+        : undefined
+    if (forbidden) {
+        const skill = forbidden.skill.charAt(0).toUpperCase() + forbidden.skill.slice(1)
+        return `This dot forbids ${skill} specialties, and you have ${skill} (${forbidden.name}).`
+    }
     const names = dotFixedAdvantages(loresheet, dot)
     if (names.length === 0) return undefined
     const clanExcluded = clans[character.clan]?.excludedMeritsAndFlaws ?? []
