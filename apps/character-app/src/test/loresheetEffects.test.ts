@@ -24,8 +24,8 @@ import { LEGACY_TITLE_IDS, legacyMeritNames } from "~/data/legacyLoresheetNames"
 import { loresheets as legacyLoresheets } from "~/data/MeritsAndFlawsEssentials"
 import { Rituals } from "~/data/Rituals"
 import { clanChange } from "~/generator/clanMerits"
-import { specialtyProblem } from "~/generator/ccPurchases"
-import { heldSpecialtyConflicts, loresheetDotClash } from "~/data/loresheetClashes"
+import { advantageProblem, specialtyProblem } from "~/generator/ccPurchases"
+import { heldSpecialtyConflicts, loresheetDotClash, loresheetGrantProblems } from "~/data/loresheetClashes"
 import { getBasicTestCharacter } from "./testUtils"
 import { calculateDicePoolValues } from "~/character_sheet/components/DisciplinePowerCard"
 
@@ -197,6 +197,101 @@ describe("loresheet grants", () => {
         expect(effectsOf(firstDot).open).toEqual([])
         expect(loresheetSpecialties(firstDot).map((s) => s.skill)).toEqual(["drive"])
         expect(effectsOf(firstDot).grants.map((g) => g.name)).toContainEqual(expect.stringMatching(/Melee •, if you have no dots/))
+    })
+
+    it("grants Descendant of Count Jocalo's dots from the book text", () => {
+        const jocalo = sheet("descendant-of-count-jocalo")
+        expect(jocalo.clanRestriction).toEqual(["Ministry"])
+        expect(jocalo.bloodline).toBe(true)
+        expect(effectsOf(withDots([["descendant-of-count-jocalo", 1, "xp"]])).grants).toContainEqual(
+            expect.objectContaining({ kind: "background", name: "Status", level: 1, by_hand: true })
+        )
+        expect(effectsOf(withDots([["descendant-of-count-jocalo", 3, "xp"]])).grants).toContainEqual(
+            expect.objectContaining({ kind: "merit", name: "Enduring Bond", level: 1 })
+        )
+        // Tools of the Trade: three different Skills, each a specialty or its first dot.
+        const tools = jocalo.dots.find((d) => d.dot === 2)!.effects![0]
+        expect(tools.kind === "pick" && tools.options.map((o) => o.label)).toHaveLength(10)
+        expect(tools.kind === "pick" && tools.options[8].label).toBe("Larceny, Streetwise, Subterfuge")
+        const id = "descendant-of-count-jocalo"
+        expect(effectsOf(withDots([[id, 2, "xp"]])).open).toHaveLength(1)
+        const picked = withDots([[id, 2, "xp"]], {
+            [choiceKey(id, 2, "0")]: { pick: 8 },
+            [choiceKey(id, 2, "0/8/0")]: { pick: 0 },
+            [choiceKey(id, 2, "0/8/0/0/0")]: { specialty: "Locks" },
+            [choiceKey(id, 2, "0/8/1")]: { pick: 1 },
+            [choiceKey(id, 2, "0/8/2")]: { pick: 0 },
+            [choiceKey(id, 2, "0/8/2/0/0")]: { specialty: "Lies" },
+        })
+        expect(effectsOf(picked).open).toEqual([])
+        // "A free specialty": outside the usual limit (owner ruling 2026-12-21).
+        expect(loresheetSpecialties(picked).map((s) => [s.skill, s.name, s.outsideLimit])).toEqual([["larceny", "locks", true], ["subterfuge", "lies", true]])
+        expect(effectsOf(picked).grants.map((g) => g.name)).toContainEqual(expect.stringMatching(/Streetwise •, if you have no dots/))
+    })
+
+    it("keeps loresheet specialties within the limit, and Tools of the Trade off Skills with no dots", () => {
+        const id = "descendant-of-count-jocalo"
+        const insight = {
+            [choiceKey(id, 2, "0")]: { pick: 0 },
+            [choiceKey(id, 2, "0/0/0")]: { pick: 0 },
+            [choiceKey(id, 2, "0/0/0/0/0")]: { specialty: "Motives" },
+            [choiceKey(id, 2, "0/0/1")]: { pick: 1 },
+            [choiceKey(id, 2, "0/0/2")]: { pick: 1 },
+        }
+        const holder = withDots([[id, 2, "xp"]], insight)
+        holder.skillSpecialties = []
+        holder.predatorType = { ...holder.predatorType, pickedSpecialties: [] }
+        holder.skills = { ...holder.skills, insight: 1 }
+        expect(loresheetGrantProblems(holder)).toEqual([])
+        // Jocalo's specialties sit outside the limit: a second at Insight 1 is fine.
+        expect(loresheetGrantProblems({ ...holder, skillSpecialties: [{ skill: "insight", name: "lies" }] })).toEqual([])
+        // Dracula 3's "free specialty" sits outside it too (owner ruling 2026-12-21).
+        const dracula = withDots([["descendant-of-dracula", 3, "xp"]], { [choiceKey("descendant-of-dracula", 3, "0")]: { specialty: "Seduction" } })
+        dracula.predatorType = { ...dracula.predatorType, pickedSpecialties: [] }
+        dracula.skills = { ...dracula.skills, persuasion: 1 }
+        dracula.skillSpecialties = [{ skill: "persuasion", name: "bargaining" }]
+        expect(loresheetSpecialties(dracula).map((s) => s.outsideLimit)).toEqual([true])
+        expect(loresheetGrantProblems(dracula)).toEqual([])
+        // Meerlinda 3's count toward it.
+        const meerlinda = withDots([["descendant-of-meerlinda", 3, "xp"]], {
+            [choiceKey("descendant-of-meerlinda", 3, "0")]: { specialty: "Elysium" },
+            [choiceKey("descendant-of-meerlinda", 3, "1")]: { specialty: "Primogen" },
+        })
+        meerlinda.predatorType = { ...meerlinda.predatorType, pickedSpecialties: [] }
+        meerlinda.skills = { ...meerlinda.skills, etiquette: 1, politics: 2 }
+        meerlinda.skillSpecialties = [{ skill: "etiquette", name: "court" }]
+        expect(loresheetGrantProblems(meerlinda)).toEqual(["Etiquette has 2 specialties and 1 dot, counting your loresheet's."])
+        // No Insight dots: the sheet offered the first dot instead.
+        expect(loresheetGrantProblems({ ...holder, skills: { ...holder.skills, insight: 0 } })).toEqual([
+            expect.stringMatching(/no Insight dots: choose its first dot instead/),
+        ])
+    })
+
+    it("doesn't let a merit be both bought and granted", () => {
+        const id = "descendant-of-count-jocalo"
+        const enduring = getAllKnownMeritsAndFlaws().get("Enduring Bond")!
+        const holder = withDots([[id, 3, "xp"]])
+        expect(advantageProblem(holder, enduring, 1)).toBe("A loresheet you hold already gives this")
+        const buyer = withDots([])
+        buyer.clan = "Ministry"
+        buyer.merits = [{ name: "Enduring Bond", level: 1, summary: "", excludes: ["Short Bond"], type: "merit" }]
+        const dot3 = sheet(id).dots.find((d) => d.dot === 3)!
+        expect(loresheetDotClash(sheet(id), dot3, buyer)).toBe("This dot grants Enduring Bond, which you already have. Remove yours first.")
+        // An older draft holding both.
+        const both = withDots([[id, 3, "xp"]])
+        both.merits = [...both.merits, { name: "Enduring Bond", level: 1, summary: "", excludes: [], type: "merit" }]
+        expect(loresheetGrantProblems(both)).toContainEqual(expect.stringMatching(/You bought Enduring Bond/))
+        // Side Hustler is stored with the backgrounds (Nashville Sewers 3 grants it).
+        const hustler = withDots([])
+        hustler.backgrounds = [{ name: "Side Hustler", level: 2, summary: "", excludes: [], type: "merit" }]
+        const sewers3 = sheet("nashville-sewers").dots.find((d) => d.dot === 3)!
+        expect(loresheetDotClash(sheet("nashville-sewers"), sewers3, hustler)).toBe("This dot grants Side Hustler, which you already have. Remove yours first.")
+        const sewersBoth = withDots([["nashville-sewers", 3, "xp"]])
+        sewersBoth.backgrounds = [{ name: "Side Hustler", level: 2, summary: "", excludes: [], type: "merit" }]
+        expect(loresheetGrantProblems(sewersBoth)).toContainEqual(expect.stringMatching(/You bought Side Hustler/))
+        expect(advantageProblem(withDots([["nashville-sewers", 3, "xp"]]), getAllKnownMeritsAndFlaws().get("Side Hustler")!, 2)).toBe(
+            "A loresheet you hold already gives this"
+        )
     })
 
     it("keeps a Phaedyme 1 holder out of Academics, Science and Medicine specialties", () => {
