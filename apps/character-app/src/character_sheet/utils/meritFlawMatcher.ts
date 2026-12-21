@@ -1,6 +1,7 @@
 import type { AttributesKey } from "~/data/Attributes"
 import type { Character, MeritFlaw } from "~/data/Character"
 import type { SkillsKey } from "~/data/Skills"
+import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
 
 export type ApplicableMeritFlawModifier = {
     meritFlaw: MeritFlaw
@@ -106,11 +107,28 @@ const meritFlawModifierRules: Array<{
     }
 ]
 
-const getCharacterMeritsAndFlaws = (character: Character): MeritFlaw[] => [
-    ...character.merits,
-    ...character.flaws,
-    ...character.predatorType.pickedMeritsAndFlaws
-]
+/**
+ * Merits and flaws that can modify a roll: bought, picked through the
+ * predator type, and granted by loresheets (#479). A granted Stunning replaces
+ * Beautiful (GRANT_UPGRADES), and each name counts once.
+ */
+const getCharacterMeritsAndFlaws = (character: Character): MeritFlaw[] => {
+    const granted = loresheetGrantLists(character)
+    const replaced = supersededByGrants(granted.merits)
+    const seen = new Set<string>()
+    return [
+        ...character.merits,
+        ...character.flaws,
+        ...character.predatorType.pickedMeritsAndFlaws,
+        ...granted.merits,
+        ...granted.flaws,
+    ].filter((m) => {
+        const key = `${m.type}-${m.name}`
+        if (replaced.has(m.name) || seen.has(key)) return false
+        seen.add(key)
+        return true
+    })
+}
 
 export const getApplicableMeritFlawModifiers = (
     character: Character | undefined,

@@ -175,6 +175,26 @@ describe("createPdf_nerdbert", () => {
         expect(meritTexts).toContain(character.merits[0].name)
         expect(meritTexts).toContain(character.flaws[0].name)
     })
+
+    it("lists a loresheet's Stunning in place of the Beautiful it upgrades", async () => {
+        const meritNames = async (character: ReturnType<typeof getBasicTestCharacter>) => {
+            const form = (await PDFDocument.load(await createPdf_nerdbert(character))).getForm()
+            return form
+                .getFields()
+                .filter((f) => /^Merit\d+$/.test(f.getName()))
+                .map((f) => (f as PDFTextField).getText() ?? "")
+                .join(" | ")
+        }
+        const character = getBasicTestCharacter()
+        character.merits = [{ name: "Beautiful", level: 2, summary: "+1 die in Social rolls", excludes: [], type: "merit" }]
+        character.loresheet_purchases = []
+        expect(await meritNames(character)).toContain("Beautiful")
+        character.loresheet_purchases = [{ loresheet_id: "child-of-the-angel-michael", dot: 2 }]
+        const upgraded = await meritNames(character)
+        expect(upgraded).toContain("Stunning")
+        expect(upgraded).not.toContain("Beautiful:")
+        expect(upgraded).not.toMatch(/(^|\| )Beautiful/)
+    })
 })
 
 describe("PDF humanity helpers", () => {

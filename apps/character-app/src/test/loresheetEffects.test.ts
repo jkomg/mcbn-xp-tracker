@@ -6,6 +6,7 @@ import { getLoresheetById, Loresheet, LORESHEETS } from "~/data/Loresheets"
 import {
     anyDotSummary,
     bloodlineConflict,
+    isDotBanned,
     choiceKey,
     LoresheetEffect,
     loresheetEffects,
@@ -76,7 +77,7 @@ describe("loresheet grants", () => {
             ["veins-of-the-earth", 5], ["the-red-lady", 1], ["the-red-lady", 5], ["flesh-eaters", 3],
             ["harbingers-of-ashur", 5], ["the-gorgons", 5], ["descendant-of-kerwiya", 4], ["the-eternal-arena", 1],
             ["child-of-the-angel-michael", 5], ["promise-of-1528", 2], ["amaranthan", 5], ["one-true-way", 5],
-            ["starfall-ranch", 5], ["gehenna-cults", 5], ["cult-of-shalim", 4],
+            ["starfall-ranch", 5], ["gehenna-cults", 5], ["cult-of-shalim", 4], ["descendant-of-marconius", 5],
         ]
         const relics = [1, 2, 3, 4, 5].map((n): [string, number] => ["relics-of-the-veil", n])
         const redLady = [2, 3, 4].map((n): [string, number] => ["the-red-lady", n])
@@ -211,6 +212,18 @@ describe("loresheet grants", () => {
         const hecata = { ...tremere, clan: "Hecata" as const, merits: [bare("Viscus", 1), bare("CSI Shit", 1)] }
         expect(clanChange("Gangrel", hecata).merits).toEqual([])
         expect(clanChange("Hecata", { ...hecata, clan: "Tremere" }).merits).toHaveLength(2)
+    })
+
+    it("adds the Courts of the Damned bloodlines: Meerlinda (Tremere) and Marconius (Lasombra)", () => {
+        const meerlinda = getLoresheetById("descendant-of-meerlinda")!
+        const marconius = getLoresheetById("descendant-of-marconius")!
+        expect([meerlinda.clanRestriction, meerlinda.bloodline, meerlinda.source]).toEqual([["Tremere"], true, "courts-of-the-damned"])
+        expect([marconius.clanRestriction, marconius.bloodline]).toEqual([["Lasombra"], true])
+        expect(isDotBanned(meerlinda, meerlinda.dots[1])).toBe(true)
+        const grants = (id: string, dot: number) => effectsOf(withDots([[id, dot, "xp"]])).grants.filter((g) => g.kind !== "bonus")
+        expect(grants("descendant-of-meerlinda", 4)).toEqual([expect.objectContaining({ kind: "background", name: "Status", level: 1, by_hand: true })])
+        expect(grants("descendant-of-marconius", 3)).toEqual([expect.objectContaining({ kind: "merit", name: "Stunning", level: 4 })])
+        expect(effectsOf(withDots([["descendant-of-meerlinda", 3, "xp"]])).open).toHaveLength(2)
     })
 
     it("applies the new clan limits to older drafts' bare merit names too", () => {

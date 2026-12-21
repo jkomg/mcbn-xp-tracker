@@ -1,5 +1,5 @@
 import { notifications } from "@mantine/notifications"
-import { loresheetGrantLists, loresheetSpecialties } from "../data/loresheetGrants"
+import { loresheetGrantLists, loresheetSpecialties, supersededByGrants } from "../data/loresheetGrants"
 import fontkit from "@pdf-lib/fontkit"
 import { PDFBool, PDFDocument, PDFFont, PDFForm, PDFImage, PDFName } from "pdf-lib"
 import { Character } from "../data/Character"
@@ -415,10 +415,12 @@ export const createPdf_nerdbert = async (character: Character): Promise<Uint8Arr
         ...loresheetGrantedItems.merits,
         ...loresheetGrantedItems.flaws,
     ]
+    // A granted Stunning replaces Beautiful on the sheet.
+    const replaced = supersededByGrants(loresheetGrantedItems.merits)
     const meritsAndFlaws = [
-        ...predatorTypeMeritsFlaws,
-        ...pickedPredatorTypeMeritsFlaws,
-        ...characterMeritsFlaws,
+        ...[...predatorTypeMeritsFlaws, ...pickedPredatorTypeMeritsFlaws, ...characterMeritsFlaws].filter(
+            (m) => !replaced.has(m.name)
+        ),
         ...loresheetMeritsFlaws
     ]
     meritsAndFlaws.forEach(({ name, level, summary }, i) => {
