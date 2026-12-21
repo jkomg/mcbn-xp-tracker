@@ -96,6 +96,12 @@ export const notDefault = (character: Character, attribute: keyof Character) => 
 }
 export const isDefault = (character: Character, attribute: keyof Character) =>
     !notDefault(character, attribute)
+/**
+ * The character's side of a dice pool. An opposed pool ("Intelligence +
+ * Auspex vs. Composure + Resolve") names the defender's traits after "vs".
+ */
+export const actingDicePool = (dicePool: string): string => dicePool.split(/\s+vs\.?\s+/i)[0]
+
 export const getValueForKey = (key: string, character: Character): number => {
     if (attributeNameTo_WoD5EVtt_Key[key as AttributesKey]) {
         return character.attributes[key as AttributesKey] || 0

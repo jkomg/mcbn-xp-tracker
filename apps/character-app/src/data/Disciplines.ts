@@ -414,6 +414,18 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 level: 3,
                 discipline: "auspex"
             },
+            // Courts of the Damned, p. 214. Description text is the ST review's summary.
+            {
+                name: "Reveal the Invisible Leash",
+                description:
+                    "Courts of the Damned, p. 214. While touching the target, learn who in the room they consider their most immediate superior (for example the sire who Bonded them, not the Prince). Every 2 points of margin reveal the next superior up the chain. Lasts as long as you touch the target.",
+                rouseChecks: 1,
+                amalgamPrerequisites: [],
+                summary: "learn who a target answers to, by touch",
+                dicePool: "Intelligence + Auspex vs. Composure + Resolve",
+                level: 3,
+                discipline: "auspex"
+            },
             {
                 name: "Spirit's Touch",
                 description: "",

@@ -7,7 +7,7 @@ import { SkillsKey } from "~/data/Skills"
 import { Character } from "../data/Character"
 import { clans } from "../data/Clans"
 import { PredatorTypes } from "../data/PredatorType"
-import { getValueForKey } from "./utils"
+import { actingDicePool, getValueForKey } from "./utils"
 
 const WoD5EVttDicePoolSchema = z.record(z.string(), z.object({ path: z.string() }))
 
@@ -313,7 +313,8 @@ const parseDicePool = (
 
     const dicePool: Record<string, { path: string }> = {}
 
-    const components = dicePoolString.split("+").map((comp) => comp.trim().toLowerCase())
+    // Opposed pools: only the acting side goes in the character's pool.
+    const components = actingDicePool(dicePoolString).split("+").map((comp) => comp.trim().toLowerCase())
 
     for (const component of components) {
         // Handle alternatives (e.g., "Charisma / Manipulation")

@@ -2,7 +2,7 @@ import { Badge, Box, Group, Stack, Text, Tooltip, useMantineTheme } from "@manti
 import { Power } from "~/data/Disciplines"
 import { Character } from "~/data/Character"
 import Tally from "~/components/Tally"
-import { getValueForKey } from "~/generator/utils"
+import { actingDicePool, getValueForKey } from "~/generator/utils"
 import { bgAlpha, hexToRgba } from "../utils/style"
 
 type DisciplinePowerCardProps = {
@@ -24,7 +24,7 @@ export const calculateDicePoolValues = (
         return null
     }
 
-    const components = dicePoolString.split("+").map((comp) => comp.trim())
+    const components = actingDicePool(dicePoolString).split("+").map((comp) => comp.trim())
 
     const values: number[] = []
 
