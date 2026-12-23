@@ -7,8 +7,11 @@
   and the Foundry export didn't recognise, so they counted it as 0. Those
   pools now say "Thin-blood Alchemy", matching the sheet. Toxic Personality's
   "Strength or Dexterity" is now written "Strength / Dexterity", so the
-  higher of the two counts. A power already saved on a character keeps the
-  pool it was saved with; removing it and picking it again updates it.
+  higher of the two counts. Alchemy formulas added when staff approve an XP
+  spend now get "Intelligence + Thin-blood Alchemy" too, instead of
+  "Intelligence + Alchemy". A power or formula already saved on a character
+  keeps the pool it was saved with (characters store their own copy); to
+  update one, staff remove it and add it again from the current list.
 - **The custom power and ritual editors check only the character's side of
   an opposed pool.** "Intelligence + Auspex vs Composure + Resolve" no
   longer shows a Dice Pool Warning; a typo on the character's side still
