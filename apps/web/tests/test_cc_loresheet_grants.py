@@ -687,16 +687,20 @@ _REQUIRE_CATALOG = os.environ.get('REQUIRE_LORESHEET_CATALOG') == '1'
 
 @pytest.mark.skipif(not os.path.exists(_BUILT_CATALOG) and not _REQUIRE_CATALOG,
                     reason='needs the catalogue (npm run catalog in apps/character-app)')
-def test_dots_under_st_review_add_nothing_to_the_roster_in_the_built_catalogue(monkeypatch):
-    """The real catalogue: every needs-review dot adds notes only, so approval
-    writes nothing to the roster for it (Anarch Revolt 4 included)."""
+def test_owner_rulings_and_by_hand_grants_in_the_built_catalogue(monkeypatch):
+    """The real catalogue: the owner ruled every needs-review dot (2026-12-22),
+    and Anarch Revolt 4's dots are placed by staff, not written to the roster."""
     assert os.path.exists(_BUILT_CATALOG), f'no catalogue at {_BUILT_CATALOG}: run npm run catalog'
     monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _BUILT_CATALOG)
     cc_admin_module._read_loresheet_catalog.cache_clear()
     with open(_BUILT_CATALOG, encoding='utf-8') as f:
         entries = json.load(f)
     under_review = [(e['id'], d['dot']) for e in entries for d in e['dots'] if d.get('status') == 'needs-review']
-    assert ('anarch-revolt', 4) in under_review
+    assert under_review == []
+    revolt = _held(('anarch-revolt', 4))
+    assert {g['name']: g.get('by_hand', False) for g in loresheet_grants(revolt) if g['kind'] == 'background'} == {
+        'Status': True, 'Herd': True, 'Resources': True}
+    assert dict(roster_backgrounds(revolt)) == {}
     # Part 2's by-hand and split fixes, on the real catalogue.
     society = _held(('society-of-st-leopold', 4))
     assert {g['name']: g.get('by_hand', False) for g in loresheet_grants(society) if g['kind'] == 'background'} == {

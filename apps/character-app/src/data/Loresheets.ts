@@ -2479,8 +2479,8 @@ const BOOK_LORESHEETS: Loresheet[] = [
         dots: [
             {
                 dot: 1,
-                name: "Bloody Ancestry",
-                description: "You trail methuselahs by tracking their descendants. You own and maintain notes on vampiric ancestry concerning vampires in your region in physical or digital form. You receive a +2 dice bonus to all Occult tests when investigating the ancestry of any vampire.",
+                name: "Champion's Aura",
+                description: "You've bested all kinds of Kindred, and you're not afraid to remind everyone around what you're capable of should they choose to cross you. Once per story, you receive a two-dice bonus to Intimidation tests against vampires during a scene, as long as these vampires are aware of your reputation (or you make them aware of it).",
             },
             {
                 dot: 2,

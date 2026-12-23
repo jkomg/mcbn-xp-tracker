@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **The loresheet dots waiting on an ST ruling are ruled.** The owner went
+  through all of them on 22 December 2026, so no dot shows *Under ST review*
+  any more.
+  - Banned: The Red Lady (the whole sheet, as it's tied to Prague), Descendant
+    of Kerwiya 4 (The Boon Economy) and The Promise of 1528 2 (Scrap of
+    Information). Their other dots can still be taken.
+  - One per server, which staff check: Descendant of Helena 5 (Succubus Club
+    Franchise), Succubus Club Copycat, and at most three holders of the Nail
+    of Dismus (Relics of the Veil 4).
+  - Changed: Veins of the Earth 3 can be blocked by warding. The Eternal Arena
+    1 had Beckett's dot 1 copied into it; it's now the book's Champion's Aura.
+  - Everything else is allowed as printed. Anarch Revolt 4's Status, Herd and
+    Resources are placed by staff, because a misstep loses them. Helena 5
+    asks for its four dots among Resources, Fame and Status. The rest add
+    notes. Occult Artifacts, Succubus Club Copycat and Relics of the Veil
+    are included.
+  - A draft that already took The Eternal Arena 1 keeps the dot, which now
+    applies Champion's Aura. Its saved merit may still be named "Bloody
+    Ancestry". A pick saved before dots carried their loresheet id (#479)
+    matches only by that name, so it no longer counts as a loresheet dot, and
+    staff review lists it as unchecked.
+
 - **Reveal the Invisible Leash is in the creator** as an Auspex 3 power
   (Courts of the Damned, p. 214): 1 Rouse Check, Intelligence + Auspex vs.
   Composure + Resolve. By touch, learn who in the room the target considers
