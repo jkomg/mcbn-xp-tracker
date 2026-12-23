@@ -26,20 +26,27 @@
   draft that is already in review (submitted or revision requested): the save is
   refused with the same code and message, and the creator shows the reason instead
   of failing silently. Staff saves in the staff draft editor are not held to it.
-- **Consent is to the Discipline staff reviewed.** When staff approve a draft, or an
-  imported sheet, that holds the flaw, the review page requires ticking "Storyteller
-  consents to Ingrained Discipline (<Discipline>)". Only the box's own value counts,
-  and the page also posts which Discipline it showed: if the draft changed since the
-  page opened (a different Discipline, or the flaw added or removed), the approval
-  is refused with "review it again", the draft or import stays as it was, and
-  nothing is recorded. A successful approval records the consent in the audit-log
-  entry. Drafts and imports without the flaw approve as before. Edit sheet does not
-  ask for consent. The draft review page also warns (without blocking), for every
-  status it offers Approve for, when the Discipline has under 3 dots, is not a clan
-  Discipline, or is missing, which covers drafts submitted before the check and
-  drafts changed in the staff draft editor. The import review page has no warnings
-  section, so it shows only the consent box. Real Realm of Darkness imports do not
-  carry the Discipline, so their consent label shows none.
+- **Staff approve exactly what they reviewed, and consent is explicit.** Each
+  review page (draft and imported sheet) carries a fingerprint, a hash of the
+  stored name and character data it was rendered from, and both approve routes
+  refuse if it no longer matches: with any change since the page opened, whether
+  or not the draft has Ingrained Discipline, the approval is refused with "review
+  it again" and records nothing. The approval's own database write is conditional
+  on the same stored data and status (one UPDATE whose WHERE clause carries them),
+  so a save landing between the checks and the write also leaves no approval; the
+  roster character and the audit entry are built from the data that was verified.
+  A player's or staff member's later save to a draft that has just been approved is
+  refused as a conflict instead of overwriting it. When the sheet holds Ingrained
+  Discipline, the approver must also tick "Storyteller consents to Ingrained
+  Discipline (<Discipline>)" (only the box's own value counts), and the audit entry
+  records the consent and lists every Ingrained Discipline on the sheet. Drafts and
+  imports without the flaw approve as before once the fingerprint matches. Edit
+  sheet does not ask for consent. The draft review page also warns (without
+  blocking), for every status it offers Approve for, when the Discipline has under
+  3 dots, is not a clan Discipline, or is missing, which covers drafts submitted
+  before the check and drafts changed in the staff draft editor. The import review
+  page has no warnings section. Real Realm of Darkness imports do not carry the
+  Discipline, so their consent label shows none.
 - **Waiving the clan limit** has no draft-time route yet. Because a player's submit
   refuses a non-clan Discipline, staff approve the character without the flaw and
   then add it, with the Discipline, by editing the approved character's sheet JSON

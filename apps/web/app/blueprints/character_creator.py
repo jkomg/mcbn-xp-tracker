@@ -198,6 +198,9 @@ def cc_get_draft(draft_id):
     return jsonify(_draft_to_dict(draft))
 
 
+_EDITABLE_STATUSES = ('draft', 'submitted', 'revision_requested')
+
+
 @bp.route('/api/cc/characters/<draft_id>', methods=['PUT'])
 @require_login
 @require_character_creation_or_staff
@@ -208,7 +211,7 @@ def cc_update_draft(draft_id):
         return jsonify({'error': 'Not found'}), 404
     if draft.player_discord_id != _discord_id() and not is_staff():
         return jsonify({'error': 'Forbidden'}), 403
-    if draft.status not in ('draft', 'submitted', 'revision_requested'):
+    if draft.status not in _EDITABLE_STATUSES:
         return jsonify({'error': f'Cannot edit a draft with status: {draft.status}'}), 422
 
     body = request.get_json() or {}
@@ -251,20 +254,17 @@ def cc_update_draft(draft_id):
             code, message = ingrained
             return jsonify({'error': message, 'code': code}), 422
 
-    if conditional:
-        conflict = _save_draft_if_status(draft_id, expected_status, body)
-        if conflict is not None:
-            return conflict
-        # The UPDATE bypassed the loaded object; re-read what was committed.
-        db.session.refresh(draft)
-    else:
-        if 'character_name' in body:
-            draft.character_name = body['character_name'] or ''
-        if 'character_data' in body:
-            char_data = body['character_data']
-            draft.character_data = json.dumps(char_data) if char_data is not None else None
-        draft.updated_at = datetime.now(timezone.utc)
-        db.session.commit()
+    # Always conditional, so a save can never land on a draft an approval has just
+    # decided (the approval's own write fails instead if this save landed first,
+    # #475). An unconditioned save still tolerates a move between the editable
+    # statuses (autosave racing a submit), as before; only an approval, which
+    # leaves them, is a conflict.
+    conflict = _save_draft_if_status(
+        draft_id, expected_status if conditional else _EDITABLE_STATUSES, body)
+    if conflict is not None:
+        return conflict
+    # The UPDATE bypassed the loaded object; re-read what was committed.
+    db.session.refresh(draft)
 
     _log_draft_save(draft, conditional, expected_status)
     return jsonify(_draft_to_dict(draft))
@@ -288,7 +288,12 @@ def _save_draft_if_status(draft_id, expected_status, body):
 
     result = db.session.execute(
         update(CharacterDraft)
-        .where(CharacterDraft.id == draft_id, CharacterDraft.status == expected_status)
+        .where(
+            CharacterDraft.id == draft_id,
+            CharacterDraft.status.in_(expected_status)
+            if isinstance(expected_status, (tuple, list, set, frozenset))
+            else CharacterDraft.status == expected_status,
+        )
         .values(**values)
         .execution_options(synchronize_session=False)
     )

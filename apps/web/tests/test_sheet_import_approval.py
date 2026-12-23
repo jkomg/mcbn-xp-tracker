@@ -241,7 +241,7 @@ def _audit_details(app):
 def test_import_approve_refuses_ingrained_discipline_without_consent():
     app = _app()
     review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
-    res, messages = _approve_import(app, review_id, {'ingrained_seen': 'Auspex'})
+    res, messages = _approve_import(app, review_id)
     assert res.status_code == 302
     assert res.headers['Location'].endswith(f'/cc-admin/sheet-imports/{review_id}')
     assert "Storyteller's consent" in messages[0][1] and 'Auspex' in messages[0][1]
@@ -253,7 +253,7 @@ def test_import_approve_refuses_ingrained_discipline_without_consent():
 def test_import_approve_refuses_anything_but_the_checkboxs_own_value(value):
     app = _app()
     review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
-    res, _messages = _approve_import(app, review_id, {'ingrained_consent': value, 'ingrained_seen': 'Auspex'})
+    res, _messages = _approve_import(app, review_id, {'ingrained_consent': value})
     assert res.status_code == 302
     assert _status(app, review_id) == 'sheet_review'
     assert _audit_details(app) == []
@@ -264,7 +264,7 @@ def test_import_approve_with_consent_records_it():
     char_id = _seed_character(app)
     old_id = _seed_approved(app, char_id)
     review_id = _seed_sheet_review(app, char_id, character_data=_INGRAINED_SHEET)
-    res, _messages = _approve_import(app, review_id, {'ingrained_consent': '1', 'ingrained_seen': 'Auspex'})
+    res, _messages = _approve_import(app, review_id, {'ingrained_consent': '1'})
     assert res.status_code == 302
     assert _status(app, review_id) == 'approved'
     assert _status(app, old_id) == 'superseded'
@@ -293,23 +293,70 @@ def test_import_review_offers_the_consent_box_only_with_the_flaw():
         assert mock_render.call_args.kwargs['ingrained_consent'] is None
 
 
-def test_import_consent_is_void_when_the_flaw_changed_since_the_review_opened():
+def _fingerprint(app, draft_id):
+    from app.blueprints.cc_admin import review_fingerprint
+    with app.app_context():
+        return review_fingerprint(db.session.get(CharacterDraft, draft_id))
+
+
+def _rewrite(app, draft_id, data):
+    with app.app_context():
+        db.session.get(CharacterDraft, draft_id).character_data = json.dumps(data)
+        db.session.commit()
+
+
+def test_import_changed_after_the_review_opened_is_refused():
     app = _app()
     review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
-    with app.app_context():
-        draft = db.session.get(CharacterDraft, review_id)
-        draft.character_data = json.dumps({'clan': 'Toreador', 'flaws': [
-            {'name': 'Ingrained Discipline', 'level': 0, 'detail': 'Potence'}]})
-        db.session.commit()
-    res, messages = _approve_import(app, review_id, {'ingrained_consent': '1', 'ingrained_seen': 'Auspex'})
+    seen = _fingerprint(app, review_id)
+    _rewrite(app, review_id, {'clan': 'Toreador', 'flaws': [
+        {'name': 'Ingrained Discipline', 'level': 0, 'detail': 'Auspex'},
+        {'name': 'Ingrained Discipline', 'level': 0, 'detail': 'Celerity'}]})
+    res, messages = _approve_import(app, review_id, {'ingrained_consent': '1', 'reviewed_fingerprint': seen})
     assert res.status_code == 302
     assert 'changed since you opened the review' in messages[0][1]
     assert _status(app, review_id) == 'sheet_review'
     assert _audit_details(app) == []
 
 
-def test_import_approve_needs_the_seen_marker_when_the_flaw_is_held():
+def test_import_save_between_the_check_and_the_write_is_refused(monkeypatch):
+    import app.blueprints.cc_admin as cc_admin_module
+    app = _app()
+    char_id = _seed_character(app)
+    old_id = _seed_approved(app, char_id)
+    review_id = _seed_sheet_review(app, char_id, character_data=_INGRAINED_SHEET)
+    seen = _fingerprint(app, review_id)
+    original = cc_admin_module._ingrained_consent_check
+
+    def check_then_change(char_data):
+        result = original(char_data)
+        _rewrite(app, review_id, {'clan': 'Toreador', 'flaws': [
+            {'name': 'Ingrained Discipline', 'level': 0, 'detail': 'Celerity'}]})
+        return result
+
+    monkeypatch.setattr(cc_admin_module, '_ingrained_consent_check', check_then_change)
+    res, messages = _approve_import(app, review_id, {'ingrained_consent': '1', 'reviewed_fingerprint': seen})
+    assert res.status_code == 302
+    assert 'changed since you opened the review' in messages[0][1]
+    assert _status(app, review_id) == 'sheet_review'
+    assert _status(app, old_id) == 'approved'  # the prior sheet was not superseded
+    assert _audit_details(app) == []
+
+
+def test_import_with_a_matching_fingerprint_approves():
     app = _app()
     review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
-    res, _messages = _approve_import(app, review_id, {'ingrained_consent': '1'})
+    res, _messages = _approve_import(app, review_id, {'ingrained_consent': '1',
+                                                      'reviewed_fingerprint': _fingerprint(app, review_id)})
+    assert res.status_code == 302
+    assert _status(app, review_id) == 'approved'
+
+
+def test_import_without_the_flaw_approves_with_its_fingerprint_and_not_with_a_wrong_one():
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app))
+    _res, messages = _approve_import(app, review_id, {'reviewed_fingerprint': 'wrong'})
+    assert 'changed since you opened the review' in messages[0][1]
     assert _status(app, review_id) == 'sheet_review'
+    _approve_import(app, review_id, {'reviewed_fingerprint': _fingerprint(app, review_id)})
+    assert _status(app, review_id) == 'approved'

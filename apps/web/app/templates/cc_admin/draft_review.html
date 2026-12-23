@@ -604,6 +604,7 @@
       <form method="post" action="{{ url_for('cc_admin.draft_approve', draft_id=draft.id) }}"
             onsubmit="return confirm('Approve {{ draft.character_name or 'this character' }}?')">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="reviewed_fingerprint" value="{{ reviewed_fingerprint }}">
         {% if is_im_ancilla and specialties %}
         <div class="mb-3 p-3 border border-warning rounded">
           <div class="fw-semibold small text-warning mb-2">
@@ -622,7 +623,6 @@
           {% endfor %}
         </div>
         {% endif %}
-        <input type="hidden" name="ingrained_seen" value="{{ '-' if ingrained_consent is none else ingrained_consent }}">
         {% if ingrained_consent is not none %}
         <div class="form-check mb-3" data-testid="ingrained-consent">
           <input class="form-check-input" type="checkbox" name="ingrained_consent" id="ingrained_consent" value="1" required>

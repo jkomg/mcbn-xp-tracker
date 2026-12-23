@@ -131,15 +131,16 @@ def ingrained_submit_problem(char_data: Any) -> tuple[str, str] | None:
 
 
 def ingrained_consent_discipline(char_data: Any) -> str | None:
-    """The Discipline staff are asked to consent to (``''`` if none chosen), or None without the flaw.
+    """What staff are asked to consent to: every Ingrained Discipline entry's Discipline.
 
-    A draft holding Ingrained Discipline is not approved until a Storyteller
-    ticks the consent box on the review page.
+    None without the flaw; otherwise the chosen Disciplines joined by ', ' (so two
+    entries show both), or '' if none is chosen. A draft holding the flaw is not
+    approved until a Storyteller ticks the consent box on the review page.
     """
     flaws = _ingrained_flaws(char_data)
     if not flaws:
         return None
-    return next((d for d in (clean_detail(f) for f in flaws) if d), '')
+    return ', '.join(d for d in (clean_detail(f) for f in flaws) if d)
 
 
 def ingrained_review_flags(char_data: Any) -> list[str]:

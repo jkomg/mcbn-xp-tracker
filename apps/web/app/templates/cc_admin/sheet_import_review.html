@@ -159,7 +159,7 @@
           <p class="small text-muted">Makes the proposed import the character's living sheet.</p>
           <form method="post" action="{{ url_for('cc_admin.sheet_import_approve', draft_id=draft.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="ingrained_seen" value="{{ '-' if ingrained_consent is none else ingrained_consent }}">
+            <input type="hidden" name="reviewed_fingerprint" value="{{ reviewed_fingerprint }}">
             {% if ingrained_consent is not none %}
             <div class="form-check mb-3" data-testid="ingrained-consent">
               <input class="form-check-input" type="checkbox" name="ingrained_consent" id="ingrained_consent" value="1" required>
