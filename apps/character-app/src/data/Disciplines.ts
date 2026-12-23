@@ -2282,7 +2282,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 amalgamPrerequisites: [],
                 summary:
                     "use your mind to grab, hold, and push objects or people without touching them",
-                dicePool: "Resolve + Alchemy",
+                dicePool: "Resolve + Thin-blood Alchemy",
                 level: 1,
                 discipline: "thin-blood alchemy"
             },
@@ -2313,7 +2313,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary: "generate a low electrical current to power small devices by touch",
-                dicePool: "Resolve + Alchemy",
+                dicePool: "Resolve + Thin-blood Alchemy",
                 level: 1,
                 discipline: "thin-blood alchemy"
             },
@@ -2333,7 +2333,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary: "brew sun protection that delays daylight damage for several hours",
-                dicePool: "Stamina + Alchemy",
+                dicePool: "Stamina + Thin-blood Alchemy",
                 level: 1,
                 discipline: "thin-blood alchemy"
             },
@@ -2355,7 +2355,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 amalgamPrerequisites: [],
                 summary:
                     "create a mist that clings to a victim, blinding them and causing suffocation in mortals",
-                dicePool: "Wits + Alchemy",
+                dicePool: "Wits + Thin-blood Alchemy",
                 level: 2,
                 discipline: "thin-blood alchemy"
             },
@@ -2365,7 +2365,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary: "see silver threads connecting mortals to Kindred they are tied to",
-                dicePool: "Intelligence + Alchemy",
+                dicePool: "Intelligence + Thin-blood Alchemy",
                 level: 2,
                 discipline: "thin-blood alchemy"
             },
@@ -2375,7 +2375,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary: "grants heightened olfactory sense for one night; detect the Kindred with the highest Blood Potency in the area; succeed on Resolve + Awareness (Difficulty 3) to distinguish between multiple Kindred of the same Blood Potency and follow their trail",
-                dicePool: "Stamina + Alchemy",
+                dicePool: "Stamina + Thin-blood Alchemy",
                 level: 2,
                 discipline: "thin-blood alchemy"
             },
@@ -2419,7 +2419,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 amalgamPrerequisites: [],
                 summary:
                     "emit noxious gas that paralyzes mortals and cramps supernatural creatures",
-                dicePool: "Stamina + Alchemy",
+                dicePool: "Stamina + Thin-blood Alchemy",
                 level: 3,
                 discipline: "thin-blood alchemy"
             },
@@ -2429,7 +2429,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary: "make a target believe they freely agreed with a statement",
-                dicePool: "Manipulation + Alchemy",
+                dicePool: "Manipulation + Thin-blood Alchemy",
                 level: 3,
                 discipline: "thin-blood alchemy"
             },
@@ -2482,7 +2482,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary: "create a short-lived sentient slime familiar from three vampires' vitae",
-                dicePool: "Resolve + Alchemy",
+                dicePool: "Resolve + Thin-blood Alchemy",
                 level: 3,
                 discipline: "thin-blood alchemy"
             },
@@ -2493,7 +2493,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary: "freeze time in a small space for one combat round",
-                dicePool: "Resolve + Alchemy",
+                dicePool: "Resolve + Thin-blood Alchemy",
                 level: 3,
                 discipline: "thin-blood alchemy"
             },
@@ -2504,7 +2504,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 amalgamPrerequisites: [],
                 summary:
                     "lift yourself from the ground, achieving a state of swift flight or floating",
-                dicePool: "Strength + Alchemy",
+                dicePool: "Strength + Thin-blood Alchemy",
                 level: 4,
                 discipline: "thin-blood alchemy"
             },
@@ -2524,7 +2524,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary: "secrete caustic bile that corrodes materials and enhances touch attacks",
-                dicePool: "Strength or Dexterity + Alchemy",
+                dicePool: "Strength / Dexterity + Thin-blood Alchemy",
                 level: 4,
                 discipline: "thin-blood alchemy"
             },
@@ -2534,7 +2534,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary: "distill any thin-blood alchemy formula using methuselah vitae so that any Duskborn or Kindred can benefit from it; brew rests in a juice box for 24 hours; all activation costs, dice pools, and duration apply per the original formula",
-                dicePool: "Stamina + Alchemy",
+                dicePool: "Stamina + Thin-blood Alchemy",
                 level: 4,
                 discipline: "thin-blood alchemy"
             },
@@ -2556,7 +2556,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 rouseChecks: 0,
                 amalgamPrerequisites: [],
                 summary: "poison that keeps feeding from slaking the victim's Hunger",
-                dicePool: "Intelligence + Alchemy vs Stamina + Composure",
+                dicePool: "Intelligence + Thin-blood Alchemy vs Stamina + Composure",
                 level: 4,
                 discipline: "thin-blood alchemy"
             },
@@ -2567,7 +2567,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 amalgamPrerequisites: [],
                 summary:
                     "share diablerie among thin-bloods to gain a first dot of a victim's clan Discipline",
-                dicePool: "Resolve + Alchemy",
+                dicePool: "Resolve + Thin-blood Alchemy",
                 level: 5,
                 discipline: "thin-blood alchemy"
             },
@@ -2610,7 +2610,7 @@ export const disciplines: Record<DisciplineName, Discipline> = {
                 rouseChecks: 1,
                 amalgamPrerequisites: [],
                 summary: "temporarily gain access to a single level 5 power from Celerity, Fortitude, or Potence, treating that Discipline as 5; requires vitae of Blood Potency 4+ from a Kindred who has the power; must succeed on Willpower test (Difficulty 2) or frenzy on consumption",
-                dicePool: "Stamina + Alchemy",
+                dicePool: "Stamina + Thin-blood Alchemy",
                 level: 5,
                 discipline: "thin-blood alchemy"
             }

@@ -443,7 +443,9 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
                 'summary': '',
                 'rouseChecks': 1,
                 'requiredTime': '',
-                'dicePool': 'Intelligence + Alchemy',
+                # Named as the sheet keys the Discipline, so its tooltip and the
+                # Foundry export count it ("Alchemy" alone reads as 0).
+                'dicePool': 'Intelligence + Thin-blood Alchemy',
                 'ingredients': '',
             })
         return True

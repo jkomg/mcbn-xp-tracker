@@ -12,14 +12,7 @@ import {
 import { useEffect, useState } from "react"
 import { Power } from "~/data/Disciplines"
 import { DisciplineName } from "~/data/NameSchemas"
-import { updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "~/generator/utils"
-import {
-    attributeNameTo_WoD5EVtt_Key,
-    skillNameTo_WoD5EVtt_Key,
-    disciplineNameTo_WoD5EVtt_Key
-} from "~/generator/foundryWoDJsonCreator"
-import { AttributesKey } from "~/data/Attributes"
-import { SkillsKey } from "~/data/Skills"
+import { dicePoolWarning as checkDicePool, updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "~/generator/utils"
 import { SheetOptions } from "../CharacterSheet"
 import { getDisciplineCost } from "../utils/xp"
 
@@ -47,61 +40,8 @@ const CustomPowerModal = ({
     const [error, setError] = useState<string | null>(null)
     const [dicePoolWarning, setDicePoolWarning] = useState<string | null>(null)
 
-    const validateDicePool = (dicePoolString: string): string | null => {
-        if (!dicePoolString || dicePoolString.trim() === "" || dicePoolString === "-") {
-            return null
-        }
-
-        const components = dicePoolString
-            .split("+")
-            .map((comp) => comp.trim())
-            .filter((comp) => comp !== "")
-
-        if (components.length === 0) {
-            return null
-        }
-
-        const customDisciplineNames = character.customDisciplines
-            ? Object.keys(character.customDisciplines).map((name) => name.toLowerCase())
-            : []
-
-        const invalidKeys: string[] = []
-
-        for (const component of components) {
-            const alternatives = component
-                .split("/")
-                .map((alt) => alt.trim().toLowerCase())
-                .filter((alt) => alt !== "")
-
-            if (alternatives.length === 0) {
-                invalidKeys.push(component)
-                continue
-            }
-
-            let hasValidAlternative = false
-            for (const alt of alternatives) {
-                if (
-                    attributeNameTo_WoD5EVtt_Key[alt as AttributesKey] ||
-                    skillNameTo_WoD5EVtt_Key[alt as SkillsKey] ||
-                    disciplineNameTo_WoD5EVtt_Key[alt as DisciplineName] ||
-                    customDisciplineNames.includes(alt)
-                ) {
-                    hasValidAlternative = true
-                    break
-                }
-            }
-
-            if (!hasValidAlternative) {
-                invalidKeys.push(component)
-            }
-        }
-
-        if (invalidKeys.length > 0) {
-            return `Unable to parse: ${invalidKeys.join(", ")}. Make sure these are valid attributes, skills, or disciplines.`
-        }
-
-        return null
-    }
+    const validateDicePool = (dicePoolString: string): string | null =>
+        checkDicePool(dicePoolString, Object.keys(character.customDisciplines ?? {}))
 
     useEffect(() => {
         if (opened) {
