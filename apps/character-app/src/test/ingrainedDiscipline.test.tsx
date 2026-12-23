@@ -11,6 +11,7 @@ import {
     INGRAINED_NONE_ELIGIBLE,
     ingrainedDisciplineProblems
 } from "~/data/MeritFlawDetail"
+import { cc } from "~/utils/api"
 import { MeritOrFlaw } from "~/data/MeritsAndFlaws"
 import disciplineNames from "~rules/discipline_names.json"
 import { MeritOrFlawCard } from "~/generator/components/MeritsAndFlawsPicker"
@@ -304,5 +305,23 @@ describe("the card for Ingrained Discipline", () => {
         expect(levelZeroButton()).toBeDisabled()
         fireEvent.click(levelZeroButton())
         expect(latest.filter((m) => m.name === "Ingrained Discipline")).toHaveLength(1)
+    })
+})
+
+describe("the creator shows the server's refusal for each code", () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    it.each([
+        ["missing_ingrained_discipline", "Ingrained Discipline needs a Discipline chosen."],
+        ["multiple_ingrained_disciplines", "You can only take one Ingrained Discipline flaw."],
+        ["ingrained_discipline_too_low", "Ingrained Discipline names Auspex, but you have 2 dots in it and need 3 or more."],
+        ["ingrained_discipline_not_clan", "Ingrained Discipline names Potence, which is not a clan Discipline for your clan."],
+    ])("%s", async (code, error) => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn().mockResolvedValue({ ok: false, status: 422, json: async () => ({ error, code }) })
+        )
+        // Final shows the thrown error's message as the submit error.
+        await expect(cc.submitDraft("d1")).rejects.toThrow(error)
     })
 })

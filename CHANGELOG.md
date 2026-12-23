@@ -13,17 +13,20 @@
   Confirm and submit are blocked until a qualifying Discipline is chosen; if
   later changes to Disciplines or clan make the choice stop qualifying, it is
   flagged on Freebies and Review & Submit rather than silently cleared. The server
-  also refuses to submit with no Discipline chosen. Only one can be held. The
+  also refuses a player's submit, with its own message and code, when no
+  Discipline is chosen, the Discipline has under 3 dots, it is not a clan
+  Discipline (Caitiff exempt), or the flaw is held twice. Only one can be held. The
   choice is stored as `detail` and shows as "Ingrained Discipline (Auspex)" in the
   creator's picker, the playable sheet, the sidebar, the PDF, the staff draft
   review, the Flask player sheet pages and the wiki stats block. The web app shows
   a `detail` only when it is a known Discipline (`packages/rules/discipline_names.json`),
   so a hand-edited draft cannot inject markup. The flaw needs Storyteller consent:
-  staff see a warning on draft review when the Discipline has under 3 dots or is
-  not a clan Discipline, and approving is the consent. There is no player-side
+  staff still see a warning on draft review when the Discipline has under 3 dots or
+  is not a clan Discipline (for drafts submitted before the check, or edited by
+  staff since), and approving is the consent. There is no player-side
   waiver of the clan limit; after approval, staff can set any Discipline by
-  editing the character's sheet JSON (Edit sheet), which is the only waiver route
-  today. It is not offered in the sheet's "add a flaw" window (only essential
+  editing the character's sheet JSON (Edit sheet), which the submit check does not
+  apply to; that is the only waiver route today. It is not offered in the sheet's "add a flaw" window (only essential
   flaws are), and the FoundryVTT and Inconnu exports do not carry it. Buying the
   extra powers it opens is not built. Other merits that need a detail are #482.
 - **Production deploys now wait for the owner's approval.** The prod deploy job

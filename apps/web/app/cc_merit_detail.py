@@ -33,8 +33,9 @@ def with_detail(item: Any) -> str:
 # ── Ingrained Discipline (#475) ──────────────────────────────────────────────
 # Book: needs three or more levels in the Discipline and the Storyteller's
 # consent; typically limited to clan Disciplines (Caitiff are not), which a
-# Storyteller may waive; only one may be taken. Consent and the waiver belong to
-# staff at review, so only the missing choice blocks a submission here.
+# Storyteller may waive; only one may be taken. A player's submit enforces all
+# but the consent (ingrained_submit_problem); consent and the waiver belong to
+# staff, who can set any Discipline by editing the approved sheet.
 
 INGRAINED_DISCIPLINE = 'Ingrained Discipline'
 INGRAINED_MIN_DOTS = 3
@@ -50,13 +51,59 @@ def _ingrained_flaws(char_data: Any) -> list[dict]:
     return [f for f in flaws or [] if isinstance(f, dict) and f.get('name') == INGRAINED_DISCIPLINE]
 
 
-def ingrained_missing_detail(char_data: Any) -> bool:
-    """True when an Ingrained Discipline flaw names no known Discipline. Submission is refused."""
-    return any(not clean_detail(f) for f in _ingrained_flaws(char_data))
+def _held_dots(char_data: dict, discipline_key: str) -> int:
+    """Powers held in a Discipline: its rating, as the creator counts it (ccPurchases.disciplineRating)."""
+    held = char_data.get('disciplines')
+    return sum(1 for p in held if isinstance(p, dict) and p.get('discipline') == discipline_key) \
+        if isinstance(held, list) else 0
+
+
+def _is_clan_discipline(char_data: dict, discipline_key: str) -> bool:
+    """A clan Discipline for the sheet's clan; Caitiff have no such limit."""
+    clan = str(char_data.get('clan') or '').lower()
+    return clan == 'caitiff' or discipline_key in _CLAN_DISCIPLINES.get(clan, set())
+
+
+def ingrained_submit_problem(char_data: Any) -> tuple[str, str] | None:
+    """The first reason a player's submission is refused over Ingrained Discipline, or None.
+
+    Returns ``(code, message)``. Checked on the player's submit only: staff
+    editing a sheet, and the review warnings below, are not bound by it (the
+    Storyteller may waive the clan limit).
+    """
+    flaws = _ingrained_flaws(char_data)
+    if not flaws:
+        return None
+    if any(not clean_detail(f) for f in flaws):
+        return ('missing_ingrained_discipline',
+                'Ingrained Discipline needs a Discipline chosen. Pick one on the '
+                'Freebies step, then submit again.')
+    if len(flaws) > 1:
+        return ('multiple_ingrained_disciplines',
+                'You can only take one Ingrained Discipline flaw. Remove the extra '
+                'one on the Freebies step, then submit again.')
+    detail = clean_detail(flaws[0])
+    key = detail.lower()
+    dots = _held_dots(char_data, key)
+    if dots < INGRAINED_MIN_DOTS:
+        return ('ingrained_discipline_too_low',
+                f'Ingrained Discipline names {detail}, but you have {dots} dot'
+                f'{"" if dots == 1 else "s"} in it and need {INGRAINED_MIN_DOTS} or more. '
+                'Choose another Discipline or remove the flaw on the Freebies step, '
+                'then submit again.')
+    if not _is_clan_discipline(char_data, key):
+        return ('ingrained_discipline_not_clan',
+                f'Ingrained Discipline names {detail}, which is not a clan Discipline '
+                'for your clan. Choose a clan Discipline or remove the flaw on the '
+                'Freebies step, then submit again. A Storyteller can waive this after '
+                'approval.')
+    return None
 
 
 def ingrained_review_flags(char_data: Any) -> list[str]:
     """Warnings for staff: the Discipline has under 3 dots, is not a clan Discipline, or there are several.
+
+    Still shown for drafts submitted before the submit check, or edited since.
 
     Read-only; neither blocks approval, since the Storyteller may waive the clan limit.
     """
@@ -64,19 +111,16 @@ def ingrained_review_flags(char_data: Any) -> list[str]:
     flags: list[str] = []
     if len(flaws) > 1:
         flags.append('More than one Ingrained Discipline flaw; only one is allowed.')
-    clan = str(char_data.get('clan') or '').lower()
-    held = char_data.get('disciplines')
-    held = [p for p in held if isinstance(p, dict)] if isinstance(held, list) else []
     for flaw in flaws:
         detail = clean_detail(flaw)
         if not detail:
             continue
         key = detail.lower()
-        dots = sum(1 for p in held if p.get('discipline') == key)
+        dots = _held_dots(char_data, key)
         if dots < INGRAINED_MIN_DOTS:
             flags.append(f'Ingrained Discipline names {detail}, which has {dots} dot'
                          f'{"" if dots == 1 else "s"} (needs {INGRAINED_MIN_DOTS}+).')
-        if key not in _CLAN_DISCIPLINES.get(clan, set()):
+        if not _is_clan_discipline(char_data, key):
             flags.append(f'Ingrained Discipline names {detail}, which is not a clan Discipline '
                          f'for {char_data.get("clan") or "a character with no clan"}. '
                          'Approve only if you waive the limit.')

@@ -301,14 +301,79 @@ def test_approve_creates_roster_character():
         assert draft.roster_character_id == row.id
 
 
+def _ingrained(detail='Auspex'):
+    flaw = {'name': 'Ingrained Discipline', 'level': 0, 'summary': 's', 'excludes': [], 'type': 'flaw'}
+    if detail is not None:
+        flaw['detail'] = detail
+    return flaw
+
+
+def _powers(discipline, n):
+    return [{'name': f'{discipline} {i}', 'discipline': discipline, 'level': i} for i in range(1, n + 1)]
+
+
+def _submit_with(flaws, disciplines, clan='Toreador'):
+    """Submit a draft holding these flaws and Disciplines; return (response, app, draft_id)."""
+    app = _app()
+    data = {**_DEFAULT_DATA, 'clan': clan, 'flaws': flaws, 'disciplines': disciplines}
+    draft_id = _seed_draft(app, status='draft', character_data=json.dumps(data))
+    return _player_client(app).post(f'/api/cc/characters/{draft_id}/submit'), app, draft_id
+
+
+def _assert_ingrained_refused(result, code):
+    res, app, draft_id = result
+    assert res.status_code == 422
+    body = res.get_json()
+    assert body['code'] == code
+    assert body['error']
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'draft'
+
+
+@pytest.mark.parametrize('detail', [None, '', 'Sorcery'])
+def test_submit_refuses_an_ingrained_discipline_with_no_known_discipline(detail):
+    # #475: the Discipline choice is required.
+    _assert_ingrained_refused(_submit_with([_ingrained(detail)], _powers('auspex', 3)), 'missing_ingrained_discipline')
+
+
+def test_submit_refuses_an_ingrained_discipline_under_three_dots():
+    _assert_ingrained_refused(_submit_with([_ingrained('Auspex')], _powers('auspex', 2)), 'ingrained_discipline_too_low')
+
+
+def test_submit_refuses_an_ingrained_discipline_outside_the_clan():
+    # Toreador: auspex, celerity, presence.
+    _assert_ingrained_refused(_submit_with([_ingrained('Potence')], _powers('potence', 4)), 'ingrained_discipline_not_clan')
+
+
+def test_submit_refuses_a_second_ingrained_discipline():
+    held = _powers('auspex', 3) + _powers('celerity', 3)
+    _assert_ingrained_refused(_submit_with([_ingrained('Auspex'), _ingrained('Celerity')], held), 'multiple_ingrained_disciplines')
+
+
+def test_submit_accepts_a_qualifying_ingrained_discipline():
+    res, app, draft_id = _submit_with([_ingrained('Auspex')], _powers('auspex', 3))
+    assert res.status_code == 200
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'submitted'
+
+
+def test_submit_accepts_any_held_discipline_for_a_caitiff():
+    res, _app_, _id = _submit_with([_ingrained('Potence')], _powers('potence', 3), clan='Caitiff')
+    assert res.status_code == 200
+
+
+def test_submit_is_unchanged_for_a_draft_without_the_flaw():
+    res, _app_, _id = _submit_with([], [])
+    assert res.status_code == 200
+
+
 def test_flaw_detail_survives_submit_and_staff_approval():
     # #475: the Discipline an Ingrained Discipline flaw applies to stays on the
     # stored sheet through submit and approval, for later purchases.
     app = _app()
-    flaw = {'name': 'Ingrained Discipline', 'level': 0, 'summary': 's', 'excludes': [],
-            'type': 'flaw', 'detail': 'Auspex'}
-    draft_id = _seed_draft(app, status='draft',
-                           character_data=json.dumps({**_DEFAULT_DATA, 'flaws': [flaw]}))
+    flaw = _ingrained('Auspex')
+    data = {**_DEFAULT_DATA, 'flaws': [flaw], 'disciplines': _powers('auspex', 3)}
+    draft_id = _seed_draft(app, status='draft', character_data=json.dumps(data))
     res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')
     assert res.status_code == 200
     res = _staff_client(app).post(f'/cc-admin/drafts/{draft_id}/approve')
@@ -317,22 +382,6 @@ def test_flaw_detail_survives_submit_and_staff_approval():
         draft = db.session.get(CharacterDraft, draft_id)
         assert draft.status == 'approved'
         assert json.loads(draft.character_data)['flaws'] == [flaw]
-
-
-@pytest.mark.parametrize('detail', [None, '', 'Sorcery'])
-def test_submit_refuses_an_ingrained_discipline_with_no_known_discipline(detail):
-    # #475: the Discipline choice is required.
-    app = _app()
-    flaw = {'name': 'Ingrained Discipline', 'level': 0, 'summary': 's', 'excludes': [], 'type': 'flaw'}
-    if detail is not None:
-        flaw['detail'] = detail
-    draft_id = _seed_draft(app, status='draft',
-                           character_data=json.dumps({**_DEFAULT_DATA, 'flaws': [flaw]}))
-    res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')
-    assert res.status_code == 422
-    assert res.get_json()['code'] == 'missing_ingrained_discipline'
-    with app.app_context():
-        assert db.session.get(CharacterDraft, draft_id).status == 'draft'
 
 
 def test_approve_copies_clan_and_derives_sect():

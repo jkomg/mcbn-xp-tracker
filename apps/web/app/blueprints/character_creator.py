@@ -19,7 +19,7 @@ from app.cc_access import (
     require_character_creation_or_staff,
     require_character_creation_page,
 )
-from app.cc_merit_detail import ingrained_missing_detail
+from app.cc_merit_detail import ingrained_submit_problem
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
     loresheet_catalog_unavailable,
@@ -409,13 +409,12 @@ def cc_submit_draft(draft_id):
             'missing': missing,
         }), 422
 
-    # Ingrained Discipline must say which Discipline it is for (#475).
-    if ingrained_missing_detail(char_data):
-        return jsonify({
-            'error': 'Ingrained Discipline needs a Discipline chosen. Pick one on the '
-                     'Freebies step, then submit again.',
-            'code': 'missing_ingrained_discipline',
-        }), 422
+    # Ingrained Discipline needs a qualifying Discipline chosen (#475); the
+    # creator checks the same, so this catches an edited or stale draft.
+    ingrained = ingrained_submit_problem(char_data)
+    if ingrained:
+        code, message = ingrained
+        return jsonify({'error': message, 'code': code}), 422
 
     draft.status = 'submitted'
     draft.submitted_at = datetime.now(timezone.utc)
