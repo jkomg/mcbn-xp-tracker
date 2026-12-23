@@ -100,7 +100,8 @@ not prove that `main` commit was on dev
 ([details](docs/DEV_ENVIRONMENT.md#skipped-runs-and-the-production-gate)).
 Production then **waits for the owner's approval**: the deploy job uses the
 `production` GitHub Environment, whose required reviewer approves the queued run
-in the Actions UI before anything ships. Staff
+in the Actions UI before anything ships (admins can bypass it, and an older ref's
+workflow copy lacks it; see the details link). Staff
 testing requests use the `needs-staff-testing` label
 ([format](docs/DEV_ENVIRONMENT.md#staff-testing-requests)). The bot does
 **not** auto-deploy: CI passing on `main` publishes a new image

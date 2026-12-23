@@ -12,8 +12,14 @@
   branch, open PRs and merge each other's reviewed PRs, with hard stops for
   databases, secrets, deploys, settings and Discord outside the dev guild, and
   owner questions batched into one `needs-owner` issue. `.claude/settings.json`
-  allows routine git, `gh pr`, npm and test commands and denies deploys,
-  secrets, workflow dispatch, force pushes and settings changes.
+  allows routine git, `gh pr`, npm check and test commands and denies deploys,
+  ops scripts, admin merges, secret files, workflow dispatch, force and mirror
+  pushes and settings changes. These are Claude Code permission rules, not a
+  sandbox: a subprocess an allowed command starts is not checked separately.
+- Admins can still bypass the production gate, and a manual dispatch from an
+  older branch keeps that branch's ungated workflow, because the dev and prod
+  workflows share one repository deploy key. A prod-only key held as a
+  `production` environment secret would close that.
 
 - **The loresheet dots waiting on an ST ruling are ruled.** The owner went
   through all of them on 22 December 2026, so no dot shows *Under ST review*

@@ -34,7 +34,8 @@ does not grant publishing, deployment, credential changes, or extra access. The 
 - Reviews require distinct real sessions and inspectable host receipts. The coordinator
   counts as a builder when it edits. Never manufacture an independent review. If tools
   are unavailable, provide a packet for another session and report review pending.
-- At most two automatic repair/review rounds. Changed source invalidates final review;
+- At most two automatic repair/review rounds (one narrow exception: see "Repair rounds"
+  in the fleet section below). Changed source invalidates final review;
   changed instructions/contract invalidate instruction review. Unresolved findings are
   reported with evidence rather than hidden, repeatedly retried, or called approved.
 - Follow host approvals and async lifecycle instructions. Do not poll when completion
@@ -90,8 +91,8 @@ applies; this section adds authority and limits only.
 - Questions only the owner can answer go in one open issue labelled `needs-owner`, each
   with options and a recommendation, batched rather than sent one at a time. Park that
   work and move to another issue meanwhile.
-- Repair rounds: the two-round limit above stands. The coordinator may allow one further
-  round without the owner only when every remaining finding is wording or docs with no
+- Repair rounds: the exception to the two-round limit above. The coordinator may allow
+  one third round without the owner only when every remaining finding is wording or docs with no
   behaviour change, and must record that decision in the run's evidence. Anything else
   parks the PR and goes to `needs-owner`.
 

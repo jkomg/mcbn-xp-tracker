@@ -268,7 +268,8 @@ you were editing for.
 - Prod deploys only code on `main`, after a successful dev run (subject to the
   limit above), and **only once the owner approves it**: the deploy job uses the
   `production` GitHub Environment, whose required reviewer must approve each
-  queued run in the Actions UI. Agents never approve or dispatch it. But `deploy-web.yml` also accepts `workflow_dispatch`
+  queued run in the Actions UI (admins can bypass it, and an older ref's workflow
+  copy lacks it: docs/DEV_ENVIRONMENT.md). Agents never approve or dispatch it. But `deploy-web.yml` also accepts `workflow_dispatch`
   unconditionally and resolves it to `github.sha` with no main-tip check, so a
   manual `gh workflow run ... --ref <branch>` can put a feature branch straight
   into production once approved. Treat manual prod dispatch as main-only by

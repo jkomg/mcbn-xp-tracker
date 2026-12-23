@@ -303,9 +303,11 @@ triggers the prod workflow. The SHA prod takes from that `workflow_run` event is
 **skips itself as "superseded"** when that SHA is no longer the tip of `main`. A
 skipped run is green but ships nothing — check the run summary before assuming a
 green prod workflow means that commit is live. Prod deploys do not overlap
-(`concurrency: deploy-web-prod`). Every prod run waits on the `production`
-GitHub Environment, so nothing ships until its required reviewer (the owner)
-approves the run in the Actions UI; an unapproved run sits waiting.
+(`concurrency: deploy-web-prod`). Prod runs wait on the `production` GitHub
+Environment, so nothing ships until its required reviewer (the owner) approves
+the run in the Actions UI; an unapproved run sits waiting. Admins can bypass the
+gate, and a dispatch from an older ref runs a workflow copy without it — see
+[docs/DEV_ENVIRONMENT.md](docs/DEV_ENVIRONMENT.md#skipped-runs-and-the-production-gate).
 
 **Limit of the dev gate:** feature-branch dev runs also trigger prod, so one that
 succeeds can promote a `main` commit that has not been through dev yet, or whose
