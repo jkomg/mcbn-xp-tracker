@@ -129,7 +129,13 @@ was when that dev run was created (and skips if `main` has moved since). It does
 check which commit dev built. A feature branch's own commit cannot reach production this
 way, but a successful feature-branch dev run can promote a `main` commit that has not been
 through dev yet, or whose own dev deploy failed. A failed or skipped dev run promotes
-nothing. This predates #499 and `deploy-web.yml` is unchanged.
+nothing. This predates #499.
+
+Every production run then waits on the `production` GitHub Environment: its required
+reviewer (the owner) must approve the queued run in the Actions UI before it deploys. A
+waiting run is not a failure. While it waits it holds the `deploy-web-prod` concurrency
+group, so at most one newer run queues behind it (GitHub replaces an older pending run with
+a newer one), and the queued run re-checks that `main` has not moved before deploying.
 
 ## Staff testing requests
 

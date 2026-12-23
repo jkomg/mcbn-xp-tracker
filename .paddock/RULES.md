@@ -1,8 +1,8 @@
 # Paddock project process
 
 Read existing project instructions before these rules. Preserve the user's task and
-existing authorization. This process does not grant publishing, deployment, credential
-changes, or extra access. The current project thread owns coordination and integration.
+existing authorization. Apart from the standing fleet authorization below, this process
+does not grant publishing, deployment, credential changes, or extra access. The current project thread owns coordination and integration.
 
 - Use the installed `paddock-crew` skill when available. Otherwise follow these rules
   with the host's supported subagent tools; never invent tool availability or reviews.
@@ -50,3 +50,57 @@ Use `python .paddock/paddock.py --help` (or python3) for local records/checks. C
 `.paddock/project.json` with real commands before claiming verification. It starts empty
 on purpose. The CLI cannot sign in providers, register T3 projects, dispatch agents or
 prove host enforcement; the active T3 coordinator uses supported host tools for those.
+
+## Standing fleet authorization (owner, 23 December 2026)
+
+The owner authorized an agent fleet (Claude Code and ChatGPT/Codex through T3 Code) to
+work through open issues without asking for routine approvals. Everything above still
+applies; this section adds authority and limits only.
+
+**Allowed without asking**, for work on an open issue in this repository:
+- Create a branch, commit, push that branch, and open, update or close a PR.
+- Merge a PR (squash) once all of these hold: the configured checks passed and their
+  output is kept in evidence; a code review and a process review from distinct real
+  sessions both passed on the frozen final diff; required CI (`test-and-lint`) is green;
+  the PR is up to date with `main`. One agent may merge another agent's PR, never its own
+  unreviewed work.
+- File follow-up issues and staff-testing issues (`needs-staff-testing`).
+
+**Hard stops: never do these; ask the owner.**
+- Approve a production deployment, dispatch any workflow, or re-run a deploy. Every prod
+  deploy waits for the owner on the `production` GitHub Environment.
+- Touch the production or dev database, Turso, Google Sheets, or GCP (`gcloud`,
+  `deploy.sh`, `setup-secrets.sh`, migrations against a live database).
+- Read, print, write or rotate secrets: `.env` files, `credentials/`, service-account
+  JSON, sops files, GitHub secrets or variables.
+- Change branch protection, environments, rulesets, repository settings,
+  `.claude/settings.json`, this file, or `deploy-web*.yml`.
+- Mutate Discord outside the dev guild, ship a bot image (the `home-automation` tag bump),
+  or SSH to any host.
+- Spend money, add a paid service, or use a connection other than the approved ones.
+- Force-push, push to `main` directly, or delete a branch someone else owns.
+
+**Deciding without the owner.**
+- V5 rules questions: follow rules as written, citing book and page from text in the
+  repository or text the owner supplied. If no such text settles it, it is a house-rule
+  question: ask the owner. Do not rule from memory of the books.
+- Engineering and product-neutral questions (naming, structure, libraries, UX
+  conventions): follow the repository's existing patterns, then common industry practice.
+  Record the choice in the PR description.
+- Questions only the owner can answer go in one open issue labelled `needs-owner`, each
+  with options and a recommendation, batched rather than sent one at a time. Park that
+  work and move to another issue meanwhile.
+- Repair rounds: the two-round limit above stands. The coordinator may allow one further
+  round without the owner only when every remaining finding is wording or docs with no
+  behaviour change, and must record that decision in the run's evidence. Anything else
+  parks the PR and goes to `needs-owner`.
+
+**Models and delegation.** Use the cheapest binding that fits the role in
+`.paddock/crew.json`: a mid-size model for coordination and building, a small model for
+mechanical edits, high effort reserved for code review and for ruling-heavy process
+review. One builder at a time unless work is in separate host-created worktrees.
+
+**Reporting.** Each merged PR's description states what changed, the checks run with
+counts, both review receipts, and anything left open. Keep a daily digest in the
+`needs-owner` issue or the coordinator thread: merged, in review, parked and why, open
+owner questions, and prod deploys waiting for approval.

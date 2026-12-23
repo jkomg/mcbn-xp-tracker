@@ -257,7 +257,7 @@ before describing this to anyone.
 | Environment | Service | Trigger |
 |------------|---------|---------|
 | **Dev web** | Cloud Run `mcbn-xp-tracker-dev` (`dev.mcbn.jkomg.us`) | A **CI run completing successfully**, on any branch (no branch filter); not forks or superseded commits |
-| **Prod web** | Cloud Run `mcbn-xp-tracker` (`mcbn.jkomg.us`) | **Any** dev run recorded against `main` completing successfully, which includes feature-branch deploys; ships `main` (see the limit below) |
+| **Prod web** | Cloud Run `mcbn-xp-tracker` (`mcbn.jkomg.us`) | **Any** dev run recorded against `main` completing successfully, which includes feature-branch deploys; ships `main` (see the limit below) **after the owner approves** the `production` environment |
 | **Bot image** | `ghcr.io/jkomg/lasombra-bot:<sha7>` (published, *not* deployed) | CI completing successfully **on `main`**, when bot-relevant paths changed |
 
 The bot row is not a deploy. `lasombra-bot` runs in Docker Compose on miniplex,
@@ -303,7 +303,9 @@ triggers the prod workflow. The SHA prod takes from that `workflow_run` event is
 **skips itself as "superseded"** when that SHA is no longer the tip of `main`. A
 skipped run is green but ships nothing — check the run summary before assuming a
 green prod workflow means that commit is live. Prod deploys do not overlap
-(`concurrency: deploy-web-prod`).
+(`concurrency: deploy-web-prod`). Every prod run waits on the `production`
+GitHub Environment, so nothing ships until its required reviewer (the owner)
+approves the run in the Actions UI; an unapproved run sits waiting.
 
 **Limit of the dev gate:** feature-branch dev runs also trigger prod, so one that
 succeeds can promote a `main` commit that has not been through dev yet, or whose

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Production deploys now wait for the owner's approval.** The prod deploy job
+  uses the `production` GitHub Environment, so a run queued by a successful dev
+  deploy (or a manual dispatch) sits waiting until the owner approves it in the
+  Actions UI. Dev deploys are unchanged. `main` now also requires the
+  `test-and-lint` check and an up-to-date branch before a PR can merge.
+- **Agents may work through issues on their own, within limits.**
+  `.paddock/RULES.md` gains a standing authorization for the agent fleet to
+  branch, open PRs and merge each other's reviewed PRs, with hard stops for
+  databases, secrets, deploys, settings and Discord outside the dev guild, and
+  owner questions batched into one `needs-owner` issue. `.claude/settings.json`
+  allows routine git, `gh pr`, npm and test commands and denies deploys,
+  secrets, workflow dispatch, force pushes and settings changes.
+
 - **The loresheet dots waiting on an ST ruling are ruled.** The owner went
   through all of them on 22 December 2026, so no dot shows *Under ST review*
   any more.

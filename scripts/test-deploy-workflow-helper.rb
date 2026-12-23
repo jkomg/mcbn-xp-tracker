@@ -183,6 +183,7 @@ end
   runs = job_runs?(prod_job, base.merge('github.event.workflow_run.conclusion' => conclusion))
   check(runs == (conclusion == 'success'), "prod must not promote a #{conclusion} dev run")
 end
+check(prod_job['environment'] == 'production', 'prod deploy must wait on the production environment approval')
 triggers = prod['on'] || prod[true] # YAML 1.1 reads a bare `on` key as true
 check(triggers.dig('workflow_run', 'branches') == ['main'], 'prod must stay filtered to main')
 puts 'PASS dev: forks and already-superseded main runs conclude skipped, which prod does not promote'

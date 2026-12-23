@@ -265,12 +265,14 @@ you were editing for.
   dev run, feature branches included, triggers prod, which ships `main` without checking
   that dev ever built that commit. To keep a dev run from promoting, it must not
   conclude success: skip it with a job-level `if`, not step conditions.
-- Prod deploys **automatically** only code on `main`, after a successful dev run
-  (subject to the limit above). But `deploy-web.yml` also accepts `workflow_dispatch`
+- Prod deploys only code on `main`, after a successful dev run (subject to the
+  limit above), and **only once the owner approves it**: the deploy job uses the
+  `production` GitHub Environment, whose required reviewer must approve each
+  queued run in the Actions UI. Agents never approve or dispatch it. But `deploy-web.yml` also accepts `workflow_dispatch`
   unconditionally and resolves it to `github.sha` with no main-tip check, so a
   manual `gh workflow run ... --ref <branch>` can put a feature branch straight
-  into production. Treat manual prod dispatch as main-only by convention; the
-  workflow does not enforce it.
+  into production once approved. Treat manual prod dispatch as main-only by
+  convention; the workflow does not enforce it.
 - **Nothing in this repo deploys the bot.** CI on `main` publishes
   `ghcr.io/jkomg/lasombra-bot:<sha7>`; the bot runs in Docker Compose on
   miniplex (container `bots-lasombra-bot-1`), defined in the separate

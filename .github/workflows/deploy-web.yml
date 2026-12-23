@@ -18,6 +18,10 @@ jobs:
   deploy:
     name: Build & Deploy
     runs-on: ubuntu-latest
+    # Production waits for the owner's approval: the `production` environment
+    # has a required reviewer, so a dev run (or a manual dispatch) queues this
+    # job until it is approved in the Actions UI.
+    environment: production
     # Build (~5 min) plus up to three deploy attempts of ~5 min each, with two
     # 2-min pauses between them (scripts/cloud-run-deploy-retry.sh).
     timeout-minutes: 35
