@@ -4,17 +4,28 @@
 
 - **Ingrained Discipline can be taken in the character creator (#475).** The flaw
   costs 0 dots, and the Merits & Flaws step disabled its button because "not
-  picked" is also level 0. A 0-dot entry can now be picked and removed, the saved
-  sheet accepts level 0, and a picked Ingrained Discipline asks which Discipline
-  it applies to (optional). The choice is stored as `detail` on the flaw and shows
-  as "Ingrained Discipline (Auspex)" in the creator's own picker, the playable
-  sheet, the sidebar, the PDF export, the staff draft review, the Flask player
-  sheet pages and the wiki stats block. The web app shows a `detail` only when it
-  is a known Discipline (`packages/rules/discipline_names.json`), so a hand-edited
-  draft cannot inject markup. It is not offered in the sheet's "add a flaw" window
-  (only essential flaws are), and the FoundryVTT and Inconnu exports do not carry
-  it. The extra-powers purchase limit is not built: it is not confirmed against
-  the book. Other merits that need a detail are #482.
+  picked" is also level 0. A 0-dot entry can now be picked and removed, and the
+  saved sheet accepts level 0. Per the book text, the player must choose a
+  Discipline, and the list offers only clan Disciplines (the clan data in
+  `packages/rules/clan_disciplines.json`; any Discipline for a Caitiff; Thin-bloods
+  as that data has them, Thin-Blood Alchemy only) in which they hold 3 or more
+  dots. With none, the flaw is disabled with "Needs 3+ dots in a clan Discipline."
+  Confirm and submit are blocked until a qualifying Discipline is chosen; if
+  later changes to Disciplines or clan make the choice stop qualifying, it is
+  flagged on Freebies and Review & Submit rather than silently cleared. The server
+  also refuses to submit with no Discipline chosen. Only one can be held. The
+  choice is stored as `detail` and shows as "Ingrained Discipline (Auspex)" in the
+  creator's picker, the playable sheet, the sidebar, the PDF, the staff draft
+  review, the Flask player sheet pages and the wiki stats block. The web app shows
+  a `detail` only when it is a known Discipline (`packages/rules/discipline_names.json`),
+  so a hand-edited draft cannot inject markup. The flaw needs Storyteller consent:
+  staff see a warning on draft review when the Discipline has under 3 dots or is
+  not a clan Discipline, and approving is the consent. There is no player-side
+  waiver of the clan limit; after approval, staff can set any Discipline by
+  editing the character's sheet JSON (Edit sheet), which is the only waiver route
+  today. It is not offered in the sheet's "add a flaw" window (only essential
+  flaws are), and the FoundryVTT and Inconnu exports do not carry it. Buying the
+  extra powers it opens is not built. Other merits that need a detail are #482.
 - **Production deploys now wait for the owner's approval.** The prod deploy job
   uses the `production` GitHub Environment, so a run queued by a successful dev
   deploy (or a manual dispatch) sits waiting until the owner approves it in the

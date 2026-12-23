@@ -319,6 +319,22 @@ def test_flaw_detail_survives_submit_and_staff_approval():
         assert json.loads(draft.character_data)['flaws'] == [flaw]
 
 
+@pytest.mark.parametrize('detail', [None, '', 'Sorcery'])
+def test_submit_refuses_an_ingrained_discipline_with_no_known_discipline(detail):
+    # #475: the Discipline choice is required.
+    app = _app()
+    flaw = {'name': 'Ingrained Discipline', 'level': 0, 'summary': 's', 'excludes': [], 'type': 'flaw'}
+    if detail is not None:
+        flaw['detail'] = detail
+    draft_id = _seed_draft(app, status='draft',
+                           character_data=json.dumps({**_DEFAULT_DATA, 'flaws': [flaw]}))
+    res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'missing_ingrained_discipline'
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'draft'
+
+
 def test_approve_copies_clan_and_derives_sect():
     app = _app()
     draft_id = _seed_draft(app, character_data=json.dumps(

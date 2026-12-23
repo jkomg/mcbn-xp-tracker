@@ -9,6 +9,7 @@ import { Character, InMemoriamEra } from "../../data/Character"
 import { getMissingStories } from "../../data/backgroundStories"
 import { characterLoresheetEffects } from "../../data/loresheetGrants"
 import { heldSpecialtyConflicts, loresheetGrantProblems } from "~/data/loresheetClashes"
+import { ingrainedDisciplineProblems } from "~/data/MeritFlawDetail"
 import { describeGrant } from "../../data/loresheetEffects"
 import { cc } from "../../utils/api"
 import { GeneratorStepId } from "../steps"
@@ -124,12 +125,16 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
     // Specialties past the limit or in a Skill with no dots, and merits both
     // bought and granted. The server doesn't check these either.
     const grantProblems = loresheetGrantProblems(character)
+    // Ingrained Discipline needs a Discipline it still qualifies for (#475). The server
+    // refuses a submission with none chosen; the 3-dot and clan checks are the creator's.
+    const ingrainedProblems = ingrainedDisciplineProblems(character)
     const submitBlocked =
         submitStatus === "submitting" ||
         missingStories.length > 0 ||
         loresheet.open.length > 0 ||
         forbiddenSpecialties.length > 0 ||
-        grantProblems.length > 0
+        grantProblems.length > 0 ||
+        ingrainedProblems.length > 0
 
     const handleSubmit = async () => {
         setSubmitStatus("submitting")
@@ -590,6 +595,18 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                                 title="Fix your loresheet choices"
                             >
                                 {grantProblems.join(" ")} Then submit.
+                            </Alert>
+                        ) : null}
+
+                        {ingrainedProblems.length > 0 ? (
+                            <Alert
+                                data-testid="final-ingrained-discipline-problems"
+                                color="yellow"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Fix Ingrained Discipline"
+                            >
+                                {ingrainedProblems.join(" ")} Change it on the Freebies step, then submit.
                             </Alert>
                         ) : null}
 

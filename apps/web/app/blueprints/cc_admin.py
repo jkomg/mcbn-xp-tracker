@@ -27,7 +27,7 @@ from sqlalchemy.exc import OperationalError
 import logging
 
 from app.auth import require_staff
-from app.cc_merit_detail import with_detail
+from app.cc_merit_detail import ingrained_review_flags, with_detail
 from app.cc_schema import (
     CURRENT_SCHEMA_VERSION,
     draft_schema_version,
@@ -382,6 +382,7 @@ def draft_review(draft_id):
         loresheet_catalog_unavailable=loresheet_catalog_unavailable(char_data),
         loresheet_rulings=loresheet_ruling_check(char_data, catalog, catalog_problem),
         background_overflow=background_overflow(char_data),
+        ingrained_flags=ingrained_review_flags(char_data),
         cc_xp_budget=cc_xp_budget,
         cc_xp_spent=cc_xp_spent,
         xp_purchases=purchase_rows(char_data),

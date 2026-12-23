@@ -52,6 +52,17 @@
   </div>
   {% endif %}
 
+  {# ── Ingrained Discipline (#475): read-only; the Storyteller's consent and any waiver ── #}
+  {% if ingrained_flags %}
+  <div class="alert alert-warning py-2 small" data-testid="ingrained-discipline-warning">
+    <strong>Ingrained Discipline needs a Storyteller's check.</strong>
+    This is a warning only: it does not block approval or change the draft.
+    <ul class="mb-0 mt-1">
+      {% for flag in ingrained_flags %}<li>{{ flag }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
   {# ── Loresheet clan check (#476): read-only, never blocks approval ── #}
   {% set ls_check = loresheet_check %}
   {% if ls_check.incompatible %}

@@ -19,6 +19,7 @@ from app.cc_access import (
     require_character_creation_or_staff,
     require_character_creation_page,
 )
+from app.cc_merit_detail import ingrained_missing_detail
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
     loresheet_catalog_unavailable,
@@ -406,6 +407,14 @@ def cc_submit_draft(draft_id):
                      'then submit again.',
             'code': 'missing_background_stories',
             'missing': missing,
+        }), 422
+
+    # Ingrained Discipline must say which Discipline it is for (#475).
+    if ingrained_missing_detail(char_data):
+        return jsonify({
+            'error': 'Ingrained Discipline needs a Discipline chosen. Pick one on the '
+                     'Freebies step, then submit again.',
+            'code': 'missing_ingrained_discipline',
         }), 422
 
     draft.status = 'submitted'

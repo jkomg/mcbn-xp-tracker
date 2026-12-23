@@ -5,8 +5,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { getEmptyCharacter, meritFlawSchema, MeritFlaw } from "~/data/Character"
 import { advancedMeritsAndFlaws } from "~/data/MeritsAndFlawsAdvanced"
 import { essentialMeritsAndFlaws } from "~/data/MeritsAndFlawsEssentials"
+import {
+    disciplineDetailOptions,
+    eligibleIngrainedDisciplines,
+    INGRAINED_NONE_ELIGIBLE,
+    ingrainedDisciplineProblems
+} from "~/data/MeritFlawDetail"
 import { MeritOrFlaw } from "~/data/MeritsAndFlaws"
-import { disciplineDetailOptions } from "~/data/MeritFlawDetail"
 import disciplineNames from "~rules/discipline_names.json"
 import { MeritOrFlawCard } from "~/generator/components/MeritsAndFlawsPicker"
 import SheetMeritsAndFlaws from "~/character_sheet/sections/MeritsAndFlaws"
@@ -46,7 +51,9 @@ const ingrained: MeritOrFlaw = advancedMeritsAndFlaws
 let latest: MeritFlaw[] = []
 let flawPoints = 2
 
-const Harness = ({ initial = [] }: { initial?: MeritFlaw[] }) => {
+const ALL = disciplineDetailOptions()
+
+const Harness = ({ initial = [], options = ALL }: { initial?: MeritFlaw[]; options?: string[] }) => {
     const [picked, setPicked] = useState<MeritFlaw[]>(initial)
     const [remainingFlaws, setRemainingFlaws] = useState(flawPoints)
     latest = picked
@@ -62,6 +69,7 @@ const Harness = ({ initial = [] }: { initial?: MeritFlaw[] }) => {
                 remainingFlaws={remainingFlaws}
                 remainingThinbloodMeritPoints={0}
                 phoneScreen={false}
+                ingrainedOptions={options}
                 setPickedMeritsAndFlaws={setPicked}
                 setRemainingMerits={() => {}}
                 setRemainingFlaws={setRemainingFlaws}
@@ -194,5 +202,107 @@ describe("where the chosen Discipline shows", () => {
 describe("the web app's list of Disciplines", () => {
     it("matches what the creator offers", () => {
         expect(disciplineNames.names).toEqual(disciplineDetailOptions())
+    })
+})
+
+const powers = (discipline: string, n: number): Character["disciplines"] =>
+    Array.from({ length: n }, (_, i) => ({
+        name: `${discipline} ${i + 1}`,
+        description: "",
+        summary: "",
+        dicePool: "",
+        level: i + 1,
+        discipline,
+        rouseChecks: 0,
+        amalgamPrerequisites: [],
+    }))
+
+const withClan = (clan: Character["clan"], disciplines: Character["disciplines"], flaws: MeritFlaw[] = []): Character => ({
+    ...getBasicTestCharacter(),
+    clan,
+    disciplines,
+    flaws,
+})
+
+describe("which Disciplines Ingrained Discipline may name", () => {
+    it("takes a clan Discipline with 3 or more dots", () => {
+        // Toreador: auspex, celerity, presence.
+        expect(eligibleIngrainedDisciplines(withClan("Toreador", powers("auspex", 3)))).toEqual(["Auspex"])
+        expect(eligibleIngrainedDisciplines(withClan("Toreador", powers("auspex", 4)))).toEqual(["Auspex"])
+    })
+
+    it("needs the third dot", () => {
+        expect(eligibleIngrainedDisciplines(withClan("Toreador", powers("auspex", 2)))).toEqual([])
+    })
+
+    it("leaves out a Discipline outside the clan, however many dots", () => {
+        expect(eligibleIngrainedDisciplines(withClan("Toreador", powers("potence", 5)))).toEqual([])
+    })
+
+    it("offers each qualifying one", () => {
+        const held = [...powers("auspex", 3), ...powers("celerity", 3), ...powers("presence", 1)]
+        expect(eligibleIngrainedDisciplines(withClan("Toreador", held))).toEqual(["Auspex", "Celerity"])
+    })
+
+    it("lets a Caitiff name any Discipline they hold 3 dots in", () => {
+        const held = [...powers("potence", 3), ...powers("oblivion", 3), ...powers("dominate", 2)]
+        expect(eligibleIngrainedDisciplines(withClan("Caitiff", held))).toEqual(["Potence", "Oblivion"])
+    })
+
+    it("uses the clan data as written for a Thin-blood (Thin-Blood Alchemy only)", () => {
+        const held = [...powers("thin-blood alchemy", 3), ...powers("auspex", 3)]
+        expect(eligibleIngrainedDisciplines(withClan("Thin-blood", held))).toEqual(["Thin-Blood Alchemy"])
+    })
+
+    it("offers nothing to a character with no Disciplines", () => {
+        expect(eligibleIngrainedDisciplines(withClan("Toreador", []))).toEqual([])
+    })
+})
+
+describe("the choice is required and must still qualify", () => {
+    const flaw = (detail?: string): MeritFlaw => ({ ...savedFlaw, detail })
+
+    it("has no problem without the flaw", () => {
+        expect(ingrainedDisciplineProblems(withClan("Toreador", []))).toEqual([])
+    })
+
+    it("flags the flaw taken with no Discipline", () => {
+        expect(ingrainedDisciplineProblems(withClan("Toreador", powers("auspex", 3), [flaw(undefined)]))).toEqual([
+            "Ingrained Discipline needs a Discipline chosen.",
+        ])
+    })
+
+    it("accepts a qualifying Discipline", () => {
+        expect(ingrainedDisciplineProblems(withClan("Toreador", powers("auspex", 3), [flaw("Auspex")]))).toEqual([])
+    })
+
+    it("flags a choice the Disciplines have since invalidated", () => {
+        // A power was dropped (2 dots left) or the clan changed.
+        expect(ingrainedDisciplineProblems(withClan("Toreador", powers("auspex", 2), [flaw("Auspex")]))).toHaveLength(1)
+        expect(ingrainedDisciplineProblems(withClan("Brujah", powers("auspex", 3), [flaw("Auspex")]))).toHaveLength(1)
+    })
+})
+
+describe("the card for Ingrained Discipline", () => {
+    it("is blocked, with the reason, when nothing qualifies", () => {
+        render(<Harness options={[]} />)
+        expect(levelZeroButton()).toBeDisabled()
+        expect(screen.getByTestId("ingrained-none-eligible")).toHaveTextContent(INGRAINED_NONE_ELIGIBLE)
+    })
+
+    it("offers only the qualifying Disciplines", () => {
+        render(<Harness options={["Auspex"]} />)
+        fireEvent.click(levelZeroButton())
+        fireEvent.mouseDown(screen.getByTestId("discipline-detail-select"))
+        expect(screen.getByText("Auspex")).toBeInTheDocument()
+        expect(screen.queryByText("Celerity")).toBeNull()
+    })
+
+    it("can be held only once", () => {
+        render(<Harness />)
+        fireEvent.click(levelZeroButton())
+        expect(levelZeroButton()).toBeDisabled()
+        fireEvent.click(levelZeroButton())
+        expect(latest.filter((m) => m.name === "Ingrained Discipline")).toHaveLength(1)
     })
 })

@@ -169,3 +169,38 @@ def test_review_page_drops_a_detail_that_is_not_a_known_discipline(app):
     assert '<script>alert(1)</script>' not in body
     assert 'alert(1)' not in body
     assert '<li>Ingrained Discipline (•0)</li>' in body
+
+
+def _power(discipline):
+    return {'name': f'{discipline} power', 'discipline': discipline, 'level': 1}
+
+
+def test_review_page_flags_an_ingrained_discipline_that_is_short_or_out_of_clan(app):
+    # Toreador: auspex, celerity, presence. Two dots of Auspex, and Potence is not clan.
+    body = _review_page(app, {
+        'clan': 'Toreador',
+        'disciplines': [_power('auspex')] * 2 + [_power('potence')] * 3,
+        'flaws': [_flaw('Auspex'), _flaw('Potence')],
+    })
+    assert 'data-testid="ingrained-discipline-warning"' in body
+    assert 'Auspex, which has 2 dots (needs 3+)' in body
+    assert 'Potence, which is not a clan Discipline for Toreador' in body
+    assert 'More than one Ingrained Discipline flaw' in body
+
+
+def test_review_page_has_no_ingrained_warning_for_a_qualifying_choice(app):
+    body = _review_page(app, {
+        'clan': 'Toreador',
+        'disciplines': [_power('auspex')] * 3,
+        'flaws': [_flaw('Auspex')],
+    })
+    assert 'ingrained-discipline-warning' not in body
+
+
+def test_review_page_accepts_any_discipline_for_a_caitiff(app):
+    body = _review_page(app, {
+        'clan': 'Caitiff',
+        'disciplines': [_power('potence')] * 3,
+        'flaws': [_flaw('Potence')],
+    })
+    assert 'ingrained-discipline-warning' not in body

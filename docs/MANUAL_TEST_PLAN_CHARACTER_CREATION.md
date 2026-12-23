@@ -82,7 +82,8 @@ The most common path. Budget is **15 XP**.
 | 2.8 | **Freebies** — try Continue with no flaws | **Blocked.** Message says you must take 2 flaw dots |
 | 2.9 | Take 1 flaw dot | Still blocked |
 | 2.10 | Take the 2nd dot | Continue enabled |
-| 2.10a | On **Freebies**, find the flaw **Ingrained Discipline** (0 dots) and click its **0** button; pick a Discipline from the list that appears; then click **×**, and take it again | It can be taken and removed, and costs no flaw dots. The Discipline you chose is shown while it is held and is not asked for again if you re-click. Continue is not blocked for lack of a Discipline (the choice is optional). Take it once more, pick **Auspex**, and carry on to submit (3.10a) |
+| 2.10a | On **Freebies**, find the flaw **Ingrained Discipline** (0 dots). First as a character with **no** clan Discipline at 3+ dots, then with one (e.g. Toreador with 3 Auspex powers) | With none: the **0** button is disabled and *Needs 3+ dots in a clan Discipline.* shows. With one: click **0**; the Discipline list offers only clan Disciplines you hold 3+ dots in (a Caitiff: any Discipline held at 3+). It costs no flaw dots, can be removed with **×** and taken again, and cannot be taken twice. Until a Discipline is chosen, Confirm is disabled with a red message. Choose **Auspex**, Confirm and carry on to submit (3.10a) |
+| 2.10b | With Ingrained Discipline set to Auspex, go back to **Disciplines**, drop Auspex under 3 dots (or change clan), then return to Freebies and open Review & Submit | Freebies blocks Confirm with a red message naming the problem, and Review & Submit shows *Fix Ingrained Discipline* and will not submit. The choice is flagged, not silently cleared |
 | 2.11 | **Starting XP** — spend 12 of 15 on loresheets | Sidebar and step both show **3 remaining** |
 | 2.12 | Raise an attribute | Both figures drop by the same amount, and agree |
 | 2.13 | **Hard-reload the page** | Spent still counts the raise. Budget does **not** reset |
@@ -113,7 +114,8 @@ The most common path. Budget is **15 XP**.
 | 3.8a | Approve a draft whose name matches another player's or an unlinked roster character | Refused with an error — draft stays submitted, that character untouched |
 | 3.9 | Review a draft with an out-of-clan Discipline bought with Starting XP | **Bought with Starting XP** lists it with its cost, an *ST Review Required* badge, and what allowed it (or that nothing does) |
 | 3.10 | Review a draft holding loresheet dots its clan cannot take (7.8 makes one) | A warning lists each one, from Freebies or Starting XP, and the clan or clans it is open to. Those rows show *Not open to clan*. **Approve** still works |
-| 3.10a | Review the draft from 2.10a, then **Approve** and open the player's sheet (Flask sheet and the character app's sheet, sidebar and PDF) | The staff review's Flaws list shows **Ingrained Discipline (Auspex) (•0)**. After approval the same name and Discipline show on the sheet views and PDF, and a detail that is not one of the Disciplines is never shown |
+| 3.10a | Review the draft from 2.10a, then **Approve** and open the player's sheet (Flask sheet and the character app's sheet, sidebar and PDF) | The staff review's Flaws list shows **Ingrained Discipline (Auspex) (•0)**, with no warning. After approval the same name and Discipline show on the sheet views and PDF, and a detail that is not one of the Disciplines is never shown |
+| 3.10b | Review a draft whose Ingrained Discipline names a Discipline under 3 dots or outside the clan (edit the draft JSON in a dev database, or use a draft from before 2.10b's fix) | A yellow *Ingrained Discipline needs a Storyteller's check* warning says which. Approve still works: consent and the clan waiver are the Storyteller's call. A draft with no Discipline chosen cannot be submitted at all |
 
 ---
 
