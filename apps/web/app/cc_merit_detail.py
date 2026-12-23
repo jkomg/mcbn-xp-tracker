@@ -145,7 +145,8 @@ def ingrained_consent_discipline(char_data: Any) -> str | None:
 def ingrained_review_flags(char_data: Any) -> list[str]:
     """Warnings for staff: the Discipline has under 3 dots, is not a clan Discipline, or there are several.
 
-    For drafts submitted before the submit check existed, or changed outside the app.
+    For drafts submitted before the submit check existed, or changed since in the
+    staff draft editor (/st/draft/<id>), which the submit check does not run on.
 
     Read-only; neither blocks approval, since the Storyteller may waive the clan limit.
     """

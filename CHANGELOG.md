@@ -29,10 +29,11 @@
   Drafts without the flaw approve as before. The review page also warns (without
   blocking) while a draft is awaiting a decision and its Discipline has under 3
   dots, is not a clan Discipline, or is missing, which covers drafts submitted
-  before the check or changed outside the app. Staff waive the clan limit by
-  editing the approved character's sheet JSON (Edit sheet), which the submit check
-  does not apply to; that stays the only waiver route until a staff draft editor
-  exists (#531).
+  before the check and drafts staff change in the staff draft editor
+  (`/st/draft/<id>`), which the submit check does not run on. That editor cannot
+  set a flaw's Discipline, so staff waive the clan limit by editing the approved
+  character's sheet JSON (Edit sheet); letting the staff draft editor set it is
+  #531.
 - **Not built yet:** buying the extra powers Ingrained Discipline opens, and
   offering it in the playable sheet's "add a flaw" window (only essential flaws are
   listed there). The FoundryVTT and Inconnu exports do not carry the Discipline.
