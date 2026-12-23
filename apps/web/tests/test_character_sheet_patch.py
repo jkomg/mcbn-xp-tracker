@@ -675,3 +675,10 @@ def test_submit_spend_request_does_not_gate_other_categories(app_ctx):
         justification='unchecked category',
     )
     assert cost == 10
+
+
+def test_apply_patch_alchemy_formula_names_the_discipline_as_the_sheet_keys_it():
+    data = {'rituals': []}
+    assert _apply_patch(data, 'Thin-Blood Alchemy Formula', 'Far Reach', '', 1) is True
+    assert data['rituals'][0]['discipline'] == 'thin-blood alchemy'
+    assert data['rituals'][0]['dicePool'] == 'Intelligence + Thin-blood Alchemy'

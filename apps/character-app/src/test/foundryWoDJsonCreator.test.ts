@@ -3,6 +3,8 @@ import { createWoD5EVttJson } from "~/generator/foundryWoDJsonCreator"
 import { Character } from "~/data/Character"
 import { getBasicTestCharacter } from "./testUtils"
 import { disciplines } from "~/data/Disciplines"
+import { calculateDicePoolValues } from "~/character_sheet/components/DisciplinePowerCard"
+import { dicePoolWarning } from "~/generator/utils"
 
 describe("createWoD5EVttJson", () => {
     it("should create a valid WoD5E VTT JSON for a basic character (happy path)", () => {
@@ -255,5 +257,37 @@ describe("createWoD5EVttJson", () => {
             intelligence: { path: "attributes.intelligence" },
             auspex: { path: "disciplines.auspex" },
         })
+    })
+
+    it("names Thin-blood Alchemy in every Alchemy pool, so the sheet counts it", () => {
+        const alchemy = disciplines["thin-blood alchemy"].powers
+        expect(alchemy.filter((p) => /alchemy/i.test(p.dicePool))).toHaveLength(17)
+        for (const p of alchemy) expect(p.dicePool, p.name).not.toMatch(/\+ Alchemy\b/)
+        const character = getBasicTestCharacter()
+        character.attributes.resolve = 3
+        character.attributes.strength = 2
+        character.attributes.dexterity = 4
+        const farReach = alchemy.find((p) => p.name === "Far Reach")!
+        const toxic = alchemy.find((p) => p.name === "Toxic Personality")!
+        character.disciplines = [farReach, toxic]
+        // Two Alchemy powers: Thin-blood Alchemy 2. "Strength / Dexterity" takes the higher.
+        expect(calculateDicePoolValues(farReach.dicePool, character)).toBe("3 + 2")
+        expect(calculateDicePoolValues(toxic.dicePool, character)).toBe("4 + 2")
+        const { json } = createWoD5EVttJson(character)
+        const item = json.items.find((i: any) => i.type === "power" && i.name === "Far Reach")
+        expect((item!.system as any).dicepool).toEqual({
+            resolve: { path: "attributes.resolve" },
+            "thin-blood alchemy": { path: "disciplines.alchemy" },
+        })
+    })
+
+    it("warns in the custom editors only about the character's side of a pool", () => {
+        expect(dicePoolWarning("Intelligence + Auspex vs Composure + Resolve")).toBeNull()
+        expect(dicePoolWarning("Intelligence + Auspex vs. Composure + Resolve")).toBeNull()
+        expect(dicePoolWarning("Wits / Resolve + Thin-blood Alchemy")).toBeNull()
+        expect(dicePoolWarning("Inteligence + Auspex vs Composure + Resolve")).toMatch(/Unable to parse: Inteligence\./)
+        expect(dicePoolWarning("Resolve + Alchemy")).toMatch(/Unable to parse: Alchemy\./)
+        expect(dicePoolWarning("Wits + Shadowcraft", ["Shadowcraft"])).toBeNull()
+        expect(dicePoolWarning("-")).toBeNull()
     })
 })

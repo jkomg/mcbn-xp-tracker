@@ -34,6 +34,23 @@
   repository deploy key; a prod-only key held as a `production` environment
   secret would close that.
 
+- **Thin-blood Alchemy pools count the Discipline.** 16 of the 17 Alchemy
+  formulas named it "Alchemy" in their dice pool, which the sheet's tooltip
+  and the Foundry export didn't recognise, so they counted it as 0. Those
+  pools now say "Thin-blood Alchemy", matching the sheet. Toxic Personality's
+  "Strength or Dexterity" is now written "Strength / Dexterity", so the
+  higher of the two counts. Alchemy formulas added when staff approve an XP
+  spend now get "Intelligence + Thin-blood Alchemy" too, instead of
+  "Intelligence + Alchemy". A power or formula already saved on a character
+  keeps the pool it was saved with, because characters store their own copy.
+  On an approved character, staff fix one with **Edit Sheet** on the roster
+  page, changing "Alchemy" to "Thin-blood Alchemy" in its `dicePool`; the
+  creator can't save an approved sheet.
+- **The custom power and ritual editors check only the character's side of
+  an opposed pool.** "Intelligence + Auspex vs Composure + Resolve" no
+  longer shows a Dice Pool Warning; a typo on the character's side still
+  does. The warning never blocked saving.
+
 - **The loresheet dots waiting on an ST ruling are ruled.** The owner went
   through all of them on 22 December 2026, so no dot shows *Under ST review*
   any more.

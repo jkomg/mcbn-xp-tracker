@@ -1,16 +1,9 @@
 import { Alert, Button, Group, Modal, NumberInput, Stack, TextInput, Textarea } from "@mantine/core"
 import { useEffect, useState } from "react"
 import { Ritual } from "~/data/Disciplines"
-import { DisciplineName } from "~/data/NameSchemas"
-import {
-    attributeNameTo_WoD5EVtt_Key,
-    disciplineNameTo_WoD5EVtt_Key,
-    skillNameTo_WoD5EVtt_Key
-} from "~/generator/foundryWoDJsonCreator"
-import { AttributesKey } from "~/data/Attributes"
-import { SkillsKey } from "~/data/Skills"
 import { SheetOptions } from "../CharacterSheet"
 import { getAvailableXP, getRitualCost } from "../utils/xp"
+import { dicePoolWarning as checkDicePool } from "~/generator/utils"
 
 type CustomRitualModalProps = {
     opened: boolean
@@ -38,49 +31,8 @@ const CustomRitualModal = ({
     const [error, setError] = useState<string | null>(null)
     const [dicePoolWarning, setDicePoolWarning] = useState<string | null>(null)
 
-    const validateDicePool = (dicePoolString: string): string | null => {
-        if (!dicePoolString || dicePoolString.trim() === "" || dicePoolString === "-") {
-            return null
-        }
-
-        const components = dicePoolString
-            .split("+")
-            .map((comp) => comp.trim())
-            .filter((comp) => comp !== "")
-
-        const customDisciplineNames = character.customDisciplines
-            ? Object.keys(character.customDisciplines).map((name) => name.toLowerCase())
-            : []
-        const invalidKeys: string[] = []
-
-        for (const component of components) {
-            const alternatives = component
-                .split("/")
-                .map((alt) => alt.trim().toLowerCase())
-                .filter((alt) => alt !== "")
-
-            if (alternatives.length === 0) {
-                invalidKeys.push(component)
-                continue
-            }
-
-            const hasValidAlternative = alternatives.some(
-                (alt) =>
-                    attributeNameTo_WoD5EVtt_Key[alt as AttributesKey] ||
-                    skillNameTo_WoD5EVtt_Key[alt as SkillsKey] ||
-                    disciplineNameTo_WoD5EVtt_Key[alt as DisciplineName] ||
-                    customDisciplineNames.includes(alt)
-            )
-
-            if (!hasValidAlternative) {
-                invalidKeys.push(component)
-            }
-        }
-
-        return invalidKeys.length > 0
-            ? `Unable to parse: ${invalidKeys.join(", ")}. Make sure these are valid attributes, skills, or disciplines.`
-            : null
-    }
+    const validateDicePool = (dicePoolString: string): string | null =>
+        checkDicePool(dicePoolString, Object.keys(character.customDisciplines ?? {}))
 
     useEffect(() => {
         if (!opened) return
