@@ -19,10 +19,10 @@
     notes. Occult Artifacts, Succubus Club Copycat and Relics of the Veil
     are included.
   - A draft that already took The Eternal Arena 1 keeps the dot, which now
-    applies Champion's Aura. Its saved merit may still be named "Bloody
-    Ancestry". A pick saved before dots carried their loresheet id (#479)
-    matches only by that name, so it no longer counts as a loresheet dot, and
-    staff review lists it as unchecked.
+    applies Champion's Aura, even if it was saved under the old name "Bloody
+    Ancestry" (dots can now list former names for this).
+  - Staff review lists each cap as a note on the dot, so whoever approves a
+    character sees it.
 
 - **Reveal the Invisible Leash is in the creator** as an Auspex 3 power
   (Courts of the Damned, p. 214): 1 Rouse Check, Intelligence + Auspex vs.
@@ -68,8 +68,8 @@
   Malkavian Family 5 a Mawla •••••). Once-per-story favours are notes; a
   standing dot usable only once per story or in one narrow field (Plagues of
   Gehenna 2's Herd, 4's Influence) is left for staff to place by hand.
-  Succubus Club Copycat and Occult Artifacts stay Under ST review and grant
-  nothing until the STs rule. Descendant of Phaedyme 1 and Descendant of the
+  Succubus Club Copycat and Occult Artifacts waited on an ST ruling (now
+  ruled; see above). Descendant of Phaedyme 1 and Descendant of the
   Fallen Lord 1 give specialties outside the usual limit, or the first dot of
   a Skill the character has none in (staff add the dot). Phaedyme 1 forbids
   Academics, Science and Medicine specialties: the dot can't be taken over
@@ -85,7 +85,8 @@
   not the book's wording. Meerlinda 2 (Wealth of Boons) is banned; Meerlinda 3
   asks for its Etiquette and Politics specialties, and Meerlinda 4's Status is
   placed by hand; Marconius 2 gives an Occult (Ceremonies) specialty, 3 gives
-  Stunning, and 5 (The Grandest Trick) is under ST review. Both pickers' source
+  Stunning, and 5 (The Grandest Trick) waited on an ST ruling (now allowed as
+  printed; see above). Both pickers' source
   badges and the staff loresheet page's groups now name Courts of the Damned,
   and the six Succubus Club sheets, whose source had no label, now show "Live
   From the Succubus Club" instead of "succubus-club".

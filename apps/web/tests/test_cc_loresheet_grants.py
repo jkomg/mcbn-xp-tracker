@@ -724,12 +724,28 @@ def test_owner_rulings_and_by_hand_grants_in_the_built_catalogue(monkeypatch):
         'Sway the Low', 'Viscus']
     carna = loresheet_clan_check({'clan': 'Brujah', 'merits': [_merit('Embrace the Vision', 1)]}, entries, None)
     assert [f['reason'] for f in carna['incompatible']] == ['Carna is Tremere only']
-    for ls_id, dot in under_review:
+    # Dots the owner allowed as printed add notes only, on the real catalogue.
+    for ls_id, dot in [('bahari', 3), ('carna', 4), ('veins-of-the-earth', 3), ('occult-artifacts', 5),
+                       ('relics-of-the-veil', 4), ('succubus-club-copycat', 2)]:
         data = {'merits': [], 'backgrounds': [], 'loresheet_purchases': [{'loresheet_id': ls_id, 'dot': dot}]}
         assert loresheet_catalog_unavailable(data) is False, (ls_id, dot)
-        assert {g['kind'] for g in loresheet_grants(data)} <= {'bonus'}, (ls_id, dot)
+        assert {g['kind'] for g in loresheet_grants(data)} == {'bonus'}, (ls_id, dot)
         assert loresheet_open_choices(data) == [], (ls_id, dot)
         assert roster_backgrounds(data) == [], (ls_id, dot)
+    # The caps staff check show among the grants staff review lists.
+    def notes(*held):
+        return [g['name'] for g in loresheet_grants(_held(*held)) if g['kind'] == 'bonus']
+
+    assert any('One per server' in n for n in notes(('succubus-club-copycat', 2)))
+    assert any('One per server' in n for n in notes(('descendant-of-helena', 5)))
+    assert any('three Nails' in n for n in notes(('relics-of-the-veil', 4)))
+    # The Eternal Arena 1 was renamed; a draft that saved it by its old name,
+    # without the loresheet id, still holds that dot.
+    arena = {'clan': 'Brujah', 'merits': [_merit('The Eternal Arena: Bloody Ancestry', 1)],
+             'backgrounds': [], 'loresheet_purchases': []}
+    assert loresheet_catalog_unavailable(arena) is False
+    assert any("Intimidation" in g['name'] for g in loresheet_grants(arena))
+    assert loresheet_clan_check(arena, entries, None)['unchecked'] == []
 
 
 def test_ruling_check_does_not_read_a_bool_dot_as_dot_one():

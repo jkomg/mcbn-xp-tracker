@@ -91,6 +91,16 @@ describe("loresheet grants", () => {
         // The catalogue had Beckett's dot 1 under the Eternal Arena; it's Champion's Aura.
         expect(dotOf("the-eternal-arena", 1).name).toBe("Champion's Aura")
         expect(dotOf("beckett", 1).name).toBe("Bloody Ancestry")
+        // A draft that saved the old name, untagged, still holds the dot.
+        const oldPick = withDots([])
+        oldPick.merits = [{ name: "The Eternal Arena: Bloody Ancestry", level: 1, summary: "", excludes: [], type: "merit" }]
+        expect(pickedLoresheetDots(oldPick, LORESHEETS).map((p) => [p.loresheet.id, p.dot.dot])).toEqual([["the-eternal-arena", 1]])
+        expect(effectsOf(oldPick).grants.some((g) => g.name.includes("Intimidation"))).toBe(true)
+        // Staff see each cap among the dot's grants (the catalogue has no house rules).
+        const notes = (id: string, n: number) => effectsOf(withDots([[id, n, "xp"]])).grants.map((g) => g.name).join(" | ")
+        expect(notes("succubus-club-copycat", 3)).toMatch(/One per server/)
+        expect(notes("descendant-of-helena", 5)).toMatch(/One per server/)
+        expect(notes("relics-of-the-veil", 4)).toMatch(/three Nails/)
         // Anarch Revolt 4: Status, Herd and Resources, placed by staff since a misstep loses them.
         const revolt = effectsOf(withDots([["anarch-revolt", 4, "xp"]])).grants.filter((g) => g.kind !== "bonus")
         expect(revolt.map((g) => [g.name, g.level, g.by_hand])).toEqual([["Status", 2, true], ["Herd", 2, true], ["Resources", 2, true]])

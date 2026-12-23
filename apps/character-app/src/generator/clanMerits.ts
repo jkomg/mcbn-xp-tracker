@@ -1,6 +1,7 @@
 import { Character, MeritFlaw } from "~/data/Character"
 import { getLoresheetById, LORESHEETS } from "~/data/Loresheets"
 import { legacyLoresheetDot } from "~/data/legacyLoresheetNames"
+import { loresheetMeritNames } from "~/data/loresheetEffects"
 import { isThinbloodFlaw, isThinbloodMerit, loresheets } from "~/data/MeritsAndFlaws"
 import { ClanName } from "~/data/NameSchemas"
 import { ccLoresheetSpent } from "./ccXp"
@@ -31,8 +32,8 @@ const closedLoresheetDots = (clan: ClanName) => {
             .map((dot) => ({
                 id: sheet.id,
                 dot: dot.dot,
-                // How the Freebies step stores a loresheet dot.
-                merit: `${sheet.name}: ${dot.name}`,
+                // How the Freebies step stores a loresheet dot, including names from before a rename.
+                merits: loresheetMeritNames(sheet, dot),
             }))
     )
 }
@@ -54,7 +55,7 @@ export const loresheetPurchasesForClan = (clan: ClanName, character: Character) 
 const isClosedLoresheetMerit = (clan: ClanName, m: MeritFlaw) => {
     const closed = closedLoresheetDots(clan)
     if (m.loresheet_id !== undefined) return closed.some((c) => c.id === m.loresheet_id && c.dot === m.loresheet_dot)
-    if (closed.some((c) => c.merit === m.name)) return true
+    if (closed.some((c) => c.merits.includes(m.name))) return true
     const legacy = legacyLoresheetDot(LORESHEETS, m.name)
     return legacy !== undefined && closed.some((c) => c.id === legacy.id && c.dot === legacy.dot)
 }
@@ -76,13 +77,13 @@ export const flawsForClan = (clan: ClanName, character: Character): MeritFlaw[] 
  * Every name a loresheet dot is stored under in `merits`: "Sheet: Dot" from the
  * Freebies step, and the bare dot names of the older loresheet list.
  */
-const loresheetMeritNames = new Set([
-    ...LORESHEETS.flatMap((sheet) => sheet.dots.map((dot) => `${sheet.name}: ${dot.name}`)),
+const storedLoresheetMeritNames = new Set([
+    ...LORESHEETS.flatMap((sheet) => sheet.dots.flatMap((dot) => loresheetMeritNames(sheet, dot))),
     ...loresheets.flatMap((sheet) => sheet.merits.map((m) => m.name)),
 ])
 
 /** A loresheet dot stored in `merits`: tagged with its sheet, or known by name. */
-const isLoresheetMerit = (m: MeritFlaw) => m.loresheet_id !== undefined || loresheetMeritNames.has(m.name)
+const isLoresheetMerit = (m: MeritFlaw) => m.loresheet_id !== undefined || storedLoresheetMeritNames.has(m.name)
 
 export type ClanChange = {
     merits: MeritFlaw[]

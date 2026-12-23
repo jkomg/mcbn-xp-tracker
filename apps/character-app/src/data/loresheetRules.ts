@@ -122,8 +122,12 @@ const OTHER_CITY =
  */
 const SERVER_BAN = "Banned: on the server's banned-content list."
 
-/** One holder on the server at a time (owner rulings 2026-12-22). */
+/**
+ * Server caps (owner rulings 2026-12-22). The catalogue doesn't carry house
+ * rules, so each is a note on the sheet too, where staff review shows it.
+ */
 const ONE_PER_SERVER = "One per server: only one character may hold it at a time (staff check)."
+const NAIL_CAP = "Server cap: only three Nails exist, so at most three characters may hold this dot (staff check)."
 
 /** The Book of Nod (Book of Nod Apocrypha, p. 37; also in Chicago by Night). */
 const BOOK_OF_NOD: LoresheetRule = {
@@ -446,7 +450,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             1: { effects: [bonus("+1 die to Oblivion pools while holding the Torn Shroud.")] },
             2: { effects: [bonus("One use: burn it, and at next dusk heal up to 2 extra Aggravated Health damage.")] },
             3: { effects: [bonus("While wearing the Gaunt Robe, spend 1 Willpower for 2 automatic successes to resist wraith abilities.")] },
-            4: { houseRule: "Server cap: only three Nails exist, so at most three characters may hold this dot (staff check).", effects: [bonus("Light piercing weapon, +2 damage, stakes a vampire as if made of wood. A Kindred staked with it takes 1 Aggravated Willpower damage each dawn while staked.")] },
+            4: { houseRule: NAIL_CAP, effects: [bonus(NAIL_CAP), bonus("Light piercing weapon, +2 damage, stakes a vampire as if made of wood. A Kindred staked with it takes 1 Aggravated Willpower damage each dawn while staked.")] },
             5: { effects: [bonus("Once per story, decode one passage of the Codex: a secret of the dead or any Oblivion ritual you choose.")] },
         },
     },
@@ -856,6 +860,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
                 effects: [
                     split(4, ["Resources", "Fame", "Status"], "while the club stays open"),
                     bonus("While your Succubus Club franchise stays open, your coterie Domain's Chasse rises by 2 (staff apply it)."),
+                    bonus(ONE_PER_SERVER),
                 ],
             },
         },
@@ -1685,6 +1690,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
     },
     "succubus-club-copycat": {
         houseRule: ONE_PER_SERVER,
+        anyDot: [{ kind: "bonus", text: ONE_PER_SERVER }],
         dots: {
             1: { effects: [bonus("+1 die to Social pools with important mortals.")] },
             2: { effects: [bonus("All Resonance counts as Intense when you hunt in the club.")] },

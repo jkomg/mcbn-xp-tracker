@@ -13,6 +13,11 @@ export type LoresheetDot = {
     houseRule?: string
     /** What the dot puts on the sheet (from loresheetRules.ts); see loresheetEffects.ts. */
     effects?: LoresheetEffect[]
+    /**
+     * Names this dot had before a correction. Drafts saved "<Loresheet>: <old
+     * name>" on the Freebies step, so those still match this dot.
+     */
+    formerNames?: string[]
 }
 
 export type Loresheet = {
@@ -2480,6 +2485,8 @@ const BOOK_LORESHEETS: Loresheet[] = [
             {
                 dot: 1,
                 name: "Champion's Aura",
+                // The catalogue had Beckett's dot 1 copied here (owner, 2026-12-22).
+                formerNames: ["Bloody Ancestry"],
                 description: "You've bested all kinds of Kindred, and you're not afraid to remind everyone around what you're capable of should they choose to cross you. Once per story, you receive a two-dice bonus to Intimidation tests against vampires during a scene, as long as these vampires are aware of your reputation (or you make them aware of it).",
             },
             {
