@@ -8,7 +8,7 @@ import { LORESHEETS } from "./Loresheets"
 import {
     LoresheetGrant,
     loresheetEffects,
-    loresheetMeritName,
+    loresheetMeritNames,
     OpenLoresheetChoice,
     pickedLoresheetDots,
 } from "./loresheetEffects"
@@ -37,7 +37,7 @@ const tagLoresheetMerits = (merits: MeritFlaw[]): MeritFlaw[] =>
         if (merit.loresheet_id !== undefined || merit.type !== "merit") return merit
         const matches = LORESHEETS.flatMap((loresheet) =>
             loresheet.dots
-                .filter((d) => loresheetMeritName(loresheet, d) === merit.name)
+                .filter((d) => loresheetMeritNames(loresheet, d).includes(merit.name))
                 .map((dot) => ({ loresheet, dot }))
         )
         // Two sheets can share a dot's full name (The Book of Nod). The

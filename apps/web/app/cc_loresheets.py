@@ -26,6 +26,8 @@ not naming that loresheet or dot.
 
 import json
 
+from .cc_loresheet_effects import dot_merit_names
+
 CATALOG_MISSING = 'missing'
 CATALOG_MALFORMED = 'malformed'
 
@@ -204,8 +206,11 @@ def loresheet_clan_check(char_data, entries, problem):
     # starts with a known loresheet's name but matches no dot is reported.
     dot_by_merit = {}
     for ls_id, restrictions in checkable.items():
-        for number, dot in restrictions['dots'].items():
-            dot_by_merit[f'{by_id[ls_id]["name"]}: {dot["name"]}'] = (ls_id, number)
+        for dot in by_id[ls_id]['dots']:
+            if dot['dot'] in restrictions['dots']:
+                # Includes names from before a rename (``formerNames``).
+                for name in dot_merit_names(by_id[ls_id], dot):
+                    dot_by_merit[name] = (ls_id, dot['dot'])
     prefixes = {f'{e["name"]}: ': e['id'] for e in entries}
     legacy = _legacy_dots(entries, lambda ls_id, number: ls_id in checkable and number in checkable[ls_id]['dots'])
 

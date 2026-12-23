@@ -32,7 +32,7 @@ import {
 import { PredatorTypes } from "../../data/PredatorType"
 import { globals } from "../../globals"
 import { Loresheet, LORESHEETS, LoresheetDot } from "~/data/Loresheets"
-import { anyDotSummary, bloodlineConflict, isDotBanned, isSheetClosed, loresheetMeritName, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
+import { anyDotSummary, bloodlineConflict, isDotBanned, isSheetClosed, loresheetMeritName, loresheetMeritNames, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
 import { cc } from "~/utils/api"
 import { loresheetDotClash } from "~/data/loresheetClashes"
 import { loresheetGrantLists } from "~/data/loresheetGrants"
@@ -422,7 +422,7 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
         m.type === "merit" &&
         (m.loresheet_id !== undefined
             ? m.loresheet_id === ls.id && m.loresheet_dot === dot.dot
-            : m.name === loresheetMeritName(ls, dot))
+            : loresheetMeritNames(ls, dot).includes(m.name))
     const isLoresheetDotSelected = (ls: Loresheet, dot: LoresheetDot) =>
         pickedMeritsAndFlaws.some(m => isLoresheetDotMerit(m, ls, dot))
     const toggleLoresheetDot = (ls: Loresheet, dot: LoresheetDot) => {

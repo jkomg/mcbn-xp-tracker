@@ -40,6 +40,15 @@ def _merits(char_data: dict) -> list[dict]:
     return [m for m in merits if isinstance(m, dict)] if isinstance(merits, list) else []
 
 
+def dot_merit_names(entry: dict, dot: dict) -> list[str]:
+    """Every Freebies merit name that stands for this dot: ``"<Loresheet>: <Dot>"``,
+    then the same with each of the dot's ``formerNames`` (a dot renamed after a
+    correction keeps matching drafts saved under its old name)."""
+    former = dot.get('formerNames')
+    names = [dot.get('name'), *(n for n in (former if isinstance(former, list) else []) if isinstance(n, str))]
+    return [f'{entry["name"]}: {n}' for n in names]
+
+
 def held_dots(char_data: dict, entries: list[dict]) -> list[tuple[dict, dict]]:
     """``(entry, dot)`` for each loresheet dot the draft holds, once each."""
     held: list[tuple[dict, dict]] = []
@@ -65,7 +74,7 @@ def held_dots(char_data: dict, entries: list[dict]) -> list[tuple[dict, dict]]:
             merit_names.add(m['name'])
     for entry in entries:
         for dot in entry.get('dots') or []:
-            if isinstance(dot, dict) and f'{entry["name"]}: {dot.get("name")}' in merit_names:
+            if isinstance(dot, dict) and any(n in merit_names for n in dot_merit_names(entry, dot)):
                 add(entry, dot)
 
     purchases = char_data.get('loresheet_purchases')
@@ -125,9 +134,10 @@ def unresolved_picks(char_data: Any, entries: list[dict]) -> list[str]:
     # exactly if it starts like one; two sheets can share a name (The Book of
     # Nod), so every sheet is checked, not just one per name.
     exact = {
-        f'{e["name"]}: {d.get("name")}'
+        name
         for e in entries for d in (e.get('dots') if isinstance(e.get('dots'), list) else [])
         if isinstance(d, dict)
+        for name in dot_merit_names(e, d)
     }
     prefixes = {f'{e["name"]}: ' for e in entries}
     for m in _merits(char_data):
