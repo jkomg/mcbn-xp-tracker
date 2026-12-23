@@ -14,7 +14,8 @@
 #
 # Normal deploys are automatic and need no action here:
 #   - dev  (mcbn-xp-tracker-dev)  — every push that passes CI, on any branch
-#   - prod (mcbn-xp-tracker)      — after a dev deploy succeeds on main
+#   - prod (mcbn-xp-tracker)      — after a dev deploy succeeds on main, once the
+#                                   owner approves the `production` environment
 #
 # Use this only to force a redeploy without a new commit (e.g. after rotating
 # a secret in Secret Manager, since Cloud Run pins :latest at deploy time).
@@ -103,9 +104,10 @@ echo
 
 if [ "${TARGET}" = "prod" ]; then
   echo "This redeploys PRODUCTION from '${REF}'."
-  echo "Normal releases happen automatically on merge to main — you only need"
-  echo "this to force a redeploy without a new commit (e.g. after a secret"
-  echo "rotation)."
+  echo "Normal releases follow a merge to main and wait for the owner's approval"
+  echo "on the 'production' environment. You only need this to force a redeploy"
+  echo "without a new commit (e.g. after a secret rotation); this run waits for"
+  echo "that approval too."
   read -r -p "Continue? [y/N] " reply
   case "${reply}" in
     [yY]|[yY][eE][sS]) ;;

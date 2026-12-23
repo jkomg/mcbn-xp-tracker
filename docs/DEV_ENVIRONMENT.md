@@ -129,7 +129,23 @@ was when that dev run was created (and skips if `main` has moved since). It does
 check which commit dev built. A feature branch's own commit cannot reach production this
 way, but a successful feature-branch dev run can promote a `main` commit that has not been
 through dev yet, or whose own dev deploy failed. A failed or skipped dev run promotes
-nothing. This predates #499 and `deploy-web.yml` is unchanged.
+nothing. This predates #499.
+
+Production runs from the current `deploy-web.yml` then wait on the `production` GitHub
+Environment: its required reviewer (the owner) must approve the queued run in the Actions
+UI before any step runs. A waiting run is not a failure. The superseded check runs after
+approval, so an approved run can still skip if `main` moved while it waited. A waiting run holds the
+`deploy-web-prod` concurrency group, so at most one newer run queues behind it (GitHub
+replaces an older pending run with a newer one). If `main` moves while a run waits, approving
+it only skips it, and the next run asks for approval again; reject a waiting run you know is
+superseded instead.
+
+Limits of the gate: repository admins can bypass it, and a manual dispatch from an older
+branch or tag runs that ref's copy of the workflow, which has no `environment:` line. The
+Cloud Run deploy key (`GCP_SA_KEY`) is a repository secret that the dev workflow also uses,
+so that older copy can still deploy. Closing this needs a production-only key stored as a
+`production` environment secret, with the dev key unable to deploy the prod service: a
+credential change for the owner.
 
 ## Staff testing requests
 

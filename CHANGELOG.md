@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- **Production deploys now wait for the owner's approval.** The prod deploy job
+  uses the `production` GitHub Environment, so a run queued by a successful dev
+  deploy (or a manual dispatch) sits waiting until the owner approves it in the
+  Actions UI. Dev deploys are unchanged. Agents act with the owner's GitHub
+  identity, so the gate stops them only because their rules forbid approving.
+- **Agents may work through issues on their own, within limits.**
+  `.paddock/RULES.md` gains a standing authorization for the agent fleet to
+  branch, open PRs and merge each other's reviewed PRs, with hard stops for
+  databases, secrets, deploys, settings and Discord outside the dev guild, and
+  owner questions batched into one `needs-owner` issue. `.claude/settings.json`
+  allows routine git, `gh pr`, npm check and test commands (and the character
+  app's local dev server) and denies deploys, ops scripts, admin merges,
+  `gh api` writes, secret files, workflow dispatch, force and mirror pushes,
+  workflow edits and settings changes. Other `gh api` reads are not
+  pre-approved; GraphQL stays denied because a query and a mutation look
+  alike. Fleet Claude sessions run in auto mode, where unlisted commands go to
+  Claude Code's safety check (which decides; it does not ask the owner); in
+  bypass mode only the deny list would apply.
+  These are Claude Code permission rules for matched commands only, not a
+  sandbox, and they do not bind Codex; the hard stops in `RULES.md` bind both.
+  The key deny rules were checked in a live headless Claude Code session
+  against stub commands, with every Bash command pre-allowed so each block had
+  to come from a deny rule. The catch-all rules use a `:**` form; re-run that
+  check after Claude Code upgrades. Agents leave `needs-staff-testing` to the
+  owner and hold back PRs that carry migrations or `db.py` model changes until
+  the owner approves.
+- Limits of the production gate: repository admins can bypass it. Separately,
+  a manual dispatch from an older branch runs that branch's ungated workflow
+  and can still deploy, because the dev and prod workflows share one
+  repository deploy key; a prod-only key held as a `production` environment
+  secret would close that.
+
 - **Thin-blood Alchemy pools count the Discipline.** 16 of the 17 Alchemy
   formulas named it "Alchemy" in their dice pool, which the sheet's tooltip
   and the Foundry export didn't recognise, so they counted it as 0. Those
