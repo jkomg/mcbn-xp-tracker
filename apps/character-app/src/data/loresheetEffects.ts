@@ -122,6 +122,12 @@ export const choiceKey = (loresheetId: string, dot: number, path: string) =>
 export const loresheetMeritName = (loresheet: Pick<Loresheet, "name">, dot: Pick<LoresheetDot, "name">) =>
     `${loresheet.name}: ${dot.name}`
 
+/** Every Freebies merit name that stands for this dot: its own, then any from before a rename. */
+export const loresheetMeritNames = (loresheet: Pick<Loresheet, "name">, dot: Pick<LoresheetDot, "name" | "formerNames">) => [
+    loresheetMeritName(loresheet, dot),
+    ...(dot.formerNames ?? []).map((name) => loresheetMeritName(loresheet, { name })),
+]
+
 export const dotStatus = (loresheet: Loresheet, dot: LoresheetDot): LoresheetStatus | undefined =>
     loresheet.status === "banned" ? "banned" : dot.status
 
@@ -173,7 +179,7 @@ export const pickedLoresheetDots = (
     }
     for (const loresheet of loresheets) {
         for (const dot of loresheet.dots) {
-            if (meritNames.has(loresheetMeritName(loresheet, dot))) add(loresheet, dot, "freebies")
+            if (loresheetMeritNames(loresheet, dot).some((name) => meritNames.has(name))) add(loresheet, dot, "freebies")
         }
     }
     for (const purchase of character.loresheet_purchases ?? []) {

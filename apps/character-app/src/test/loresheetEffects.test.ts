@@ -73,37 +73,52 @@ describe("loresheet grants", () => {
         expect(sheet("descendant-of-al-ashrad").bloodline).toBe(true)
     })
 
-    it("flags the discussion batch Under ST review, as notes only (no backgrounds, merits or flaws)", () => {
-        const flagged: [string, number][] = [
-            ["anarch-revolt", 4], ["anarch-revolt", 5], ["descendant-of-helena", 5], ["bahari", 3], ["carna", 4],
-            ["sect-war-veteran", 3], ["student-of-kirin-taunk", 3], ["veins-of-the-earth", 1], ["veins-of-the-earth", 3],
-            ["veins-of-the-earth", 5], ["the-red-lady", 1], ["the-red-lady", 5], ["flesh-eaters", 3],
-            ["harbingers-of-ashur", 5], ["the-gorgons", 5], ["descendant-of-kerwiya", 4], ["the-eternal-arena", 1],
-            ["child-of-the-angel-michael", 5], ["promise-of-1528", 2], ["amaranthan", 5], ["one-true-way", 5],
-            ["starfall-ranch", 5], ["gehenna-cults", 5], ["cult-of-shalim", 4], ["descendant-of-marconius", 5],
+    it("applies the owner's 2026-12-22 rulings: nothing is left Under ST review", () => {
+        const underReview = LORESHEETS.flatMap((ls) => ls.dots.filter((d) => d.status === "needs-review").map((d) => `${ls.id} ${d.dot}`))
+        expect(underReview).toEqual([])
+        // Banned: the Red Lady (tied to Prague), Kerwiya 4 and Promise of 1528 2.
+        expect(sheet("the-red-lady").status).toBe("banned")
+        const dotOf = (id: string, n: number) => sheet(id).dots.find((d) => d.dot === n)!
+        expect(dotOf("descendant-of-kerwiya", 4).status).toBe("banned")
+        expect(dotOf("promise-of-1528", 2).status).toBe("banned")
+        expect(dotOf("promise-of-1528", 3).status).toBeUndefined()
+        // One per server, for staff to check.
+        expect(dotOf("descendant-of-helena", 5).houseRule).toMatch(/One per server/)
+        expect(sheet("succubus-club-copycat").houseRule).toMatch(/One Copycat club per server, separate from Helena/)
+        expect(dotOf("relics-of-the-veil", 4).houseRule).toMatch(/at most three/)
+        expect(dotOf("veins-of-the-earth", 3).houseRule).toMatch(/warding can block it/)
+        // The catalogue had Beckett's dot 1 under the Eternal Arena; it's Champion's Aura.
+        expect(dotOf("the-eternal-arena", 1).name).toBe("Champion's Aura")
+        expect(dotOf("beckett", 1).name).toBe("Bloody Ancestry")
+        // A draft that saved the old name, untagged, still holds the dot.
+        const oldPick = withDots([])
+        oldPick.merits = [{ name: "The Eternal Arena: Bloody Ancestry", level: 1, summary: "", excludes: [], type: "merit" }]
+        expect(pickedLoresheetDots(oldPick, LORESHEETS).map((p) => [p.loresheet.id, p.dot.dot])).toEqual([["the-eternal-arena", 1]])
+        expect(effectsOf(oldPick).grants.some((g) => g.name.includes("Intimidation"))).toBe(true)
+        // Staff see each cap among the dot's grants (the catalogue has no house rules).
+        const notes = (id: string, n: number) => effectsOf(withDots([[id, n, "xp"]])).grants.map((g) => g.name).join(" | ")
+        expect(notes("succubus-club-copycat", 3)).toMatch(/One Copycat club per server/)
+        expect(notes("descendant-of-helena", 5)).toMatch(/One per server/)
+        expect(notes("relics-of-the-veil", 4)).toMatch(/three Nails/)
+        // Anarch Revolt 4: Status, Herd and Resources, placed by staff since a misstep loses them.
+        const revolt = effectsOf(withDots([["anarch-revolt", 4, "xp"]])).grants.filter((g) => g.kind !== "bonus")
+        expect(revolt.map((g) => [g.name, g.level, g.by_hand])).toEqual([["Status", 2, true], ["Herd", 2, true], ["Resources", 2, true]])
+        // Helena 5: four dots among Resources, Fame and Status, chosen by the player.
+        expect(effectsOf(withDots([["descendant-of-helena", 5, "xp"]])).open).toHaveLength(1)
+        // The rest of the batch is allowed as printed, as notes.
+        const notesOnly: [string, number][] = [
+            ["anarch-revolt", 5], ["amaranthan", 5], ["bahari", 3], ["carna", 4], ["cult-of-shalim", 4], ["the-eternal-arena", 1],
+            ["flesh-eaters", 3], ["gehenna-cults", 5], ["the-gorgons", 5], ["harbingers-of-ashur", 5], ["student-of-kirin-taunk", 3],
+            ["one-true-way", 5], ["sect-war-veteran", 3], ["starfall-ranch", 5], ["child-of-the-angel-michael", 5],
+            ["veins-of-the-earth", 1], ["veins-of-the-earth", 3], ["veins-of-the-earth", 5], ["descendant-of-marconius", 5],
+            ...[1, 2, 3, 4, 5].flatMap((n): [string, number][] => [["relics-of-the-veil", n], ["occult-artifacts", n], ["succubus-club-copycat", n]]),
         ]
-        const relics = [1, 2, 3, 4, 5].map((n): [string, number] => ["relics-of-the-veil", n])
-        const redLady = [2, 3, 4].map((n): [string, number] => ["the-red-lady", n])
-        // Unreviewed sheets waiting on the rulings the review refers to.
-        const awaitingRulings = ["succubus-club-copycat", "occult-artifacts"].flatMap((id) =>
-            [1, 2, 3, 4, 5].map((n): [string, number] => [id, n])
-        )
-        const expected = [...flagged, ...relics, ...redLady, ...awaitingRulings].map(([id, n]) => `${id} ${n}`).sort()
-        const underReview = LORESHEETS.flatMap((ls) =>
-            ls.dots.filter((d) => d.status === "needs-review").map((d): [string, number] => [ls.id, d.dot])
-        )
-        expect(underReview.map(([id, n]) => `${id} ${n}`).sort()).toEqual(expected)
-        // Held through Starting XP or Freebies, a dot under review adds notes only:
-        // no backgrounds, merits or flaws, and no choice to make.
-        for (const [id, n] of underReview) {
-            for (const via of ["xp", "freebies"] as const) {
-                const { grants, open } = effectsOf(withDots([[id, n, via]]))
-                expect(open, `${id} ${n} ${via}`).toEqual([])
-                expect(grants.filter((g) => g.kind !== "bonus"), `${id} ${n} ${via}`).toEqual([])
-            }
+        for (const [id, n] of notesOnly) {
+            const { grants, open } = effectsOf(withDots([[id, n, "xp"]]))
+            expect(open, `${id} ${n}`).toEqual([])
+            expect(grants.filter((g) => g.kind !== "bonus"), `${id} ${n}`).toEqual([])
+            expect(grants.length, `${id} ${n}`).toBeGreaterThan(0)
         }
-        const revolt = effectsOf(withDots([["anarch-revolt", 4, "xp"]])).grants
-        expect(revolt).toEqual([expect.objectContaining({ kind: "bonus", name: expect.stringContaining("Herd 2") })])
     })
 
     it("applies part 2 of the review: backgrounds, merits, flaws and by-hand Masks", () => {

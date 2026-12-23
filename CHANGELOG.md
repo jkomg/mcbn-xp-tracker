@@ -19,6 +19,37 @@
   longer shows a Dice Pool Warning; a typo on the character's side still
   does. The warning never blocked saving.
 
+- **The loresheet dots waiting on an ST ruling are ruled.** The owner went
+  through all of them on 22 December 2026, so no dot shows *Under ST review*
+  any more.
+  - Banned: The Red Lady (the whole sheet, as it's tied to Prague), Descendant
+    of Kerwiya 4 (The Boon Economy) and The Promise of 1528 2 (Scrap of
+    Information). Kerwiya's other dots and Promise's dots 1, 3 and 4 can still
+    be taken. A draft already holding a banned dot is flagged in staff review,
+    and the player drops it before approval.
+  - Caps, which staff check: one Succubus Club Franchise (Descendant of Helena
+    5) on the server, and separately one Succubus Club Copycat; at most three
+    holders of the Nail of Dismus (Relics of the Veil 4).
+  - Changed: Veins of the Earth 3 can be blocked by warding. The Eternal Arena
+    1 had Beckett's dot 1 copied into it; it's now the book's Champion's Aura.
+  - Everything else is allowed as printed. Anarch Revolt 4's Status, Herd and
+    Resources are placed by staff, because a misstep loses them. Helena 5
+    asks for its four dots among Resources, Fame and Status, with a note that
+    staff raise the coterie Domain's Chasse by 2 while the club stays open.
+    Relics of the Veil's notes now follow the book: the Torn Shroud (1) wears
+    out with constant use, the Burning Effigy (2) returns after a story, the
+    Nail (4) deals Aggravated Willpower damage each dawn to a Kindred staked
+    with it, and the Codex (5) names what it reveals and that the Hecata seek
+    to reclaim it from others. Copycat 5 now reads as the book does: you can
+    petition to host a gathering the city's leaders are already holding. The
+    rest add notes. Occult Artifacts, Succubus Club Copycat and Relics of the
+    Veil are included.
+  - A draft that already took The Eternal Arena 1 keeps the dot, which now
+    applies Champion's Aura, even if it was saved under the old name "Bloody
+    Ancestry" (dots can now list former names for this).
+  - Staff review lists each cap as a note on the dot, so whoever approves a
+    character sees it.
+
 - **Reveal the Invisible Leash is in the creator** as an Auspex 3 power
   (Courts of the Damned, p. 214): 1 Rouse Check, Intelligence + Auspex vs.
   Composure + Resolve. By touch, learn who in the room the target considers
@@ -63,8 +94,8 @@
   Malkavian Family 5 a Mawla •••••). Once-per-story favours are notes; a
   standing dot usable only once per story or in one narrow field (Plagues of
   Gehenna 2's Herd, 4's Influence) is left for staff to place by hand.
-  Succubus Club Copycat and Occult Artifacts stay Under ST review and grant
-  nothing until the STs rule. Descendant of Phaedyme 1 and Descendant of the
+  Succubus Club Copycat and Occult Artifacts waited on an ST ruling (now
+  ruled; see above). Descendant of Phaedyme 1 and Descendant of the
   Fallen Lord 1 give specialties outside the usual limit, or the first dot of
   a Skill the character has none in (staff add the dot). Phaedyme 1 forbids
   Academics, Science and Medicine specialties: the dot can't be taken over
@@ -80,7 +111,8 @@
   not the book's wording. Meerlinda 2 (Wealth of Boons) is banned; Meerlinda 3
   asks for its Etiquette and Politics specialties, and Meerlinda 4's Status is
   placed by hand; Marconius 2 gives an Occult (Ceremonies) specialty, 3 gives
-  Stunning, and 5 (The Grandest Trick) is under ST review. Both pickers' source
+  Stunning, and 5 (The Grandest Trick) waited on an ST ruling (now allowed as
+  printed; see above). Both pickers' source
   badges and the staff loresheet page's groups now name Courts of the Damned,
   and the six Succubus Club sheets, whose source had no label, now show "Live
   From the Succubus Club" instead of "succubus-club".

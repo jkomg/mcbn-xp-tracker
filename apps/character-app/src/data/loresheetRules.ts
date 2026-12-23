@@ -7,14 +7,13 @@
  *
  * Reviewed so far (from the ST team's loresheet review, part 1):
  * Winter's Teeth, Camarilla, Anarchs and Trails of Ash and Bone sheets below,
- * plus Descendant of Al-Ashrad. The discussion batch is flagged "Under ST
- * review": its dots add no backgrounds, merits or flaws, only notes, until
- * the ST team rules (a test holds every needs-review dot to this).
+ * plus Descendant of Al-Ashrad. The owner ruled the discussion batch on
+ * 2026-12-22, so no dot is "Under ST review" any more (a test holds to this).
  *
  * The sheets the review didn't cover (the "Unreviewed sheets" section at the
  * end) take their effects straight from the book text. Those on the
- * server's banned-content list are banned, and the Succubus Club Copycat and
- * Occult Artifacts dots stay Under ST review until the STs rule. Once-per-story
+ * server's banned-content list are banned; Succubus Club Copycat and Occult
+ * Artifacts follow the owner's 2026-12-22 rulings. Once-per-story
  * favours are notes; standing dots usable only once per story or in one narrow
  * field are scoped, for staff to place. Every loresheet has an entry here (a
  * test holds to this).
@@ -123,11 +122,13 @@ const OTHER_CITY =
  */
 const SERVER_BAN = "Banned: on the server's banned-content list."
 
-const REVOLT_REVIEW =
-    "Under ST review: the guideline ban covers Birth of the Anarch Free States; Anarch Revolt may need its own ruling."
-
-/** Discussion-batch dots: taken as the book prints them, flagged for staff. */
-const review = (houseRule?: string): LoresheetDotRule => ({ status: "needs-review", houseRule })
+/**
+ * Server caps (owner rulings 2026-12-22). The catalogue doesn't carry house
+ * rules, so each is a note on the sheet too, where staff review shows it.
+ */
+const ONE_PER_SERVER = "One per server: only one character may hold it at a time (staff check)."
+const COPYCAT_CAP = "One Copycat club per server, separate from Helena's Succubus Club Franchise (staff check)."
+const NAIL_CAP = "Server cap: only three Nails exist, so at most three characters may hold this dot (staff check)."
 
 /** The Book of Nod (Book of Nod Apocrypha, p. 37; also in Chicago by Night). */
 const BOOK_OF_NOD: LoresheetRule = {
@@ -412,16 +413,17 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             },
             2: { effects: [bonus("+2 dice to Social tests to stir up Anarch activism.")] },
             3: { effects: [bg("Mawla", 4, "Anarch comrades"), flaw("Adversary", 1)] },
+            // Owner ruling 2026-12-22: allowed as printed. The dots last only while
+            // the cause comes first, so staff place them and remove them on a misstep.
             4: {
-                status: "needs-review",
-                houseRule: REVOLT_REVIEW,
-                effects: [bonus("Status 2, Herd 2 and Resources 2 while you put the Anarch cause first; lost on any misstep until you redeem yourself. Staff place these by hand once the ST team rules.")],
+                effects: [
+                    scoped(bg("Status", 2, "while you put the Anarch cause first")),
+                    scoped(bg("Herd", 2, "while you put the Anarch cause first")),
+                    scoped(bg("Resources", 2, "while you put the Anarch cause first")),
+                    bonus("Lost on any misstep until you redeem yourself (staff remove them)."),
+                ],
             },
-            5: {
-                status: "needs-review",
-                houseRule: REVOLT_REVIEW,
-                effects: [bonus("Once per story, +4 dice in a Social conflict against a member of the Camarilla establishment; fail and make good on the threat or lose this.")],
-            },
+            5: { effects: [bonus("Once per story, +4 dice in a Social conflict against a member of the Camarilla establishment; fail and make good on the threat or lose this.")] },
         },
     },
 
@@ -445,19 +447,18 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
         },
     },
     "relics-of-the-veil": {
-        houseRule: "Under ST review: may fall under the Occult Artifacts ruling.",
         dots: {
-            1: { status: "needs-review", effects: [bonus("+1 die to Oblivion pools while holding the Torn Shroud.")] },
-            2: { status: "needs-review", effects: [bonus("One use: burn it, and at next dusk heal up to 2 extra Aggravated Health damage.")] },
-            3: { status: "needs-review", effects: [bonus("While wearing the Gaunt Robe, spend 1 Willpower for 2 automatic successes to resist wraith abilities.")] },
-            4: { status: "needs-review", houseRule: "Recommended for a server cap: only three exist.", effects: [bonus("Light piercing weapon, +2 damage, stakes a vampire as if made of wood.")] },
-            5: { status: "needs-review", effects: [bonus("Once per story, decode one passage of the Codex: a secret of the dead or any Oblivion ritual you choose.")] },
+            1: { effects: [bonus("+1 die to Oblivion pools while holding the Torn Shroud. It's delicate: with constant use it dissolves to nothing.")] },
+            2: { effects: [bonus("Once, burn the effigy: at next dusk, heal up to 2 extra Aggravated Health damage. After a story, it's back in your haven, untouched by flames.")] },
+            3: { effects: [bonus("While wearing the Gaunt Robe, spend 1 Willpower for 2 automatic successes to resist wraith abilities.")] },
+            4: { houseRule: NAIL_CAP, effects: [bonus(NAIL_CAP), bonus("Light piercing weapon, +2 damage, stakes a vampire as if made of wood. A Kindred staked with it takes 1 Aggravated Willpower damage each dawn while staked.")] },
+            5: { effects: [bonus("Once per story, decode one passage of the Codex: the names of significant wraiths, a particular wraith's fetter, or any Oblivion ritual you choose. If you aren't Hecata, the Necromancers aggressively seek to reclaim it.")] },
         },
     },
 
     // ── ST review, part 2 (the full review) ───────────────────────────────────
-    // Dots marked review(...) are the discussion batch: taken as printed, notes
-    // only, "Under ST review" until the ST team rules.
+    // The discussion batch was ruled by the owner on 2026-12-22: most dots
+    // allowed as printed, a few banned or changed (noted on each).
     amaranthan: {
         dots: {
             1: { effects: [bonus("+3 dice to all relevant rolls when interrogating suspected diablerists.")] },
@@ -467,7 +468,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             },
             3: { effects: [bonus("Deliver a diablerist's final message or carry out their final wish to erase one Stain.")] },
             4: { effects: [bg("Status", 3, "with Kindred who condemn diablerie"), flaw("Adversary", 1, "one who holds diablerie sacred")] },
-            5: review("Under ST review: diablerie without the automatic Humanity loss."),
+            5: { effects: [bonus("When you diablerize a confirmed descendant of Amarantha's diablerist, no automatic Humanity loss; you can still lose Humanity in the contest between souls. All other effects apply.")] },
         },
     },
     "ambrus-maropis": {
@@ -519,7 +520,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
         dots: {
             1: { effects: [bonus("Once per story, +2 dice to Intimidation against Caine-worshipers who know your allegiance.")] },
             2: { effects: [bonus("Once per session, take 1 Aggravated damage to heal 1 Willpower damage (Superficial or Aggravated).")] },
-            3: review("Under ST review: a diablerie bonus on a server that bans Blood Leech and Pack Diablerie."),
+            3: { effects: [bonus("If you diablerize your own childe, +3 dice to the Humanity + Blood Potency pool to absorb their Disciplines.")] },
             4: { effects: [bonus("Once per story, after drinking blood from a uterus, +2 Stamina or Resolve (raising Health or Willpower) until dawn.")] },
             5: {
                 effects: [
@@ -617,7 +618,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             1: { effects: [bonus("+1 die to all Willpower tests around other House Carna members.")] },
             2: { effects: [bonus("When at risk of a Blood Bond, Willpower test (Diff = the vitae's Blood Potency) to ignore it.")] },
             3: { effects: [bonus("Once per story, cast a known ritual without spending Blood. On a messy critical, gain a derangement (paranoia, fear of blood) until the story ends.")] },
-            4: review("Under ST review: a Blood Bond through sex; consent rules for player characters."),
+            4: { effects: [bonus("Sex with a target, mortal or undead, creates a Blood Bond between them, you and Carna; repeat encounters strengthen it. It gets around the Tremere bane but ends with the story. The server's consent rules apply.")] },
             5: { effects: [bonus("1 automatic success on Occult tests about Gehenna, preventing it, or breaking Bonds. Unbondable while you keep the book and follow it. The Tremere hunt you, and the ST may impose −1 die on Social or Mental tests from paranoia.")] },
         },
     },
@@ -709,7 +710,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             1: { effects: [bonus("Once per story, +2 dice to Insight or Investigation into the cult or to spot a member.")] },
             2: { effects: [bonus("Speak the cult's phrase to a member for +2 dice on Persuasion to get their help. Saying it to outsiders may expose you.")] },
             3: { effects: [bonus("In any church or temple, ignore Impairment penalties.")] },
-            4: review("Under ST review: crush a target's hopes for Aggravated Willpower damage."),
+            4: { effects: [bonus("After a successful Insight roll, the ST reveals the target's foremost ambition; once per scene, reroll failed dice on a Persuasion roll against them. Manipulation + Persuasion vs. Composure + Insight plunges them into despair for 1 Aggravated Willpower damage; a total failure turns them against you.")] },
             5: {
                 effects: [
                     bg("Herd", 2, "a religious community"),
@@ -734,7 +735,11 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
     eletria: { status: "banned", houseRule: OTHER_CITY },
     "the-eternal-arena": {
         dots: {
-            1: review("Under ST review: printed as a copy of Beckett's dot 1 (misprint?)."),
+            // The catalogue had Beckett's dot 1 here; Champion's Aura is the text
+            // the owner supplied on 2026-12-22 (see formerNames in Loresheets.ts).
+            1: {
+                effects: [bonus("Once per story, +2 dice to Intimidation tests against vampires for a scene, if they know your reputation (or you make them aware of it).")],
+            },
             2: { effects: [bonus("Once per story, goad a target into fighting only you for the rest of the scene. If that would put them in lethal danger, first beat them on Charisma + Brawl vs. Composure + Insight.")] },
             3: { effects: [bonus("Once per session in a physical conflict, Intelligence + Awareness (Diff 3) before attacking: +2 dice on your next physical attack.")] },
             4: { effects: [bonus("Once per session, when you lead a group through a Brawl or Melee fight, +4 dice on Leadership tests.")] },
@@ -781,7 +786,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
                 effects: [bonus("Eat flesh instead of drinking blood: biting a mortal for Aggravated damage counts as feeding. Fresh corpses work too.")],
             },
             2: { effects: [bonus("Without Obfuscate, gain a free Cloak of Shadows that works only against ghosts and spirits. With Obfuscate, all your Obfuscate powers also work against them.")] },
-            3: review("Under ST review: The Perfect Murder."),
+            3: { effects: [bonus("With at least a night to plan a deliberate murder, +1 success on every roll in that murder scene. Someone with Send a Murderer cancels it.")] },
             4: { effects: [bonus("+2 dice to study murder scenes or track killers."), split(3, ["Contacts", "Status"], "Contacts among police or Kindred investigators, and Status")] },
             5: { effects: [bonus("No called-shot penalty on bite attacks, +1 success on all Intimidation rolls, and bite damage 3.")] },
         },
@@ -792,7 +797,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: { effects: [bonus("Status (•••) with the Camarilla or the Anarchs while investigating or persecuting a cult for them.")] },
             3: { effects: [bonus("Once per session, when you discuss a vampire's faith or watch them practice it, the ST tells you its main doctrines, Convictions or code.")] },
             4: { effects: [bonus("Once per story, for a scene, cult members dealing with you lose the benefit of their cult Status. If they can't beat you in a conflict, they lose it for the rest of the story.")] },
-            5: review("Under ST review: learn any blood cult's Rituals without a teacher, which could bypass the Sabbat rule."),
+            5: { effects: [bonus("Once you've studied a blood cult's practices or texts, learn its Rituals or other powers without a teacher, still paying XP as normal.")] },
         },
     },
     golconda: {
@@ -811,7 +816,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: { effects: [bonus("+2 dice to Block when protecting someone else.")] },
             3: { effects: [bonus("Once per story, bite a mortal: −2 dice (−3 with a Dyscrasia) to everything that doesn't feed their current resonance, until night's end or their resonance changes.")] },
             4: { effects: [bonus("Once per session, turn a messy critical in combat into a regular critical.")] },
-            5: review("Under ST review: Medusa's Gaze."),
+            5: { effects: [bonus("Once per session, after you win an Intimidation or conflict roll, those who lost can't act on the next conflict turn. Outside combat, they can't move for a scene unless they spend 1 Willpower.")] },
         },
     },
     "grudge-masters": {
@@ -834,7 +839,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: { effects: [bonus("Counts as Influence (••••) when covering up a death.")] },
             3: { effects: [bonus("+3 dice to Social rolls against Harbingers, +2 against other Hecata.")] },
             4: { effects: [bonus("You're a wraith in a vampire's body. Learn Oblivion Ceremonies without a teacher (half time with one). −2 dice to resist effects that target ghosts; +2 dice to resist control of your body, such as Dominate.")] },
-            5: review("Under ST review: The Lazarene Mask means no Stains for killing Hecata."),
+            5: { effects: [bonus("No Stains for any action taken in pursuit of killing a Hecata Kindred or anyone who serves the Hecata.")] },
         },
     },
     "descendant-of-hardestadt": {
@@ -852,7 +857,14 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: { effects: [bonus("Choose Craft, Etiquette or Performance. Raising it costs half XP (round down).")] },
             3: { effects: [bonus("Once per story, throw a party: +2 Status and/or Influence with the invited group while it lasts.")] },
             4: { effects: [bonus("+2 dice to avoid blame for your actions.")] },
-            5: review("Under ST review: does the one-franchise cap apply to the Succubus Club Franchise?"),
+            5: {
+                houseRule: ONE_PER_SERVER,
+                effects: [
+                    split(4, ["Resources", "Fame", "Status"], "from the franchise"),
+                    bonus("While your Succubus Club franchise stays open, your coterie Domain's Chasse rises by 2 (staff apply it)."),
+                    bonus(ONE_PER_SERVER),
+                ],
+            },
         },
     },
     "high-clan": {
@@ -892,7 +904,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
                 houseRule: "Changed: SPCs only.",
                 effects: [bonus("Once per story, ask the ST yes or no: does this decision about an SPC raise your danger in Kindred politics? Ask again if the answer isn't clear.")],
             },
-            4: review("Under ST review: a boon upgrade similar to Meerlinda's banned dot 2."),
+            4: BANNED,
             5: { effects: [bonus("When rolling Insight, Subterfuge or Politics, set any one die to 10 after rolling.")] },
         },
     },
@@ -919,7 +931,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
         dots: {
             1: { effects: [bonus("All formula distillation times are halved.")] },
             2: { effects: [bonus("Once per session (ST discretion), use your Thin-Blood Alchemy rating in place of any lower Social Skill.")] },
-            3: review("Under ST review: a free formula of any level."),
+            3: { effects: [bonus("One formula of any level at no XP cost (staff add it); usable once your Thin-Blood Alchemy reaches its level. +2 dice to its Distillation.")] },
             4: { effects: [bg("Status", 2, "Camarilla"), bg("Status", 2, "Anarch")] },
             5: { effects: [bg("Mawla", 5, "your patron, chosen by the ST"), bonus("Each story, pick three formulae you know; if your patron approves of you, +2 dice to each one's Distillation.")] },
         },
@@ -1009,7 +1021,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: { effects: [bonus("Once per story, +2 dice to one roll that acts on a secret.")] },
             3: { effects: [bonus("On a messy critical or bestial failure, ask your Beast one question about the situation. The ST answers truthfully, in its voice.")] },
             4: { effects: [bonus("Once per story, spend 1 Willpower to frenzy at once and Ride the Wave (Core, p. 219).")] },
-            5: review("Under ST review: caps frenzy at 1 Stain."),
+            5: { effects: [bonus("Once per story, whatever you do in frenzy costs at most 1 Stain; Convictions can't reduce it further.")] },
         },
     },
     "order-of-repentants": {
@@ -1026,20 +1038,22 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
     "promise-of-1528": {
         dots: {
             1: { effects: [bonus("+2 dice to Persuasion in legal disputes with Camarilla or Hecata Kindred.")] },
-            2: review("Under ST review: a major boon for a 2-dot ability."),
+            2: BANNED,
             3: { effects: [bonus("Once per story, your faction (Camarilla court or local Hecata) gives you an audience; 2 automatic successes on rolls using your knowledge there.")] },
             4: { effects: [bonus("Once per story, +3 dice to a roll where memory of the Promise helps.")] },
             5: BANNED,
         },
     },
     "the-red-lady": {
-        houseRule: "Under ST review: tied to Prague (ban like other city sheets?); dot 5 erases diablerie evidence.",
+        // Owner ruling 2026-12-22: banned, tied to Prague.
+        status: "banned",
+        houseRule: OTHER_CITY,
         dots: {
-            1: { ...review(), effects: [bonus("A contact who can get you into her parties.")] },
-            2: { ...review(), effects: [bonus("+1 die to Charisma tests around her or her partygoers.")] },
-            3: { ...review(), effects: [bonus("Mawla (••), Herd (•) and Resources (•), only while you keep her favor; staff place them by hand once ruled.")] },
-            4: { ...review(), effects: [bonus("Once per story, she attends one of your gatherings and grants a favor; you also gain +1 Status (Camarilla) when she does.")] },
-            5: { ...review(), effects: [bonus("Once per story, she cleanses your Blood and aura of all evidence of diablerie.")] },
+            1: { effects: [bonus("A contact who can get you into her parties.")] },
+            2: { effects: [bonus("+1 die to Charisma tests around her or her partygoers.")] },
+            3: { effects: [bonus("Mawla (••), Herd (•) and Resources (•), only while you keep her favor.")] },
+            4: { effects: [bonus("Once per story, she attends one of your gatherings and grants a favor; you also gain +1 Status (Camarilla) when she does.")] },
+            5: { effects: [bonus("Once per story, she cleanses your Blood and aura of all evidence of diablerie.")] },
         },
     },
     "revenant-family-ducheski": {
@@ -1069,7 +1083,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
         dots: {
             1: { effects: [bonus("Once per story, ask the ST for information about the sect war in your domain.")] },
             2: { effects: [split(3, ["Status", "Mawla"]), bonus("A hero to your sect, a war criminal to the other.")] },
-            3: review("Under ST review: bypasses any contest once per story."),
+            3: { effects: [bonus("Once per story, use the legend of your trophy kill to bypass a contest where it would help. The ST can always send enemies after you for it.")] },
             4: { effects: [bonus("+2 to your Domain's Portillon. +2 dice to relevant Streetwise, Larceny and Stealth in two neighboring domains.")] },
             5: { effects: [bonus("+2 dice to all Social tests to inflame sectarian tension.")] },
         },
@@ -1105,7 +1119,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: { effects: [bonus("+3 dice to the Launch roll of Projects started at Starfall Ranch.")] },
             3: { effects: [bonus("Once per story, swap one of your Skill ratings for another One Moon cultist's (PC or SPC) for the rest of the story.")] },
             4: { effects: [bg("Mawla", 4, "Dr. Starr"), bonus("Once per story, Marta answers one relevant question truthfully through him.")] },
-            5: review("Under ST review: cheats Final Death."),
+            5: { effects: [bonus("Once, when you meet Final Death, become another One Moon cultist SPC instead (staff run the swap): keep your Skills, Advantages, Flaws and out-of-clan Disciplines; redistribute your Attributes and in-clan Disciplines.")] },
         },
     },
     talley: { status: "banned", houseRule: OTHER_CITY },
@@ -1132,7 +1146,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
                 ],
             },
             4: { effects: [bonus("Once per story, use all of one cult member's relevant Backgrounds as your own.")] },
-            5: review("Under ST review: removes another vampire's Stain through sex or drugs."),
+            5: { effects: [bonus("Once per story, spend 1 Willpower to remove a Stain from another vampire after at least an hour of sex, drugs or another hedonistic activity together. The server's consent rules apply.")] },
         },
     },
     "descendant-of-the-ankou": {
@@ -1204,11 +1218,14 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
     },
     "veins-of-the-earth": {
         dots: {
-            1: review("Under ST review: makes anywhere a furcus (with dot 3, locate a Kindred)."),
+            1: { effects: [bonus("Once per story, at the ST's discretion, declare where you are to be a furcus.")] },
             2: { effects: [bg("Herd", 3, "ley-line seekers"), bonus("They drift away without new information about Tiamat.")] },
-            3: review("Under ST review: locate a Kindred from any furcus (with dot 1, anywhere). Changed text: once per session, meditate 30+ minutes on a furcus to ask the ST one question about a Kindred's current location, direction and speed; not in the air; warding can block it."),
+            3: {
+                houseRule: "Changed: warding can block it.",
+                effects: [bonus("Once per session, meditate 30+ minutes on a furcus to ask the ST one question about a Kindred's current location, direction and speed, answered truthfully. Not a Kindred in the air; warding can block it.")],
+            },
             4: { effects: [bonus("Once per session, meditate 30+ minutes on a furcus: +1 die to a Discipline pool, on top of Blood Potency.")] },
-            5: review("Under ST review: Tiamat's Exchange needs a human-sized offering of flesh or blood."),
+            5: { effects: [bonus("Once per story, offer a human-sized or larger offering of flesh or blood to a furcus at the start of the story for 3 automatic successes on one test or contest of your choice.")] },
         },
     },
     "vienna-zero": { status: "banned", houseRule: "Banned. Blood sorcerers only." },
@@ -1256,7 +1273,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: { effects: [spec("occult", "Ceremonies"), bonus("Learn Ceremonies without the prerequisite power, taking a Folkloric Bane or Block Flaw each time (staff add it then); it goes when you learn the power.")] },
             3: { effects: [merit("Stunning", 4, "if you have Beautiful, this replaces it and what you paid for Beautiful counts toward it"), bonus("−2 dice to disguise yourself, even supernaturally.")] },
             4: { effects: [bonus("Once per session, Mesmerize can demand a secret. On a failure, shed bloody tears equal to the margin (seven if the power fails); four or more forces a Rouse Check.")] },
-            5: review("Under ST review: Oblivion lasts three rounds in sunlight, which deals Aggravated Willpower instead of Health damage."),
+            5: { effects: [bonus("Your Oblivion powers and Ceremonies last three rounds in sunlight, and for up to three rounds in sunlight you take Aggravated Willpower damage instead of Aggravated Health damage.")] },
         },
     },
     // Not in the ST review: each dot grants what its book text prints.
@@ -1311,9 +1328,9 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
 
     // ── Unreviewed sheets: from the book text, no ST review yet ──────────────
     // The ST review didn't cover these. Each dot grants what its book text
-    // prints. Sheets on the server's banned-content list are banned; the
-    // Copycat and Occult Artifacts dots stay Under ST review until the STs
-    // rule. Grants the book says can be lost (Chamber 1444 3, Stories of the
+    // prints. Sheets on the server's banned-content list are banned. The owner
+    // allowed Succubus Club Copycat (one per server) and Occult Artifacts as
+    // printed on 2026-12-22. Grants the book says can be lost (Chamber 1444 3, Stories of the
     // Daughters 3) are granted with that condition in their note; staff
     // remove them if it happens.
 
@@ -1485,13 +1502,12 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
         },
     },
     "occult-artifacts": {
-        houseRule: "Under ST review: waits on the Occult Artifacts ruling the review refers to.",
         dots: {
-            1: review("Rowan Ring: after a Rouse Check, becomes a stake for one stake attack, then falls off."),
-            2: review("Cloak of Abalone: after a Rouse Check, one Toreador target acts as on a Bestial Failure with their Obsession in effect."),
-            3: review("Powder of Rigidity: opposed Dexterity + Athletics; on a hit, the target can't change shape for four hours."),
-            4: review("Monocle of Clarity: after a Rouse Check, Wits or Resolve + 3 dice against Wits + Obfuscate pierces Obfuscate. Total failure: 1 Aggravated Willpower damage."),
-            5: review("Tapestry of Blood: five Rouse Checks and a night's contemplation; Wits or Resolve + Occult at dawn for visions of your fate. Total failure: a Compulsion."),
+            1: { effects: [bonus("Rowan Ring: after a Rouse Check, becomes a stake for one stake attack, then falls off.")] },
+            2: { effects: [bonus("Cloak of Abalone: after a Rouse Check, one Toreador target acts as on a Bestial Failure with their Obsession in effect.")] },
+            3: { effects: [bonus("Powder of Rigidity: opposed Dexterity + Athletics; on a hit, the target can't change shape for four hours.")] },
+            4: { effects: [bonus("Monocle of Clarity: after a Rouse Check, Wits or Resolve + 3 dice against Wits + Obfuscate pierces Obfuscate. Total failure: 1 Aggravated Willpower damage.")] },
+            5: { effects: [bonus("Tapestry of Blood: five Rouse Checks and a night's contemplation; Wits or Resolve + Occult at dawn for visions of your fate. Total failure: a Compulsion.")] },
         },
     },
     "pony-express": {
@@ -1675,13 +1691,14 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
         },
     },
     "succubus-club-copycat": {
-        houseRule: "Under ST review until the STs rule.",
+        houseRule: COPYCAT_CAP,
+        anyDot: [{ kind: "bonus", text: COPYCAT_CAP }],
         dots: {
-            1: review("+1 die to Social pools with important mortals."),
-            2: review("All Resonance counts as Intense when you hunt in the club."),
-            3: review("Once per session hunting in the club, reroll all dice after a Messy Critical or failed Frenzy test."),
-            4: review("Other Kindred's Blood Bonds, Dominate or Presence on your staff fail if they'd harm you or the club."),
-            5: review("Once per session, have the city's leaders host a gathering at your club."),
+            1: { effects: [bonus("+1 die to Social pools with important mortals.")] },
+            2: { effects: [bonus("All Resonance counts as Intense when you hunt in the club.")] },
+            3: { effects: [bonus("Once per session hunting in the club, reroll all dice after a Messy Critical or failed Frenzy test.")] },
+            4: { effects: [bonus("Other Kindred's Blood Bonds, Dominate or Presence on your staff fail if they'd harm you or the club.")] },
+            5: { effects: [bonus("Once per session, when the city's undead leaders are hosting a gathering, you can successfully petition to have it hosted at your club.")] },
         },
     },
     "temple-of-boom-contract": {

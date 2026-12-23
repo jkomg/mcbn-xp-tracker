@@ -34,6 +34,8 @@ export type LoresheetCatalogDot = {
     clanRestriction: string[] | null
     status: string | null
     effects: LoresheetCatalogEffect[]
+    /** Names the dot had before a correction; "<Loresheet>: <former>" merits are this dot. */
+    formerNames: string[]
 }
 
 export type LoresheetCatalogEntry = {
@@ -87,5 +89,6 @@ export const buildLoresheetCatalog = (sheets: Loresheet[]): LoresheetCatalogEntr
             clanRestriction: restriction(dot.clanRestriction),
             status: sheet.status === "banned" ? "banned" : (dot.status ?? null),
             effects: catalogEffects(dot.effects ?? []),
+            formerNames: [...(dot.formerNames ?? [])],
         })),
     }))

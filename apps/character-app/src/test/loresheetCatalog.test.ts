@@ -67,6 +67,7 @@ describe("loresheet-catalog.json", () => {
                     clanRestriction: restriction(dot.clanRestriction),
                     status: sheet.status === "banned" ? "banned" : (dot.status ?? null),
                     effects: expect.any(Array),
+                    formerNames: dot.formerNames ?? [],
                 })),
             }))
         )
