@@ -18,11 +18,14 @@
   workflow edits and settings changes. Other `gh api` reads are not
   pre-approved; GraphQL stays denied because a query and a mutation look
   alike. Fleet Claude sessions run in auto mode, where unlisted commands go to
-  Claude Code's safety check; in bypass mode only the deny list would apply.
+  Claude Code's safety check (which decides; it does not ask the owner); in
+  bypass mode only the deny list would apply.
   These are Claude Code permission rules for matched commands only, not a
   sandbox, and they do not bind Codex; the hard stops in `RULES.md` bind both.
-  The key deny and allow rules were checked in a live headless Claude Code
-  session against stub commands. Agents leave `needs-staff-testing` to the
+  The key deny rules were checked in a live headless Claude Code session
+  against stub commands, with every Bash command pre-allowed so each block had
+  to come from a deny rule. The catch-all rules use a `:**` form; re-run that
+  check after Claude Code upgrades. Agents leave `needs-staff-testing` to the
   owner and hold back PRs that carry migrations or `db.py` model changes until
   the owner approves.
 - Limits of the production gate: repository admins can bypass it. Separately,

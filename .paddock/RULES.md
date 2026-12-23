@@ -111,9 +111,10 @@ so fix or close a PR whose dev deploy fails rather than pushing repeatedly.
 commands it pattern-matches; Codex children are bound by these rules and `AGENTS.md`
 alone. GitHub's `main` ruleset enforces a PR, a passing up-to-date `test-and-lint` and
 resolved threads, but 0 approvals: the two-review merge condition above is held by this
-rule. Fleet Claude sessions run in auto mode, never bypass-permissions mode, so the deny
-list applies and unlisted commands go through Claude Code's safety check rather than
-running unchecked. Treat every hard stop as binding whether or not a tool blocks it.
+rule. Fleet Claude sessions must run in auto mode, not bypass-permissions mode: the deny
+list applies in both, but in auto mode unlisted commands also go through Claude Code's
+safety check instead of running unchecked. The owner sets the mode; check it before
+starting fleet work. Treat every hard stop as binding whether or not a tool blocks it.
 
 **Models and delegation.** Use the cheapest binding that fits the role in
 `.paddock/crew.json` (local to the main checkout): a mid-size model for coordination and building, a small model for
