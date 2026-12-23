@@ -8,6 +8,7 @@ import { Character } from "~/data/Character"
 import { vtmRed } from "../utils/style"
 import { useSessionChat } from "~/hooks/useSessionChat"
 import { getAutoShareDiceRolls } from "~/utils/chatSettings"
+import { isRouseCheckDisabled, resolveRouseCheck, rollD10 } from "./diceRollModal/diceRollLogic"
 
 type RouseCheckButtonProps = {
     character?: Character
@@ -36,14 +37,14 @@ const RouseCheckButton = ({
         if (!character || !setCharacter) return
 
         const hunger = character.ephemeral?.hunger ?? 0
-        const roll = Math.floor(Math.random() * 10) + 1
-        const success = roll >= 6
+        const roll = rollD10()
+        const { success, newHunger: hungerAfter } = resolveRouseCheck(hunger, roll)
         setIsSuccess(success)
         setAnimationKey((prev) => prev + 1)
 
         let newHunger = hunger
         if (!success) {
-            newHunger = Math.min(hunger + 1, 5)
+            newHunger = hungerAfter
             setCharacter({
                 ...character,
                 ephemeral: {
@@ -91,7 +92,7 @@ const RouseCheckButton = ({
     }
 
     const hunger = character.ephemeral?.hunger ?? 0
-    const isDisabled = hunger >= 5
+    const isDisabled = isRouseCheckDisabled(hunger)
 
     return (
         <Tooltip
