@@ -682,3 +682,15 @@ def test_apply_patch_alchemy_formula_names_the_discipline_as_the_sheet_keys_it()
     assert _apply_patch(data, 'Thin-Blood Alchemy Formula', 'Far Reach', '', 1) is True
     assert data['rituals'][0]['discipline'] == 'thin-blood alchemy'
     assert data['rituals'][0]['dicePool'] == 'Intelligence + Thin-blood Alchemy'
+
+
+def test_stats_markdown_shows_a_flaw_detail_such_as_the_ingrained_discipline():
+    # #475: a 0-dot flaw that names a Discipline keeps the choice on the sheet.
+    markdown = _generate_stats_markdown({
+        'flaws': [
+            {'name': 'Ingrained Discipline', 'level': 0, 'detail': 'Auspex'},
+            {'name': 'Enemy', 'level': 2},
+        ],
+    })
+    assert 'Ingrained Discipline (Auspex)' in markdown
+    assert 'Enemy ' in markdown and 'Enemy (' not in markdown

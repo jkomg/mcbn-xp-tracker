@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Ingrained Discipline can be taken in the character creator (#475).** The flaw
+  costs 0 dots, and the Merits & Flaws step disabled its button because "not
+  picked" is also level 0. A 0-dot entry can now be picked and removed, the saved
+  sheet accepts level 0, and a picked Ingrained Discipline asks which Discipline
+  it applies to. The choice is stored as `detail` on the flaw and shown on the
+  character sheet's stats. The extra-powers purchase limit is not built: it is not
+  confirmed against the book. Other merits that need a detail are #482.
 - **Production deploys now wait for the owner's approval.** The prod deploy job
   uses the `production` GitHub Environment, so a run queued by a successful dev
   deploy (or a manual dispatch) sits waiting until the owner approves it in the

@@ -665,6 +665,12 @@ def _apply_reverse_patch(data: dict, category: str, trait_name: str, power_name:
 _VITALS_MAX_DOTS = 10
 
 
+def _detail_str(item: dict) -> str:
+    """' (Auspex)' for a merit or flaw saved with a detail (#475), else ''."""
+    detail = item.get('detail')
+    return f' ({detail})' if isinstance(detail, str) and detail.strip() else ''
+
+
 def _dots_str(n: int, max_dots: int = 5) -> str:
     n = max(0, min(n, max_dots))
     return _DOT * n + _EMPTY * (max_dots - n)
@@ -744,9 +750,9 @@ def _generate_stats_markdown(data: dict) -> str:
     merits = data.get('merits', []) + data.get('backgrounds', [])
     flaws = data.get('flaws', [])
     if merits:
-        lines.append('**Merits & Backgrounds:** ' + ', '.join(f'{m["name"]} {_dots_str(m.get("level", 0))}' for m in merits))
+        lines.append('**Merits & Backgrounds:** ' + ', '.join(f'{m["name"]}{_detail_str(m)} {_dots_str(m.get("level", 0))}'.rstrip() for m in merits))
     if flaws:
-        lines.append('**Flaws:** ' + ', '.join(f'{f["name"]} {_dots_str(f.get("level", 0))}' for f in flaws))
+        lines.append('**Flaws:** ' + ', '.join(f'{f["name"]}{_detail_str(f)} {_dots_str(f.get("level", 0))}'.rstrip() for f in flaws))
     if merits or flaws:
         lines.append('')
 

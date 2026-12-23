@@ -5,6 +5,7 @@ import {
     Box,
     Button,
     Divider,
+    Select,
     Grid,
     Group,
     ScrollArea,
@@ -20,6 +21,7 @@ import ReactGA from "react-ga4"
 import { trackEvent } from "../../utils/analytics"
 import { Character, MeritFlaw } from "../../data/Character"
 import { clans } from "../../data/Clans"
+import { disciplineDetailOptions, needsDisciplineDetail } from "../../data/MeritFlawDetail"
 import {
     advancedMeritsAndFlaws,
     essentialMeritsAndFlaws,
@@ -89,7 +91,7 @@ const SOURCE_LABELS: Record<string, string> = {
     custom: "Nashville",
 }
 
-type MeritOrFlawCardProps = {
+export type MeritOrFlawCardProps = {
     meritOrFlaw: MeritOrFlaw
     type: "flaw" | "merit"
     pickedByName: Map<string, MeritFlaw>
@@ -105,7 +107,7 @@ type MeritOrFlawCardProps = {
     setRemainingThinbloodMeritPoints: Dispatch<SetStateAction<number>>
 }
 
-const MeritOrFlawCard = memo(
+export const MeritOrFlawCard = memo(
     ({
         meritOrFlaw,
         type,
@@ -155,7 +157,7 @@ const MeritOrFlawCard = memo(
                     disabled={
                         isExcluded ||
                         (meritInPredatorType && meritInPredatorType.level >= level) ||
-                        wasPickedLevel === level
+                        (alreadyPickedItem !== undefined && wasPickedLevel === level)
                     }
                     onClick={() => {
                         if (isThinbloodFlaw(meritOrFlaw.name)) {
@@ -177,7 +179,8 @@ const MeritOrFlawCard = memo(
                                 level,
                                 type,
                                 summary: meritOrFlaw.summary,
-                                excludes: meritOrFlaw.excludes
+                                excludes: meritOrFlaw.excludes,
+                                ...(alreadyPickedItem?.detail ? { detail: alreadyPickedItem.detail } : {})
                             }
                         ])
                     }}
@@ -279,6 +282,27 @@ const MeritOrFlawCard = memo(
                 >
                     {summaryText}
                 </Text>
+                {alreadyPickedItem && needsDisciplineDetail(meritOrFlaw.name) ? (
+                    <Select
+                        data-testid="discipline-detail-select"
+                        aria-label={`Discipline for ${meritOrFlaw.name}`}
+                        placeholder="Pick a Discipline"
+                        data={disciplineDetailOptions()}
+                        value={alreadyPickedItem.detail ?? null}
+                        onChange={(value) =>
+                            setPickedMeritsAndFlaws((prev) =>
+                                prev.map((m) =>
+                                    m.name === meritOrFlaw.name
+                                        ? { ...m, detail: value ?? undefined }
+                                        : m
+                                )
+                            )
+                        }
+                        size="xs"
+                        mt={6}
+                        comboboxProps={{ withinPortal: true }}
+                    />
+                ) : null}
             </Box>
         )
 
