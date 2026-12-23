@@ -242,6 +242,15 @@ def cc_update_draft(draft_id):
         if closed_path:
             return _closed_path_response(closed_path)
 
+    # Likewise Ingrained Discipline (#475): the submit check cannot cover a later
+    # save, so a player's save to a draft in review must still qualify. Staff
+    # (the staff draft editor) are not held to it; they may waive the limit.
+    if 'character_data' in body and draft.status != 'draft' and not is_staff():
+        ingrained = ingrained_submit_problem(body['character_data'])
+        if ingrained:
+            code, message = ingrained
+            return jsonify({'error': message, 'code': code}), 422
+
     if conditional:
         conflict = _save_draft_if_status(draft_id, expected_status, body)
         if conflict is not None:

@@ -145,10 +145,9 @@ def ingrained_consent_discipline(char_data: Any) -> str | None:
 def ingrained_review_flags(char_data: Any) -> list[str]:
     """Warnings for staff: the Discipline has under 3 dots, is not a clan Discipline, or there are several.
 
-    For drafts submitted before the submit check existed, or saved after they were
-    submitted: the submit check runs only on submit, and neither the player's
-    later PUT of a submitted draft (cc_update_draft) nor the staff draft editor
-    (/st/draft/<id>) runs it.
+    For drafts submitted before the submit check existed, and drafts changed in the
+    staff draft editor (/st/draft/<id>), which is not held to it. A player's later
+    save of a draft in review is checked too (cc_update_draft).
 
     Read-only; neither blocks approval, since the Storyteller may waive the clan limit.
     """

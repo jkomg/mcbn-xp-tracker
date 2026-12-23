@@ -87,12 +87,15 @@ export const ingrainedDisciplineProblems = (character: Character): string[] => {
   const flaw = character.flaws.find((f) => f.name === INGRAINED_DISCIPLINE)
   if (!flaw) return []
   if (!flaw.detail) return ["Ingrained Discipline needs a Discipline chosen."]
-  if (!eligibleIngrainedDisciplines(character).includes(flaw.detail)) {
+  // A saved detail is client-authored: name it only if it is a known Discipline.
+  const shown = displayDetail(flaw)
+  if (!shown) return ["Ingrained Discipline names something that is not a Discipline. Choose another or remove it."]
+  if (!eligibleIngrainedDisciplines(character).includes(shown)) {
     const needs =
       character.clan === "Thin-blood"
         ? "needs Discipline Affinity and 3+ dots (not Thin-Blood Alchemy)"
         : `needs ${INGRAINED_MIN_DOTS}+ dots and to be a clan Discipline`
-    return [`Ingrained Discipline names ${flaw.detail}, which ${needs}. Choose another or remove it.`]
+    return [`Ingrained Discipline names ${shown}, which ${needs}. Choose another or remove it.`]
   }
   return []
 }

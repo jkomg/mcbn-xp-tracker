@@ -229,6 +229,8 @@ def test_review_page_asks_for_consent_only_when_the_flaw_is_held(app):
     held = _review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('Auspex')]})
     assert 'Storyteller consents to Ingrained Discipline (Auspex)' in held
     assert 'name="ingrained_consent"' in held
+    assert 'name="ingrained_seen" value="Auspex"' in held
+    assert 'name="ingrained_seen" value="-"' in _review_page(app, {'clan': 'Toreador'})
     assert 'ingrained_consent' not in _review_page(app, {'clan': 'Toreador'})
 
 
@@ -263,4 +265,5 @@ def test_sheet_import_review_page_shows_the_consent_box_only_with_the_flaw(app):
     body = _import_review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('Auspex')]})
     assert 'Storyteller consents to Ingrained Discipline (Auspex)' in body
     assert 'name="ingrained_consent" id="ingrained_consent" value="1"' in body
+    assert 'name="ingrained_seen" value="Auspex"' in body
     assert 'ingrained_consent' not in _import_review_page(app, {'clan': 'Toreador'})

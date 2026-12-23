@@ -241,7 +241,7 @@ def _audit_details(app):
 def test_import_approve_refuses_ingrained_discipline_without_consent():
     app = _app()
     review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
-    res, messages = _approve_import(app, review_id)
+    res, messages = _approve_import(app, review_id, {'ingrained_seen': 'Auspex'})
     assert res.status_code == 302
     assert res.headers['Location'].endswith(f'/cc-admin/sheet-imports/{review_id}')
     assert "Storyteller's consent" in messages[0][1] and 'Auspex' in messages[0][1]
@@ -253,7 +253,7 @@ def test_import_approve_refuses_ingrained_discipline_without_consent():
 def test_import_approve_refuses_anything_but_the_checkboxs_own_value(value):
     app = _app()
     review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
-    res, _messages = _approve_import(app, review_id, {'ingrained_consent': value})
+    res, _messages = _approve_import(app, review_id, {'ingrained_consent': value, 'ingrained_seen': 'Auspex'})
     assert res.status_code == 302
     assert _status(app, review_id) == 'sheet_review'
     assert _audit_details(app) == []
@@ -264,7 +264,7 @@ def test_import_approve_with_consent_records_it():
     char_id = _seed_character(app)
     old_id = _seed_approved(app, char_id)
     review_id = _seed_sheet_review(app, char_id, character_data=_INGRAINED_SHEET)
-    res, _messages = _approve_import(app, review_id, {'ingrained_consent': '1'})
+    res, _messages = _approve_import(app, review_id, {'ingrained_consent': '1', 'ingrained_seen': 'Auspex'})
     assert res.status_code == 302
     assert _status(app, review_id) == 'approved'
     assert _status(app, old_id) == 'superseded'
@@ -291,3 +291,25 @@ def test_import_review_offers_the_consent_box_only_with_the_flaw():
         assert mock_render.call_args.kwargs['ingrained_consent'] == 'Auspex'
         client.get(f'/cc-admin/sheet-imports/{plain}')
         assert mock_render.call_args.kwargs['ingrained_consent'] is None
+
+
+def test_import_consent_is_void_when_the_flaw_changed_since_the_review_opened():
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
+    with app.app_context():
+        draft = db.session.get(CharacterDraft, review_id)
+        draft.character_data = json.dumps({'clan': 'Toreador', 'flaws': [
+            {'name': 'Ingrained Discipline', 'level': 0, 'detail': 'Potence'}]})
+        db.session.commit()
+    res, messages = _approve_import(app, review_id, {'ingrained_consent': '1', 'ingrained_seen': 'Auspex'})
+    assert res.status_code == 302
+    assert 'changed since you opened the review' in messages[0][1]
+    assert _status(app, review_id) == 'sheet_review'
+    assert _audit_details(app) == []
+
+
+def test_import_approve_needs_the_seen_marker_when_the_flaw_is_held():
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
+    res, _messages = _approve_import(app, review_id, {'ingrained_consent': '1'})
+    assert _status(app, review_id) == 'sheet_review'

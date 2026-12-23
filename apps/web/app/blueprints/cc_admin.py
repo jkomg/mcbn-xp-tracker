@@ -197,10 +197,18 @@ def _ingrained_consent_check(char_data):
 
     Returns ``(consent_to, refusal)``. ``consent_to`` is None without the flaw, else
     the chosen Discipline ('' if none). ``refusal`` is a message when the box was
-    not ticked, else None. Only the checkbox's own value ('1') counts: 'false',
-    '0', 'no' and '' are not consent (#475).
+    not ticked, or when the flaw is not what the reviewer was shown, else None.
+    Only the checkbox's own value ('1') counts: 'false', '0', 'no' and '' are not
+    consent. The review page also posts what it showed (``ingrained_seen``: '-' for
+    no flaw, else the Discipline or ''), and the approval is refused if the stored
+    sheet has changed since, so consent is to the reviewed Discipline (#475).
     """
     consent_to = ingrained_consent_discipline(char_data)
+    seen = request.form.get('ingrained_seen')
+    expected = '-' if consent_to is None else consent_to
+    if (seen is None and consent_to is not None) or (seen is not None and seen != expected):
+        return consent_to, ('The Ingrained Discipline changed since you opened the review; '
+                            'review it again. Approval aborted.')
     if consent_to is None or request.form.get('ingrained_consent') == '1':
         return consent_to, None
     return consent_to, ('This character has Ingrained Discipline'

@@ -305,6 +305,15 @@ describe("the choice is required and must still qualify", () => {
         expect(ingrainedDisciplineProblems({ ...c, merits: [aff] })).toEqual([])
     })
 
+    it("does not echo a detail that is not a Discipline", () => {
+        const problems = ingrainedDisciplineProblems(
+            withClan("Toreador", powers("auspex", 3), [flaw("<b>Not a Discipline</b>")])
+        )
+        expect(problems).toHaveLength(1)
+        expect(problems[0]).not.toContain("Not a Discipline")
+        expect(problems[0]).toContain("not a Discipline")
+    })
+
     it("accepts a qualifying Discipline", () => {
         expect(ingrainedDisciplineProblems(withClan("Toreador", powers("auspex", 3), [flaw("Auspex")]))).toEqual([])
     })
