@@ -15,15 +15,21 @@
   allows routine git, `gh pr`, npm check and test commands (and the character
   app's local dev server) and denies deploys, ops scripts, admin merges,
   `gh api` writes, secret files, workflow dispatch, force and mirror pushes,
-  workflow edits and settings changes. Plain `gh api` reads ask first; GraphQL
-  stays denied because a query and a mutation look alike. These are Claude Code permission
-  rules for matched commands only, not a sandbox, and they do not bind Codex;
-  the hard stops in `RULES.md` bind both. Agents leave `needs-staff-testing` to
-  the owner and hold back PRs that carry migrations until the owner approves.
-- Admins can still bypass the production gate, and a manual dispatch from an
-  older branch keeps that branch's ungated workflow, because the dev and prod
-  workflows share one repository deploy key. A prod-only key held as a
-  `production` environment secret would close that.
+  workflow edits and settings changes. Other `gh api` reads are not
+  pre-approved; GraphQL stays denied because a query and a mutation look
+  alike. Fleet Claude sessions run in auto mode, where unlisted commands go to
+  Claude Code's safety check; in bypass mode only the deny list would apply.
+  These are Claude Code permission rules for matched commands only, not a
+  sandbox, and they do not bind Codex; the hard stops in `RULES.md` bind both.
+  The key deny and allow rules were checked in a live headless Claude Code
+  session against stub commands. Agents leave `needs-staff-testing` to the
+  owner and hold back PRs that carry migrations or `db.py` model changes until
+  the owner approves.
+- Limits of the production gate: repository admins can bypass it. Separately,
+  a manual dispatch from an older branch runs that branch's ungated workflow
+  and can still deploy, because the dev and prod workflows share one
+  repository deploy key; a prod-only key held as a `production` environment
+  secret would close that.
 
 - **The loresheet dots waiting on an ST ruling are ruled.** The owner went
   through all of them on 22 December 2026, so no dot shows *Under ST review*
