@@ -54,7 +54,15 @@ let flawPoints = 2
 
 const ALL = disciplineDetailOptions()
 
-const Harness = ({ initial = [], options = ALL }: { initial?: MeritFlaw[]; options?: string[] }) => {
+const Harness = ({
+    initial = [],
+    options = ALL,
+    clan = "Toreador"
+}: {
+    initial?: MeritFlaw[]
+    options?: string[]
+    clan?: Character["clan"]
+}) => {
     const [picked, setPicked] = useState<MeritFlaw[]>(initial)
     const [remainingFlaws, setRemainingFlaws] = useState(flawPoints)
     latest = picked
@@ -71,6 +79,7 @@ const Harness = ({ initial = [], options = ALL }: { initial?: MeritFlaw[]; optio
                 remainingThinbloodMeritPoints={0}
                 phoneScreen={false}
                 ingrainedOptions={options}
+                clan={clan}
                 setPickedMeritsAndFlaws={setPicked}
                 setRemainingMerits={() => {}}
                 setRemainingFlaws={setRemainingFlaws}
@@ -250,9 +259,23 @@ describe("which Disciplines Ingrained Discipline may name", () => {
         expect(eligibleIngrainedDisciplines(withClan("Caitiff", held))).toEqual(["Potence", "Oblivion"])
     })
 
-    it("uses the clan data as written for a Thin-blood (Thin-Blood Alchemy only)", () => {
-        const held = [...powers("thin-blood alchemy", 3), ...powers("auspex", 3)]
-        expect(eligibleIngrainedDisciplines(withClan("Thin-blood", held))).toEqual(["Thin-Blood Alchemy"])
+    const affinity: MeritFlaw = { name: "Discipline Affinity", level: 1, summary: "", excludes: [], type: "merit" }
+    const thinBlood = (merits: MeritFlaw[], held: Character["disciplines"]): Character => ({
+        ...withClan("Thin-blood", held),
+        merits,
+    })
+
+    it("gives a Thin-blood nothing without Discipline Affinity, however many dots", () => {
+        expect(eligibleIngrainedDisciplines(thinBlood([], powers("auspex", 3)))).toEqual([])
+    })
+
+    it("lets a Thin-blood with Discipline Affinity name a Discipline held at 3+", () => {
+        const held = [...powers("auspex", 3), ...powers("potence", 2)]
+        expect(eligibleIngrainedDisciplines(thinBlood([affinity], held))).toEqual(["Auspex"])
+    })
+
+    it("never lets a Thin-blood name Thin-Blood Alchemy", () => {
+        expect(eligibleIngrainedDisciplines(thinBlood([affinity], powers("thin-blood alchemy", 3)))).toEqual([])
     })
 
     it("offers nothing to a character with no Disciplines", () => {
@@ -273,6 +296,13 @@ describe("the choice is required and must still qualify", () => {
         ])
     })
 
+    it("flags a Thin-blood's choice that needs Discipline Affinity", () => {
+        const c = { ...withClan("Thin-blood", powers("auspex", 3), [flaw("Auspex")]), merits: [] }
+        expect(ingrainedDisciplineProblems(c)).toEqual([expect.stringContaining("Discipline Affinity")])
+        const aff: MeritFlaw = { name: "Discipline Affinity", level: 1, summary: "", excludes: [], type: "merit" }
+        expect(ingrainedDisciplineProblems({ ...c, merits: [aff] })).toEqual([])
+    })
+
     it("accepts a qualifying Discipline", () => {
         expect(ingrainedDisciplineProblems(withClan("Toreador", powers("auspex", 3), [flaw("Auspex")]))).toEqual([])
     })
@@ -289,6 +319,13 @@ describe("the card for Ingrained Discipline", () => {
         render(<Harness options={[]} />)
         expect(levelZeroButton()).toBeDisabled()
         expect(screen.getByTestId("ingrained-none-eligible")).toHaveTextContent(INGRAINED_NONE_ELIGIBLE)
+    })
+
+    it("says what a Thin-blood needs when nothing qualifies", () => {
+        render(<Harness options={[]} clan="Thin-blood" />)
+        expect(screen.getByTestId("ingrained-none-eligible")).toHaveTextContent(
+            "Thin-bloods need Discipline Affinity and 3+ dots in that Discipline."
+        )
     })
 
     it("offers only the qualifying Disciplines", () => {

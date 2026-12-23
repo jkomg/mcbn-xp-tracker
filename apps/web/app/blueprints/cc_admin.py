@@ -27,7 +27,11 @@ from sqlalchemy.exc import OperationalError
 import logging
 
 from app.auth import require_staff
-from app.cc_merit_detail import ingrained_review_flags, with_detail
+from app.cc_merit_detail import (
+    ingrained_consent_discipline,
+    ingrained_review_flags,
+    with_detail,
+)
 from app.cc_schema import (
     CURRENT_SCHEMA_VERSION,
     draft_schema_version,
@@ -382,7 +386,9 @@ def draft_review(draft_id):
         loresheet_catalog_unavailable=loresheet_catalog_unavailable(char_data),
         loresheet_rulings=loresheet_ruling_check(char_data, catalog, catalog_problem),
         background_overflow=background_overflow(char_data),
-        ingrained_flags=ingrained_review_flags(char_data),
+        # Only while it awaits a decision: once approved, a waived limit is not news.
+        ingrained_flags=ingrained_review_flags(char_data) if draft.status == 'submitted' else [],
+        ingrained_consent=ingrained_consent_discipline(char_data),
         cc_xp_budget=cc_xp_budget,
         cc_xp_spent=cc_xp_spent,
         xp_purchases=purchase_rows(char_data),
@@ -452,6 +458,14 @@ def draft_approve(draft_id):
     if loresheet_catalog_unavailable(_safe_char_data(draft)):
         flash(f'{LORESHEET_CATALOG_UNAVAILABLE} Approval aborted; redeploy so the '
               'catalogue is rebuilt, then approve again.', 'danger')
+        return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+
+    # Ingrained Discipline needs the Storyteller's explicit consent (#475).
+    consent_to = ingrained_consent_discipline(_safe_char_data(draft))
+    if consent_to is not None and not request.form.get('ingrained_consent'):
+        flash('This character has Ingrained Discipline'
+              f'{f" ({consent_to})" if consent_to else ""}. Tick the box to confirm the '
+              "Storyteller's consent, then approve again. Approval aborted.", 'danger')
         return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
 
     roster_row = _find_roster_row(draft, char_name)
@@ -576,6 +590,9 @@ def draft_approve(draft_id):
     # This route committed without any audit entry. An approval can now also
     # discard blanked dots, which must leave a trace.
     details = f'Approved character creation draft {draft.id}'
+    if consent_to is not None:
+        details += (f'; Storyteller consented to Ingrained Discipline'
+                    f'{f" ({consent_to})" if consent_to else ""}')
     if unblanked:
         details += f'; rating reduced blanked dots: {", ".join(unblanked)}'
     db_service.log_action(

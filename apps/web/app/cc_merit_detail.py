@@ -39,6 +39,12 @@ def with_detail(item: Any) -> str:
 
 INGRAINED_DISCIPLINE = 'Ingrained Discipline'
 INGRAINED_MIN_DOTS = 3
+# A Thin-blood has no clan Disciplines. With the Thin-blood merit Discipline
+# Affinity they may name a Discipline they hold at 3+ (owner ruling); the sheet
+# does not record which Discipline the merit opens, so any but Thin-Blood
+# Alchemy counts.
+THIN_BLOOD_AFFINITY_MERIT = 'Discipline Affinity'
+_THIN_BLOOD_ALCHEMY = 'thin-blood alchemy'
 
 _CLAN_DISCIPLINES: dict[str, set[str]] = {
     clan.lower(): set(names)
@@ -58,13 +64,26 @@ def _held_dots(char_data: dict, discipline_key: str) -> int:
         if isinstance(held, list) else 0
 
 
+def _is_thin_blood(char_data: dict) -> bool:
+    return str(char_data.get('clan') or '').lower() == 'thin-blood'
+
+
+def _has_affinity(char_data: dict) -> bool:
+    merits = char_data.get('merits')
+    return any(isinstance(m, dict) and m.get('name') == THIN_BLOOD_AFFINITY_MERIT
+               for m in merits) if isinstance(merits, list) else False
+
+
 def _is_clan_discipline(char_data: dict, discipline_key: str) -> bool:
-    """A clan Discipline for the sheet's clan.
+    """Open to Ingrained Discipline by clan (or, for a Thin-blood, by Discipline Affinity).
 
     Caitiff "experience no such limitation": their entry in clan_disciplines.json
     already lists every Discipline open to them (not Thin-Blood Alchemy), so the
-    same lookup covers them and matches the creator's picker.
+    same lookup covers them and matches the creator's picker. A Thin-blood needs
+    Discipline Affinity, and never qualifies in Thin-Blood Alchemy.
     """
+    if _is_thin_blood(char_data):
+        return _has_affinity(char_data) and discipline_key != _THIN_BLOOD_ALCHEMY
     clan = str(char_data.get('clan') or '').lower()
     return discipline_key in _CLAN_DISCIPLINES.get(clan, set())
 
@@ -97,6 +116,12 @@ def ingrained_submit_problem(char_data: Any) -> tuple[str, str] | None:
                 'Choose another Discipline or remove the flaw on the Freebies step, '
                 'then submit again.')
     if not _is_clan_discipline(char_data, key):
+        if _is_thin_blood(char_data):
+            return ('ingrained_discipline_thin_blood',
+                    f'Ingrained Discipline names {detail}, but a Thin-blood needs the Discipline '
+                    'Affinity merit to take it, and cannot name Thin-Blood Alchemy. Take the merit '
+                    'or choose another Discipline, or remove the flaw on the Freebies step, then '
+                    'submit again. A Storyteller can waive this after approval.')
         return ('ingrained_discipline_not_clan',
                 f'Ingrained Discipline names {detail}, which is not a clan Discipline '
                 'for your clan. Choose a clan Discipline or remove the flaw on the '
@@ -105,10 +130,22 @@ def ingrained_submit_problem(char_data: Any) -> tuple[str, str] | None:
     return None
 
 
+def ingrained_consent_discipline(char_data: Any) -> str | None:
+    """The Discipline staff are asked to consent to (``''`` if none chosen), or None without the flaw.
+
+    A draft holding Ingrained Discipline is not approved until a Storyteller
+    ticks the consent box on the review page.
+    """
+    flaws = _ingrained_flaws(char_data)
+    if not flaws:
+        return None
+    return next((d for d in (clean_detail(f) for f in flaws) if d), '')
+
+
 def ingrained_review_flags(char_data: Any) -> list[str]:
     """Warnings for staff: the Discipline has under 3 dots, is not a clan Discipline, or there are several.
 
-    Still shown for drafts submitted before the submit check, or edited since.
+    For drafts submitted before the submit check existed, or changed outside the app.
 
     Read-only; neither blocks approval, since the Storyteller may waive the clan limit.
     """
@@ -119,6 +156,7 @@ def ingrained_review_flags(char_data: Any) -> list[str]:
     for flaw in flaws:
         detail = clean_detail(flaw)
         if not detail:
+            flags.append('Ingrained Discipline has no Discipline chosen.')
             continue
         key = detail.lower()
         dots = _held_dots(char_data, key)
@@ -126,7 +164,12 @@ def ingrained_review_flags(char_data: Any) -> list[str]:
             flags.append(f'Ingrained Discipline names {detail}, which has {dots} dot'
                          f'{"" if dots == 1 else "s"} (needs {INGRAINED_MIN_DOTS}+).')
         if not _is_clan_discipline(char_data, key):
-            flags.append(f'Ingrained Discipline names {detail}, which is not a clan Discipline '
-                         f'for {char_data.get("clan") or "a character with no clan"}. '
-                         'Approve only if you waive the limit.')
+            if _is_thin_blood(char_data):
+                flags.append(f'Ingrained Discipline names {detail}; a Thin-blood needs Discipline '
+                             'Affinity for it, and not in Thin-Blood Alchemy. '
+                             'Approve only if you waive the limit.')
+            else:
+                flags.append(f'Ingrained Discipline names {detail}, which is not a clan Discipline '
+                             f'for {char_data.get("clan") or "a character with no clan"}. '
+                             'Approve only if you waive the limit.')
     return flags

@@ -20,7 +20,7 @@ from sqlalchemy.exc import OperationalError
 import app.blueprints.cc_admin as cc_admin_module
 from app.blueprints.cc_admin import bp as cc_admin_bp
 from app.blueprints.character_creator import bp as character_creator_bp
-from app.db import CharacterDraft, DbCharacter, DbCharacterBackground, db
+from app.db import CharacterDraft, DbAuditLog, DbCharacter, DbCharacterBackground, db
 from app.db_errors import db_unavailable_response
 from app.models import AGE_CATEGORIES, CLANS
 from app.db_service import DBService
@@ -350,6 +350,33 @@ def test_submit_refuses_a_second_ingrained_discipline():
     _assert_ingrained_refused(_submit_with([_ingrained('Auspex'), _ingrained('Celerity')], held), 'multiple_ingrained_disciplines')
 
 
+_AFFINITY = {'name': 'Discipline Affinity', 'level': 1, 'summary': '', 'excludes': [], 'type': 'merit'}
+
+
+def _submit_thin_blood(flaw_detail, disciplines, merits):
+    app = _app()
+    data = {**_DEFAULT_DATA, 'clan': 'Thin-blood', 'flaws': [_ingrained(flaw_detail)],
+            'disciplines': disciplines, 'merits': merits}
+    draft_id = _seed_draft(app, status='draft', character_data=json.dumps(data))
+    return _player_client(app).post(f'/api/cc/characters/{draft_id}/submit'), app, draft_id
+
+
+def test_submit_refuses_a_thin_blood_without_discipline_affinity():
+    _assert_ingrained_refused(_submit_thin_blood('Auspex', _powers('auspex', 3), []),
+                              'ingrained_discipline_thin_blood')
+
+
+def test_submit_refuses_a_thin_bloods_thin_blood_alchemy_even_with_affinity():
+    _assert_ingrained_refused(
+        _submit_thin_blood('Thin-Blood Alchemy', _powers('thin-blood alchemy', 3), [_AFFINITY]),
+        'ingrained_discipline_thin_blood')
+
+
+def test_submit_accepts_a_thin_blood_with_affinity_and_three_dots():
+    res, _app_, _id = _submit_thin_blood('Auspex', _powers('auspex', 3), [_AFFINITY])
+    assert res.status_code == 200
+
+
 def test_submit_accepts_a_qualifying_ingrained_discipline():
     res, app, draft_id = _submit_with([_ingrained('Auspex')], _powers('auspex', 3))
     assert res.status_code == 200
@@ -384,7 +411,8 @@ def test_flaw_detail_survives_submit_and_staff_approval():
     draft_id = _seed_draft(app, status='draft', character_data=json.dumps(data))
     res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')
     assert res.status_code == 200
-    res = _staff_client(app).post(f'/cc-admin/drafts/{draft_id}/approve')
+    res = _staff_client(app).post(f'/cc-admin/drafts/{draft_id}/approve',
+                                  data={'ingrained_consent': '1'})
     assert res.status_code in (200, 302)
     with app.app_context():
         draft = db.session.get(CharacterDraft, draft_id)
@@ -1006,3 +1034,53 @@ def test_draft_list_tolerates_one_corrupt_draft():
     with patch('app.blueprints.cc_admin.render_template', return_value=''):
         res = client.get('/cc-admin/drafts')
     assert res.status_code == 200
+
+
+# ── Storyteller consent to Ingrained Discipline at approval (#475) ──────────
+
+def _submitted_with_ingrained(app, detail='Auspex', clan='Toreador'):
+    data = {**_DEFAULT_DATA, 'clan': clan, 'flaws': [_ingrained(detail)],
+            'disciplines': _powers('auspex', 3)}
+    return _seed_draft(app, character_data=json.dumps(data))
+
+
+def test_approve_refuses_ingrained_discipline_without_the_consent_box():
+    app = _app()
+    draft_id = _submitted_with_ingrained(app)
+    res, messages = _approve(app, draft_id)
+    _assert_refused(app, res, messages, draft_id, mentions="Storyteller's consent")
+    assert 'Auspex' in messages[0][1]
+    with app.app_context():
+        assert DbCharacter.query.count() == 0
+
+
+def test_approve_with_the_consent_box_records_it_in_the_audit_log():
+    app = _app()
+    draft_id = _submitted_with_ingrained(app)
+    client = _staff_client(app)
+    res = client.post(f'/cc-admin/drafts/{draft_id}/approve', data={'ingrained_consent': '1'})
+    assert res.status_code == 302
+    with app.app_context():
+        draft = db.session.get(CharacterDraft, draft_id)
+        assert draft.status == 'approved'
+        assert json.loads(draft.character_data)['flaws'][0]['detail'] == 'Auspex'
+        details = [r.details for r in DbAuditLog.query.filter_by(action_type='cc_draft_approve')]
+        assert any('Storyteller consented to Ingrained Discipline (Auspex)' in d for d in details)
+
+
+def test_approve_still_needs_consent_for_a_legacy_draft_with_no_discipline_chosen():
+    app = _app()
+    draft_id = _submitted_with_ingrained(app, detail=None)
+    res, messages = _approve(app, draft_id)
+    _assert_refused(app, res, messages, draft_id, mentions="Storyteller's consent")
+
+
+def test_approve_without_the_flaw_needs_no_consent_and_logs_none():
+    app = _app()
+    draft_id = _seed_draft(app)
+    res, _messages = _approve(app, draft_id)
+    assert res.status_code == 302
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'approved'
+        details = [r.details for r in DbAuditLog.query.filter_by(action_type='cc_draft_approve')]
+        assert details and not any('Ingrained' in d for d in details)

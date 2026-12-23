@@ -7,28 +7,36 @@
   picked" is also level 0. A 0-dot entry can now be picked and removed, and the
   saved sheet accepts level 0. Per the book text, the player must choose a
   Discipline, and the list offers only clan Disciplines (the clan data in
-  `packages/rules/clan_disciplines.json`; any Discipline for a Caitiff; Thin-bloods
-  as that data has them, Thin-Blood Alchemy only) in which they hold 3 or more
-  dots. With none, the flaw is disabled with "Needs 3+ dots in a clan Discipline."
-  Confirm and submit are blocked until a qualifying Discipline is chosen; if
-  later changes to Disciplines or clan make the choice stop qualifying, it is
-  flagged on Freebies and Review & Submit rather than silently cleared. The server
-  also refuses a player's submit, with its own message and code, when no
-  Discipline is chosen, the Discipline has under 3 dots, it is not a clan
-  Discipline (Caitiff exempt), or the flaw is held twice. Only one can be held. The
-  choice is stored as `detail` and shows as "Ingrained Discipline (Auspex)" in the
-  creator's picker, the playable sheet, the sidebar, the PDF, the staff draft
-  review, the Flask player sheet pages and the wiki stats block. The web app shows
-  a `detail` only when it is a known Discipline (`packages/rules/discipline_names.json`),
-  so a hand-edited draft cannot inject markup. The flaw needs Storyteller consent:
-  staff still see a warning on draft review when the Discipline has under 3 dots or
-  is not a clan Discipline (for drafts submitted before the check, or edited by
-  staff since), and approving is the consent. There is no player-side
-  waiver of the clan limit; after approval, staff can set any Discipline by
-  editing the character's sheet JSON (Edit sheet), which the submit check does not
-  apply to; that is the only waiver route today. It is not offered in the sheet's "add a flaw" window (only essential
-  flaws are), and the FoundryVTT and Inconnu exports do not carry it. Buying the
-  extra powers it opens is not built. Other merits that need a detail are #482.
+  `packages/rules/clan_disciplines.json`; any for a Caitiff) in which they hold 3
+  or more dots, counting dots bought with Starting XP. A Thin-blood qualifies only
+  with the Discipline Affinity merit, in any Discipline but Thin-Blood Alchemy that
+  they hold at 3+ (the sheet does not record which Discipline the merit opens).
+  With none, the flaw is disabled with the reason. Freebies Confirm and Review &
+  Submit are blocked until a qualifying Discipline is chosen; if later changes
+  make the choice stop qualifying it is flagged, not silently cleared. Only one
+  can be held. The choice shows as "Ingrained Discipline (Auspex)" in the picker,
+  the playable sheet, the sidebar, the PDF, the staff draft review, the Flask
+  player sheet pages and the wiki stats block; the web app shows a `detail` only
+  when it is a known Discipline (`packages/rules/discipline_names.json`).
+- **Ingrained Discipline is enforced on the server and needs the Storyteller's
+  consent.** A player's submit is refused, each with its own message and code, when
+  no Discipline is chosen, it has under 3 dots, it is not a clan Discipline
+  (Caitiff exempt), a Thin-blood lacks Discipline Affinity or names Thin-Blood
+  Alchemy, or the flaw is held twice. On the staff draft review, approving a draft
+  that holds the flaw requires ticking "Storyteller consents to Ingrained
+  Discipline (<Discipline>)"; without it the approval is refused and the draft
+  stays submitted, and the consent is recorded in the approval's audit-log entry.
+  Drafts without the flaw approve as before. The review page also warns (without
+  blocking) while a draft is awaiting a decision and its Discipline has under 3
+  dots, is not a clan Discipline, or is missing, which covers drafts submitted
+  before the check or changed outside the app. Staff waive the clan limit by
+  editing the approved character's sheet JSON (Edit sheet), which the submit check
+  does not apply to; that stays the only waiver route until a staff draft editor
+  exists (#531).
+- **Not built yet:** buying the extra powers Ingrained Discipline opens, and
+  offering it in the playable sheet's "add a flaw" window (only essential flaws are
+  listed there). The FoundryVTT and Inconnu exports do not carry the Discipline.
+  Other merits that need a detail are #482.
 - **Production deploys now wait for the owner's approval.** The prod deploy job
   uses the `production` GitHub Environment, so a run queued by a successful dev
   deploy (or a manual dispatch) sits waiting until the owner approves it in the

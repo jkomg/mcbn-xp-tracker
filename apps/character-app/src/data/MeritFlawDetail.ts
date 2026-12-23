@@ -31,23 +31,40 @@ export const disciplineDetailOptions = (): string[] =>
 export const INGRAINED_DISCIPLINE = "Ingrained Discipline"
 export const INGRAINED_MIN_DOTS = 3
 export const INGRAINED_NONE_ELIGIBLE = "Needs 3+ dots in a clan Discipline."
+export const INGRAINED_NONE_ELIGIBLE_THIN_BLOOD =
+  "Thin-bloods need Discipline Affinity and 3+ dots in that Discipline."
 
-type IngrainedInput = Pick<Character, "clan" | "disciplines">
+// A Thin-blood has no clan Disciplines, but may take the Thin-blood merit
+// Discipline Affinity ("Pick a Discipline (lv1) that you can increase like a
+// normal Vampire"). The owner ruled that, with it, they may take Ingrained
+// Discipline in a Discipline they hold at 3+. The creator keeps that merit as a
+// plain entry and does not record which Discipline it opens, so any non-Alchemy
+// Discipline held at 3+ counts. Thin-Blood Alchemy never qualifies.
+export const THIN_BLOOD_AFFINITY_MERIT = "Discipline Affinity"
+const THIN_BLOOD_ALCHEMY = "thin-blood alchemy"
+
+/** Why nothing qualifies, as shown under the flaw. */
+export const ingrainedNoneEligibleMessage = (clan: Character["clan"]): string =>
+  clan === "Thin-blood" ? INGRAINED_NONE_ELIGIBLE_THIN_BLOOD : INGRAINED_NONE_ELIGIBLE
+
+type IngrainedInput = Pick<Character, "clan" | "disciplines"> & { merits?: Character["merits"] }
 
 /**
  * The Disciplines an Ingrained Discipline flaw may name now: three or more
- * dots, and a clan Discipline (the clan data's nativeDisciplines — Caitiff list
- * them all; Thin-blood list only Thin-blood Alchemy, used as written).
+ * dots, and a clan Discipline (the clan data's nativeDisciplines; Caitiff list
+ * them all). A Thin-blood qualifies only with Discipline Affinity, in any
+ * Discipline but Thin-Blood Alchemy.
  */
 export const eligibleIngrainedDisciplines = (character: IngrainedInput): string[] => {
+  const thinBlood = character.clan === "Thin-blood"
+  if (thinBlood && !(character.merits ?? []).some((m) => m.name === THIN_BLOOD_AFFINITY_MERIT)) return []
   const native = clans[character.clan]?.nativeDisciplines ?? []
-  return disciplineDetailOptions().filter(
-    (label) =>
-      native.includes(label.toLowerCase()) &&
-      // A Discipline's dots are the powers held in it (as ccPurchases.disciplineRating).
-      character.disciplines.filter((p) => p.discipline === label.toLowerCase()).length >=
-        INGRAINED_MIN_DOTS,
-  )
+  return disciplineDetailOptions().filter((label) => {
+    const key = label.toLowerCase()
+    if (thinBlood ? key === THIN_BLOOD_ALCHEMY : !native.includes(key)) return false
+    // A Discipline's dots are the powers held in it (as ccPurchases.disciplineRating).
+    return character.disciplines.filter((p) => p.discipline === key).length >= INGRAINED_MIN_DOTS
+  })
 }
 
 /** What still blocks a sheet that holds Ingrained Discipline; empty when fine. */
@@ -56,9 +73,11 @@ export const ingrainedDisciplineProblems = (character: Character): string[] => {
   if (!flaw) return []
   if (!flaw.detail) return ["Ingrained Discipline needs a Discipline chosen."]
   if (!eligibleIngrainedDisciplines(character).includes(flaw.detail)) {
-    return [
-      `Ingrained Discipline names ${flaw.detail}, which needs ${INGRAINED_MIN_DOTS}+ dots and to be a clan Discipline. Choose another or remove it.`,
-    ]
+    const needs =
+      character.clan === "Thin-blood"
+        ? "needs Discipline Affinity and 3+ dots (not Thin-Blood Alchemy)"
+        : `needs ${INGRAINED_MIN_DOTS}+ dots and to be a clan Discipline`
+    return [`Ingrained Discipline names ${flaw.detail}, which ${needs}. Choose another or remove it.`]
   }
   return []
 }

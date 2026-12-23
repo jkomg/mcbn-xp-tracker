@@ -23,7 +23,7 @@ import { Character, MeritFlaw } from "../../data/Character"
 import { clans } from "../../data/Clans"
 import {
     eligibleIngrainedDisciplines,
-    INGRAINED_NONE_ELIGIBLE,
+    ingrainedNoneEligibleMessage,
     ingrainedDisciplineProblems,
     needsDisciplineDetail
 } from "../../data/MeritFlawDetail"
@@ -56,6 +56,10 @@ import ConfirmActionModal from "~/components/ConfirmActionModal"
 import { GeneratorSectionDivider, GeneratorStepHero } from "./sharedGeneratorUi"
 
 type MeritsAndFlawsPickerProps = {
+    // The sheet with Starting XP purchases still on it. This step works on a view
+    // without them, but Ingrained Discipline is judged on the complete sheet, as
+    // Review & Submit and the server do (#475). Defaults to `character`.
+    fullCharacter?: Character
     character: Character
     setCharacter: (character: Character) => void
     nextStep: () => void
@@ -108,6 +112,7 @@ export type MeritOrFlawCardProps = {
     phoneScreen: boolean
     // Disciplines Ingrained Discipline may name now (#475).
     ingrainedOptions: string[]
+    clan: Character["clan"]
     setPickedMeritsAndFlaws: Dispatch<SetStateAction<MeritFlaw[]>>
     setRemainingMerits: Dispatch<SetStateAction<number>>
     setRemainingFlaws: Dispatch<SetStateAction<number>>
@@ -126,6 +131,7 @@ export const MeritOrFlawCard = memo(
         remainingThinbloodMeritPoints,
         phoneScreen,
         ingrainedOptions,
+        clan,
         setPickedMeritsAndFlaws,
         setRemainingMerits,
         setRemainingFlaws,
@@ -296,7 +302,7 @@ export const MeritOrFlawCard = memo(
                 </Text>
                 {noEligibleDiscipline && !alreadyPickedItem ? (
                     <Text size="xs" c="red.4" mt={4} data-testid="ingrained-none-eligible">
-                        {INGRAINED_NONE_ELIGIBLE}
+                        {ingrainedNoneEligibleMessage(clan)}
                     </Text>
                 ) : null}
                 {alreadyPickedItem && needsDisciplineDetail(meritOrFlaw.name) ? (
@@ -339,7 +345,7 @@ export const MeritOrFlawCard = memo(
     }
 )
 
-const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFlawsPickerProps) => {
+const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharacter, nextStep }: MeritsAndFlawsPickerProps) => {
     useEffect(() => {
         ReactGA.send({ hitType: "pageview", title: "Merits-and-flaws Picker" })
     }, [])
@@ -588,8 +594,13 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
     }, [pickedMeritsAndFlaws, character.predatorType.name, character.clan, freebiesSheet])
 
     const ingrainedOptions = useMemo(
-        () => eligibleIngrainedDisciplines({ clan: character.clan, disciplines: character.disciplines }),
-        [character.clan, character.disciplines]
+        () =>
+            eligibleIngrainedDisciplines({
+                clan: fullCharacter.clan,
+                disciplines: fullCharacter.disciplines,
+                merits: pickedMeritsAndFlaws.filter((m) => m.type === "merit")
+            }),
+        [fullCharacter.clan, fullCharacter.disciplines, pickedMeritsAndFlaws]
     )
 
     const cardProps: Omit<MeritOrFlawCardProps, "meritOrFlaw" | "type"> = {
@@ -601,6 +612,7 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
         remainingThinbloodMeritPoints,
         phoneScreen,
         ingrainedOptions,
+        clan: character.clan,
         setPickedMeritsAndFlaws,
         setRemainingMerits,
         setRemainingFlaws,
@@ -619,7 +631,11 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
     // The Discipline is required, and must still qualify (#475). Read off the
     // picks as they stand, so it also catches a choice the Disciplines step
     // has since invalidated.
-    const ingrainedProblems = ingrainedDisciplineProblems({ ...character, flaws: pickedMeritsAndFlaws.filter((m) => m.type === "flaw") })
+    const ingrainedProblems = ingrainedDisciplineProblems({
+        ...fullCharacter,
+        merits: pickedMeritsAndFlaws.filter((m) => m.type === "merit"),
+        flaws: pickedMeritsAndFlaws.filter((m) => m.type === "flaw")
+    })
 
     const isConfirmDisabled =
         (isThinBlood && remainingThinbloodMeritPoints < 0) ||
