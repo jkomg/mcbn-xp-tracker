@@ -136,7 +136,9 @@ Environment: its required reviewer (the owner) must approve the queued run in th
 UI before any step runs. A waiting run is not a failure. The superseded check runs after
 approval, so an approved run can still skip if `main` moved while it waited. A waiting run holds the
 `deploy-web-prod` concurrency group, so at most one newer run queues behind it (GitHub
-replaces an older pending run with a newer one).
+replaces an older pending run with a newer one). If `main` moves while a run waits, approving
+it only skips it, and the next run asks for approval again; reject a waiting run you know is
+superseded instead.
 
 Limits of the gate: repository admins can bypass it, and a manual dispatch from an older
 branch or tag runs that ref's copy of the workflow, which has no `environment:` line. The

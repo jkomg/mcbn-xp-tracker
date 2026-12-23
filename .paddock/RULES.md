@@ -65,11 +65,19 @@ applies; this section adds authority and limits only.
   sessions both passed on the frozen final diff; required CI (`test-and-lint`) is green;
   the PR is up to date with `main`. One agent may merge another agent's PR, never its own
   unreviewed work.
-- File follow-up issues and staff-testing issues (`needs-staff-testing`).
+- File follow-up issues. Do not add `needs-staff-testing` (it pings the staff role on the
+  next dev deploy): draft the request in the `needs-owner` issue and let the owner label it.
+
+**Dev is shared.** Every CI pass on an open PR redeploys `dev.mcbn.jkomg.us`, and the web
+image runs `flask db upgrade` against the dev database on startup. Redeploying dev from an
+open PR is an accepted side effect of opening it. A branch that adds or changes a migration
+(`apps/web/migrations/versions/`) or otherwise changes dev data must not get a PR until the
+owner approves in `needs-owner`; push the branch only (a bare branch push runs no CI).
 
 **Hard stops: never do these; ask the owner.**
-- Approve a production deployment, dispatch any workflow, or re-run a deploy. Every prod
-  deploy waits for the owner on the `production` GitHub Environment.
+- Approve a production deployment, dispatch any workflow, or re-run a deploy. Agents act
+  with the owner's GitHub identity, which is the environment's reviewer, so this stop is
+  held by this rule, not by GitHub.
 - Touch the production or dev database, Turso, Google Sheets, or GCP (`gcloud`,
   `deploy.sh`, `setup-secrets.sh`, migrations against a live database).
 - Read, print, write or rotate secrets: `.env` files, `credentials/`, service-account
@@ -96,8 +104,12 @@ applies; this section adds authority and limits only.
   behaviour change, and must record that decision in the run's evidence. Anything else
   parks the PR and goes to `needs-owner`.
 
+**Enforcement.** `.claude/settings.json` binds Claude Code sessions only, and only the
+commands it pattern-matches; Codex children are bound by these rules and `AGENTS.md`
+alone. Treat every hard stop as binding whether or not a tool blocks it.
+
 **Models and delegation.** Use the cheapest binding that fits the role in
-`.paddock/crew.json`: a mid-size model for coordination and building, a small model for
+`.paddock/crew.json` (local to the main checkout): a mid-size model for coordination and building, a small model for
 mechanical edits, high effort reserved for code review and for ruling-heavy process
 review. One builder at a time unless work is in separate host-created worktrees.
 

@@ -341,7 +341,7 @@ git push --force-with-lease
 The same failure mode hits prod only via `main`, which is always at head, so
 this is specifically a dev/PR-branch hazard.
 
-Prod is reachable **automatically** only through `main`. Nothing here
+Prod is reachable only through `main`, and only after the owner approves the run. Nothing here
 redeploys the bot: see the bot-image row above.
 
 The manual path is not constrained the same way. `deploy-web.yml`'s `branches:

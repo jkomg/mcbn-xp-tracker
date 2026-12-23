@@ -5,17 +5,19 @@
 - **Production deploys now wait for the owner's approval.** The prod deploy job
   uses the `production` GitHub Environment, so a run queued by a successful dev
   deploy (or a manual dispatch) sits waiting until the owner approves it in the
-  Actions UI. Dev deploys are unchanged. `main` now also requires the
-  `test-and-lint` check and an up-to-date branch before a PR can merge.
+  Actions UI. Dev deploys are unchanged. Agents act with the owner's GitHub
+  identity, so the gate stops them only because their rules forbid approving.
 - **Agents may work through issues on their own, within limits.**
   `.paddock/RULES.md` gains a standing authorization for the agent fleet to
   branch, open PRs and merge each other's reviewed PRs, with hard stops for
   databases, secrets, deploys, settings and Discord outside the dev guild, and
   owner questions batched into one `needs-owner` issue. `.claude/settings.json`
   allows routine git, `gh pr`, npm check and test commands and denies deploys,
-  ops scripts, admin merges, secret files, workflow dispatch, force and mirror
-  pushes and settings changes. These are Claude Code permission rules, not a
-  sandbox: a subprocess an allowed command starts is not checked separately.
+  ops scripts, admin merges, `gh api` writes, secret files, workflow dispatch,
+  force and mirror pushes and settings changes. These are Claude Code permission
+  rules for matched commands only, not a sandbox, and they do not bind Codex;
+  the hard stops in `RULES.md` bind both. Agents leave `needs-staff-testing` to
+  the owner and hold back PRs that carry migrations until the owner approves.
 - Admins can still bypass the production gate, and a manual dispatch from an
   older branch keeps that branch's ungated workflow, because the dev and prod
   workflows share one repository deploy key. A prod-only key held as a

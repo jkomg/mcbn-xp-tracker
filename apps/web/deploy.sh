@@ -14,7 +14,8 @@
 #
 # Normal deploys are automatic and need no action here:
 #   - dev  (mcbn-xp-tracker-dev)  — every push that passes CI, on any branch
-#   - prod (mcbn-xp-tracker)      — after a dev deploy succeeds on main
+#   - prod (mcbn-xp-tracker)      — after a dev deploy succeeds on main, once the
+#                                   owner approves the `production` environment
 #
 # Use this only to force a redeploy without a new commit (e.g. after rotating
 # a secret in Secret Manager, since Cloud Run pins :latest at deploy time).

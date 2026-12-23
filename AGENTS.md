@@ -269,7 +269,9 @@ you were editing for.
   limit above), and **only once the owner approves it**: the deploy job uses the
   `production` GitHub Environment, whose required reviewer must approve each
   queued run in the Actions UI (admins can bypass it, and an older ref's workflow
-  copy lacks it: docs/DEV_ENVIRONMENT.md). Agents never approve or dispatch it. But `deploy-web.yml` also accepts `workflow_dispatch`
+  copy lacks it: docs/DEV_ENVIRONMENT.md). Agents use the owner's GitHub identity,
+  so nothing technical stops them approving: never approve or dispatch it
+  (`.paddock/RULES.md`). But `deploy-web.yml` also accepts `workflow_dispatch`
   unconditionally and resolves it to `github.sha` with no main-tip check, so a
   manual `gh workflow run ... --ref <branch>` can put a feature branch straight
   into production once approved. Treat manual prod dispatch as main-only by
