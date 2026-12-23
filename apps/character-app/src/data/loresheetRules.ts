@@ -452,7 +452,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: { effects: [bonus("One use: burn it, and at next dusk heal up to 2 extra Aggravated Health damage.")] },
             3: { effects: [bonus("While wearing the Gaunt Robe, spend 1 Willpower for 2 automatic successes to resist wraith abilities.")] },
             4: { houseRule: NAIL_CAP, effects: [bonus(NAIL_CAP), bonus("Light piercing weapon, +2 damage, stakes a vampire as if made of wood. A Kindred staked with it takes 1 Aggravated Willpower damage each dawn while staked.")] },
-            5: { effects: [bonus("Once per story, decode one passage of the Codex: a secret of the dead or any Oblivion ritual you choose.")] },
+            5: { effects: [bonus("Once per story, decode one passage of the Codex: the names of significant wraiths, a particular wraith's fetter, or any Oblivion ritual you choose. If you aren't Hecata, the Necromancers aggressively seek to reclaim it.")] },
         },
     },
 
@@ -797,7 +797,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: { effects: [bonus("Status (•••) with the Camarilla or the Anarchs while investigating or persecuting a cult for them.")] },
             3: { effects: [bonus("Once per session, when you discuss a vampire's faith or watch them practice it, the ST tells you its main doctrines, Convictions or code.")] },
             4: { effects: [bonus("Once per story, for a scene, cult members dealing with you lose the benefit of their cult Status. If they can't beat you in a conflict, they lose it for the rest of the story.")] },
-            5: { effects: [bonus("Once you've studied a blood cult's practices or texts, learn its Rituals or other powers without a teacher, still paying XP (staff approve each).")] },
+            5: { effects: [bonus("Once you've studied a blood cult's practices or texts, learn its Rituals or other powers without a teacher, still paying XP as normal.")] },
         },
     },
     golconda: {
@@ -1225,7 +1225,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
                 effects: [bonus("Once per session, meditate 30+ minutes on a furcus to ask the ST one question about a Kindred's current location, direction and speed, answered truthfully. Not a Kindred in the air; warding can block it.")],
             },
             4: { effects: [bonus("Once per session, meditate 30+ minutes on a furcus: +1 die to a Discipline pool, on top of Blood Potency.")] },
-            5: { effects: [bonus("Once per story, offer a human-sized or larger offering of flesh or blood to a furcus at the start of the story (staff approve it) for 3 automatic successes on one test or contest of your choice.")] },
+            5: { effects: [bonus("Once per story, offer a human-sized or larger offering of flesh or blood to a furcus at the start of the story for 3 automatic successes on one test or contest of your choice.")] },
         },
     },
     "vienna-zero": { status: "banned", houseRule: "Banned. Blood sorcerers only." },
@@ -1698,7 +1698,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: { effects: [bonus("All Resonance counts as Intense when you hunt in the club.")] },
             3: { effects: [bonus("Once per session hunting in the club, reroll all dice after a Messy Critical or failed Frenzy test.")] },
             4: { effects: [bonus("Other Kindred's Blood Bonds, Dominate or Presence on your staff fail if they'd harm you or the club.")] },
-            5: { effects: [bonus("Once per session, have the city's leaders host a gathering at your club.")] },
+            5: { effects: [bonus("Once per session, when the city's undead leaders are hosting a gathering, you can successfully petition to have it hosted at your club.")] },
         },
     },
     "temple-of-boom-contract": {

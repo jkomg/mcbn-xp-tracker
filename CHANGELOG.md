@@ -7,7 +7,8 @@
   any more.
   - Banned: The Red Lady (the whole sheet, as it's tied to Prague), Descendant
     of Kerwiya 4 (The Boon Economy) and The Promise of 1528 2 (Scrap of
-    Information). Kerwiya's and Promise's other dots can still be taken. A
+    Information). Kerwiya's other dots and Promise's dots 1, 3 and 4 can still
+    be taken. A
     draft already holding a banned dot is flagged in staff review, and the
     player drops it before approval.
   - Caps, which staff check: one Succubus Club Franchise (Descendant of Helena
@@ -20,7 +21,10 @@
     asks for its four dots among Resources, Fame and Status, with a note that
     staff raise the coterie Domain's Chasse by 2 while the club stays open.
     Relics of the Veil 4's note now includes the book's Aggravated Willpower
-    damage each dawn to a Kindred staked with the Nail. The rest add notes. Occult Artifacts, Succubus Club Copycat and Relics of the Veil
+    damage each dawn to a Kindred staked with the Nail, and 5's names what the
+    Codex reveals and that the Hecata seek to reclaim it from others.
+    Copycat 5 now reads as the book does: you can petition to host a
+    gathering the city's leaders are already holding. The rest add notes. Occult Artifacts, Succubus Club Copycat and Relics of the Veil
     are included.
   - A draft that already took The Eternal Arena 1 keeps the dot, which now
     applies Champion's Aura, even if it was saved under the old name "Bloody
