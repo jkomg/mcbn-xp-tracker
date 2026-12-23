@@ -127,6 +127,7 @@ const SERVER_BAN = "Banned: on the server's banned-content list."
  * rules, so each is a note on the sheet too, where staff review shows it.
  */
 const ONE_PER_SERVER = "One per server: only one character may hold it at a time (staff check)."
+const COPYCAT_CAP = "One Copycat club per server, separate from Helena's Succubus Club Franchise (staff check)."
 const NAIL_CAP = "Server cap: only three Nails exist, so at most three characters may hold this dot (staff check)."
 
 /** The Book of Nod (Book of Nod Apocrypha, p. 37; also in Chicago by Night). */
@@ -416,7 +417,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             // the cause comes first, so staff place them and remove them on a misstep.
             4: {
                 effects: [
-                    scoped(bg("Status", 2, "Anarch, while you put the cause first")),
+                    scoped(bg("Status", 2, "while you put the Anarch cause first")),
                     scoped(bg("Herd", 2, "while you put the Anarch cause first")),
                     scoped(bg("Resources", 2, "while you put the Anarch cause first")),
                     bonus("Lost on any misstep until you redeem yourself (staff remove them)."),
@@ -734,8 +735,9 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
     eletria: { status: "banned", houseRule: OTHER_CITY },
     "the-eternal-arena": {
         dots: {
+            // The catalogue had Beckett's dot 1 here; Champion's Aura is the text
+            // the owner supplied on 2026-12-22 (see formerNames in Loresheets.ts).
             1: {
-                houseRule: "The catalogue had Beckett's dot 1 here; this is the book's Champion's Aura (owner, 2026-12-22).",
                 effects: [bonus("Once per story, +2 dice to Intimidation tests against vampires for a scene, if they know your reputation (or you make them aware of it).")],
             },
             2: { effects: [bonus("Once per story, goad a target into fighting only you for the rest of the scene. If that would put them in lethal danger, first beat them on Charisma + Brawl vs. Composure + Insight.")] },
@@ -858,7 +860,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             5: {
                 houseRule: ONE_PER_SERVER,
                 effects: [
-                    split(4, ["Resources", "Fame", "Status"], "while the club stays open"),
+                    split(4, ["Resources", "Fame", "Status"], "from the franchise"),
                     bonus("While your Succubus Club franchise stays open, your coterie Domain's Chasse rises by 2 (staff apply it)."),
                     bonus(ONE_PER_SERVER),
                 ],
@@ -1049,7 +1051,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
         dots: {
             1: { effects: [bonus("A contact who can get you into her parties.")] },
             2: { effects: [bonus("+1 die to Charisma tests around her or her partygoers.")] },
-            3: { effects: [scoped(bg("Mawla", 2, "the Red Lady, while you keep her favor")), scoped(bg("Herd", 1, "while you keep her favor")), scoped(bg("Resources", 1, "while you keep her favor"))] },
+            3: { effects: [bonus("Mawla (••), Herd (•) and Resources (•), only while you keep her favor.")] },
             4: { effects: [bonus("Once per story, she attends one of your gatherings and grants a favor; you also gain +1 Status (Camarilla) when she does.")] },
             5: { effects: [bonus("Once per story, she cleanses your Blood and aura of all evidence of diablerie.")] },
         },
@@ -1689,8 +1691,8 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
         },
     },
     "succubus-club-copycat": {
-        houseRule: ONE_PER_SERVER,
-        anyDot: [{ kind: "bonus", text: ONE_PER_SERVER }],
+        houseRule: COPYCAT_CAP,
+        anyDot: [{ kind: "bonus", text: COPYCAT_CAP }],
         dots: {
             1: { effects: [bonus("+1 die to Social pools with important mortals.")] },
             2: { effects: [bonus("All Resonance counts as Intense when you hunt in the club.")] },

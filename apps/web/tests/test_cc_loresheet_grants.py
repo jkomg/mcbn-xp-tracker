@@ -736,7 +736,7 @@ def test_owner_rulings_and_by_hand_grants_in_the_built_catalogue(monkeypatch):
     def notes(*held):
         return [g['name'] for g in loresheet_grants(_held(*held)) if g['kind'] == 'bonus']
 
-    assert any('One per server' in n for n in notes(('succubus-club-copycat', 2)))
+    assert any('One Copycat club per server' in n for n in notes(('succubus-club-copycat', 2)))
     assert any('One per server' in n for n in notes(('descendant-of-helena', 5)))
     assert any('three Nails' in n for n in notes(('relics-of-the-veil', 4)))
     # The Eternal Arena 1 was renamed; a draft that saved it by its old name,

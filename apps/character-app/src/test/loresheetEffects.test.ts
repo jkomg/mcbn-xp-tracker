@@ -83,9 +83,8 @@ describe("loresheet grants", () => {
         expect(dotOf("promise-of-1528", 2).status).toBe("banned")
         expect(dotOf("promise-of-1528", 3).status).toBeUndefined()
         // One per server, for staff to check.
-        for (const [id, n] of [["descendant-of-helena", 5], ["succubus-club-copycat", 1]] as const) {
-            expect(dotOf(id, n).houseRule ?? sheet(id).houseRule, `${id} ${n}`).toMatch(/One per server/)
-        }
+        expect(dotOf("descendant-of-helena", 5).houseRule).toMatch(/One per server/)
+        expect(sheet("succubus-club-copycat").houseRule).toMatch(/One Copycat club per server, separate from Helena/)
         expect(dotOf("relics-of-the-veil", 4).houseRule).toMatch(/at most three/)
         expect(dotOf("veins-of-the-earth", 3).houseRule).toMatch(/warding can block it/)
         // The catalogue had Beckett's dot 1 under the Eternal Arena; it's Champion's Aura.
@@ -98,7 +97,7 @@ describe("loresheet grants", () => {
         expect(effectsOf(oldPick).grants.some((g) => g.name.includes("Intimidation"))).toBe(true)
         // Staff see each cap among the dot's grants (the catalogue has no house rules).
         const notes = (id: string, n: number) => effectsOf(withDots([[id, n, "xp"]])).grants.map((g) => g.name).join(" | ")
-        expect(notes("succubus-club-copycat", 3)).toMatch(/One per server/)
+        expect(notes("succubus-club-copycat", 3)).toMatch(/One Copycat club per server/)
         expect(notes("descendant-of-helena", 5)).toMatch(/One per server/)
         expect(notes("relics-of-the-veil", 4)).toMatch(/three Nails/)
         // Anarch Revolt 4: Status, Herd and Resources, placed by staff since a misstep loses them.

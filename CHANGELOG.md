@@ -7,16 +7,20 @@
   any more.
   - Banned: The Red Lady (the whole sheet, as it's tied to Prague), Descendant
     of Kerwiya 4 (The Boon Economy) and The Promise of 1528 2 (Scrap of
-    Information). Their other dots can still be taken.
-  - One per server, which staff check: Descendant of Helena 5 (Succubus Club
-    Franchise), Succubus Club Copycat, and at most three holders of the Nail
-    of Dismus (Relics of the Veil 4).
+    Information). Kerwiya's and Promise's other dots can still be taken. A
+    draft already holding a banned dot is flagged in staff review, and the
+    player drops it before approval.
+  - Caps, which staff check: one Succubus Club Franchise (Descendant of Helena
+    5) on the server, and separately one Succubus Club Copycat; at most three
+    holders of the Nail of Dismus (Relics of the Veil 4).
   - Changed: Veins of the Earth 3 can be blocked by warding. The Eternal Arena
     1 had Beckett's dot 1 copied into it; it's now the book's Champion's Aura.
   - Everything else is allowed as printed. Anarch Revolt 4's Status, Herd and
     Resources are placed by staff, because a misstep loses them. Helena 5
-    asks for its four dots among Resources, Fame and Status. The rest add
-    notes. Occult Artifacts, Succubus Club Copycat and Relics of the Veil
+    asks for its four dots among Resources, Fame and Status, with a note that
+    staff raise the coterie Domain's Chasse by 2 while the club stays open.
+    Relics of the Veil 4's note now includes the book's Aggravated Willpower
+    damage each dawn to a Kindred staked with the Nail. The rest add notes. Occult Artifacts, Succubus Club Copycat and Relics of the Veil
     are included.
   - A draft that already took The Eternal Arena 1 keeps the dot, which now
     applies Champion's Aura, even if it was saved under the old name "Bloody
