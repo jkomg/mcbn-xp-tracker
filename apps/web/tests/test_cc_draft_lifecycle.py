@@ -362,6 +362,14 @@ def test_submit_accepts_any_held_discipline_for_a_caitiff():
     assert res.status_code == 200
 
 
+def test_submit_refuses_thin_blood_alchemy_for_a_caitiff():
+    # Caitiff skip the clan limit, but their list (like the creator's picker) has no Alchemy.
+    _assert_ingrained_refused(
+        _submit_with([_ingrained('Thin-Blood Alchemy')], _powers('thin-blood alchemy', 3), clan='Caitiff'),
+        'ingrained_discipline_not_clan',
+    )
+
+
 def test_submit_is_unchanged_for_a_draft_without_the_flaw():
     res, _app_, _id = _submit_with([], [])
     assert res.status_code == 200

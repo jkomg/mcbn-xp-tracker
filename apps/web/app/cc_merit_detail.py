@@ -59,9 +59,14 @@ def _held_dots(char_data: dict, discipline_key: str) -> int:
 
 
 def _is_clan_discipline(char_data: dict, discipline_key: str) -> bool:
-    """A clan Discipline for the sheet's clan; Caitiff have no such limit."""
+    """A clan Discipline for the sheet's clan.
+
+    Caitiff "experience no such limitation": their entry in clan_disciplines.json
+    already lists every Discipline open to them (not Thin-Blood Alchemy), so the
+    same lookup covers them and matches the creator's picker.
+    """
     clan = str(char_data.get('clan') or '').lower()
-    return clan == 'caitiff' or discipline_key in _CLAN_DISCIPLINES.get(clan, set())
+    return discipline_key in _CLAN_DISCIPLINES.get(clan, set())
 
 
 def ingrained_submit_problem(char_data: Any) -> tuple[str, str] | None:
