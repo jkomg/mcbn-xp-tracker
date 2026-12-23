@@ -1,0 +1,17 @@
+{
+  "_comment": "Discipline names as the character creator offers them for a merit or flaw's detail (Ingrained Discipline, #475). The web app allow-lists a saved detail against this. Must match disciplineDetailOptions() in apps/character-app/src/data/MeritFlawDetail.ts; a character-app test asserts it.",
+  "names": [
+    "Animalism",
+    "Auspex",
+    "Celerity",
+    "Dominate",
+    "Fortitude",
+    "Obfuscate",
+    "Potence",
+    "Presence",
+    "Protean",
+    "Blood Sorcery",
+    "Oblivion",
+    "Thin-Blood Alchemy"
+  ]
+}

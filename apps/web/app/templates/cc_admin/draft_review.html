@@ -286,7 +286,7 @@
           <div class="text-muted small mb-1">Flaws</div>
           <ul class="mb-0 ps-3">
             {% for f in flaws %}
-              <li>{{ f.get('name', '?') }} (•{{ f.get('level', '') }})</li>
+              <li>{{ f|with_detail }} (•{{ f.get('level', '') }})</li>
             {% endfor %}
           </ul>
         </div>

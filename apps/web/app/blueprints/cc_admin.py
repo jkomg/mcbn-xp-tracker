@@ -27,6 +27,7 @@ from sqlalchemy.exc import OperationalError
 import logging
 
 from app.auth import require_staff
+from app.cc_merit_detail import with_detail
 from app.cc_schema import (
     CURRENT_SCHEMA_VERSION,
     draft_schema_version,
@@ -186,6 +187,7 @@ def _load_loresheet_catalog():
     ]
 
 bp = Blueprint('cc_admin', __name__)
+bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
 
 COMPONENT_TYPE_LORESHEET = 'loresheet'
 

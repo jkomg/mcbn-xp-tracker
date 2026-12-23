@@ -2698,7 +2698,7 @@ const CharacterSummaryContent = ({
                                         <Paper key={idx} p="xs" withBorder radius="sm">
                                             <Group justify="space-between" mb={2}>
                                                 <Text fw={500} size="sm">
-                                                    {flaw.name}
+                                                    {flaw.name}{flaw.detail ? ` (${flaw.detail})` : ""}
                                                 </Text>
                                                 <Badge size="xs" color="red" variant="light">
                                                     {flaw.level}

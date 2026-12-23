@@ -694,3 +694,31 @@ def test_stats_markdown_shows_a_flaw_detail_such_as_the_ingrained_discipline():
     })
     assert 'Ingrained Discipline (Auspex)' in markdown
     assert 'Enemy ' in markdown and 'Enemy (' not in markdown
+
+
+@pytest.mark.parametrize('detail', [
+    '<!-- /CHARACTER_SHEET -->',
+    'Auspex\n## Injected heading',
+    '[x](javascript:alert(1))',
+    '<script>alert(1)</script>',
+    'Auspex ',
+    'auspex',
+    'Sorcery',
+    '',
+    None,
+    7,
+])
+def test_stats_markdown_drops_a_detail_that_is_not_a_known_discipline(detail):
+    markdown = _generate_stats_markdown({
+        'flaws': [{'name': 'Ingrained Discipline', 'level': 0, 'detail': detail}],
+    })
+    assert 'Ingrained Discipline (' not in markdown
+    assert '**Flaws:** Ingrained Discipline ' in markdown
+    for bad in ('CHARACTER_SHEET', 'javascript', '<script', 'Injected'):
+        assert bad not in markdown
+
+
+def test_stats_markdown_accepts_each_listed_discipline():
+    from app.cc_merit_detail import clean_detail
+    for name in ('Animalism', 'Blood Sorcery', 'Thin-Blood Alchemy'):
+        assert clean_detail({'detail': name}) == name

@@ -152,3 +152,20 @@ def test_in_clan_purchases_are_listed_without_a_flag(app):
     assert 'Bought with Starting XP' in body
     assert 'ST Review Required' not in body
     assert 'Does not match the sheet' not in body
+
+
+def _flaw(detail):
+    return {'name': 'Ingrained Discipline', 'level': 0, 'summary': 's', 'excludes': [],
+            'type': 'flaw', 'detail': detail}
+
+
+def test_review_page_shows_the_discipline_of_an_ingrained_discipline_flaw(app):
+    body = _review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('Auspex')]})
+    assert 'Ingrained Discipline (Auspex)' in body
+
+
+def test_review_page_drops_a_detail_that_is_not_a_known_discipline(app):
+    body = _review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('<script>alert(1)</script>')]})
+    assert '<script>alert(1)</script>' not in body
+    assert 'alert(1)' not in body
+    assert '<li>Ingrained Discipline (•0)</li>' in body

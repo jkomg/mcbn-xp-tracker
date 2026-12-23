@@ -423,7 +423,7 @@ export const createPdf_nerdbert = async (character: Character): Promise<Uint8Arr
         ),
         ...loresheetMeritsFlaws
     ]
-    meritsAndFlaws.forEach(({ name, level, summary }, i) => {
+    meritsAndFlaws.forEach(({ name, level, summary, detail }, i) => {
         const fieldNum = i + 1
         // The form has a fixed number of merit rows (getTextField throws past
         // them); anything beyond is left off rather than failing the export.
@@ -433,7 +433,7 @@ export const createPdf_nerdbert = async (character: Character): Promise<Uint8Arr
         } catch {
             return
         }
-        meritField.setText(name + ": " + summary)
+        meritField.setText(name + (detail ? ` (${detail})` : "") + ": " + summary)
         // Five boxes a row; a rating above that (never legal) fills them all.
         for (let l = 1; l <= Math.min(level, 5); l++) {
             form.getCheckBox(`Merit${fieldNum}-${l}`).check()

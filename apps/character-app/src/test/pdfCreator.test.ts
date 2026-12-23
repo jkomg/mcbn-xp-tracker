@@ -176,6 +176,20 @@ describe("createPdf_nerdbert", () => {
         expect(meritTexts).toContain(character.flaws[0].name)
     })
 
+    it("lists the Discipline an Ingrained Discipline flaw applies to (#475)", async () => {
+        const character = getBasicTestCharacter()
+        character.flaws = [
+            { name: "Ingrained Discipline", level: 0, summary: "s", excludes: [], type: "flaw", detail: "Auspex" }
+        ]
+        const form = (await PDFDocument.load(await createPdf_nerdbert(character))).getForm()
+        const text = form
+            .getFields()
+            .filter((f) => /^Merit\d+$/.test(f.getName()))
+            .map((f) => (f as PDFTextField).getText() ?? "")
+            .join(" | ")
+        expect(text).toContain("Ingrained Discipline (Auspex): s")
+    })
+
     it("lists a loresheet's Stunning in place of the Beautiful it upgrades", async () => {
         const meritNames = async (character: ReturnType<typeof getBasicTestCharacter>) => {
             const form = (await PDFDocument.load(await createPdf_nerdbert(character))).getForm()

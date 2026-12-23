@@ -11,6 +11,8 @@ import logging
 import re
 from datetime import datetime, timezone
 
+from .cc_merit_detail import clean_detail
+
 logger = logging.getLogger(__name__)
 
 
@@ -666,9 +668,13 @@ _VITALS_MAX_DOTS = 10
 
 
 def _detail_str(item: dict) -> str:
-    """' (Auspex)' for a merit or flaw saved with a detail (#475), else ''."""
-    detail = item.get('detail')
-    return f' ({detail})' if isinstance(detail, str) and detail.strip() else ''
+    """' (Auspex)' for a merit or flaw saved with a known Discipline detail (#475), else ''.
+
+    Only an allow-listed Discipline name gets through, so a client-authored
+    detail cannot inject markdown or the sheet's section markers.
+    """
+    detail = clean_detail(item)
+    return f' ({detail})' if detail else ''
 
 
 def _dots_str(n: int, max_dots: int = 5) -> str:

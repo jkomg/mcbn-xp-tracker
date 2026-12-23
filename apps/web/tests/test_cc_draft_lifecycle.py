@@ -301,6 +301,24 @@ def test_approve_creates_roster_character():
         assert draft.roster_character_id == row.id
 
 
+def test_flaw_detail_survives_submit_and_staff_approval():
+    # #475: the Discipline an Ingrained Discipline flaw applies to stays on the
+    # stored sheet through submit and approval, for later purchases.
+    app = _app()
+    flaw = {'name': 'Ingrained Discipline', 'level': 0, 'summary': 's', 'excludes': [],
+            'type': 'flaw', 'detail': 'Auspex'}
+    draft_id = _seed_draft(app, status='draft',
+                           character_data=json.dumps({**_DEFAULT_DATA, 'flaws': [flaw]}))
+    res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 200
+    res = _staff_client(app).post(f'/cc-admin/drafts/{draft_id}/approve')
+    assert res.status_code in (200, 302)
+    with app.app_context():
+        draft = db.session.get(CharacterDraft, draft_id)
+        assert draft.status == 'approved'
+        assert json.loads(draft.character_data)['flaws'] == [flaw]
+
+
 def test_approve_copies_clan_and_derives_sect():
     app = _app()
     draft_id = _seed_draft(app, character_data=json.dumps(

@@ -6,7 +6,14 @@ import { getEmptyCharacter, meritFlawSchema, MeritFlaw } from "~/data/Character"
 import { advancedMeritsAndFlaws } from "~/data/MeritsAndFlawsAdvanced"
 import { essentialMeritsAndFlaws } from "~/data/MeritsAndFlawsEssentials"
 import { MeritOrFlaw } from "~/data/MeritsAndFlaws"
+import { disciplineDetailOptions } from "~/data/MeritFlawDetail"
+import disciplineNames from "~rules/discipline_names.json"
 import { MeritOrFlawCard } from "~/generator/components/MeritsAndFlawsPicker"
+import SheetMeritsAndFlaws from "~/character_sheet/sections/MeritsAndFlaws"
+import MeritsAndFlawsDisplay from "~/sidebar/components/MeritsAndFlawsDisplay"
+import { getBasicTestCharacter } from "./testUtils"
+import { Character } from "~/data/Character"
+import type { SheetOptions } from "~/character_sheet/CharacterSheet"
 
 // Issue #475. Ingrained Discipline costs 0 dots: the picker used to disable
 // its only button because "not picked" is also level 0, and the saved-sheet
@@ -148,5 +155,44 @@ describe("saved-sheet schema", () => {
         c.flaws = [{ ...base, level: 0, detail: "Obfuscate" }]
         const back = JSON.parse(JSON.stringify(c))
         expect(back.flaws[0]).toMatchObject({ level: 0, detail: "Obfuscate" })
+    })
+})
+
+const savedFlaw: MeritFlaw = {
+    name: "Ingrained Discipline",
+    level: 0,
+    summary: "s",
+    excludes: [],
+    type: "flaw",
+    detail: "Auspex",
+}
+
+const sheetOptions = (character: Character, setCharacter: (c: Character) => void = () => {}): SheetOptions => ({
+    mode: "play",
+    primaryColor: "red",
+    character,
+    setCharacter,
+    diceModalOpened: false,
+    preferences: {} as SheetOptions["preferences"],
+    onUpdatePreferences: () => {},
+})
+
+describe("where the chosen Discipline shows", () => {
+    it("on the playable sheet and the sidebar", () => {
+        const character: Character = { ...getBasicTestCharacter(), flaws: [savedFlaw], merits: [], backgrounds: [] }
+        render(
+            <MantineProvider>
+                <SheetMeritsAndFlaws options={sheetOptions(character)} />
+                <MeritsAndFlawsDisplay backgrounds={[]} merits={[]} flaws={[savedFlaw]} />
+            </MantineProvider>
+        )
+        expect(screen.getByText("Ingrained Discipline (Auspex)")).toBeInTheDocument()
+        expect(screen.getByText("Ingrained Discipline (Auspex):")).toBeInTheDocument()
+    })
+})
+
+describe("the web app's list of Disciplines", () => {
+    it("matches what the creator offers", () => {
+        expect(disciplineNames.names).toEqual(disciplineDetailOptions())
     })
 })

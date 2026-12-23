@@ -6,9 +6,15 @@
   costs 0 dots, and the Merits & Flaws step disabled its button because "not
   picked" is also level 0. A 0-dot entry can now be picked and removed, the saved
   sheet accepts level 0, and a picked Ingrained Discipline asks which Discipline
-  it applies to. The choice is stored as `detail` on the flaw and shown on the
-  character sheet's stats. The extra-powers purchase limit is not built: it is not
-  confirmed against the book. Other merits that need a detail are #482.
+  it applies to (optional). The choice is stored as `detail` on the flaw and shows
+  as "Ingrained Discipline (Auspex)" in the creator's own picker, the playable
+  sheet, the sidebar, the PDF export, the staff draft review, the Flask player
+  sheet pages and the wiki stats block. The web app shows a `detail` only when it
+  is a known Discipline (`packages/rules/discipline_names.json`), so a hand-edited
+  draft cannot inject markup. It is not offered in the sheet's "add a flaw" window
+  (only essential flaws are), and the FoundryVTT and Inconnu exports do not carry
+  it. The extra-powers purchase limit is not built: it is not confirmed against
+  the book. Other merits that need a detail are #482.
 - **Production deploys now wait for the owner's approval.** The prod deploy job
   uses the `production` GitHub Environment, so a run queued by a successful dev
   deploy (or a manual dispatch) sits waiting until the owner approves it in the

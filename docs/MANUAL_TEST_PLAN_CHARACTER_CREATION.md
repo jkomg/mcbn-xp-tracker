@@ -82,6 +82,7 @@ The most common path. Budget is **15 XP**.
 | 2.8 | **Freebies** — try Continue with no flaws | **Blocked.** Message says you must take 2 flaw dots |
 | 2.9 | Take 1 flaw dot | Still blocked |
 | 2.10 | Take the 2nd dot | Continue enabled |
+| 2.10a | On **Freebies**, find the flaw **Ingrained Discipline** (0 dots) and click its **0** button; pick a Discipline from the list that appears; then click **×**, and take it again | It can be taken and removed, and costs no flaw dots. The Discipline you chose is shown while it is held and is not asked for again if you re-click. Continue is not blocked for lack of a Discipline (the choice is optional). Take it once more, pick **Auspex**, and carry on to submit (3.10a) |
 | 2.11 | **Starting XP** — spend 12 of 15 on loresheets | Sidebar and step both show **3 remaining** |
 | 2.12 | Raise an attribute | Both figures drop by the same amount, and agree |
 | 2.13 | **Hard-reload the page** | Spent still counts the raise. Budget does **not** reset |
@@ -112,6 +113,7 @@ The most common path. Budget is **15 XP**.
 | 3.8a | Approve a draft whose name matches another player's or an unlinked roster character | Refused with an error — draft stays submitted, that character untouched |
 | 3.9 | Review a draft with an out-of-clan Discipline bought with Starting XP | **Bought with Starting XP** lists it with its cost, an *ST Review Required* badge, and what allowed it (or that nothing does) |
 | 3.10 | Review a draft holding loresheet dots its clan cannot take (7.8 makes one) | A warning lists each one, from Freebies or Starting XP, and the clan or clans it is open to. Those rows show *Not open to clan*. **Approve** still works |
+| 3.10a | Review the draft from 2.10a, then **Approve** and open the player's sheet (Flask sheet and the character app's sheet, sidebar and PDF) | The staff review's Flaws list shows **Ingrained Discipline (Auspex) (•0)**. After approval the same name and Discipline show on the sheet views and PDF, and a detail that is not one of the Disciplines is never shown |
 
 ---
 
