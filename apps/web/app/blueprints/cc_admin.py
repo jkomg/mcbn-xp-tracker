@@ -191,6 +191,32 @@ def _load_loresheet_catalog():
     ]
 
 bp = Blueprint('cc_admin', __name__)
+
+def _ingrained_consent_check(char_data):
+    """Ingrained Discipline consent for an approval, shared by draft and sheet-import approval.
+
+    Returns ``(consent_to, refusal)``. ``consent_to`` is None without the flaw, else
+    the chosen Discipline ('' if none). ``refusal`` is a message when the box was
+    not ticked, else None. Only the checkbox's own value ('1') counts: 'false',
+    '0', 'no' and '' are not consent (#475).
+    """
+    consent_to = ingrained_consent_discipline(char_data)
+    if consent_to is None or request.form.get('ingrained_consent') == '1':
+        return consent_to, None
+    return consent_to, ('This character has Ingrained Discipline'
+                        f'{f" ({consent_to})" if consent_to else ""}. Tick the box to confirm the '
+                        "Storyteller's consent, then approve again. Approval aborted.")
+
+
+def _ingrained_consent_note(consent_to):
+    """The audit-log wording for a recorded consent."""
+    return ('Storyteller consented to Ingrained Discipline'
+            f'{f" ({consent_to})" if consent_to else ""}')
+
+
+# Statuses a draft's review page offers Approve / Request revision for. The
+# Ingrained Discipline warnings show for exactly these, so they cannot drift.
+_DECIDABLE_STATUSES = ('submitted', 'revision_requested')
 bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
 
 COMPONENT_TYPE_LORESHEET = 'loresheet'
@@ -387,7 +413,9 @@ def draft_review(draft_id):
         loresheet_rulings=loresheet_ruling_check(char_data, catalog, catalog_problem),
         background_overflow=background_overflow(char_data),
         # Only while it awaits a decision: once approved, a waived limit is not news.
-        ingrained_flags=ingrained_review_flags(char_data) if draft.status == 'submitted' else [],
+        # Exactly the statuses the Approve form shows for.
+        ingrained_flags=ingrained_review_flags(char_data) if draft.status in _DECIDABLE_STATUSES else [],
+        decidable_statuses=_DECIDABLE_STATUSES,
         ingrained_consent=ingrained_consent_discipline(char_data),
         cc_xp_budget=cc_xp_budget,
         cc_xp_spent=cc_xp_spent,
@@ -461,11 +489,9 @@ def draft_approve(draft_id):
         return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
 
     # Ingrained Discipline needs the Storyteller's explicit consent (#475).
-    consent_to = ingrained_consent_discipline(_safe_char_data(draft))
-    if consent_to is not None and not request.form.get('ingrained_consent'):
-        flash('This character has Ingrained Discipline'
-              f'{f" ({consent_to})" if consent_to else ""}. Tick the box to confirm the '
-              "Storyteller's consent, then approve again. Approval aborted.", 'danger')
+    consent_to, refusal = _ingrained_consent_check(_safe_char_data(draft))
+    if refusal:
+        flash(refusal, 'danger')
         return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
 
     roster_row = _find_roster_row(draft, char_name)
@@ -591,8 +617,7 @@ def draft_approve(draft_id):
     # discard blanked dots, which must leave a trace.
     details = f'Approved character creation draft {draft.id}'
     if consent_to is not None:
-        details += (f'; Storyteller consented to Ingrained Discipline'
-                    f'{f" ({consent_to})" if consent_to else ""}')
+        details += f'; {_ingrained_consent_note(consent_to)}'
     if unblanked:
         details += f'; rating reduced blanked dots: {", ".join(unblanked)}'
     db_service.log_action(
@@ -708,6 +733,7 @@ def sheet_import_review(draft_id):
         draft=draft,
         proposed=proposed,
         current=current,
+        ingrained_consent=ingrained_consent_discipline(_safe_char_data(draft)),
     )
 
 
@@ -720,6 +746,12 @@ def sheet_import_approve(draft_id):
         abort(404)
     actor = session.get('staff_user') or session.get('discord_name') or 'unknown'
 
+    # Same explicit consent as approving a creator draft (#475).
+    consent_to, refusal = _ingrained_consent_check(_safe_char_data(draft))
+    if refusal:
+        flash(refusal, 'danger')
+        return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
+
     if draft.roster_character_id:
         CharacterDraft.query.filter(
             CharacterDraft.roster_character_id == draft.roster_character_id,
@@ -731,6 +763,13 @@ def sheet_import_approve(draft_id):
     draft.approved_by = actor
     draft.approved_at = datetime.now(timezone.utc)
     db.session.commit()
+    if consent_to is not None:
+        db_service.log_action(
+            staff_user=actor,
+            action_type='sheet_import_approve',
+            target=draft.character_name or '',
+            details=f'Approved sheet import {draft.id}; {_ingrained_consent_note(consent_to)}',
+        )
     flash(f'Sheet import for "{draft.character_name or draft.id}" approved.', 'success')
     return redirect(url_for('cc_admin.sheet_import_list'))
 

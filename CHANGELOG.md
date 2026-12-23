@@ -18,22 +18,28 @@
   the playable sheet, the sidebar, the PDF, the staff draft review, the Flask
   player sheet pages and the wiki stats block; the web app shows a `detail` only
   when it is a known Discipline (`packages/rules/discipline_names.json`).
-- **Ingrained Discipline is enforced on the server and needs the Storyteller's
-  consent.** A player's submit is refused, each with its own message and code, when
-  no Discipline is chosen, it has under 3 dots, it is not a clan Discipline
+- **Ingrained Discipline is enforced on the server, and staff approval needs a
+  consent tick.** A player's submit is refused, each with its own message and code,
+  when no Discipline is chosen, it has under 3 dots, it is not a clan Discipline
   (Caitiff exempt), a Thin-blood lacks Discipline Affinity or names Thin-Blood
-  Alchemy, or the flaw is held twice. On the staff draft review, approving a draft
-  that holds the flaw requires ticking "Storyteller consents to Ingrained
-  Discipline (<Discipline>)"; without it the approval is refused and the draft
-  stays submitted, and the consent is recorded in the approval's audit-log entry.
-  Drafts without the flaw approve as before. The review page also warns (without
-  blocking) while a draft is awaiting a decision and its Discipline has under 3
-  dots, is not a clan Discipline, or is missing, which covers drafts submitted
-  before the check and drafts staff change in the staff draft editor
-  (`/st/draft/<id>`), which the submit check does not run on. That editor cannot
-  set a flaw's Discipline, so staff waive the clan limit by editing the approved
-  character's sheet JSON (Edit sheet); letting the staff draft editor set it is
-  #531.
+  Alchemy, or the flaw is held twice. When staff approve a draft, or an imported
+  sheet, that holds the flaw, the review page requires ticking "Storyteller
+  consents to Ingrained Discipline (<Discipline>)". Only the box's own value counts;
+  without it the approval is refused and the draft or import stays as it was. The
+  consent is recorded in the approval's audit-log entry. Drafts and imports without
+  the flaw approve as before. Edit sheet does not ask for consent. The draft review
+  page also warns (without blocking), for every status it offers Approve for, when
+  the Discipline has under 3 dots, is not a clan Discipline, or is missing. That
+  covers drafts submitted before the check and drafts saved after they were
+  submitted, which the submit check does not run on (the player's later save of a
+  submitted draft, and the staff draft editor). The import review page has no
+  warnings section, so it shows only the consent box.
+- **Waiving the clan limit** has no draft-time route yet. Because a player's submit
+  refuses a non-clan Discipline, staff approve the character without the flaw and
+  then add it, with the Discipline, by editing the approved character's sheet JSON
+  (Edit sheet). Edit sheet records only the generic sheet-edit audit entry, with no
+  consent record. The owner accepted this until the staff draft editor can set a
+  flaw's Discipline (#531).
 - **Not built yet:** buying the extra powers Ingrained Discipline opens, and
   offering it in the playable sheet's "add a flaw" window (only essential flaws are
   listed there). The FoundryVTT and Inconnu exports do not carry the Discipline.

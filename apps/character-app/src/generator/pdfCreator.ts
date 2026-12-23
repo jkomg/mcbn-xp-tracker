@@ -15,6 +15,7 @@ import { upcase } from "./utils"
 import { DisciplineName } from "~/data/NameSchemas"
 import { potencyEffects } from "../data/BloodPotency"
 import { calculateBloodPotency } from "~/data/BloodPotency"
+import { nameWithDetail } from "~/data/MeritFlawDetail"
 
 let customFont: PDFFont
 let nerdbertTemplatePromise: Promise<string> | null = null
@@ -433,7 +434,7 @@ export const createPdf_nerdbert = async (character: Character): Promise<Uint8Arr
         } catch {
             return
         }
-        meritField.setText(name + (detail ? ` (${detail})` : "") + ": " + summary)
+        meritField.setText(nameWithDetail({ name, detail }) + ": " + summary)
         // Five boxes a row; a rating above that (never legal) fills them all.
         for (let l = 1; l <= Math.min(level, 5); l++) {
             form.getCheckBox(`Merit${fieldNum}-${l}`).check()

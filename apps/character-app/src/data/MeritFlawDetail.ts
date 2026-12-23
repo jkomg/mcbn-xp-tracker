@@ -20,6 +20,21 @@ export const disciplineDetailOptions = (): string[] =>
     .filter((key) => key !== "")
     .map(titleCase)
 
+/**
+ * The detail to show for a saved merit or flaw: only a known Discipline name
+ * (the list a test ties to packages/rules/discipline_names.json), else "". A
+ * saved sheet is client-authored, so nothing else is displayed; the web app
+ * applies the same allow-list.
+ */
+export const displayDetail = (item: { detail?: string }): string =>
+  item.detail && disciplineDetailOptions().includes(item.detail) ? item.detail : ""
+
+/** "Name (Detail)" for display, or just the name. */
+export const nameWithDetail = (item: { name: string; detail?: string }): string => {
+  const detail = displayDetail(item)
+  return detail ? `${item.name} (${detail})` : item.name
+}
+
 // ─── Ingrained Discipline (#475) ─────────────────────────────────────────────
 // Book text (owner-supplied, "New Mythic Flaw: Ingrained Discipline"): a
 // character needs at least three levels in one Discipline and the Storyteller's

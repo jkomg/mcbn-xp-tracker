@@ -6,13 +6,15 @@ sheet — approving one must supersede any prior 'approved' row for the same
 character so player.character()'s single-approved-row lookup stays correct.
 """
 
+import json
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from flask import Blueprint, Flask
+import pytest
+from flask import Blueprint, Flask, get_flashed_messages
 
 from app.blueprints.cc_admin import bp as cc_admin_bp
-from app.db import CharacterDraft, DbCharacter, db
+from app.db import CharacterDraft, DbAuditLog, DbCharacter, db
 
 # require_staff redirects unauthenticated requests to 'dashboard.login'.
 # The real dashboard blueprint applies limiter.limit(...) at import time
@@ -204,3 +206,88 @@ def test_approve_requires_staff():
     with app.app_context():
         draft = db.session.get(CharacterDraft, review_id)
         assert draft.status == 'sheet_review'
+
+
+# ── Storyteller consent to Ingrained Discipline (#475) ──────────────────────
+
+_INGRAINED_SHEET = json.dumps({
+    'clan': 'Toreador',
+    'flaws': [{'name': 'Ingrained Discipline', 'level': 0, 'detail': 'Auspex'}],
+})
+
+
+def _approve_import(app, review_id, data=None):
+    from app.db_service import DBService
+    import app.blueprints.cc_admin as cc_admin_module
+    cc_admin_module.db_service = DBService()
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess['authenticated'] = True
+            sess['discord_name'] = 'teststaff'
+        res = client.post(f'/cc-admin/sheet-imports/{review_id}/approve', data=data or {})
+        return res, get_flashed_messages(with_categories=True)
+
+
+def _status(app, draft_id):
+    with app.app_context():
+        return db.session.get(CharacterDraft, draft_id).status
+
+
+def _audit_details(app):
+    with app.app_context():
+        return [r.details for r in DbAuditLog.query.filter_by(action_type='sheet_import_approve')]
+
+
+def test_import_approve_refuses_ingrained_discipline_without_consent():
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
+    res, messages = _approve_import(app, review_id)
+    assert res.status_code == 302
+    assert res.headers['Location'].endswith(f'/cc-admin/sheet-imports/{review_id}')
+    assert "Storyteller's consent" in messages[0][1] and 'Auspex' in messages[0][1]
+    assert _status(app, review_id) == 'sheet_review'
+    assert _audit_details(app) == []
+
+
+@pytest.mark.parametrize('value', ['false', '0', 'no', '', 'on', 'true'])
+def test_import_approve_refuses_anything_but_the_checkboxs_own_value(value):
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
+    res, _messages = _approve_import(app, review_id, {'ingrained_consent': value})
+    assert res.status_code == 302
+    assert _status(app, review_id) == 'sheet_review'
+    assert _audit_details(app) == []
+
+
+def test_import_approve_with_consent_records_it():
+    app = _app()
+    char_id = _seed_character(app)
+    old_id = _seed_approved(app, char_id)
+    review_id = _seed_sheet_review(app, char_id, character_data=_INGRAINED_SHEET)
+    res, _messages = _approve_import(app, review_id, {'ingrained_consent': '1'})
+    assert res.status_code == 302
+    assert _status(app, review_id) == 'approved'
+    assert _status(app, old_id) == 'superseded'
+    assert any('Storyteller consented to Ingrained Discipline (Auspex)' in d for d in _audit_details(app))
+
+
+def test_import_without_the_flaw_approves_as_before_and_logs_nothing():
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app))
+    res, _messages = _approve_import(app, review_id)
+    assert res.status_code == 302
+    assert _status(app, review_id) == 'approved'
+    assert _audit_details(app) == []
+
+
+def test_import_review_offers_the_consent_box_only_with_the_flaw():
+    app = _app()
+    char_id = _seed_character(app)
+    with_flaw = _seed_sheet_review(app, char_id, character_data=_INGRAINED_SHEET)
+    plain = _seed_sheet_review(app, char_id, character_name='Other')
+    client = _staff_client(app)
+    with patch('app.blueprints.cc_admin.render_template', return_value='') as mock_render:
+        client.get(f'/cc-admin/sheet-imports/{with_flaw}')
+        assert mock_render.call_args.kwargs['ingrained_consent'] == 'Auspex'
+        client.get(f'/cc-admin/sheet-imports/{plain}')
+        assert mock_render.call_args.kwargs['ingrained_consent'] is None

@@ -159,6 +159,14 @@
           <p class="small text-muted">Makes the proposed import the character's living sheet.</p>
           <form method="post" action="{{ url_for('cc_admin.sheet_import_approve', draft_id=draft.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if ingrained_consent is not none %}
+            <div class="form-check mb-3" data-testid="ingrained-consent">
+              <input class="form-check-input" type="checkbox" name="ingrained_consent" id="ingrained_consent" value="1" required>
+              <label class="form-check-label small" for="ingrained_consent">
+                Storyteller consents to Ingrained Discipline{% if ingrained_consent %} ({{ ingrained_consent }}){% endif %}
+              </label>
+            </div>
+            {% endif %}
             <button type="submit" class="btn btn-success" data-loading-text="Approving…">Approve Import</button>
           </form>
         </div>

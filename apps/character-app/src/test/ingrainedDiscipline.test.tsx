@@ -7,7 +7,9 @@ import { advancedMeritsAndFlaws } from "~/data/MeritsAndFlawsAdvanced"
 import { essentialMeritsAndFlaws } from "~/data/MeritsAndFlawsEssentials"
 import {
     disciplineDetailOptions,
+    displayDetail,
     eligibleIngrainedDisciplines,
+    nameWithDetail,
     INGRAINED_NONE_ELIGIBLE,
     ingrainedDisciplineProblems
 } from "~/data/MeritFlawDetail"
@@ -360,5 +362,31 @@ describe("the creator shows the server's refusal for each code", () => {
         )
         // Final shows the thrown error's message as the submit error.
         await expect(cc.submitDraft("d1")).rejects.toThrow(error)
+    })
+})
+
+describe("only a known Discipline is ever displayed as a detail", () => {
+    const bogus: MeritFlaw = { ...savedFlaw, detail: "Not a Discipline" }
+
+    it("displayDetail and nameWithDetail drop anything else", () => {
+        expect(displayDetail(savedFlaw)).toBe("Auspex")
+        expect(displayDetail(bogus)).toBe("")
+        expect(displayDetail({ detail: "" })).toBe("")
+        expect(displayDetail({})).toBe("")
+        expect(nameWithDetail(bogus)).toBe("Ingrained Discipline")
+        expect(nameWithDetail(savedFlaw)).toBe("Ingrained Discipline (Auspex)")
+    })
+
+    it("the playable sheet and the sidebar show just the name", () => {
+        const character: Character = { ...getBasicTestCharacter(), flaws: [bogus], merits: [], backgrounds: [] }
+        render(
+            <MantineProvider>
+                <SheetMeritsAndFlaws options={sheetOptions(character)} />
+                <MeritsAndFlawsDisplay backgrounds={[]} merits={[]} flaws={[bogus]} />
+            </MantineProvider>
+        )
+        expect(screen.getByText("Ingrained Discipline")).toBeInTheDocument()
+        expect(screen.getByText("Ingrained Discipline:")).toBeInTheDocument()
+        expect(screen.queryByText(/Not a Discipline/)).toBeNull()
     })
 })

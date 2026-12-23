@@ -1084,3 +1084,29 @@ def test_approve_without_the_flaw_needs_no_consent_and_logs_none():
         assert db.session.get(CharacterDraft, draft_id).status == 'approved'
         details = [r.details for r in DbAuditLog.query.filter_by(action_type='cc_draft_approve')]
         assert details and not any('Ingrained' in d for d in details)
+
+
+@pytest.mark.parametrize('value', ['false', '0', 'no', '', 'on', 'true', ' 1', 'yes'])
+def test_approve_refuses_anything_but_the_checkboxs_own_value_as_consent(value):
+    app = _app()
+    draft_id = _submitted_with_ingrained(app)
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess['authenticated'] = True
+            sess['discord_name'] = 'teststaff'
+        res = client.post(f'/cc-admin/drafts/{draft_id}/approve', data={'ingrained_consent': value})
+        messages = get_flashed_messages(with_categories=True)
+    _assert_refused(app, res, messages, draft_id, mentions="Storyteller's consent")
+    with app.app_context():
+        assert DbCharacter.query.count() == 0
+        assert not [r for r in DbAuditLog.query.filter_by(action_type='cc_draft_approve')]
+
+
+def test_approve_with_the_box_ticked_records_consent_for_a_revision_requested_draft():
+    app = _app()
+    data = {**_DEFAULT_DATA, 'flaws': [_ingrained('Auspex')], 'disciplines': _powers('auspex', 3)}
+    draft_id = _seed_draft(app, status='revision_requested', character_data=json.dumps(data))
+    res = _staff_client(app).post(f'/cc-admin/drafts/{draft_id}/approve', data={'ingrained_consent': '1'})
+    assert res.status_code == 302
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'approved'

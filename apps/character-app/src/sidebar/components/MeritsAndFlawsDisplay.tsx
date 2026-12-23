@@ -1,6 +1,7 @@
 import { Box, Grid, Group, List, Stack, Text, Title } from "@mantine/core"
 import Tally from "../../components/Tally"
 import { GrantedMeritFlaw } from "../../data/loresheetGrants"
+import { nameWithDetail } from "../../data/MeritFlawDetail"
 
 export type MeritsAndFlawsProps = {
     backgrounds: GrantedMeritFlaw[]
@@ -17,7 +18,7 @@ const Row = ({ item, color, textStyle }: { item: GrantedMeritFlaw; color: string
     <List.Item>
         <Group gap={6} wrap="nowrap" align="center">
             <Text c={color} style={{ ...textStyle, flex: 1, minWidth: 0 }} title={item.name}>
-                {item.name}{item.detail ? ` (${item.detail})` : ""}:
+                {nameWithDetail(item)}:
             </Text>
             <Box style={{ ...textStyle, flexShrink: 0 }}>
                 <Tally n={item.level} style={{ color: `var(--mantine-color-${color}-6)` }} />

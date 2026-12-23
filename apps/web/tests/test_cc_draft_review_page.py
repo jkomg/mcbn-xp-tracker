@@ -230,3 +230,37 @@ def test_review_page_asks_for_consent_only_when_the_flaw_is_held(app):
     assert 'Storyteller consents to Ingrained Discipline (Auspex)' in held
     assert 'name="ingrained_consent"' in held
     assert 'ingrained_consent' not in _review_page(app, {'clan': 'Toreador'})
+
+
+def test_review_page_shows_flags_and_consent_for_every_status_it_offers_approve_for(app):
+    # Approve is also offered on a revision_requested draft, so the warnings and
+    # the consent box must be too.
+    body = _review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('Potence')]}, status='revision_requested')
+    assert 'ingrained-discipline-warning' in body
+    assert 'name="ingrained_consent"' in body
+    assert 'value="1"' in body.split('name="ingrained_consent"')[1].split('>')[0]
+
+
+def _import_review_page(app, character_data):
+    with app.app_context():
+        draft = CharacterDraft(
+            player_discord_id='111', character_name='Imp Port', status='sheet_review',
+            character_data=json.dumps(character_data), submitted_at=datetime.now(timezone.utc),
+        )
+        db.session.add(draft)
+        db.session.commit()
+        draft_id = draft.id
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess['authenticated'] = True
+        sess['discord_name'] = 'teststaff'
+    res = client.get(f'/cc-admin/sheet-imports/{draft_id}')
+    assert res.status_code == 200
+    return res.get_data(as_text=True)
+
+
+def test_sheet_import_review_page_shows_the_consent_box_only_with_the_flaw(app):
+    body = _import_review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('Auspex')]})
+    assert 'Storyteller consents to Ingrained Discipline (Auspex)' in body
+    assert 'name="ingrained_consent" id="ingrained_consent" value="1"' in body
+    assert 'ingrained_consent' not in _import_review_page(app, {'clan': 'Toreador'})
