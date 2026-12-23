@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Thin-blood Alchemy pools count the Discipline.** 16 of the 17 Alchemy
+  formulas named it "Alchemy" in their dice pool, which the sheet's tooltip
+  and the Foundry export didn't recognise, so they counted it as 0. Those
+  pools now say "Thin-blood Alchemy", matching the sheet. Toxic Personality's
+  "Strength or Dexterity" is now written "Strength / Dexterity", so the
+  higher of the two counts. A power already saved on a character keeps the
+  pool it was saved with; removing it and picking it again updates it.
+- **The custom power and ritual editors check only the character's side of
+  an opposed pool.** "Intelligence + Auspex vs Composure + Resolve" no
+  longer shows a Dice Pool Warning; a typo on the character's side still
+  does. The warning never blocked saving.
+
 - **Reveal the Invisible Leash is in the creator** as an Auspex 3 power
   (Courts of the Damned, p. 214): 1 Rouse Check, Intelligence + Auspex vs.
   Composure + Resolve. By touch, learn who in the room the target considers

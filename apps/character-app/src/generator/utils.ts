@@ -102,6 +102,36 @@ export const isDefault = (character: Character, attribute: keyof Character) =>
  */
 export const actingDicePool = (dicePool: string): string => dicePool.split(/\s+vs\.?\s+/i)[0]
 
+/**
+ * The custom power and ritual editors' check: a warning naming each part of
+ * the character's side of the pool that isn't an attribute, skill or
+ * discipline (built-in or one of `customDisciplineNames`), or null. The
+ * opponent's side of an opposed pool isn't checked: it isn't this character's.
+ */
+export const dicePoolWarning = (dicePoolString: string, customDisciplineNames: string[] = []): string | null => {
+    if (!dicePoolString || dicePoolString.trim() === "" || dicePoolString === "-") return null
+    const custom = customDisciplineNames.map((name) => name.toLowerCase())
+    const isKnown = (alt: string) =>
+        !!attributeNameTo_WoD5EVtt_Key[alt as AttributesKey] ||
+        !!skillNameTo_WoD5EVtt_Key[alt as SkillsKey] ||
+        !!disciplineNameTo_WoD5EVtt_Key[alt as DisciplineName] ||
+        custom.includes(alt)
+    const invalidKeys = actingDicePool(dicePoolString)
+        .split("+")
+        .map((comp) => comp.trim())
+        .filter((comp) => comp !== "")
+        .filter((component) => {
+            const alternatives = component
+                .split("/")
+                .map((alt) => alt.trim().toLowerCase())
+                .filter((alt) => alt !== "")
+            return !alternatives.some(isKnown)
+        })
+    return invalidKeys.length > 0
+        ? `Unable to parse: ${invalidKeys.join(", ")}. Make sure these are valid attributes, skills, or disciplines.`
+        : null
+}
+
 export const getValueForKey = (key: string, character: Character): number => {
     if (attributeNameTo_WoD5EVtt_Key[key as AttributesKey]) {
         return character.attributes[key as AttributesKey] || 0
