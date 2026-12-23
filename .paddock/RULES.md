@@ -71,8 +71,11 @@ applies; this section adds authority and limits only.
 **Dev is shared.** Every CI pass on an open PR redeploys `dev.mcbn.jkomg.us`, and the web
 image runs `flask db upgrade` against the dev database on startup. Redeploying dev from an
 open PR is an accepted side effect of opening it. A branch that adds or changes a migration
-(`apps/web/migrations/versions/`) or otherwise changes dev data must not get a PR until the
-owner approves in `needs-owner`; push the branch only (a bare branch push runs no CI).
+(`apps/web/migrations/versions/`), changes models in `apps/web/app/db.py` (`db.create_all()`
+alters the dev schema on boot), or otherwise changes dev data must not get a PR until the
+owner approves in `needs-owner`; push the branch only (a bare branch push runs no CI). A dev
+deploy whose image or health check fails pings the staff testing role whatever the labels,
+so fix or close a PR whose dev deploy fails rather than pushing repeatedly.
 
 **Hard stops: never do these; ask the owner.**
 - Approve a production deployment, dispatch any workflow, or re-run a deploy. Agents act
@@ -83,7 +86,7 @@ owner approves in `needs-owner`; push the branch only (a bare branch push runs n
 - Read, print, write or rotate secrets: `.env` files, `credentials/`, service-account
   JSON, sops files, GitHub secrets or variables.
 - Change branch protection, environments, rulesets, repository settings,
-  `.claude/settings.json`, this file, or `deploy-web*.yml`.
+  `.claude/settings.json`, this file, or any file in `.github/workflows/`.
 - Mutate Discord outside the dev guild, ship a bot image (the `home-automation` tag bump),
   or SSH to any host.
 - Spend money, add a paid service, or use a connection other than the approved ones.
@@ -106,7 +109,9 @@ owner approves in `needs-owner`; push the branch only (a bare branch push runs n
 
 **Enforcement.** `.claude/settings.json` binds Claude Code sessions only, and only the
 commands it pattern-matches; Codex children are bound by these rules and `AGENTS.md`
-alone. Treat every hard stop as binding whether or not a tool blocks it.
+alone. GitHub's `main` ruleset enforces a PR, a passing up-to-date `test-and-lint` and
+resolved threads, but 0 approvals: the two-review merge condition above is held by this
+rule. Treat every hard stop as binding whether or not a tool blocks it.
 
 **Models and delegation.** Use the cheapest binding that fits the role in
 `.paddock/crew.json` (local to the main checkout): a mid-size model for coordination and building, a small model for

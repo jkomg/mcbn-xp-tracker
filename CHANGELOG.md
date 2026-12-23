@@ -12,9 +12,11 @@
   branch, open PRs and merge each other's reviewed PRs, with hard stops for
   databases, secrets, deploys, settings and Discord outside the dev guild, and
   owner questions batched into one `needs-owner` issue. `.claude/settings.json`
-  allows routine git, `gh pr`, npm check and test commands and denies deploys,
-  ops scripts, admin merges, `gh api` writes, secret files, workflow dispatch,
-  force and mirror pushes and settings changes. These are Claude Code permission
+  allows routine git, `gh pr`, npm check and test commands (and the character
+  app's local dev server) and denies deploys, ops scripts, admin merges,
+  `gh api` writes, secret files, workflow dispatch, force and mirror pushes,
+  workflow edits and settings changes. Plain `gh api` reads ask first; GraphQL
+  stays denied because a query and a mutation look alike. These are Claude Code permission
   rules for matched commands only, not a sandbox, and they do not bind Codex;
   the hard stops in `RULES.md` bind both. Agents leave `needs-staff-testing` to
   the owner and hold back PRs that carry migrations until the owner approves.
