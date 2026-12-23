@@ -10,8 +10,10 @@
   higher of the two counts. Alchemy formulas added when staff approve an XP
   spend now get "Intelligence + Thin-blood Alchemy" too, instead of
   "Intelligence + Alchemy". A power or formula already saved on a character
-  keeps the pool it was saved with (characters store their own copy); to
-  update one, staff remove it and add it again from the current list.
+  keeps the pool it was saved with, because characters store their own copy.
+  On an approved character, staff fix one with **Edit Sheet** on the roster
+  page, changing "Alchemy" to "Thin-blood Alchemy" in its `dicePool`; the
+  creator can't save an approved sheet.
 - **The custom power and ritual editors check only the character's side of
   an opposed pool.** "Intelligence + Auspex vs Composure + Resolve" no
   longer shows a Dice Pool Warning; a typo on the character's side still
