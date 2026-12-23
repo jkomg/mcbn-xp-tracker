@@ -8,9 +8,8 @@
   - Banned: The Red Lady (the whole sheet, as it's tied to Prague), Descendant
     of Kerwiya 4 (The Boon Economy) and The Promise of 1528 2 (Scrap of
     Information). Kerwiya's other dots and Promise's dots 1, 3 and 4 can still
-    be taken. A
-    draft already holding a banned dot is flagged in staff review, and the
-    player drops it before approval.
+    be taken. A draft already holding a banned dot is flagged in staff review,
+    and the player drops it before approval.
   - Caps, which staff check: one Succubus Club Franchise (Descendant of Helena
     5) on the server, and separately one Succubus Club Copycat; at most three
     holders of the Nail of Dismus (Relics of the Veil 4).
@@ -20,12 +19,14 @@
     Resources are placed by staff, because a misstep loses them. Helena 5
     asks for its four dots among Resources, Fame and Status, with a note that
     staff raise the coterie Domain's Chasse by 2 while the club stays open.
-    Relics of the Veil 4's note now includes the book's Aggravated Willpower
-    damage each dawn to a Kindred staked with the Nail, and 5's names what the
-    Codex reveals and that the Hecata seek to reclaim it from others.
-    Copycat 5 now reads as the book does: you can petition to host a
-    gathering the city's leaders are already holding. The rest add notes. Occult Artifacts, Succubus Club Copycat and Relics of the Veil
-    are included.
+    Relics of the Veil's notes now follow the book: the Torn Shroud (1) wears
+    out with constant use, the Burning Effigy (2) returns after a story, the
+    Nail (4) deals Aggravated Willpower damage each dawn to a Kindred staked
+    with it, and the Codex (5) names what it reveals and that the Hecata seek
+    to reclaim it from others. Copycat 5 now reads as the book does: you can
+    petition to host a gathering the city's leaders are already holding. The
+    rest add notes. Occult Artifacts, Succubus Club Copycat and Relics of the
+    Veil are included.
   - A draft that already took The Eternal Arena 1 keeps the dot, which now
     applies Champion's Aura, even if it was saved under the old name "Bloody
     Ancestry" (dots can now list former names for this).

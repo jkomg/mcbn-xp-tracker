@@ -448,8 +448,8 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
     },
     "relics-of-the-veil": {
         dots: {
-            1: { effects: [bonus("+1 die to Oblivion pools while holding the Torn Shroud.")] },
-            2: { effects: [bonus("One use: burn it, and at next dusk heal up to 2 extra Aggravated Health damage.")] },
+            1: { effects: [bonus("+1 die to Oblivion pools while holding the Torn Shroud. It's delicate: with constant use it dissolves to nothing.")] },
+            2: { effects: [bonus("Once, burn the effigy: at next dusk, heal up to 2 extra Aggravated Health damage. After a story, it's back in your haven, untouched by flames.")] },
             3: { effects: [bonus("While wearing the Gaunt Robe, spend 1 Willpower for 2 automatic successes to resist wraith abilities.")] },
             4: { houseRule: NAIL_CAP, effects: [bonus(NAIL_CAP), bonus("Light piercing weapon, +2 damage, stakes a vampire as if made of wood. A Kindred staked with it takes 1 Aggravated Willpower damage each dawn while staked.")] },
             5: { effects: [bonus("Once per story, decode one passage of the Codex: the names of significant wraiths, a particular wraith's fetter, or any Oblivion ritual you choose. If you aren't Hecata, the Necromancers aggressively seek to reclaim it.")] },
