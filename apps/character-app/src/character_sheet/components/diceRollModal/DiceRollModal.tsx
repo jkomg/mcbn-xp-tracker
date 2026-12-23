@@ -18,6 +18,16 @@ import SelectedDicePoolDisplay from "./parts/SelectedDicePoolDisplay"
 import SuccessResults from "./parts/SuccessResults"
 import { getApplicableDisciplinePowers } from "../../utils/disciplinePowerMatcher"
 import { getSelectedMeritFlawModifierBonus } from "../../utils/meritFlawMatcher"
+import {
+    availableWillpower,
+    canWillpowerReroll,
+    dieFromUnit,
+    hungerDiceCount,
+    rollD10,
+    scoreDice,
+    toggleSelectedDie,
+    withRerollWillpowerCost
+} from "./diceRollLogic"
 import { useSessionChat } from "~/hooks/useSessionChat"
 import { getAutoShareDiceRolls } from "~/utils/chatSettings"
 
@@ -177,16 +187,15 @@ const DiceRollModal = ({
             // fully random numbers
             const array = new Uint32Array(1)
             crypto.getRandomValues(array)
-            const random = array[0] / (0xffffffff + 1)
-            return Math.floor(random * 10) + 1
+            return dieFromUnit(array[0] / (0xffffffff + 1))
         }
         // Pseudo-random numbers
-        return Math.floor(Math.random() * 10) + 1
+        return rollD10()
     }
 
     const rollDice = () => {
         const countToUse = activeTab === "selected" ? selectedPoolDiceCount : diceCount
-        const bloodDiceCount = Math.min(hunger, countToUse)
+        const bloodDiceCount = hungerDiceCount(hunger, countToUse)
         currentRollIdRef.current = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
 
         if (isMobile) {
@@ -253,38 +262,24 @@ const DiceRollModal = ({
 
     const canReroll = useMemo(() => {
         if (!character || !setCharacter) return false
-        const totalWillpowerDamage =
-            (character.ephemeral?.superficialWillpowerDamage ?? 0) +
-            (character.ephemeral?.aggravatedWillpowerDamage ?? 0)
-        const availableWillpower = character.willpower - totalWillpowerDamage
-        if (isMobile) {
-            return availableWillpower > 0 && rerollableDice.length > 0
-        }
-        return availableWillpower > 0 && selectedDiceIds.size > 0 && selectedDiceIds.size <= 3
+        return canWillpowerReroll({
+            available: availableWillpower(character),
+            isMobile: !!isMobile,
+            selectedCount: selectedDiceIds.size,
+            rerollableCount: rerollableDice.length
+        })
     }, [character, selectedDiceIds, isMobile, rerollableDice.length])
 
     const handleDieClick = (dieId: number, isBloodDie: boolean) => {
         if (isBloodDie || dice.some((d) => d.isRolling)) return
 
-        setSelectedDiceIds((prev) => {
-            const newSet = new Set(prev)
-            if (newSet.has(dieId)) {
-                newSet.delete(dieId)
-            } else if (newSet.size < 3) {
-                newSet.add(dieId)
-            }
-            return newSet
-        })
+        setSelectedDiceIds((prev) => toggleSelectedDie(prev, dieId))
     }
 
     const handleReroll = () => {
         if (!character || !setCharacter || !canReroll) return
 
-        const totalWillpowerDamage =
-            (character.ephemeral?.superficialWillpowerDamage ?? 0) +
-            (character.ephemeral?.aggravatedWillpowerDamage ?? 0)
-        const availableWillpower = character.willpower - totalWillpowerDamage
-        if (availableWillpower <= 0) return
+        if (availableWillpower(character) <= 0) return
 
         let diceIdsToReroll: Set<number>
         if (isMobile) {
@@ -294,14 +289,7 @@ const DiceRollModal = ({
             if (diceIdsToReroll.size === 0) return
         }
 
-        setCharacter({
-            ...character,
-            ephemeral: {
-                ...character.ephemeral,
-                superficialWillpowerDamage:
-                    (character.ephemeral?.superficialWillpowerDamage ?? 0) + 1
-            }
-        })
+        setCharacter(withRerollWillpowerCost(character))
 
         if (isMobile) {
             const rerolledDice = dice.filter((d) => diceIdsToReroll.has(d.id))
@@ -349,61 +337,7 @@ const DiceRollModal = ({
                 currentRollIdRef.current
             ) {
                 try {
-                    const results: Array<{
-                        type:
-                            | "success"
-                            | "critical"
-                            | "blood-success"
-                            | "blood-critical"
-                            | "bestial-failure"
-                        value: number
-                    }> = []
-                    const allTens: typeof newDice = []
-                    let totalSuccesses = 0
-
-                    newDice.forEach((die) => {
-                        if (die.isBloodDie && die.value === 1) {
-                            results.push({ type: "bestial-failure", value: die.value })
-                        } else if (die.value >= 6) {
-                            if (die.value === 10) {
-                                allTens.push(die)
-                            } else {
-                                if (die.isBloodDie) {
-                                    results.push({ type: "blood-success", value: die.value })
-                                } else {
-                                    results.push({ type: "success", value: die.value })
-                                }
-                                totalSuccesses += 1
-                            }
-                        }
-                    })
-
-                    const totalCritPairs = Math.floor(allTens.length / 2)
-                    const remainingTens = allTens.length % 2
-
-                    for (let i = 0; i < totalCritPairs; i++) {
-                        const die1 = allTens[i * 2]
-                        const die2 = allTens[i * 2 + 1]
-
-                        results.push({
-                            type: die1.isBloodDie ? "blood-critical" : "critical",
-                            value: 10
-                        })
-                        results.push({
-                            type: die2.isBloodDie ? "blood-critical" : "critical",
-                            value: 10
-                        })
-                        totalSuccesses += 4
-                    }
-
-                    for (let i = 0; i < remainingTens; i++) {
-                        const die = allTens[totalCritPairs * 2 + i]
-                        results.push({
-                            type: die.isBloodDie ? "blood-critical" : "critical",
-                            value: 10
-                        })
-                        totalSuccesses += 1
-                    }
+                    const { results, totalSuccesses } = scoreDice(newDice)
 
                     const rollData = {
                         dice: newDice.map((d) => ({
@@ -496,64 +430,7 @@ const DiceRollModal = ({
                         currentRollIdRef.current
                     ) {
                         try {
-                            const results: Array<{
-                                type:
-                                    | "success"
-                                    | "critical"
-                                    | "blood-success"
-                                    | "blood-critical"
-                                    | "bestial-failure"
-                                value: number
-                            }> = []
-                            const allTens: typeof newDice = []
-                            let totalSuccesses = 0
-
-                            newDice.forEach((die) => {
-                                if (die.isBloodDie && die.value === 1) {
-                                    results.push({ type: "bestial-failure", value: die.value })
-                                } else if (die.value >= 6) {
-                                    if (die.value === 10) {
-                                        allTens.push(die)
-                                    } else {
-                                        if (die.isBloodDie) {
-                                            results.push({
-                                                type: "blood-success",
-                                                value: die.value
-                                            })
-                                        } else {
-                                            results.push({ type: "success", value: die.value })
-                                        }
-                                        totalSuccesses += 1
-                                    }
-                                }
-                            })
-
-                            const totalCritPairs = Math.floor(allTens.length / 2)
-                            const remainingTens = allTens.length % 2
-
-                            for (let i = 0; i < totalCritPairs; i++) {
-                                const die1 = allTens[i * 2]
-                                const die2 = allTens[i * 2 + 1]
-
-                                results.push({
-                                    type: die1.isBloodDie ? "blood-critical" : "critical",
-                                    value: 10
-                                })
-                                results.push({
-                                    type: die2.isBloodDie ? "blood-critical" : "critical",
-                                    value: 10
-                                })
-                                totalSuccesses += 4
-                            }
-
-                            for (let i = 0; i < remainingTens; i++) {
-                                const die = allTens[totalCritPairs * 2 + i]
-                                results.push({
-                                    type: die.isBloodDie ? "blood-critical" : "critical",
-                                    value: 10
-                                })
-                                totalSuccesses += 1
-                            }
+                            const { results, totalSuccesses } = scoreDice(newDice)
 
                             const rollData = {
                                 dice: newDice.map((d) => ({
@@ -619,49 +496,7 @@ const DiceRollModal = ({
             return { totalSuccesses: 0, results: [] }
         }
 
-        const results: Array<{
-            type: "success" | "critical" | "blood-success" | "blood-critical" | "bestial-failure"
-            value: number
-        }> = []
-        const allTens: DieResult[] = []
-        let totalSuccesses = 0
-
-        dice.forEach((die) => {
-            if (die.isBloodDie && die.value === 1) {
-                results.push({ type: "bestial-failure", value: die.value })
-            } else if (die.value >= 6) {
-                if (die.value === 10) {
-                    allTens.push(die)
-                } else {
-                    if (die.isBloodDie) {
-                        results.push({ type: "blood-success", value: die.value })
-                    } else {
-                        results.push({ type: "success", value: die.value })
-                    }
-                    totalSuccesses += 1
-                }
-            }
-        })
-
-        const totalCritPairs = Math.floor(allTens.length / 2)
-        const remainingTens = allTens.length % 2
-
-        for (let i = 0; i < totalCritPairs; i++) {
-            const die1 = allTens[i * 2]
-            const die2 = allTens[i * 2 + 1]
-
-            results.push({ type: die1.isBloodDie ? "blood-critical" : "critical", value: 10 })
-            results.push({ type: die2.isBloodDie ? "blood-critical" : "critical", value: 10 })
-            totalSuccesses += 4
-        }
-
-        for (let i = 0; i < remainingTens; i++) {
-            const die = allTens[totalCritPairs * 2 + i]
-            results.push({ type: die.isBloodDie ? "blood-critical" : "critical", value: 10 })
-            totalSuccesses += 1
-        }
-
-        return { totalSuccesses, results }
+        return scoreDice(dice)
     }, [dice])
 
     useEffect(() => {

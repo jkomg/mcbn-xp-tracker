@@ -8,6 +8,12 @@ import { Character } from "~/data/Character"
 import { useSessionChat } from "~/hooks/useSessionChat"
 import { getAutoShareDiceRolls } from "~/utils/chatSettings"
 import { vtmRed } from "../utils/style"
+import {
+    isRemorseTestDisabled,
+    remorseDiceCount,
+    resolveRemorseTest,
+    rollD10
+} from "./diceRollModal/diceRollLogic"
 
 type RemorseTestButtonProps = {
     character?: Character
@@ -36,31 +42,21 @@ const RemorseTestButton = ({
         if (!character || !setCharacter) return
 
         const humanityStains = character.ephemeral?.humanityStains ?? 0
-        const maxStains = 10 - character.humanity
-        const unmarkedStains = maxStains - humanityStains
-        const diceCount = Math.max(1, unmarkedStains)
+        const diceCount = remorseDiceCount(character.humanity, humanityStains)
 
         const rolls: number[] = []
-        let successes = 0
-
         for (let i = 0; i < diceCount; i++) {
-            const roll = Math.floor(Math.random() * 10) + 1
-            rolls.push(roll)
-            if (roll >= 6) {
-                successes++
-            }
+            rolls.push(rollD10())
         }
 
-        const passed = successes > 0
+        const { successes, passed, newHumanity, newStains } = resolveRemorseTest(
+            character.humanity,
+            rolls
+        )
         setIsSuccess(passed)
         setAnimationKey((prev) => prev + 1)
 
-        const newHumanityStains = 0
-        let newHumanity = character.humanity
-
-        if (!passed) {
-            newHumanity = Math.max(0, character.humanity - 1)
-        }
+        const newHumanityStains = newStains
 
         setCharacter({
             ...character,
@@ -113,10 +109,8 @@ const RemorseTestButton = ({
     }
 
     const humanityStains = character.ephemeral?.humanityStains ?? 0
-    const maxStains = 10 - character.humanity
-    const unmarkedStains = maxStains - humanityStains
-    const diceCount = Math.max(1, unmarkedStains)
-    const isDisabled = diceCount === 0 || humanityStains === 0
+    const diceCount = remorseDiceCount(character.humanity, humanityStains)
+    const isDisabled = isRemorseTestDisabled(character.humanity, humanityStains)
 
     return (
         <Tooltip
