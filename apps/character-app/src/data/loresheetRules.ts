@@ -67,7 +67,13 @@ const bonus = (text: string): LoresheetEffect => ({ kind: "bonus", text })
  * the in-clan or the out-of-clan price, with no Mawla or teacher, and flags the
  * purchase for ST review. Which powers must be taken stays in a bonus note.
  */
-const learns = (price: "in-clan" | "out-of-clan", disciplines: string[], note?: string): LoresheetEffect => ({ kind: "discipline", disciplines, price, note })
+const learns = (price: "in-clan" | "out-of-clan", disciplines: string[], note?: string, noTeacher?: boolean): LoresheetEffect => ({
+    kind: "discipline",
+    disciplines,
+    price,
+    note,
+    ...(noTeacher ? { noTeacher: true } : {}),
+})
 const merit = (name: string, level: number, note?: string): LoresheetEffect => ({ kind: "merit", name, level, note })
 const spec = (skill: SkillsKey, name?: string): LoresheetEffect => ({ kind: "specialty", skill, name })
 /** A specialty the sheet says doesn't count toward the skill's one-per-dot limit. */
@@ -561,7 +567,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             },
             2: {
                 effects: [
-                    learns("in-clan", ["protean"], "no Kindred Blood needed"),
+                    learns("in-clan", ["protean"], "no Kindred Blood needed", true),
                     bonus("Presence can stand in for Dominate or Blood Sorcery in Protean amalgams. Take Vicissitude (Players Guide, p. 81) at Protean 2 and a Vicissitude-based power by Protean 4 (not enforced yet)."),
                     flaw("Dark Secret", 1, "Vicissitude; if exposed, the ST swaps it for another Flaw"),
                 ],
@@ -905,7 +911,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
     "descendant-of-kerwiya": {
         houseRule: "Source to confirm: the creator lists Succubus Club, but no page is recorded.",
         dots: {
-            1: { effects: [learns("out-of-clan", ["obfuscate"], "no other Kindred's Blood needed; still out-of-clan XP")] },
+            1: { effects: [learns("out-of-clan", ["obfuscate"], "no other Kindred's Blood needed; still out-of-clan XP", true)] },
             2: { effects: [bonus("A specialty in Politics, Insight and Subterfuge for use against vampires (or the first dot if you have none). You can't take specialties in mortal politics or social customs.")] },
             3: {
                 houseRule: "Changed: SPCs only.",
@@ -1178,7 +1184,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             },
             2: {
                 effects: [
-                    learns("in-clan", ["oblivion"], "no Kindred Blood needed"),
+                    learns("in-clan", ["oblivion"], "no Kindred Blood needed", true),
                     bonus("Your first Oblivion power must gather information or perception; you need two such powers by your third and three by your fifth (not enforced yet). When you learn your first Oblivion dot, take a 1-dot Folkloric Bane or Folkloric Block Flaw (staff add it then)."),
                 ],
             },

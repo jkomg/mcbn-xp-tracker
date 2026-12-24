@@ -18,6 +18,7 @@ import {
     disciplineRating,
     isInClan,
     isTradePick,
+    loresheetReview,
     outOfClanTeacher,
     powerProblem,
     purchasableAdvantages,
@@ -226,7 +227,8 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
         const newRating = open ? disciplineRating(character, open) + 1 : 0
         const blocked = open ? disciplineProblem(character, open) : null
         const usesTeacher = (d: string) =>
-            !isInClan(character, d) && character.predatorType.pickedDiscipline !== d
+            (!isInClan(character, d) && character.predatorType.pickedDiscipline !== d) ||
+            loresheetReview(character, d) !== null
         return (
             <>
                 <Hint>
@@ -259,8 +261,10 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                 ) : null}
                 {open && !blocked && usesTeacher(open) ? (
                     <Text size="sm" mb={8} style={{ color: C_GOLD }}>
-                        Out-of-clan, allowed by {outOfClanTeacher(character, open)}. A Storyteller will
-                        review this.
+                        {isInClan(character, open) || character.predatorType.pickedDiscipline === open
+                            ? "Opened"
+                            : "Out-of-clan, allowed"}{" "}
+                        by {outOfClanTeacher(character, open)}. A Storyteller will review this.
                     </Text>
                 ) : null}
                 {open && !blocked && isTradePick(character, open) ? (

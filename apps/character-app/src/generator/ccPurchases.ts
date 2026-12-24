@@ -84,6 +84,20 @@ export const loresheetDiscipline = (
 const loresheetInClan = (character: Character, discipline: string): boolean =>
     loresheetDiscipline(character, discipline)?.inClan === true
 
+/**
+ * The loresheet a Storyteller is told allowed this Discipline, or null. Any
+ * held dot that grants it counts, whatever it does to the price, unless the
+ * Discipline is natively in the character's own clan with no Trade Among
+ * Equals pick involved: that is priced in-clan anyway. (Caitiff have every
+ * Discipline open, but none is natively theirs.)
+ */
+export const loresheetReview = (character: Character, discipline: string): string | null => {
+    const opened = loresheetDiscipline(character, discipline)
+    if (!opened) return null
+    const native = character.clan !== "Caitiff" && isInClan(character, discipline) && !isTradePick(character, discipline)
+    return native ? null : opened.loresheet
+}
+
 /** Caitiff have every Discipline open, but pay more than the in-clan price. */
 const canBeTradePick = (character: Character, discipline: string): boolean =>
     lowClanDisciplines.has(discipline) &&
@@ -105,10 +119,10 @@ export const isTradePick = (character: Character, discipline: string): boolean =
 
 /** What lets this character learn this out-of-clan Discipline, or null. */
 export const outOfClanTeacher = (character: Character, discipline: string): string | null => {
-    if (isTradePick(character, discipline)) return "Trade Among Equals"
     // A loresheet dot that opens the Discipline needs no Mawla or teacher (#478).
-    const opened = loresheetDiscipline(character, discipline)
-    if (opened) return opened.loresheet
+    const opened = loresheetReview(character, discipline)
+    if (opened) return opened
+    if (isTradePick(character, discipline)) return "Trade Among Equals"
     if ((character.backgrounds ?? []).some((b) => b.name === "Mawla")) return "Mawla"
     // A Mawla a loresheet dot grants (Fiorenza Savona 3) teaches as well (#479).
     const granted = characterLoresheetEffects(character).grants.some(

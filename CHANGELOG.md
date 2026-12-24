@@ -8,8 +8,9 @@
   Tegyrius the Vizier 4 (Auspex) and Machinations of Saulot 5 (Blood Sorcery or
   Fortitude) are bought at the in-clan price; Descendant of Kerwiya 1 (Obfuscate)
   keeps the out-of-clan price and only drops the teacher. None asks for a Mawla;
-  the staff review page still flags the purchase for Storyteller review and names
-  the loresheet that allowed it. A new `discipline` loresheet effect carries this
+  the staff review page flags the purchase for Storyteller review and names the
+  loresheet that allowed it, even for a Caitiff or the predator type's Discipline,
+  and except for a Discipline natively in the character's own clan. A new `discipline` loresheet effect carries this
   through the catalogue; `ccPurchases.ts` and `cc_xp.py` price and flag it alike,
   and a loresheet that already prices a Discipline in-clan no longer uses up Trade
   Among Equals' one pick. Which powers must be taken (Ankou's information powers,

@@ -141,7 +141,9 @@ def purchase_rows(character_data: dict) -> list[dict]:
     first eligible one bought.
 
     A loresheet dot can open a Discipline (#478): the in-clan price or the
-    out-of-clan one as its text says, and no Mawla needed.
+    out-of-clan one as its text says, and no Mawla needed. It is always flagged
+    for review and named as the teacher, except for a Discipline natively in the
+    character's own clan (no Trade Among Equals pick), which is in-clan anyway.
 
     out_of_clan marks a Discipline that needs a Storyteller to check it: not in
     clan, and not the one the predator type grants. teacher is what allows it: a
@@ -212,13 +214,23 @@ def purchase_rows(character_data: dict) -> list[dict]:
             out_of_clan = forbidden or (
                 discipline not in in_clan and discipline != predator_discipline
             )
+            # Any held dot that grants the Discipline is named to the Storyteller,
+            # whatever it does to the price, unless the Discipline is natively in
+            # the character's own clan with no Trade Among Equals pick involved
+            # (Caitiff have every Discipline open, but none is natively theirs).
+            via = None
+            if discipline in opened and not forbidden:
+                native = clan != 'caitiff' and discipline in in_clan and discipline != trade_pick
+                via = None if native else opened[discipline][0]
+            if via:
+                out_of_clan = True
             if forbidden:
                 teacher = None
+            elif via:
+                # A loresheet dot that opens the Discipline needs no Mawla (#478).
+                teacher = via
             elif out_of_clan and discipline == trade_pick:
                 teacher = 'Trade Among Equals'
-            elif out_of_clan and discipline in opened:
-                # A loresheet dot that opens the Discipline needs no Mawla (#478).
-                teacher = opened[discipline][0]
             elif out_of_clan and has_mawla:
                 teacher = 'Mawla'
             label = f'{discipline.title() or "?"} {rating}: {name}'

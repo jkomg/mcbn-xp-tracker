@@ -54,7 +54,7 @@ export type LoresheetEffect =
      * flags the purchase for ST review. Which powers they must take is not
      * enforced.
      */
-    | { kind: "discipline"; disciplines: string[]; price: DisciplinePrice; note?: string }
+    | { kind: "discipline"; disciplines: string[]; price: DisciplinePrice; note?: string; noTeacher?: boolean }
 
 /**
  * How a loresheet dot is treated on this server.
@@ -97,6 +97,8 @@ export type LoresheetGrant = {
     outside_limit?: boolean
     /** Disciplines (name is the Discipline): the Starting XP price it is bought at. */
     price?: DisciplinePrice
+    /** Disciplines: the text says no teacher (Mawla or Kindred Blood) is needed. */
+    no_teacher?: boolean
     note?: string
     /**
      * Backgrounds staff add to the roster by hand: scoped ones, and Status
@@ -307,7 +309,7 @@ export const describeEffect = (effect: LoresheetEffect): string => {
         case "bonus":
             return effect.text
         case "discipline":
-            return `Learn ${effect.disciplines.map(capitalize).join(" or ")} at the ${effect.price} price, no teacher${note(effect.note)}`
+            return `Learn ${effect.disciplines.map(capitalize).join(" or ")} at the ${effect.price} price${effect.noTeacher ? ", no teacher" : ""}${note(effect.note)}`
     }
 }
 
@@ -357,7 +359,7 @@ export const loresheetEffects = (
                         break
                     case "discipline":
                         for (const name of effect.disciplines) {
-                            grants.push({ ...base, kind: "discipline", name, level: 0, price: effect.price, note: effect.note })
+                            grants.push({ ...base, kind: "discipline", name, level: 0, price: effect.price, note: effect.note, ...(effect.noTeacher ? { no_teacher: true } : {}) })
                         }
                         break
                     case "specialty": {
@@ -424,6 +426,6 @@ export const describeGrant = (grant: LoresheetGrant): string => {
         case "bonus":
             return `${grant.name} — ${source}`
         case "discipline":
-            return `Learn ${capitalize(grant.name)} at the ${grant.price} price, no teacher${note} — ${source}`
+            return `Learn ${capitalize(grant.name)} at the ${grant.price} price${grant.no_teacher ? ", no teacher" : ""}${note} — ${source}`
     }
 }

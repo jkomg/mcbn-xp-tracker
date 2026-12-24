@@ -847,6 +847,12 @@ describe("loresheet dots that open a Discipline (#478)", () => {
         const c = withDots([["descendant-of-kerwiya", 1, "xp"]])
         const grant = effectsOf(c).grants.find((g) => g.kind === "discipline")!
         expect(describeGrant(grant)).toContain("Learn Obfuscate at the out-of-clan price, no teacher")
-        expect(describeEffect({ kind: "discipline", disciplines: ["blood sorcery", "fortitude"], price: "in-clan" })).toBe("Learn Blood Sorcery or Fortitude at the in-clan price, no teacher")
+        expect(describeEffect({ kind: "discipline", disciplines: ["blood sorcery", "fortitude"], price: "in-clan" })).toBe("Learn Blood Sorcery or Fortitude at the in-clan price")
+        // "no teacher" is printed only where the book text drops the teacher.
+        const text = (id: string, dot: number) => effectsOf(withDots([[id, dot, "xp"]])).grants.filter((g) => g.kind === "discipline").map(describeGrant)[0]
+        expect(text("descendant-of-the-ankou", 2)).toContain("no teacher")
+        expect(text("descendant-of-baron-vollgirre", 2)).toContain("no teacher")
+        expect(text("tegyrius-the-vizier", 4)).not.toContain("no teacher")
+        expect(text("machinations-of-saulot", 5)).not.toContain("no teacher")
     })
 })

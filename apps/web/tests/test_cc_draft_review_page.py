@@ -144,7 +144,9 @@ def test_a_loresheet_discipline_is_flagged_for_review_and_names_the_loresheet(ap
     assert 'with no Mawla' not in body
     assert 'Auspex 1: Heightened Senses' in body
     assert '(5 XP)' in body
-    assert 'Learn Auspex at the in-clan price, no teacher' in body
+    # Tegyrius's text only prices it; the "no teacher" wording is for dots whose text drops one.
+    assert 'Learn Auspex at the in-clan price' in body
+    assert 'in-clan price, no teacher' not in body
 
 
 def test_thin_blood_discipline_is_not_shown_as_allowed_by_a_mawla(app):

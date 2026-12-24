@@ -10,6 +10,7 @@ import {
     earlierStepView,
     forgetMissingPurchases,
     isInClan,
+    loresheetReview,
     outOfClanTeacher,
     removeCcPurchase,
     revalidateCcPurchases,
@@ -247,6 +248,43 @@ describe("Disciplines a loresheet dot opens", () => {
         expect(costs(d)).toEqual([5, 5])
         expect(outOfClanTeacher(d, "auspex")).toBe("Tegyrius the Vizier")
         expect(outOfClanTeacher(d, "animalism")).toBe("Trade Among Equals")
+    })
+
+    it("flags a loresheet's Discipline for review when the predator type's Discipline is the one it prices", () => {
+        // A Consensualist-style pick of Auspex: not out-of-clan, but the in-clan price comes from Tegyrius.
+        const c = brujah({
+            ...held("tegyrius-the-vizier", 4),
+            predatorType: { name: "Consensualist", pickedDiscipline: "auspex", pickedSpecialties: [], pickedMeritsAndFlaws: [] },
+            disciplines: [power("auspex", 1)],
+        })
+        expect(loresheetReview(c, "auspex")).toBe("Tegyrius the Vizier")
+        expect(outOfClanTeacher(c, "auspex")).toBe("Tegyrius the Vizier")
+        const bought = addCcPurchase(c, buyPower("auspex", 2))
+        expect(costs(bought)).toEqual([10])
+    })
+
+    it("names the loresheet, not Trade Among Equals, when the pick is a Discipline a loresheet grants", () => {
+        // Kerwiya leaves Obfuscate at the out-of-clan price, so Trade Among Equals can still take it.
+        const c = brujah({ loresheet_purchases: [{ loresheet_id: "low-clan", dot: 4 }, { loresheet_id: "descendant-of-kerwiya", dot: 1 }] })
+        expect(loresheetReview(c, "obfuscate")).toBe("Descendant of Kerwiya")
+        expect(outOfClanTeacher(c, "obfuscate")).toBe("Descendant of Kerwiya")
+        expect(costs(addCcPurchase(c, buyPower("obfuscate", 1)))).toEqual([5])
+    })
+
+    it("flags a Caitiff's loresheet Discipline too, at the in-clan price", () => {
+        const c = toreador({ ...held("tegyrius-the-vizier", 4), clan: "Caitiff", disciplines: [] })
+        expect(loresheetReview(c, "auspex")).toBe("Tegyrius the Vizier")
+        expect(outOfClanTeacher(c, "auspex")).toBe("Tegyrius the Vizier")
+        expect(loresheetReview(c, "potence")).toBeNull()
+    })
+
+    it("does not flag a Discipline natively in the character's own clan", () => {
+        // A Tremere has Blood Sorcery in clan; Saulot 5 changes nothing for it, but Fortitude is new.
+        const c = toreador({ ...held("machinations-of-saulot", 5), clan: "Tremere", disciplines: [] })
+        expect(loresheetReview(c, "blood sorcery")).toBeNull()
+        expect(outOfClanTeacher(c, "blood sorcery")).toBeNull()
+        expect(costs(addCcPurchase(c, buyPower("blood sorcery", 1)))).toEqual([5])
+        expect(loresheetReview(c, "fortitude")).toBe("Machinations of Saulot")
     })
 
     it("prices each Discipline by the dot that opens it", () => {
