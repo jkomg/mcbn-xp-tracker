@@ -48,6 +48,13 @@ export type LoresheetEffect =
     | { kind: "specialty"; skill: SkillsKey; name?: string; outsideLimit?: boolean }
     /** A bonus that only applies in play; listed on the sheet, never applied to a pool. */
     | { kind: "bonus"; text: string }
+    /**
+     * Disciplines the dot lets the character learn without a Mawla or teacher
+     * (#478), bought at the in-clan or the out-of-clan price. Starting XP
+     * flags the purchase for ST review. Which powers they must take is not
+     * enforced.
+     */
+    | { kind: "discipline"; disciplines: string[]; price: DisciplinePrice; note?: string; noTeacher?: boolean }
 
 /**
  * How a loresheet dot is treated on this server.
@@ -70,7 +77,9 @@ export type LoresheetChoice = {
 /** An effect with no choice to make, so it can apply once for a whole loresheet. */
 export type FixedLoresheetEffect = Extract<LoresheetEffect, { kind: "background" | "merit" | "flaw" | "bonus" }>
 
-export type LoresheetGrantKind = "background" | "merit" | "flaw" | "specialty" | "bonus"
+export type DisciplinePrice = "in-clan" | "out-of-clan"
+
+export type LoresheetGrantKind = "background" | "merit" | "flaw" | "specialty" | "bonus" | "discipline"
 
 export type LoresheetGrant = {
     loresheet_id: string
@@ -86,6 +95,10 @@ export type LoresheetGrant = {
     skill?: string
     /** Specialties that don't count toward the skill's one-per-dot limit. */
     outside_limit?: boolean
+    /** Disciplines (name is the Discipline): the Starting XP price it is bought at. */
+    price?: DisciplinePrice
+    /** Disciplines: the text says no teacher (Mawla or Kindred Blood) is needed. */
+    no_teacher?: boolean
     note?: string
     /**
      * Backgrounds staff add to the roster by hand: scoped ones, and Status
@@ -295,6 +308,8 @@ export const describeEffect = (effect: LoresheetEffect): string => {
             return `Specialty: ${capitalize(effect.skill)}${effect.name ? ` (${effect.name})` : " (your choice)"}`
         case "bonus":
             return effect.text
+        case "discipline":
+            return `Learn ${effect.disciplines.map(capitalize).join(" or ")} at the ${effect.price} price${effect.noTeacher ? ", no teacher" : ""}${note(effect.note)}`
     }
 }
 
@@ -341,6 +356,11 @@ export const loresheetEffects = (
                         break
                     case "bonus":
                         grants.push({ ...base, kind: "bonus", name: effect.text, level: 0 })
+                        break
+                    case "discipline":
+                        for (const name of effect.disciplines) {
+                            grants.push({ ...base, kind: "discipline", name, level: 0, price: effect.price, note: effect.note, ...(effect.noTeacher ? { no_teacher: true } : {}) })
+                        }
                         break
                     case "specialty": {
                         const name = (effect.name ?? choice?.specialty ?? "").trim()
@@ -405,5 +425,7 @@ export const describeGrant = (grant: LoresheetGrant): string => {
             return `Specialty: ${capitalize(grant.skill ?? "")} (${grant.name}) — ${source}`
         case "bonus":
             return `${grant.name} — ${source}`
+        case "discipline":
+            return `Learn ${capitalize(grant.name)} at the ${grant.price} price${grant.no_teacher ? ", no teacher" : ""}${note} — ${source}`
     }
 }

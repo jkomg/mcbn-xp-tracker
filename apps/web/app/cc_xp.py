@@ -87,6 +87,25 @@ def _has_mawla(character_data: dict) -> bool:
     )
 
 
+def _loresheet_disciplines(character_data: dict) -> dict[str, tuple[str, bool]]:
+    """Disciplines a held loresheet dot lets the character learn (#478), as
+    ``{discipline: (loresheet name, at the in-clan price)}``.
+
+    Worked out from the catalogue, never read from the draft's own
+    ``loresheet_grants``. Where two dots name one Discipline, in-clan wins.
+    """
+    from .cc_background_stories import loresheet_grants  # avoid an import cycle at load
+    opened: dict[str, tuple[str, bool]] = {}
+    for g in loresheet_grants(character_data):
+        if g.get('kind') != 'discipline':
+            continue
+        name = _text(g.get('name')).lower()
+        in_clan = g.get('price') == 'in-clan'
+        if name and (name not in opened or (in_clan and not opened[name][1])):
+            opened[name] = (_text(g.get('loresheet')), in_clan)
+    return opened
+
+
 def _has_trade_among_equals(character_data: dict) -> bool:
     """The four-dot Low Clan loresheet, bought with freebies (a merit) or XP."""
     return any(
@@ -121,9 +140,15 @@ def purchase_rows(character_data: dict) -> list[dict]:
     Trade Among Equals makes one Low Clan Discipline cost the in-clan price: the
     first eligible one bought.
 
+    A loresheet dot can open a Discipline (#478): the in-clan price or the
+    out-of-clan one as its text says, and no Mawla needed. It is always flagged
+    for review and named as the teacher, except for a Discipline natively in the
+    character's own clan (no Trade Among Equals pick), which is in-clan anyway.
+
     out_of_clan marks a Discipline that needs a Storyteller to check it: not in
     clan, and not the one the predator type grants. teacher is what allows it: a
-    Mawla, or Trade Among Equals for its one Discipline.
+    Mawla, Trade Among Equals for its one Discipline, or the loresheet that
+    opens it.
 
     forbidden marks one nothing can allow: Thin-bloods buy only Thin-Blood
     Alchemy, and nobody else can buy it.
@@ -143,12 +168,15 @@ def purchase_rows(character_data: dict) -> list[dict]:
         _text(predator.get('pickedDiscipline')).lower() if isinstance(predator, dict) else ''
     )
     has_mawla = _has_mawla(character_data)
+    opened = _loresheet_disciplines(character_data)
     trade_pick = None
     if clan != 'thin-blood' and _has_trade_among_equals(character_data):
         bought = (_text(p.get('discipline')).lower() for p in purchases if p.get('kind') == 'discipline')
         trade_pick = next(
             (d for d in bought
-             if d in _LOW_CLAN_DISCIPLINES and (clan == 'caitiff' or d not in in_clan)),
+             if d in _LOW_CLAN_DISCIPLINES and (clan == 'caitiff' or d not in in_clan)
+             # A loresheet already prices it in-clan: the one pick is kept for another.
+             and not opened.get(d, ('', False))[1]),
             None,
         )
     bought_powers = {_text(p.get('name')) for p in purchases if p.get('kind') == 'discipline'}
@@ -173,7 +201,7 @@ def purchase_rows(character_data: dict) -> list[dict]:
         if kind == 'discipline':
             discipline = _text(p.get('discipline')).lower()
             rating = ratings[discipline] = ratings.get(discipline, 0) + 1
-            if discipline == trade_pick:
+            if discipline == trade_pick or opened.get(discipline, ('', False))[1]:
                 multiplier = XP_COSTS['Discipline (In-Clan)']['multiplier']
             elif clan == 'caitiff':
                 multiplier = XP_COSTS['Caitiff Discipline']['multiplier']
@@ -186,8 +214,21 @@ def purchase_rows(character_data: dict) -> list[dict]:
             out_of_clan = forbidden or (
                 discipline not in in_clan and discipline != predator_discipline
             )
+            # Any held dot that grants the Discipline is named to the Storyteller,
+            # whatever it does to the price, unless the Discipline is natively in
+            # the character's own clan with no Trade Among Equals pick involved
+            # (Caitiff have every Discipline open, but none is natively theirs).
+            via = None
+            if discipline in opened and not forbidden:
+                native = clan != 'caitiff' and discipline in in_clan and discipline != trade_pick
+                via = None if native else opened[discipline][0]
+            if via:
+                out_of_clan = True
             if forbidden:
                 teacher = None
+            elif via:
+                # A loresheet dot that opens the Discipline needs no Mawla (#478).
+                teacher = via
             elif out_of_clan and discipline == trade_pick:
                 teacher = 'Trade Among Equals'
             elif out_of_clan and has_mawla:

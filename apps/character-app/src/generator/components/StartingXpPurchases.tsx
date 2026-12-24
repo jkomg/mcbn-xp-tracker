@@ -18,6 +18,7 @@ import {
     disciplineRating,
     isInClan,
     isTradePick,
+    loresheetReview,
     outOfClanTeacher,
     powerProblem,
     purchasableAdvantages,
@@ -226,14 +227,16 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
         const newRating = open ? disciplineRating(character, open) + 1 : 0
         const blocked = open ? disciplineProblem(character, open) : null
         const usesTeacher = (d: string) =>
-            !isInClan(character, d) && character.predatorType.pickedDiscipline !== d
+            (!isInClan(character, d) && character.predatorType.pickedDiscipline !== d) ||
+            loresheetReview(character, d) !== null
         return (
             <>
                 <Hint>
                     Cost: new level × 5 XP in-clan, × 7 out-of-clan, × 6 for Caitiff · Your clan and
-                    predator type Disciplines are always open. Others need a Mawla, or the Low Clan
-                    loresheet dot Trade Among Equals: that makes the first Low Clan Discipline you
-                    buy here cost the in-clan price. A Storyteller will check them.
+                    predator type Disciplines are always open. Others need a Mawla, a loresheet dot
+                    that opens the Discipline (some also set the price), or the Low Clan loresheet
+                    dot Trade Among Equals: that makes the first Low Clan Discipline you buy here
+                    cost the in-clan price. A Storyteller will check them.
                 </Hint>
                 {boughtList}
                 <Group gap={8} mb={14}>
@@ -258,8 +261,10 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                 ) : null}
                 {open && !blocked && usesTeacher(open) ? (
                     <Text size="sm" mb={8} style={{ color: C_GOLD }}>
-                        Out-of-clan, allowed by {outOfClanTeacher(character, open)}. A Storyteller will
-                        review this.
+                        {isInClan(character, open) || character.predatorType.pickedDiscipline === open
+                            ? "Opened"
+                            : "Out-of-clan, allowed"}{" "}
+                        by {outOfClanTeacher(character, open)}. A Storyteller will review this.
                     </Text>
                 ) : null}
                 {open && !blocked && isTradePick(character, open) ? (

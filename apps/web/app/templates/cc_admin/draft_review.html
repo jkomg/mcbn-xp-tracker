@@ -534,6 +534,7 @@
               {% if g.kind == 'background' %}{{ g.name }} (•{{ g.level }}){% if g.by_hand %} <span class="badge bg-warning text-dark" data-testid="loresheet-by-hand">place by hand</span>{% endif %}
               {% elif g.kind == 'merit' %}Merit: {{ g.name }} (•{{ g.level }})
               {% elif g.kind == 'flaw' %}Flaw: {{ g.name }} (•{{ g.level }})
+              {% elif g.kind == 'discipline' %}Learn {{ g.name | title }} at the {{ g.price }} price{% if g.no_teacher %}, no teacher{% endif %}
               {% elif g.kind == 'specialty' %}Specialty: {{ (g.skill or '') | title }} ({{ g.name }})
               {% else %}{{ g.name }}{% endif %}
               {% if g.note %}<span class="text-muted small">({{ g.note }})</span>{% endif %}

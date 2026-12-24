@@ -6,6 +6,8 @@ import { getLoresheetById, Loresheet, LORESHEETS } from "~/data/Loresheets"
 import {
     anyDotSummary,
     bloodlineConflict,
+    describeEffect,
+    describeGrant,
     isDotBanned,
     choiceKey,
     LoresheetEffect,
@@ -390,7 +392,8 @@ describe("loresheet grants", () => {
     it("leaves Ankou 2's Folkloric Flaw for when the first Oblivion dot is learned", () => {
         const { grants, open } = effectsOf(withDots([["descendant-of-the-ankou", 2, "xp"]]))
         expect(open).toEqual([])
-        expect(grants.filter((g) => g.kind !== "bonus")).toEqual([])
+        // Only the Oblivion access (#478): no Flaw is granted yet.
+        expect(grants.filter((g) => g.kind !== "bonus" && g.kind !== "discipline")).toEqual([])
     })
 
     it("gives Ducheski's Retainer once for any dot", () => {
@@ -801,5 +804,55 @@ describe("loresheet rules data", () => {
             "Dirty Boot", "The Caves", "Criminal History", "Courtier", "Dual Citizenship",
         ])
         for (const id of ["minneapolis", "st-paul", "ruby-throat"]) expect(sheet(id).status).toBe("banned")
+    })
+})
+
+describe("loresheet dots that open a Discipline (#478)", () => {
+    const opened = (id: string, dot: number) =>
+        effectsOf(withDots([[id, dot, "xp"]])).grants
+            .filter((g) => g.kind === "discipline")
+            .map((g) => [g.name, g.price])
+
+    it("grants each Discipline at the price its text gives", () => {
+        expect(opened("descendant-of-the-ankou", 2)).toEqual([["oblivion", "in-clan"]])
+        expect(opened("descendant-of-baron-vollgirre", 2)).toEqual([["protean", "in-clan"]])
+        expect(opened("tegyrius-the-vizier", 4)).toEqual([["auspex", "in-clan"]])
+        expect(opened("descendant-of-kerwiya", 1)).toEqual([["obfuscate", "out-of-clan"]])
+        expect(opened("machinations-of-saulot", 5)).toEqual([["blood sorcery", "in-clan"], ["fortitude", "in-clan"]])
+    })
+
+    it("grants nothing from the other dots of those sheets, or from a Freebies dot's absence", () => {
+        expect(opened("descendant-of-the-ankou", 1)).toEqual([])
+        expect(opened("descendant-of-baron-vollgirre", 3)).toEqual([])
+        expect(opened("tegyrius-the-vizier", 3)).toEqual([])
+        expect(opened("descendant-of-kerwiya", 2)).toEqual([])
+        expect(opened("machinations-of-saulot", 4)).toEqual([])
+    })
+
+    it("counts a Freebies dot the same as a Starting XP one", () => {
+        const c = withDots([["tegyrius-the-vizier", 4, "freebies"]])
+        expect(effectsOf(c).grants.filter((g) => g.kind === "discipline").map((g) => g.name)).toEqual(["auspex"])
+    })
+
+    it("names real Disciplines, and only the ones the book text names", () => {
+        for (const [id, dot] of [["descendant-of-the-ankou", 2], ["descendant-of-baron-vollgirre", 2], ["tegyrius-the-vizier", 4], ["descendant-of-kerwiya", 1], ["machinations-of-saulot", 5]] as const) {
+            for (const [name] of opened(id, dot)) expect(disciplines[name as string], `${id}: ${name}`).toBeDefined()
+        }
+        // Every dot that opens a Discipline is one of these five; a new one needs its text read and a test.
+        const all = LORESHEETS.flatMap((s) => s.dots.flatMap((d) => (LORESHEET_RULES[s.id]?.dots?.[d.dot as 1]?.effects ?? []).some((e) => e.kind === "discipline") ? [`${s.id}:${d.dot}`] : []))
+        expect(all.sort()).toEqual(["descendant-of-baron-vollgirre:2", "descendant-of-kerwiya:1", "descendant-of-the-ankou:2", "machinations-of-saulot:5", "tegyrius-the-vizier:4"])
+    })
+
+    it("describes the effect and the grant", () => {
+        const c = withDots([["descendant-of-kerwiya", 1, "xp"]])
+        const grant = effectsOf(c).grants.find((g) => g.kind === "discipline")!
+        expect(describeGrant(grant)).toContain("Learn Obfuscate at the out-of-clan price, no teacher")
+        expect(describeEffect({ kind: "discipline", disciplines: ["blood sorcery", "fortitude"], price: "in-clan" })).toBe("Learn Blood Sorcery or Fortitude at the in-clan price")
+        // "no teacher" is printed only where the book text drops the teacher.
+        const text = (id: string, dot: number) => effectsOf(withDots([[id, dot, "xp"]])).grants.filter((g) => g.kind === "discipline").map(describeGrant)[0]
+        expect(text("descendant-of-the-ankou", 2)).toContain("no teacher")
+        expect(text("descendant-of-baron-vollgirre", 2)).toContain("no teacher")
+        expect(text("tegyrius-the-vizier", 4)).not.toContain("no teacher")
+        expect(text("machinations-of-saulot", 5)).not.toContain("no teacher")
     })
 })

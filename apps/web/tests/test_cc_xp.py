@@ -5,8 +5,11 @@ agree, since the creator shows the player a number and the server decides what
 actually lands on the roster.
 """
 
+import os
+
 import pytest
 
+import app.blueprints.cc_admin as cc_admin_module
 from app.cc_xp import (
     CC_XP_BUDGETS,
     MAX_BANKED_XP,
@@ -385,3 +388,178 @@ def test_a_non_string_loresheet_id_falls_back_to_the_name():
     merit = {'name': 'Low Clan: Trade Among Equals', 'level': 4, 'loresheet_id': None, 'loresheet_dot': 3}
     row = purchase_rows(_toreador([_power('potence')], merits=[merit]))[0]
     assert row['teacher'] == 'Trade Among Equals'
+
+
+# ── Loresheet dots that open a Discipline (#478). Mirrors ccPurchases.test.ts. ─
+# These read the real catalogue, which the creator's build writes from the same
+# rules the browser uses (npm run catalog). CI sets REQUIRE_LORESHEET_CATALOG, so
+# there a missing file fails instead of skipping.
+
+_BUILT_CATALOG = cc_admin_module._CATALOG_JSON
+_REQUIRE_CATALOG = os.environ.get('REQUIRE_LORESHEET_CATALOG') == '1'
+
+needs_catalog = pytest.mark.skipif(
+    not os.path.exists(_BUILT_CATALOG) and not _REQUIRE_CATALOG,
+    reason='needs the catalogue (npm run catalog in apps/character-app)')
+
+
+@pytest.fixture
+def real_catalog(monkeypatch):
+    assert os.path.exists(_BUILT_CATALOG), f'no catalogue at {_BUILT_CATALOG}: run npm run catalog'
+    monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _BUILT_CATALOG)
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+    yield
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+
+
+# (loresheet id, dot, loresheet name, Discipline, price of its first dot, a dot of the sheet that doesn't open it)
+_OPENS = [
+    ('descendant-of-the-ankou', 2, 'Descendant of the Ankou', 'oblivion', 5, 1),
+    ('descendant-of-baron-vollgirre', 2, 'Descendant of Baron Vollgirre', 'protean', 5, 1),
+    ('tegyrius-the-vizier', 4, 'Tegyrius the Vizier', 'auspex', 5, 3),
+    ('descendant-of-kerwiya', 1, 'Descendant of Kerwiya', 'obfuscate', 7, 2),
+    ('machinations-of-saulot', 5, 'Machinations of Saulot', 'blood sorcery', 5, 4),
+    ('machinations-of-saulot', 5, 'Machinations of Saulot', 'fortitude', 5, 4),
+]
+_MAWLA = [{'name': 'Mawla', 'level': 1}]
+
+
+def _brujah(purchases, **extra):
+    """A Brujah (Celerity, Potence, Presence): none of the Disciplines above is in clan."""
+    return {**_toreador(purchases, **extra), 'clan': 'Brujah'}
+
+
+def _held_dot(loresheet_id, dot):
+    return {'loresheet_purchases': [{'loresheet_id': loresheet_id, 'dot': dot}]}
+
+
+@needs_catalog
+@pytest.mark.parametrize('loresheet_id, dot, name, discipline, price, _other', _OPENS)
+def test_a_loresheet_dot_opens_a_discipline_at_its_price(real_catalog, loresheet_id, dot, name, discipline, price, _other):
+    data = _brujah([_power(discipline, 'A1'), _power(discipline, 'A2')], **_held_dot(loresheet_id, dot))
+    first, second = purchase_rows(data)
+    # The loresheet allows it, so no Mawla is named, and a Storyteller is asked to check it.
+    assert (first['teacher'], first['cost']) == (name, price)
+    assert second['cost'] == price * 2
+    assert first['out_of_clan'] is True
+    assert first['forbidden'] is False
+    assert first['mismatch'] is None
+    # The 2-dot purchase plus the loresheet dot itself (3 XP a dot).
+    assert compute_spent(data) == price * 3 + dot * 3
+
+
+@needs_catalog
+@pytest.mark.parametrize('loresheet_id, dot, name, discipline, price, _other', _OPENS)
+def test_a_mawla_changes_neither_the_price_nor_who_is_named(real_catalog, loresheet_id, dot, name, discipline, price, _other):
+    row = purchase_rows(_brujah([_power(discipline)], backgrounds=_MAWLA, **_held_dot(loresheet_id, dot)))[0]
+    assert (row['teacher'], row['cost']) == (name, price)
+
+
+@needs_catalog
+@pytest.mark.parametrize('loresheet_id, dot, name, discipline, price, other', _OPENS)
+def test_without_the_dot_the_price_and_the_mawla_rule_are_the_usual_ones(real_catalog, loresheet_id, dot, name, discipline, price, other):
+    for held in ({}, _held_dot(loresheet_id, other)):
+        bare = purchase_rows(_brujah([_power(discipline)], **held))[0]
+        assert (bare['teacher'], bare['cost'], bare['out_of_clan']) == (None, 7, True)
+        with_mawla = purchase_rows(_brujah([_power(discipline)], backgrounds=_MAWLA, **held))[0]
+        assert (with_mawla['teacher'], with_mawla['cost']) == ('Mawla', 7)
+
+
+@needs_catalog
+def test_a_loresheet_opens_only_the_disciplines_it_names(real_catalog):
+    row = purchase_rows(_brujah([_power('oblivion')], **_held_dot('tegyrius-the-vizier', 4)))[0]
+    assert (row['teacher'], row['cost']) == (None, 7)
+
+
+@needs_catalog
+def test_a_loresheet_never_opens_a_thin_bloods_disciplines(real_catalog):
+    data = {**_brujah([_power('auspex')], **_held_dot('tegyrius-the-vizier', 4)), 'clan': 'Thin-blood'}
+    row = purchase_rows(data)[0]
+    assert row['forbidden'] is True
+    assert row['teacher'] is None
+
+
+@needs_catalog
+def test_a_caitiff_pays_the_in_clan_price_only_where_the_loresheet_says_so(real_catalog):
+    tegyrius = {**_brujah([_power('auspex'), _power('potence', 'Po1')], **_held_dot('tegyrius-the-vizier', 4)), 'clan': 'Caitiff'}
+    assert [r['cost'] for r in purchase_rows(tegyrius)] == [5, 6]
+    # Kerwiya only removes the teacher: a Caitiff still pays x6, and the
+    # purchase is still named to the Storyteller.
+    kerwiya = {**_brujah([_power('obfuscate')], **_held_dot('descendant-of-kerwiya', 1)), 'clan': 'Caitiff'}
+    row = purchase_rows(kerwiya)[0]
+    assert (row['teacher'], row['cost'], row['out_of_clan']) == ('Descendant of Kerwiya', 6, True)
+
+
+@needs_catalog
+def test_a_caitiffs_loresheet_discipline_is_flagged_and_named(real_catalog):
+    data = {**_brujah([_power('auspex')], **_held_dot('tegyrius-the-vizier', 4)), 'clan': 'Caitiff'}
+    row = purchase_rows(data)[0]
+    assert (row['teacher'], row['cost'], row['out_of_clan']) == ('Tegyrius the Vizier', 5, True)
+
+
+@needs_catalog
+def test_the_predator_types_discipline_is_flagged_when_a_loresheet_prices_it(real_catalog):
+    # A Brujah Consensualist-style pick of Auspex: not out-of-clan by itself, but the
+    # in-clan price for Auspex 2 comes from Tegyrius, so a Storyteller must see it.
+    data = _brujah([_power('auspex', 'A1'), _power('auspex', 'A2')], **_held_dot('tegyrius-the-vizier', 4))
+    data['predatorType'] = {'name': 'Consensualist', 'pickedDiscipline': 'auspex'}
+    rows = purchase_rows(data)
+    assert [(r['cost'], r['teacher'], r['out_of_clan']) for r in rows] == [(5, 'Tegyrius the Vizier', True), (10, 'Tegyrius the Vizier', True)]
+    # Without the dot the predator type's Discipline is not flagged.
+    data['loresheet_purchases'] = []
+    assert [r['out_of_clan'] for r in purchase_rows(data)] == [False, False]
+
+
+@needs_catalog
+def test_the_loresheet_is_named_over_trade_among_equals(real_catalog):
+    # Kerwiya leaves Obfuscate at the out-of-clan price, so Trade Among Equals can take it.
+    held = {'loresheet_purchases': [{'loresheet_id': 'low-clan', 'dot': 4}, {'loresheet_id': 'descendant-of-kerwiya', 'dot': 1}]}
+    row = purchase_rows(_brujah([_power('obfuscate')], **held))[0]
+    assert (row['teacher'], row['cost'], row['out_of_clan']) == ('Descendant of Kerwiya', 5, True)
+
+
+@needs_catalog
+def test_a_discipline_natively_in_clan_is_not_flagged(real_catalog):
+    # A Tremere has Blood Sorcery in clan: Saulot 5 changes nothing for it, but Fortitude is new.
+    data = {**_brujah([_power('blood sorcery', 'B1'), _power('fortitude', 'F1')], **_held_dot('machinations-of-saulot', 5)),
+            'clan': 'Tremere'}
+    sorcery, fortitude = purchase_rows(data)
+    assert (sorcery['teacher'], sorcery['cost'], sorcery['out_of_clan']) == (None, 5, False)
+    assert (fortitude['teacher'], fortitude['cost'], fortitude['out_of_clan']) == ('Machinations of Saulot', 5, True)
+
+
+@needs_catalog
+def test_trade_among_equals_is_kept_for_a_discipline_a_loresheet_does_not_cover(real_catalog):
+    # Auspex is a Low Clan Discipline, so it would have used the one pick.
+    held = {'loresheet_purchases': [{'loresheet_id': 'low-clan', 'dot': 4},
+                                    {'loresheet_id': 'tegyrius-the-vizier', 'dot': 4}]}
+    rows = purchase_rows(_brujah([_power('auspex'), _power('animalism', 'An1')], **held))
+    assert [(r['cost'], r['teacher']) for r in rows] == [(5, 'Tegyrius the Vizier'), (5, 'Trade Among Equals')]
+
+
+@needs_catalog
+def test_each_discipline_is_priced_by_the_dot_that_opens_it(real_catalog):
+    held = {'loresheet_purchases': [{'loresheet_id': 'descendant-of-kerwiya', 'dot': 1},
+                                    {'loresheet_id': 'machinations-of-saulot', 'dot': 5}]}
+    rows = purchase_rows(_brujah([_power('obfuscate'), _power('fortitude', 'F1')], **held))
+    assert [(r['cost'], r['teacher']) for r in rows] == [(7, 'Descendant of Kerwiya'), (5, 'Machinations of Saulot')]
+
+
+@needs_catalog
+def test_a_discipline_grant_written_into_the_draft_is_not_trusted(real_catalog):
+    forged = _brujah([_power('auspex')], loresheet_grants=[
+        {'kind': 'discipline', 'name': 'auspex', 'price': 'in-clan', 'loresheet': 'Tegyrius the Vizier', 'level': 0}])
+    row = purchase_rows(forged)[0]
+    assert (row['teacher'], row['cost']) == (None, 7)
+
+
+@needs_catalog
+def test_the_catalogue_names_each_discipline_dot_once(real_catalog):
+    import json
+    with open(_BUILT_CATALOG, encoding='utf-8') as f:
+        entries = json.load(f)
+    opens = sorted(
+        (e['id'], d['dot']) for e in entries for d in e['dots']
+        if any(x['kind'] == 'discipline' for x in d['effects'])
+    )
+    assert opens == sorted({(i, d) for i, d, *_ in _OPENS})

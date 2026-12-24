@@ -9,7 +9,9 @@
  * (see Generator.tsx). A purchase that no longer fits is dropped, which refunds
  * it, because cost is always worked out from the list.
  *
- * Costs and the out-of-clan rule are mirrored in apps/web/app/cc_xp.py.
+ * Costs and the out-of-clan rule are mirrored in apps/web/app/cc_xp.py. Both
+ * are held by the tests in ccPurchases.test.ts and apps/web/tests/test_cc_xp.py,
+ * which spell out the same loresheet cases.
  */
 import { CcXpPurchase, Character, MeritFlaw } from "~/data/Character"
 import { Ceremonies, Ceremony, characterHasCeremonyPrerequisite } from "~/data/Ceremonies"
@@ -63,10 +65,45 @@ const hasTradeAmongEquals = (character: Character): boolean =>
     ) ||
     (character.loresheet_purchases ?? []).some((p) => p.loresheet_id === "low-clan" && p.dot === 4)
 
+/**
+ * What a held loresheet dot lets this character learn the Discipline with, or
+ * null (#478). The grants are worked out from the dots held. Where two dots
+ * name the Discipline, the in-clan price wins.
+ */
+export const loresheetDiscipline = (
+    character: Character,
+    discipline: string
+): { loresheet: string; inClan: boolean } | null => {
+    const grants = characterLoresheetEffects(character).grants.filter(
+        (g) => g.kind === "discipline" && g.name === discipline
+    )
+    const best = grants.find((g) => g.price === "in-clan") ?? grants[0]
+    return best ? { loresheet: best.loresheet, inClan: best.price === "in-clan" } : null
+}
+
+const loresheetInClan = (character: Character, discipline: string): boolean =>
+    loresheetDiscipline(character, discipline)?.inClan === true
+
+/**
+ * The loresheet a Storyteller is told allowed this Discipline, or null. Any
+ * held dot that grants it counts, whatever it does to the price, unless the
+ * Discipline is natively in the character's own clan with no Trade Among
+ * Equals pick involved: that is priced in-clan anyway. (Caitiff have every
+ * Discipline open, but none is natively theirs.)
+ */
+export const loresheetReview = (character: Character, discipline: string): string | null => {
+    const opened = loresheetDiscipline(character, discipline)
+    if (!opened) return null
+    const native = character.clan !== "Caitiff" && isInClan(character, discipline) && !isTradePick(character, discipline)
+    return native ? null : opened.loresheet
+}
+
 /** Caitiff have every Discipline open, but pay more than the in-clan price. */
 const canBeTradePick = (character: Character, discipline: string): boolean =>
     lowClanDisciplines.has(discipline) &&
-    (character.clan === "Caitiff" || !isInClan(character, discipline))
+    (character.clan === "Caitiff" || !isInClan(character, discipline)) &&
+    // A loresheet already prices it in-clan: the one pick is kept for another.
+    !loresheetInClan(character, discipline)
 
 /**
  * Trade Among Equals makes ONE Low Clan Discipline count as in-clan. The pick
@@ -82,6 +119,9 @@ export const isTradePick = (character: Character, discipline: string): boolean =
 
 /** What lets this character learn this out-of-clan Discipline, or null. */
 export const outOfClanTeacher = (character: Character, discipline: string): string | null => {
+    // A loresheet dot that opens the Discipline needs no Mawla or teacher (#478).
+    const opened = loresheetReview(character, discipline)
+    if (opened) return opened
     if (isTradePick(character, discipline)) return "Trade Among Equals"
     if ((character.backgrounds ?? []).some((b) => b.name === "Mawla")) return "Mawla"
     // A Mawla a loresheet dot grants (Fiorenza Savona 3) teaches as well (#479).
@@ -109,7 +149,7 @@ export const disciplineDotCost = (
     discipline: string,
     newRating: number
 ): number => {
-    const row = isTradePick(character, discipline)
+    const row = isTradePick(character, discipline) || loresheetInClan(character, discipline)
         ? "Discipline (In-Clan)"
         : character.clan === "Caitiff"
           ? "Caitiff Discipline"
