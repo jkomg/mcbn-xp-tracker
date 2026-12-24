@@ -19,7 +19,7 @@ from app.cc_access import (
     require_character_creation_or_staff,
     require_character_creation_page,
 )
-from app.cc_merit_detail import ingrained_submit_problem
+from app.cc_merit_detail import ingrained_consent_discipline, ingrained_submit_problem
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
     loresheet_catalog_unavailable,
@@ -254,13 +254,18 @@ def cc_update_draft(draft_id):
             code, message = ingrained
             return jsonify({'error': message, 'code': code}), 422
 
-    # Always conditional, so a save can never land on a draft an approval has just
-    # decided (the approval's own write fails instead if this save landed first,
-    # #475). An unconditioned save still tolerates a move between the editable
-    # statuses (autosave racing a submit), as before; only an approval, which
-    # leaves them, is a conflict.
+    # The write only lands if the status is still the one validated above (the
+    # existing 409 otherwise). A save holding Ingrained Discipline must be bound to
+    # it: the player check above ran for that status, and a submit landing in
+    # between must not leave an unchecked sheet submitted (#475). Any other
+    # unconditioned save keeps tolerating a move between the editable statuses
+    # (autosave racing a submit still lands, as before); an approval is a conflict.
+    holds_ingrained = ingrained_consent_discipline(
+        body.get('character_data') if isinstance(body, dict) else None) is not None
     conflict = _save_draft_if_status(
-        draft_id, expected_status if conditional else _EDITABLE_STATUSES, body)
+        draft_id,
+        expected_status if conditional else (draft.status if holds_ingrained else _EDITABLE_STATUSES),
+        body)
     if conflict is not None:
         return conflict
     # The UPDATE bypassed the loaded object; re-read what was committed.
@@ -313,8 +318,8 @@ def _save_draft_if_status(draft_id, expected_status, body):
 def _draft_status_conflict(current):
     """A rejected conditional save, with no write or audit entry."""
     return jsonify({
-        'error': 'This draft changed while you were saving (it may have just been '
-                 'submitted for review), so it was not overwritten.',
+        'error': 'This draft changed status since it was loaded, so your save was '
+                 'not applied; reload it.',
         'code': 'draft_status_conflict',
         'status': current,
     }), 409

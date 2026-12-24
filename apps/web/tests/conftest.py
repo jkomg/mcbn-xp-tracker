@@ -65,35 +65,3 @@ def _stand_in_loresheet_catalog(tmp_path, monkeypatch):
     cc_admin._read_loresheet_catalog.cache_clear()
     yield
     cc_admin._read_loresheet_catalog.cache_clear()
-
-
-# A browser's approve form posts the fingerprint of the page it was rendered from
-# (#475). Tests that just approve a draft stand in for that browser: when a test
-# posts to an approve route without `reviewed_fingerprint`, the fingerprint of the
-# draft as it is stored right now is added. Tests about stale reviews pass their
-# own value, which is never overridden.
-@pytest.fixture(autouse=True)
-def _approve_posts_carry_a_fingerprint(monkeypatch):
-    import re
-
-    from flask.testing import FlaskClient
-
-    route = re.compile(r'/cc-admin/(?:drafts|sheet-imports)/([^/]+)/approve$')
-
-    def post(self, *args, **kwargs):
-        target = args[0] if args and isinstance(args[0], str) else ''
-        found = route.search(target)
-        if found:
-            data = dict(kwargs.get('data') or {})
-            if 'reviewed_fingerprint' not in data:
-                from app.blueprints.cc_admin import review_fingerprint
-                from app.db import CharacterDraft, db
-                with self.application.app_context():
-                    draft = db.session.get(CharacterDraft, found.group(1))
-                    if draft is not None:
-                        data['reviewed_fingerprint'] = review_fingerprint(draft)
-                kwargs['data'] = data
-        return original_post(self, *args, **kwargs)
-
-    original_post = FlaskClient.post
-    monkeypatch.setattr(FlaskClient, 'post', post)

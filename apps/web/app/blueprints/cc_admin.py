@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
-from sqlalchemy import func, update
+from sqlalchemy import func
 from sqlalchemy.exc import OperationalError
 
 import logging
@@ -197,8 +197,11 @@ def review_fingerprint(draft) -> str:
     """A hash of what a reviewer was shown: the draft's stored name and character data.
 
     Computed from the stored text itself (not re-serialised), so it is stable. The
-    review pages post it back and both approve routes refuse if it no longer
-    matches, so staff approve only the data they reviewed (#475).
+    review pages post it back and both approve routes refuse, before writing
+    anything, if it is missing or no longer matches what is stored. That catches a
+    change made between opening the review and pressing Approve; a change landing
+    in the moment between that check and the route's final commit is not caught
+    (#475).
     """
     raw = f'{draft.character_name or ""}\x00{draft.character_data or ""}'
     return hashlib.sha256(raw.encode('utf-8')).hexdigest()
@@ -211,33 +214,6 @@ _STALE_REVIEW = ('This draft changed since you opened the review; review it agai
 def _review_is_stale(draft) -> bool:
     """True unless the posted fingerprint matches the draft as it is stored now."""
     return request.form.get('reviewed_fingerprint') != review_fingerprint(draft)
-
-
-def _approve_if_unchanged(draft, expected_status, **values):
-    """Make the approval's status change, only if the draft is still what was reviewed.
-
-    One UPDATE whose WHERE clause carries the status, the name and the exact
-    character_data that were fingerprinted, so the database decides: a save landing
-    after the check leaves no matching row. Returns True when it applied. The
-    caller's roster writes follow in the same transaction and its audit entry and
-    roster row are built from the data verified here. A plain conditional UPDATE
-    needs nothing dialect-specific, so it behaves the same on SQLite and libsql.
-    """
-    def same(column, value):
-        return column.is_(None) if value is None else column == value
-
-    result = db.session.execute(
-        update(CharacterDraft)
-        .where(
-            CharacterDraft.id == draft.id,
-            CharacterDraft.status == expected_status,
-            same(CharacterDraft.character_name, draft.character_name),
-            same(CharacterDraft.character_data, draft.character_data),
-        )
-        .values(**values)
-        .execution_options(synchronize_session=False)
-    )
-    return result.rowcount == 1
 
 
 def _ingrained_consent_check(char_data):
@@ -526,6 +502,12 @@ def draft_approve(draft_id):
         abort(404)
     actor = session.get('staff_user') or session.get('discord_name') or 'unknown'
 
+    # Approve only what the reviewer was shown (#475). Checked before anything is
+    # written; everything below is built from the data this fingerprint matched.
+    if _review_is_stale(draft):
+        flash(_STALE_REVIEW, 'danger')
+        return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+
     char_name = (draft.character_name or '').strip()
     if not char_name:
         flash('This draft has no character name, so it can\'t go on the roster — '
@@ -536,13 +518,6 @@ def draft_approve(draft_id):
     if loresheet_catalog_unavailable(_safe_char_data(draft)):
         flash(f'{LORESHEET_CATALOG_UNAVAILABLE} Approval aborted; redeploy so the '
               'catalogue is rebuilt, then approve again.', 'danger')
-        return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
-
-    # Approve only what the reviewer was shown (#475). The write below repeats this
-    # check in the database, so a save landing in between cannot slip through.
-    expected_status = draft.status
-    if _review_is_stale(draft):
-        flash(_STALE_REVIEW, 'danger')
         return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
 
     # Ingrained Discipline needs the Storyteller's explicit consent (#475).
@@ -574,32 +549,14 @@ def draft_approve(draft_id):
         if skill and name:
             specialty_overrides.append({'skill': skill, 'name': name.lower()})
         i += 1
-    # The overridden data is written with the approval itself, after the stored data
-    # is verified, so the ORM must not flush it first.
-    approved_data = None
     if specialty_overrides:
         char_data['skillSpecialties'] = specialty_overrides
-        approved_data = json.dumps(char_data)
+        draft.character_data = json.dumps(char_data)
 
     new_char = None
     # Blanked dots a lowered rating discarded, for the audit entry below.
     unblanked: list[str] = []
     try:
-        # The first write: approve only if the draft is still exactly what was
-        # fingerprinted. Everything below is built from char_data, parsed from that
-        # same stored text. If a save landed since the check, nothing is written.
-        approved_values = {
-            'status': 'approved',
-            'approved_by': actor,
-            'approved_at': datetime.now(timezone.utc),
-        }
-        if approved_data is not None:
-            approved_values['character_data'] = approved_data
-        if not _approve_if_unchanged(draft, expected_status, **approved_values):
-            db.session.rollback()
-            flash(_STALE_REVIEW, 'danger')
-            return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
-
         # Create or link roster entry (DbCharacter)
         if roster_row is None:
             age_category = normalize_cc_age_category(char_data.get('age_category'))
@@ -657,6 +614,9 @@ def draft_approve(draft_id):
         # The background/flaw write-ups go with the character (#494).
         roster_row.background_stories = json.dumps(roster_story_records(char_data))
 
+        draft.status = 'approved'
+        draft.approved_by = actor
+        draft.approved_at = datetime.now(timezone.utc)
         db.session.commit()
     except OperationalError:
         # Not ours to answer. If the commit's answer was lost it may have applied,
@@ -829,16 +789,6 @@ def sheet_import_approve(draft_id):
         flash(refusal, 'danger')
         return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
 
-    # Approve first, and only if still what was reviewed; nothing else is written
-    # when a save has landed since.
-    if not _approve_if_unchanged(
-        draft, 'sheet_review',
-        status='approved', approved_by=actor, approved_at=datetime.now(timezone.utc),
-    ):
-        db.session.rollback()
-        flash(_STALE_REVIEW, 'danger')
-        return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
-
     if draft.roster_character_id:
         CharacterDraft.query.filter(
             CharacterDraft.roster_character_id == draft.roster_character_id,
@@ -846,6 +796,9 @@ def sheet_import_approve(draft_id):
             CharacterDraft.id != draft.id,
         ).update({'status': 'superseded'})
 
+    draft.status = 'approved'
+    draft.approved_by = actor
+    draft.approved_at = datetime.now(timezone.utc)
     db.session.commit()
     if consent_to is not None:
         db_service.log_action(

@@ -33,6 +33,7 @@ from app.cc_loresheet_effects import loresheet_effects
 from app.cc_loresheets import loresheet_clan_check, loresheet_ruling_check
 from app.db import CharacterDraft, DbCharacter, DbCharacterBackground, db
 from tests.test_cc_draft_lifecycle import _app, _player_client, _seed_draft, _staff_client
+from tests.approve_helpers import approve_post
 from tests.test_cc_draft_review_page import _review_page
 from tests.test_cc_draft_review_page import app as review_app  # noqa: F401  (pytest fixture)
 from tests.test_cc_loresheet_clan_check import (  # noqa: F401  (pytest fixtures)
@@ -243,7 +244,7 @@ def test_submit_and_approval_wait_for_a_catalogue_that_has_effects(effects_catal
 
     submitted = _seed_draft(lifecycle_app, name='Fiona Vale', character_data=json.dumps(data))
     staff = _staff_client(lifecycle_app)
-    res = staff.post(f'/cc-admin/drafts/{submitted}/approve')
+    res = approve_post(staff, f'/cc-admin/drafts/{submitted}/approve')
     assert res.status_code == 302
     with lifecycle_app.app_context():
         assert db.session.get(CharacterDraft, draft_id).status == 'draft'
@@ -379,7 +380,7 @@ def test_a_pick_the_catalogue_does_not_list_waits_too(pick):
     assert res.status_code == 503
     assert res.get_json()['code'] == 'loresheet_catalog_unavailable'
     submitted = _seed_draft(lifecycle_app, name='Fiona Vale', character_data=json.dumps(data))
-    assert _staff_client(lifecycle_app).post(f'/cc-admin/drafts/{submitted}/approve').status_code == 302
+    assert approve_post(_staff_client(lifecycle_app), f'/cc-admin/drafts/{submitted}/approve').status_code == 302
     with lifecycle_app.app_context():
         assert db.session.get(CharacterDraft, submitted).status == 'submitted'
 
@@ -438,7 +439,7 @@ def test_a_freebies_dot_whose_sheet_is_gone_waits_for_the_catalogue(effects_cata
     res = _player_client(lifecycle_app).post(f'/api/cc/characters/{draft_id}/submit')
     assert res.status_code == 503
     submitted = _seed_draft(lifecycle_app, name='Fiona Vale', character_data=json.dumps(data))
-    assert _staff_client(lifecycle_app).post(f'/cc-admin/drafts/{submitted}/approve').status_code == 302
+    assert approve_post(_staff_client(lifecycle_app), f'/cc-admin/drafts/{submitted}/approve').status_code == 302
     with lifecycle_app.app_context():
         assert db.session.get(CharacterDraft, submitted).status == 'submitted'
         assert DbCharacterBackground.query.count() == 0
@@ -466,7 +467,7 @@ def test_story_rating_does_not_depend_on_purchase_order(effects_catalog, order):
     assert row['level'] == 4 == dict(roster_backgrounds(data))['Mawla']
     lifecycle_app = _app()
     draft_id = _seed_draft(lifecycle_app, name='Fiona Vale', character_data=json.dumps(data))
-    assert _staff_client(lifecycle_app).post(f'/cc-admin/drafts/{draft_id}/approve').status_code == 302
+    assert approve_post(_staff_client(lifecycle_app), f'/cc-admin/drafts/{draft_id}/approve').status_code == 302
     with lifecycle_app.app_context():
         assert db.session.get(CharacterDraft, draft_id).status == 'approved'
         roster = DbCharacter.query.one()
@@ -495,7 +496,7 @@ def test_approval_puts_loresheet_backgrounds_on_the_roster(effects_catalog):
     }
     lifecycle_app = _app()
     draft_id = _seed_draft(lifecycle_app, name='Fiona Vale', character_data=json.dumps(data))
-    res = _staff_client(lifecycle_app).post(f'/cc-admin/drafts/{draft_id}/approve')
+    res = approve_post(_staff_client(lifecycle_app), f'/cc-admin/drafts/{draft_id}/approve')
     assert res.status_code in (200, 302)
     with lifecycle_app.app_context():
         assert db.session.get(CharacterDraft, draft_id).status == 'approved'

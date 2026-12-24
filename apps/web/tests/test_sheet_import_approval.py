@@ -15,6 +15,7 @@ from flask import Blueprint, Flask, get_flashed_messages
 
 from app.blueprints.cc_admin import bp as cc_admin_bp
 from app.db import CharacterDraft, DbAuditLog, DbCharacter, db
+from tests.approve_helpers import approve_post
 
 # require_staff redirects unauthenticated requests to 'dashboard.login'.
 # The real dashboard blueprint applies limiter.limit(...) at import time
@@ -143,7 +144,7 @@ def test_approve_supersedes_prior_approved_and_makes_new_one_live():
     review_id = _seed_sheet_review(app, char_id)
     client = _staff_client(app)
 
-    res = client.post(f'/cc-admin/sheet-imports/{review_id}/approve', follow_redirects=False)
+    res = approve_post(client, f'/cc-admin/sheet-imports/{review_id}/approve', follow_redirects=False)
     assert res.status_code == 302
 
     with app.app_context():
@@ -165,7 +166,7 @@ def test_approve_first_import_with_no_prior_approved_row():
     review_id = _seed_sheet_review(app, char_id)
     client = _staff_client(app)
 
-    res = client.post(f'/cc-admin/sheet-imports/{review_id}/approve', follow_redirects=False)
+    res = approve_post(client, f'/cc-admin/sheet-imports/{review_id}/approve', follow_redirects=False)
     assert res.status_code == 302
 
     with app.app_context():
@@ -201,7 +202,7 @@ def test_approve_requires_staff():
     char_id = _seed_character(app)
     review_id = _seed_sheet_review(app, char_id)
     with app.test_client() as client:
-        res = client.post(f'/cc-admin/sheet-imports/{review_id}/approve')
+        res = approve_post(client, f'/cc-admin/sheet-imports/{review_id}/approve')
     assert res.status_code == 302  # redirected to login, not applied
     with app.app_context():
         draft = db.session.get(CharacterDraft, review_id)
@@ -224,7 +225,7 @@ def _approve_import(app, review_id, data=None):
         with client.session_transaction() as sess:
             sess['authenticated'] = True
             sess['discord_name'] = 'teststaff'
-        res = client.post(f'/cc-admin/sheet-imports/{review_id}/approve', data=data or {})
+        res = approve_post(client, f'/cc-admin/sheet-imports/{review_id}/approve', data=data or {})
         return res, get_flashed_messages(with_categories=True)
 
 
@@ -319,30 +320,6 @@ def test_import_changed_after_the_review_opened_is_refused():
     assert _audit_details(app) == []
 
 
-def test_import_save_between_the_check_and_the_write_is_refused(monkeypatch):
-    import app.blueprints.cc_admin as cc_admin_module
-    app = _app()
-    char_id = _seed_character(app)
-    old_id = _seed_approved(app, char_id)
-    review_id = _seed_sheet_review(app, char_id, character_data=_INGRAINED_SHEET)
-    seen = _fingerprint(app, review_id)
-    original = cc_admin_module._ingrained_consent_check
-
-    def check_then_change(char_data):
-        result = original(char_data)
-        _rewrite(app, review_id, {'clan': 'Toreador', 'flaws': [
-            {'name': 'Ingrained Discipline', 'level': 0, 'detail': 'Celerity'}]})
-        return result
-
-    monkeypatch.setattr(cc_admin_module, '_ingrained_consent_check', check_then_change)
-    res, messages = _approve_import(app, review_id, {'ingrained_consent': '1', 'reviewed_fingerprint': seen})
-    assert res.status_code == 302
-    assert 'changed since you opened the review' in messages[0][1]
-    assert _status(app, review_id) == 'sheet_review'
-    assert _status(app, old_id) == 'approved'  # the prior sheet was not superseded
-    assert _audit_details(app) == []
-
-
 def test_import_with_a_matching_fingerprint_approves():
     app = _app()
     review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
@@ -360,3 +337,17 @@ def test_import_without_the_flaw_approves_with_its_fingerprint_and_not_with_a_wr
     assert _status(app, review_id) == 'sheet_review'
     _approve_import(app, review_id, {'reviewed_fingerprint': _fingerprint(app, review_id)})
     assert _status(app, review_id) == 'approved'
+
+
+def test_import_approval_refuses_a_post_with_no_fingerprint_at_all():
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess['authenticated'] = True
+            sess['discord_name'] = 'teststaff'
+        res = client.post(f'/cc-admin/sheet-imports/{review_id}/approve', data={'ingrained_consent': '1'})
+        messages = get_flashed_messages(with_categories=True)
+    assert res.status_code == 302
+    assert 'changed since you opened the review' in messages[0][1]
+    assert _status(app, review_id) == 'sheet_review'

@@ -30,6 +30,7 @@ from app.blueprints.cc_admin import bp as cc_admin_bp
 from app.blueprints.character_creator import bp as character_creator_bp
 from app.db import CharacterDraft, DbAuditLog, db
 from app.db_service import DBService
+from tests.approve_helpers import approve_post
 
 _fake_dashboard_bp = Blueprint('dashboard', __name__)
 
@@ -96,7 +97,7 @@ def _create(app, status='draft', data=None, name='Fiona Vale', discord_id='111')
                                data={'revision_notes': 'again'})
         assert res.status_code in (200, 302)
     if status == 'approved':
-        res = _staff(app).post(f'/cc-admin/drafts/{draft_id}/approve')
+        res = approve_post(_staff(app), f'/cc-admin/drafts/{draft_id}/approve')
         assert res.status_code in (200, 302)
     with app.app_context():
         assert db.session.get(CharacterDraft, draft_id).status == status
@@ -305,6 +306,27 @@ def test_future_condition_cannot_bypass_rules_checked_for_loaded_status(initial,
     assert not fired, 'future expectations must be rejected before UPDATE'
     assert _row(app, draft_id) == before
     assert _audit_total(app) == audits_before
+
+
+def test_a_save_holding_ingrained_discipline_is_bound_to_the_status_it_was_checked_against():
+    """#475: a player's save to a plain draft is not Ingrained-checked (autosave).
+    If a submit lands before the write, that unchecked sheet must not end up
+    submitted, so an unconditioned save carrying the flaw conflicts instead."""
+    app = _app()
+    draft_id = _create(app, status='draft')
+    before = _row(app, draft_id)
+    flaw = {'name': 'Ingrained Discipline', 'level': 0, 'summary': '', 'excludes': [],
+            'type': 'flaw', 'detail': 'Potence'}
+    fired, remove = _flip_status_before_the_update(app, draft_id)
+    try:
+        res = _put(_player(app), draft_id, character_data={**BASE_DATA, 'flaws': [flaw]})
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 409
+    assert res.get_json()['code'] == 'draft_status_conflict'
+    assert 'changed status since it was loaded' in res.get_json()['error']
+    assert _row(app, draft_id)['data'] == before['data']
 
 
 def test_the_unconditioned_save_is_unchanged_by_the_same_race():
