@@ -45,13 +45,18 @@
   missing, which covers drafts submitted before the check and drafts changed in the
   staff draft editor. The import review page has no warnings section. Real Realm of
   Darkness imports do not carry the Discipline, so their consent label shows none.
-- **Saving a draft can now return a 409 on a status change.** A save that carries
-  Ingrained Discipline only lands if the draft is still in the status the server
-  checked it against, so a submit landing in between cannot leave an unchecked
-  sheet submitted; other autosaves still land across a move between draft,
+- **Saving a draft can now return a 409 on a status change.** Every save is now
+  written only while the draft is still editable, so a save that lands just after
+  an approval is refused instead of overwriting the approved draft. A save that
+  carries Ingrained Discipline also only lands if the draft is still in the status
+  the server checked it against, so a submit that lands first cannot be followed
+  by an unchecked save; other autosaves still land across a move between draft,
   submitted and revision requested, as before. A refused save says "This draft
   changed status since it was loaded, so your save was not applied; reload it."
   (this replaces the older wording, which blamed a submission, for every 409).
+  The other order is not guarded: a save landing between the submit check and the
+  submit's own status change can leave a submitted draft that fails the check.
+  Staff then see the review warning and still need the consent tick.
 - **Waiving the clan limit** has no draft-time route yet. Because a player's submit
   refuses a non-clan Discipline, staff approve the character without the flaw and
   then add it, with the Discipline, by editing the approved character's sheet JSON

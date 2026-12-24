@@ -76,7 +76,10 @@ never a draft id). Before writing, the landing page reads that draft:
   character and id stay in the browser. The server still accepts an
   unconditioned `PUT` to a submitted draft, since STs edit during review and the
   creator autosaves without a condition, so for a draft already read as
-  submitted this rule is the client's.
+  submitted this rule is the client's. (Since #475 that unconditioned save is
+  still written only while the draft is editable, so one landing just after an
+  approval is `409`, and one holding Ingrained Discipline is bound to the status
+  the server read.)
 - `404`, or no stored id: a new draft (`POST`), still behind
   `require_character_creation`.
 - `403`, `401`, `5xx` or offline: an error is shown and the browser keeps
