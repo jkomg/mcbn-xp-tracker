@@ -78,6 +78,24 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
         [character.merits, character.loresheet_purchases, character.loresheet_choices]
     )
 
+    // What the player picked at the predator type (a Folkloric Block, with its
+    // answer) is kept under predatorType, not in merits/flaws (#482). A pick the
+    // sheet also holds under its own name is not listed twice.
+    const pickedPredatorMerits = useMemo(
+        () =>
+            (character.predatorType?.pickedMeritsAndFlaws ?? []).filter(
+                (mf) => mf.type === "merit" && !character.merits.some((m) => m.name === mf.name)
+            ),
+        [character.predatorType?.pickedMeritsAndFlaws, character.merits]
+    )
+    const pickedPredatorFlaws = useMemo(
+        () =>
+            (character.predatorType?.pickedMeritsAndFlaws ?? []).filter(
+                (mf) => mf.type === "flaw" && !character.flaws.some((f) => f.name === mf.name)
+            ),
+        [character.predatorType?.pickedMeritsAndFlaws, character.flaws]
+    )
+
     // Combine regular merits with predator type merits (both automatic and picked)
     const allMerits = useMemo(() => {
         const replaced = supersededByGrants(granted.merits)
@@ -86,19 +104,19 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
             isFromPredatorType: false,
             addedBy: undefined as string | undefined
         }))
-        const autoMerits = predatorTypeMerits.filter((merit) => !replaced.has(merit.name)).map((merit) => ({ merit, isFromPredatorType: true, addedBy: undefined as string | undefined }))
+        const autoMerits = [...predatorTypeMerits, ...pickedPredatorMerits].filter((merit) => !replaced.has(merit.name)).map((merit) => ({ merit, isFromPredatorType: true, addedBy: undefined as string | undefined }))
         // Loresheet grants stay out of character.merits (#479); shown read-only.
         const loresheetMerits = granted.merits.map((merit) => ({ merit, isFromPredatorType: true, addedBy: merit.source }))
         return [...regularMerits, ...autoMerits, ...loresheetMerits]
-    }, [character.merits, predatorTypeMerits, granted])
+    }, [character.merits, predatorTypeMerits, pickedPredatorMerits, granted])
 
     // Combine regular flaws with predator type flaws (both automatic and picked)
     const allFlaws = useMemo(() => {
         const regularFlaws = character.flaws.map((flaw) => ({ flaw, isFromPredatorType: false, addedBy: undefined as string | undefined }))
-        const autoFlaws = predatorTypeFlaws.map((flaw) => ({ flaw, isFromPredatorType: true, addedBy: undefined as string | undefined }))
+        const autoFlaws = [...predatorTypeFlaws, ...pickedPredatorFlaws].map((flaw) => ({ flaw, isFromPredatorType: true, addedBy: undefined as string | undefined }))
         const loresheetFlaws = granted.flaws.map((flaw) => ({ flaw, isFromPredatorType: true, addedBy: flaw.source }))
         return [...regularFlaws, ...autoFlaws, ...loresheetFlaws]
-    }, [character.flaws, predatorTypeFlaws, granted])
+    }, [character.flaws, predatorTypeFlaws, pickedPredatorFlaws, granted])
 
     const allBackgrounds = [...(character.backgrounds ?? []), ...granted.backgrounds]
 

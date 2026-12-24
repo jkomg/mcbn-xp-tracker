@@ -27,6 +27,15 @@ const STRIP_CHARACTERS = new Set(detailRules.strip_characters.split(""))
 // oxlint-disable-next-line no-control-regex
 const CONTROL_OR_SPACE = /[\s\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+/g
 
+/**
+ * Length is counted in code points, as Python's len() does on the server, so an
+ * emoji is one character on both sides and a cap never splits a surrogate pair.
+ */
+export const detailLength = (text: string): number => Array.from(text).length
+
+/** The first DETAIL_MAX_LENGTH code points of a string; the text boxes cap what is typed with it. */
+export const capDetail = (text: string): string => Array.from(text).slice(0, DETAIL_MAX_LENGTH).join("")
+
 /** Names of the merits and flaws that need a free-text detail. */
 export const textDetailNames = (): string[] => [...TEXT_DETAIL_PROMPTS.keys()]
 
@@ -44,7 +53,7 @@ export const textDetailPrompt = (name: string): string => TEXT_DETAIL_PROMPTS.ge
 export const cleanTextDetail = (raw: unknown): string => {
     if (typeof raw !== "string") return ""
     const spaced = [...raw].map((c) => (STRIP_CHARACTERS.has(c) ? " " : c)).join("")
-    return spaced.replace(CONTROL_OR_SPACE, " ").trim().slice(0, DETAIL_MAX_LENGTH).trimEnd()
+    return capDetail(spaced.replace(CONTROL_OR_SPACE, " ").trim()).trimEnd()
 }
 
 type DetailLists = Partial<Pick<Character, "backgrounds" | "merits" | "flaws">> & {
@@ -71,7 +80,7 @@ export const textDetailProblems = (character: DetailLists): string[] =>
         if (typeof item.detail !== "string" || !cleanTextDetail(item.detail)) {
             return [`${item.name} needs an answer to "${textDetailPrompt(item.name)}"`]
         }
-        if (item.detail.trim().length > DETAIL_MAX_LENGTH) {
+        if (detailLength(item.detail.trim()) > DETAIL_MAX_LENGTH) {
             return [`${item.name} has a detail over ${DETAIL_MAX_LENGTH} characters`]
         }
         return []

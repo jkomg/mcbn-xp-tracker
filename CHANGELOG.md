@@ -2,40 +2,45 @@
 
 ## Unreleased
 
-- **Merits and flaws that need a detail now ask for one (#482).** Folkloric Bane,
-  Folkloric Block, Grief Phobia, Remarkable Feature, Object of Power and Cursed
-  Object meant nothing without a subject and the creator had nowhere to put one.
-  Each now shows a short text box (up to 120 characters) with its own question,
-  such as "What is the bane?", once taken on Freebies, and so do the other merits
-  and flaws whose book text names a subject the player must choose: Prey
-  Exclusion (and the Scene Queen's "another scene" version), Outdated Preference,
-  Addiction, Hopeless Addiction, High-functioning addict, Knowledge Hungry,
-  Soothed Beast, False Love, Custodian of History, Bull-Slayer, Linguistics,
-  Banned From..., Inherited Bane and Baneful Blood. The Folkloric Bane and Block
-  and the "another scene" Prey Exclusion a predator type lets the player pick ask
-  on the Predator Type step; what a predator type grants outright (Prey
-  Exclusion for an Extortionist, say) already says who. The list and the
-  questions are one file, `packages/rules/merit_flaw_details.json`, read by the
-  creator and the web app. Freebies Confirm and Review & Submit block while a
-  detail is empty, and the server refuses a submit with `422`
-  `missing_merit_detail` (the entries are listed in `missing`) when one is
-  missing, blank, not text or over 120 characters. A player's save to a draft
-  that is submitted or awaiting revision is refused the same way, so a detail
-  can't be blanked in review; staff saves and autosaves of a plain draft are
-  not held to it, but a save carrying one is bound to the status it was loaded
-  with, so a submit landing first is a `409`. The detail shows as "Folkloric
-  Bane (Silver)" on the staff review page (which also lists what was picked at
-  the predator type, and warns on an older draft with a detail missing), both
-  Flask sheet pages, the character app's sheet, sidebar and PDF, and the wiki
-  stats block. It is player text, so wherever it is shown or exported the
-  markup, mention and bracket characters listed as `strip_characters` in that
-  file are dropped and whitespace collapsed (markdown, Discord mentions and the
-  wiki section markers need one of them), and templates escape it as HTML on
-  top. The Flask sheet header used to print
+- **Merits and flaws that need a detail now ask for one (#482).** Folkloric
+  Bane, Folkloric Block, Grief Phobia, Remarkable Feature, Object of Power and
+  Cursed Object meant nothing without a subject and the creator had nowhere to
+  put one. Each now shows a short text box (up to 120 characters) with its own
+  question, such as "What is the bane?", once taken on Freebies, and so do the
+  other merits and flaws whose book text names a subject the player must choose:
+  Prey Exclusion (and the Scene Queen's "another scene" version), Outdated
+  Preference, Addiction, Hopeless Addiction, High-functioning addict, Knowledge
+  Hungry, Soothed Beast, False Love, Custodian of History, Bull-Slayer,
+  Linguistics, Banned From..., Inherited Bane and Baneful Blood. The Folkloric
+  Bane and Block and the "another scene" Prey Exclusion a predator type lets the
+  player pick ask on the Predator Type step; the Prey Exclusion a predator type
+  grants outright (Roadside Killer, Consensualist, Grim Reaper and Blood Leech)
+  already says who. The list and the questions are one file,
+  `packages/rules/merit_flaw_details.json`, read by the creator and the web app.
+  Freebies Confirm and Review & Submit block while a detail is empty, and the
+  server refuses a submit with `422` `missing_merit_detail` (the entries are
+  listed in `missing`) when one is missing, blank, not text or over 120
+  characters. A player's save to a draft that is submitted or awaiting revision
+  is refused the same way, so a detail can't be blanked in review; staff saves
+  and autosaves of a plain draft are not held to it, but a save carrying one is
+  bound to the status it was loaded with, so a submit landing first is a `409`.
+  The detail shows as "Folkloric Bane (Silver)" on the staff review page (which
+  also lists what was picked at the predator type, and warns on an older draft
+  with a detail missing), both Flask sheet pages, the character app's sheet,
+  sidebar and PDF, and the wiki stats block. It is player text, so wherever it
+  is shown or exported the markup, mention and bracket characters listed as
+  `strip_characters` in that file are dropped and whitespace collapsed
+  (markdown, Discord mentions and the wiki section markers need one of them),
+  and templates escape it as HTML on top. The Flask sheet header used to print
   the predator type as a raw dict once the sheet came from the creator; it now
   shows the name. Drafts already submitted without a detail keep working until
   the player next saves them, which asks for it. Discipline Affinity and Clan
-  Curse ("pick a ...") are left for a picker.
+  Curse ("pick a ...") are left for a picker, and Inherited Bane and Baneful
+  Blood are free text until there is a clan picker. A merit bought with Starting
+  XP (Linguistics, say) asks on that step and keeps its answer through the
+  replay of purchases. The playable sheet now lists what was picked at the
+  predator type, with its answer. Length is counted in code points on both
+  sides, so an emoji is one character.
 - **Trade Among Equals now asks which Discipline it applies to (#480).** The Low
   Clan 4-dot loresheet used to price the first eligible Low Clan Discipline bought
   with Starting XP in-clan without saying so, and recorded nothing if none was

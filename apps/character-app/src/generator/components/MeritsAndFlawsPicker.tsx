@@ -26,7 +26,7 @@ import {
     ingrainedNoneEligibleMessage,
     ingrainedDisciplineProblems,
     needsDisciplineDetail,
-    DETAIL_MAX_LENGTH,
+    capDetail,
     cleanTextDetail,
     needsTextDetail,
     textDetailProblems,
@@ -338,7 +338,6 @@ export const MeritOrFlawCard = memo(
                             .replace(/[^a-z0-9]+/g, "-")}`}
                         aria-label={`${meritOrFlaw.name}: ${textDetailPrompt(meritOrFlaw.name)}`}
                         placeholder={textDetailPrompt(meritOrFlaw.name)}
-                        maxLength={DETAIL_MAX_LENGTH}
                         value={alreadyPickedItem.detail ?? ""}
                         error={
                             cleanTextDetail(alreadyPickedItem.detail)
@@ -346,7 +345,7 @@ export const MeritOrFlawCard = memo(
                                 : "Required: answer this to continue"
                         }
                         onChange={(e) => {
-                            const value = e.currentTarget.value
+                            const value = capDetail(e.currentTarget.value)
                             setPickedMeritsAndFlaws((prev) =>
                                 prev.map((m) =>
                                     m.name === meritOrFlaw.name ? { ...m, detail: value } : m

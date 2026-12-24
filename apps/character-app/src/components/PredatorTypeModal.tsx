@@ -26,7 +26,7 @@ import Tally from "./Tally"
 import { useEffect, useState } from "react"
 import { DisciplineName, disciplineNameSchema, PredatorTypeName } from "~/data/NameSchemas"
 import {
-    DETAIL_MAX_LENGTH,
+    capDetail,
     cleanTextDetail,
     needsTextDetail,
     textDetailPrompt
@@ -636,7 +636,6 @@ const PredatorTypeModal = ({
                                         .replace(/[^a-z0-9]+/g, "-")}`}
                                     label={`${option.name}: ${textDetailPrompt(option.name)}`}
                                     placeholder={textDetailPrompt(option.name)}
-                                    maxLength={DETAIL_MAX_LENGTH}
                                     value={pickDetails[option.name] ?? ""}
                                     error={
                                         cleanTextDetail(pickDetails[option.name])
@@ -644,7 +643,7 @@ const PredatorTypeModal = ({
                                             : "Required: answer this to continue"
                                     }
                                     onChange={(e) => {
-                                        const value = e.currentTarget.value
+                                        const value = capDetail(e.currentTarget.value)
                                         setPickDetails((prev) => ({ ...prev, [option.name]: value }))
                                     }}
                                     size="xs"

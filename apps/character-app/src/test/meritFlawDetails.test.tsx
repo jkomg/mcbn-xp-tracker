@@ -17,12 +17,24 @@ import {
     textDetailProblems,
     textDetailPrompt
 } from "~/data/MeritFlawDetail"
+import { CcXpPurchase } from "~/data/Character"
 import detailRules from "~rules/merit_flaw_details.json"
 import { MeritOrFlawCard } from "~/generator/components/MeritsAndFlawsPicker"
 import PredatorTypeModal from "~/components/PredatorTypeModal"
 import Final from "~/generator/components/Final"
 import MeritsAndFlawsPicker from "~/generator/components/MeritsAndFlawsPicker"
 import MeritsAndFlawsDisplay from "~/sidebar/components/MeritsAndFlawsDisplay"
+import SheetMeritsAndFlaws from "~/character_sheet/sections/MeritsAndFlaws"
+import type { SheetOptions } from "~/character_sheet/CharacterSheet"
+import StartingXpPurchases from "~/generator/components/StartingXpPurchases"
+import {
+    addCcPurchase,
+    earlierStepView,
+    removeCcPurchase,
+    revalidateCcPurchases,
+    setCcPurchaseDetail
+} from "~/generator/ccPurchases"
+import { capDetail, detailLength } from "~/data/MeritFlawDetail"
 import { getBasicTestCharacter } from "./testUtils"
 
 // Issue #482. Some merits and flaws mean nothing without a subject (the bane,
@@ -89,7 +101,7 @@ describe("the shared list of merits and flaws that need a detail", () => {
             expect(seen.has(name), name).toBe(false)
             seen.add(name)
             expect(prompt.trim().length, name).toBeGreaterThan(0)
-            expect(prompt.length, name).toBeLessThan(60)
+            expect(prompt.length, name).toBeLessThan(100)
         }
         expect(textDetailNames()).toHaveLength(detailRules.items.length)
     })
@@ -261,7 +273,6 @@ describe("the picker card", () => {
         fireEvent.click(screen.getByTestId(`${find(name).kind}-${name.toLowerCase().replace(/\s+/g, "-")}-level-${level}-button`))
         expect(input(name)).toBeInTheDocument()
         expect(input(name)).toHaveAttribute("placeholder", textDetailPrompt(name))
-        expect(input(name)).toHaveAttribute("maxlength", String(DETAIL_MAX_LENGTH))
     })
 
     it("does not ask for one on an ordinary merit", () => {
@@ -428,5 +439,269 @@ describe("the Freebies step", () => {
         renderFreebies(withFlaws([flaw("Folkloric Bane", "Silver"), flaw("Folkloric Block", "Running water")]))
         expect(screen.queryByTestId("merit-detail-problem")).toBeNull()
         expect(screen.getByTestId("merits-confirm-button")).not.toBeDisabled()
+    })
+})
+
+describe("the list is pinned", () => {
+    it("holds exactly these 21 merits and flaws, with these prompts", () => {
+        expect(detailRules.items).toEqual([
+            { name: "Grief Phobia", prompt: "What is the phobic stimulus?" },
+            { name: "Folkloric Bane", prompt: "What is the bane?" },
+            { name: "Folkloric Block", prompt: "What is the block?" },
+            { name: "Remarkable Feature", prompt: "What is the feature?" },
+            { name: "Object of Power", prompt: "What is the object?" },
+            { name: "Cursed Object", prompt: "What is the cursed object?" },
+            { name: "Prey Exclusion", prompt: "Which prey can't you feed on?" },
+            { name: "Prey Exclusion (another scene)", prompt: "Which prey can't you feed on?" },
+            { name: "Outdated Preference", prompt: "What is your preferred vessel?" },
+            { name: "Addiction", prompt: "What is the drug?" },
+            { name: "Hopeless Addiction", prompt: "What is the drug?" },
+            { name: "High-functioning addict", prompt: "Which drug, and which category of pool?" },
+            { name: "Knowledge Hungry", prompt: "What is the subject?" },
+            {
+                name: "Soothed Beast",
+                prompt: "Which Storyteller character? (staff will confirm or create them)"
+            },
+            {
+                name: "False Love",
+                prompt: "Which Storyteller character? (staff will confirm or create them)"
+            },
+            { name: "Custodian of History", prompt: "Which subject?" },
+            { name: "Bull-Slayer", prompt: "Who or what is the target?" },
+            { name: "Linguistics", prompt: "Which language?" },
+            { name: "Banned From...", prompt: "Which city?" },
+            { name: "Inherited Bane", prompt: "Which other clan's bane?" },
+            {
+                name: "Baneful Blood",
+                prompt: "Which domitor's clan? (Lasombra, Malkavian, Ministry, Nosferatu, Ravnos, Salubri or Toreador)"
+            }
+        ])
+    })
+
+    it("names the clans Baneful Blood allows, as its catalogue text does", () => {
+        const allowed = find("Baneful Blood").summary.match(/domitor must be ([^;]+);/)![1]
+        const clans = allowed.split(/,\s*(?:or\s+)?/)
+        for (const clan of clans) expect(textDetailPrompt("Baneful Blood")).toContain(clan)
+        expect(clans).toHaveLength(7)
+    })
+
+    it("asks a Storyteller-character question for the two obsession merits", () => {
+        for (const name of ["Soothed Beast", "False Love"]) {
+            expect(textDetailPrompt(name)).toContain("staff will confirm or create")
+        }
+    })
+})
+
+describe("which predator types grant Prey Exclusion outright", () => {
+    it("is Roadside Killer, Consensualist, Grim Reaper and Blood Leech, and they ask nothing", () => {
+        const granting = Object.values(PredatorTypes)
+            .filter((p) => p.meritsAndFlaws.some((m) => m.name === "Prey Exclusion"))
+            .map((p) => p.name)
+        expect(granting.sort()).toEqual(["Blood Leech", "Consensualist", "Grim Reaper", "Roadside Killer"])
+        for (const name of granting) {
+            const base = getBasicTestCharacter()
+            const character = {
+                ...base,
+                flaws: [],
+                predatorType: { ...base.predatorType, name, pickedMeritsAndFlaws: [] }
+            } as Character
+            expect(textDetailProblems(character), name).toEqual([])
+        }
+    })
+
+    it("does not include the types that only offer a Prey Exclusion pick, or none", () => {
+        for (const name of ["Extortionist", "Sandman", "Farmer", "Scene Queen"] as const) {
+            expect(PredatorTypes[name].meritsAndFlaws.some((m) => m.name === "Prey Exclusion"), name).toBe(false)
+        }
+    })
+})
+
+describe("length is counted in code points, as on the server", () => {
+    const flawWith = (detail: string): MeritFlaw => ({
+        name: "Folkloric Bane", level: 1, type: "flaw", summary: "", excludes: [], detail
+    })
+    const sheet = (detail: string) => ({ merits: [], flaws: [flawWith(detail)], backgrounds: [], predatorType: getBasicTestCharacter().predatorType })
+
+    it("61 emoji are 61 characters (122 UTF-16 units) and are accepted whole", () => {
+        const emoji = "\u{1F980}".repeat(61)
+        expect(emoji.length).toBe(122)
+        expect(detailLength(emoji)).toBe(61)
+        expect(textDetailProblems(sheet(emoji))).toEqual([])
+        expect(cleanTextDetail(emoji)).toBe(emoji)
+    })
+
+    it("119 ASCII and one emoji are exactly 120 and are accepted whole", () => {
+        const text = "a".repeat(119) + "\u{1F980}"
+        expect(textDetailProblems(sheet(text))).toEqual([])
+        expect(cleanTextDetail(text)).toBe(text)
+    })
+
+    it("121 code points are refused, and a cap never splits a surrogate pair", () => {
+        const text = "a".repeat(120) + "\u{1F980}"
+        expect(textDetailProblems(sheet(text))).toHaveLength(1)
+        const capped = capDetail("a".repeat(119) + "\u{1F980}\u{1F980}")
+        expect(detailLength(capped)).toBe(120)
+        expect(capped.endsWith("\u{1F980}")).toBe(true)
+        expect(cleanTextDetail("\u{1F980}".repeat(200))).toBe("\u{1F980}".repeat(120))
+    })
+})
+
+describe("a merit bought with Starting XP", () => {
+    const neonate = (): Character => ({
+        ...getBasicTestCharacter(),
+        clan: "Toreador",
+        age_category: "neonate",
+        cc_xp_budget: 15,
+        predatorType: { name: "Osiris", pickedDiscipline: "presence", pickedSpecialties: [], pickedMeritsAndFlaws: [] },
+        rituals: [],
+        ceremonies: [],
+        backgrounds: [],
+        merits: [],
+        flaws: [],
+        skillSpecialties: [],
+        loresheet_purchases: [],
+        cc_xp_purchases: []
+    })
+    const linguistics = (detail?: string): CcXpPurchase => ({
+        kind: "merit", name: "Linguistics", dots: 1, ...(detail ? { detail } : {})
+    })
+    const lang = (c: Character) => c.merits.find((m) => m.name === "Linguistics")
+
+    it("puts the detail it was bought with on the sheet's merit", () => {
+        expect(lang(addCcPurchase(neonate(), linguistics("Latin")))?.detail).toBe("Latin")
+    })
+
+    it("without one, Review & Submit blocks on it", () => {
+        const bought = addCcPurchase(neonate(), linguistics())
+        expect(textDetailProblems(bought)).toHaveLength(1)
+        expect(textDetailProblems(addCcPurchase(neonate(), linguistics("Latin")))).toEqual([])
+    })
+
+    it("keeps it through revalidation and replay", () => {
+        const bought = addCcPurchase(neonate(), linguistics("Latin"))
+        expect(lang(revalidateCcPurchases(bought))?.detail).toBe("Latin")
+        expect(lang(addCcPurchase(bought, { kind: "specialty", name: "x", skill: "brawl" }))?.detail).toBe("Latin")
+    })
+
+    it("keeps it when Freebies saves, which replays the purchases over the sheet it saw", () => {
+        const bought = addCcPurchase(neonate(), linguistics("Latin"))
+        const { view, save } = earlierStepView("merits", bought)
+        expect(lang(view)).toBeUndefined()
+        expect(lang(save(view))?.detail).toBe("Latin")
+    })
+
+    it("can be written or changed afterwards, and goes with an undo", () => {
+        const bare = addCcPurchase(neonate(), linguistics())
+        const written = setCcPurchaseDetail(bare, 0, "Greek")
+        expect(lang(written)?.detail).toBe("Greek")
+        expect(written.cc_xp_purchases?.[0].detail).toBe("Greek")
+        expect(lang(removeCcPurchase(written, 0))).toBeUndefined()
+    })
+
+    it("is asked for on the Starting XP step before it can be bought", () => {
+        let next: Character | undefined
+        render(
+            <MantineProvider>
+                <StartingXpPurchases
+                    tab="advantages"
+                    character={neonate()}
+                    remaining={15}
+                    onChange={(c) => (next = c)}
+                />
+            </MantineProvider>
+        )
+        const buy = screen.getByTestId("starting-xp-buy-linguistics-1")
+        expect(buy).toBeDisabled()
+        fireEvent.change(screen.getByTestId("starting-xp-detail-input-linguistics"), {
+            target: { value: "Latin" }
+        })
+        expect(screen.getByTestId("starting-xp-buy-linguistics-1")).not.toBeDisabled()
+        fireEvent.click(screen.getByTestId("starting-xp-buy-linguistics-1"))
+        expect(lang(next!)?.detail).toBe("Latin")
+    })
+
+    it("can have its detail filled in from the bought list, for one bought without", () => {
+        let next: Character | undefined
+        render(
+            <MantineProvider>
+                <StartingXpPurchases
+                    tab="advantages"
+                    character={addCcPurchase(neonate(), linguistics())}
+                    remaining={14}
+                    onChange={(c) => (next = c)}
+                />
+            </MantineProvider>
+        )
+        fireEvent.change(screen.getByTestId("starting-xp-detail-linguistics"), { target: { value: "Greek" } })
+        expect(lang(next!)?.detail).toBe("Greek")
+    })
+
+    it("does not ask for one on an ordinary merit", () => {
+        render(
+            <MantineProvider>
+                <StartingXpPurchases tab="advantages" character={neonate()} remaining={15} onChange={() => {}} />
+            </MantineProvider>
+        )
+        expect(screen.queryByTestId("starting-xp-detail-input-beautiful")).toBeNull()
+    })
+})
+
+describe("the playable sheet's predator picks", () => {
+    const options = (character: Character): SheetOptions => ({
+        mode: "play",
+        primaryColor: "red",
+        character,
+        setCharacter: () => {},
+        diceModalOpened: false,
+        preferences: {} as SheetOptions["preferences"],
+        onUpdatePreferences: () => {}
+    })
+
+    it("lists a flaw picked at the predator type with its answer", () => {
+        const base = getBasicTestCharacter()
+        const character: Character = {
+            ...base,
+            flaws: [],
+            merits: [],
+            backgrounds: [],
+            predatorType: {
+                ...base.predatorType,
+                name: "Osiris",
+                pickedMeritsAndFlaws: [
+                    { name: "Folkloric Block", level: 1, type: "flaw", summary: "s", excludes: [], detail: "Running water" }
+                ]
+            }
+        }
+        render(
+            <MantineProvider>
+                <SheetMeritsAndFlaws options={options(character)} />
+            </MantineProvider>
+        )
+        expect(screen.getByText("Folkloric Block (Running water)")).toBeInTheDocument()
+    })
+
+    it("lists a picked merit with its answer, and a pick the sheet also holds only once", () => {
+        const base = getBasicTestCharacter()
+        const bane = { name: "Cursed Object", level: 1, type: "merit" as const, summary: "s", excludes: [], detail: "A ring" }
+        const character: Character = {
+            ...base,
+            flaws: [],
+            merits: [],
+            backgrounds: [],
+            predatorType: { ...base.predatorType, name: "Osiris", pickedMeritsAndFlaws: [bane] }
+        }
+        const { unmount } = render(
+            <MantineProvider>
+                <SheetMeritsAndFlaws options={options(character)} />
+            </MantineProvider>
+        )
+        expect(screen.getAllByText("Cursed Object (A ring)")).toHaveLength(1)
+        unmount()
+        render(
+            <MantineProvider>
+                <SheetMeritsAndFlaws options={options({ ...character, merits: [bane] })} />
+            </MantineProvider>
+        )
+        expect(screen.getAllByText("Cursed Object (A ring)")).toHaveLength(1)
     })
 })

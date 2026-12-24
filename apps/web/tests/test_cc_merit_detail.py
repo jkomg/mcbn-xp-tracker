@@ -73,6 +73,38 @@ def test_the_six_reported_merits_and_flaws_are_on_the_list():
         assert name in DETAIL_PROMPTS and DETAIL_PROMPTS[name].endswith('?')
 
 
+def test_the_list_is_pinned_so_dropping_one_fails():
+    # The creator's test pins the prompts too (meritFlawDetails.test.tsx).
+    assert sorted(DETAIL_PROMPTS) == sorted([
+        'Grief Phobia', 'Folkloric Bane', 'Folkloric Block', 'Remarkable Feature', 'Object of Power',
+        'Cursed Object', 'Prey Exclusion', 'Prey Exclusion (another scene)', 'Outdated Preference',
+        'Addiction', 'Hopeless Addiction', 'High-functioning addict', 'Knowledge Hungry', 'Soothed Beast',
+        'False Love', 'Custodian of History', 'Bull-Slayer', 'Linguistics', 'Banned From...',
+        'Inherited Bane', 'Baneful Blood'])
+    assert len(DETAIL_PROMPTS) == 21
+    assert 'staff will confirm or create' in DETAIL_PROMPTS['Soothed Beast']
+    assert 'Salubri' in DETAIL_PROMPTS['Baneful Blood']
+
+
+# ── Length is counted in code points, as the creator does ────────────────────
+
+def test_sixty_one_emoji_are_accepted_whole():
+    emoji = '\U0001F980' * 61
+    assert detail_problems(_sheet([_item(detail=emoji)])) == []
+    assert clean_text_detail(emoji) == emoji
+
+
+def test_119_ascii_and_one_emoji_are_exactly_the_limit():
+    text = 'a' * 119 + '\U0001F980'
+    assert detail_problems(_sheet([_item(detail=text)])) == []
+    assert clean_text_detail(text) == text
+
+
+def test_121_code_points_are_refused_and_a_cap_never_splits_a_pair():
+    assert len(detail_problems(_sheet([_item(detail='a' * 120 + '\U0001F980')]))) == 1
+    assert clean_text_detail('\U0001F980' * 200) == '\U0001F980' * 120
+
+
 def test_the_list_does_not_hold_ingrained_discipline():
     # It has its own Discipline picker and checks (#475).
     assert 'Ingrained Discipline' not in DETAIL_PROMPTS
