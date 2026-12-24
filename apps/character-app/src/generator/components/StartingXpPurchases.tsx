@@ -235,8 +235,8 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                     Cost: new level × 5 XP in-clan, × 7 out-of-clan, × 6 for Caitiff · Your clan and
                     predator type Disciplines are always open. Others need a Mawla, a loresheet dot
                     that opens the Discipline (some also set the price), or the Low Clan loresheet
-                    dot Trade Among Equals: that makes the first Low Clan Discipline you buy here
-                    cost the in-clan price. A Storyteller will check them.
+                    dot Trade Among Equals: that makes the Low Clan Discipline you chose there
+                    (or, on an older draft, the first you buy here) cost the in-clan price. A Storyteller will check them.
                 </Hint>
                 {boughtList}
                 <Group gap={8} mb={14}>

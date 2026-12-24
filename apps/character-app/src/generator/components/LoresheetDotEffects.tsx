@@ -1,5 +1,7 @@
 import { NumberInput, Radio, Stack, Text, TextInput } from "@mantine/core"
+import type { Character } from "~/data/Character"
 import { Loresheet, LoresheetDot } from "~/data/Loresheets"
+import { canBeTradePick } from "../ccPurchases"
 import {
     choiceKey,
     describeEffect,
@@ -31,12 +33,15 @@ const LoresheetDotEffects = ({
     selected,
     choices,
     onChoicesChange,
+    character,
 }: {
     loresheet: Loresheet
     dot: LoresheetDot
     selected: boolean
     choices: Choices
     onChoicesChange: (next: Choices) => void
+    /** Lets Trade Among Equals (#480) grey out the Disciplines the character can't use. */
+    character?: Character
 }) => {
     const status = dotStatus(loresheet, dot)
     const badge = statusLabel(status)
@@ -106,9 +111,23 @@ const LoresheetDotEffects = ({
                             size="xs"
                         >
                             <Stack gap={4} mt={4} ml={12}>
-                                {effect.options.map((option, optionIndex) => (
-                                    <Radio key={option.label} value={String(optionIndex)} label={option.label} />
-                                ))}
+                                {effect.options.map((option, optionIndex) => {
+                                    // Trade Among Equals (#480): only a Low Clan Discipline the
+                                    // character doesn't already have at the in-clan price.
+                                    const unusable =
+                                        character !== undefined &&
+                                        loresheet.id === "low-clan" &&
+                                        dot.dot === 4 &&
+                                        !canBeTradePick(character, option.label.toLowerCase())
+                                    return (
+                                        <Radio
+                                            key={option.label}
+                                            value={String(optionIndex)}
+                                            label={unusable ? `${option.label} (in-clan already, or opened by another dot)` : option.label}
+                                            disabled={unusable}
+                                        />
+                                    )
+                                })}
                             </Stack>
                         </Radio.Group>
                         {typeof picked === "number" && effect.options[picked] && (

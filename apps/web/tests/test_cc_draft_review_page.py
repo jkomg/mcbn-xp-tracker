@@ -149,6 +149,48 @@ def test_a_loresheet_discipline_is_flagged_for_review_and_names_the_loresheet(ap
     assert 'in-clan price, no teacher' not in body
 
 
+def _trade_draft(**extra):
+    power = {'kind': 'discipline', 'name': 'Heightened Senses', 'discipline': 'auspex'}
+    animal = {'kind': 'discipline', 'name': 'Bond Famulus', 'discipline': 'animalism'}
+    return {
+        'clan': 'Brujah',
+        'age_category': 'neonate',
+        'disciplines': [power, animal],
+        'cc_xp_purchases': [power, animal],
+        'loresheet_purchases': [{'loresheet_id': 'low-clan', 'dot': 4}],
+        **extra,
+    }
+
+
+@pytest.mark.skipif(not os.path.exists(_BUILT_CATALOG) and os.environ.get('REQUIRE_LORESHEET_CATALOG') != '1',
+                    reason='needs the catalogue (npm run catalog in apps/character-app)')
+def test_staff_see_the_discipline_the_player_chose_for_trade_among_equals(app, monkeypatch):
+    """#480: the review page names the chosen Discipline, and prices it in-clan."""
+    assert os.path.exists(_BUILT_CATALOG), 'run npm run catalog in apps/character-app'
+    monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _BUILT_CATALOG)
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+    # Animalism is option 0 of Low Clan 4's pick (effect 1); the first bought would have been Auspex.
+    body = _review_page(app, _trade_draft(loresheet_choices={'low-clan:4:1': {'pick': 0}}))
+    assert 'data-testid="trade-among-equals-pick"' in body
+    assert 'the player chose <strong>Animalism</strong>' in body
+    assert 'Auspex 1: Heightened Senses <span class="text-muted small">(7 XP)' in body
+    assert 'Animalism 1: Bond Famulus <span class="text-muted small">(5 XP)' in body
+    assert 'Out-of-clan, allowed by Trade Among Equals' in body
+    # The loresheet grant list shows it too.
+    assert 'Trade Among Equals applies to: Animalism' in body
+
+
+@pytest.mark.skipif(not os.path.exists(_BUILT_CATALOG) and os.environ.get('REQUIRE_LORESHEET_CATALOG') != '1',
+                    reason='needs the catalogue (npm run catalog in apps/character-app)')
+def test_staff_are_told_when_trade_among_equals_names_nothing(app, monkeypatch):
+    monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _BUILT_CATALOG)
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+    body = _review_page(app, _trade_draft())
+    assert 'no usable choice was recorded' in body
+    assert '<strong>Auspex</strong>, is priced in-clan' in body
+    assert 'Auspex 1: Heightened Senses <span class="text-muted small">(5 XP)' in body
+
+
 def test_thin_blood_discipline_is_not_shown_as_allowed_by_a_mawla(app):
     power = {'kind': 'discipline', 'name': 'Prowess', 'discipline': 'potence'}
     body = _review_page(app, {

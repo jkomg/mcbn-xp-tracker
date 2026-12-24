@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Trade Among Equals now asks which Discipline it applies to (#480).** The Low
+  Clan 4-dot loresheet used to price the first eligible Low Clan Discipline bought
+  with Starting XP in-clan without saying so, and recorded nothing if none was
+  bought. The dot now asks for the Discipline (any Low Clan Discipline that is not
+  the character's own clan's and that no other loresheet dot already prices
+  in-clan; the rest are greyed out) and the player can change it until submission.
+  It is a `pick` loresheet choice, so an unmade pick blocks submission like any
+  open choice. `ccPurchases.ts` and `cc_xp.py` price by the chosen Discipline; the
+  web app reads the choice from the stored draft and ignores one that isn't
+  eligible. A draft with no usable choice keeps the old first-bought rule, so
+  nothing already saved changes price. The staff review page shows the chosen
+  Discipline, and the choice stays in the sheet's `loresheet_choices` for later.
+  Pricing of purchases after approval does not read it yet.
 - **Loresheet dots that open a Discipline now work in Starting XP (#478).** Five
   dots let a character learn a Discipline, and the creator only kept the text:
   Descendant of the Ankou 2 (Oblivion), Descendant of Baron Vollgirre 2 (Protean),

@@ -84,6 +84,17 @@ const pick = (prompt: string, options: [string, LoresheetEffect[]][]): Loresheet
     prompt,
     options: options.map(([label, effects]) => ({ label, effects })),
 })
+/**
+ * Low Clan 4, Trade Among Equals (#480): the Disciplines of the Low Clans, in a
+ * fixed order. A saved pick is an index into this list, so never reorder it; a
+ * test holds it to the Low Clans' own Disciplines.
+ */
+export const TRADE_AMONG_EQUALS_DISCIPLINES = [
+    "animalism", "auspex", "blood sorcery", "celerity", "dominate",
+    "fortitude", "obfuscate", "potence", "presence", "protean",
+]
+export const TRADE_AMONG_EQUALS_PROMPT = "The Low Clan Discipline Trade Among Equals applies to"
+const tradeLabel = (discipline: string) => discipline.replace(/\b\w/g, (c) => c.toUpperCase())
 /** Haven merits a "Haven Merits" split can go to: every merit the creator lists under Haven, not the Haven rating itself. */
 export const HAVEN_MERITS = [...essentialMeritsAndFlaws, ...advancedMeritsAndFlaws]
     .filter((category) => category.title === "🏠 Haven" || category.title === "Haven")
@@ -970,7 +981,17 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             1: { effects: [bonus("Once per story, shrug off verbal barbs for a scene without a test.")] },
             2: { effects: [bonus("Once per story, 1 automatic success when you use your clan bane in an action.")] },
             3: { effects: [split(3, ["Mawla", "Status"], "with other Low Clans in the domain")] },
-            4: { effects: [bonus("Buy one Low Clan's Discipline at in-clan XP cost (Starting XP prices it).")] },
+            4: {
+                effects: [
+                    bonus("Buy one Low Clan's Discipline at in-clan XP cost (Starting XP prices it)."),
+                    // Which one is the player's choice (#480). The options are every Low Clan
+                    // Discipline in this order; the creator greys out those the character can't
+                    // use (their own clan's, ones another dot already prices in-clan), and
+                    // pricing ignores a pick that isn't eligible. Never reorder: a saved
+                    // choice is the option's index.
+                    pick(TRADE_AMONG_EQUALS_PROMPT, TRADE_AMONG_EQUALS_DISCIPLINES.map((d): [string, LoresheetEffect[]] => [tradeLabel(d), []])),
+                ],
+            },
             5: { effects: [bonus("+1 die to Projects undermining High Clans in your domain. Once per chronicle, sacrifice up to 10 of your Background dots to bring down that many High Clan Kindred in a coup.")] },
         },
     },

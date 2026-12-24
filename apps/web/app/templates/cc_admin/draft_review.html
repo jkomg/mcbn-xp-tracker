@@ -412,6 +412,20 @@
     </div>
   </div>
 
+  {# ── Trade Among Equals (#480): the Low Clan Discipline priced as in-clan ── #}
+  {% if trade_pick %}
+  <div class="alert alert-secondary py-2 small" data-testid="trade-among-equals-pick">
+    <strong>Trade Among Equals:</strong>
+    {% if trade_pick.discipline and trade_pick.named %}
+      the player chose <strong>{{ trade_pick.discipline | title }}</strong> as their one Low Clan Discipline at the in-clan price.
+    {% elif trade_pick.discipline %}
+      no usable choice was recorded (an older draft, or the named Discipline no longer qualifies), so the first eligible Low Clan Discipline bought, <strong>{{ trade_pick.discipline | title }}</strong>, is priced in-clan.
+    {% else %}
+      no Discipline named yet, and none bought that qualifies.
+    {% endif %}
+  </div>
+  {% endif %}
+
   {# ── Bought with Starting XP ── #}
   {% if xp_purchases %}
   {% set needs_check = xp_purchases | selectattr('out_of_clan') | list %}

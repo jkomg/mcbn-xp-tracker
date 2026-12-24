@@ -24,6 +24,8 @@ import {
     MeritOrFlaw,
 } from "~/data/MeritsAndFlaws"
 import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
+import { choiceKey } from "~/data/loresheetEffects"
+import { LORESHEETS } from "~/data/Loresheets"
 import { bannedSpecialtySkills } from "~/data/loresheetClashes"
 import { PredatorTypes } from "~/data/PredatorType"
 import { characterLoresheetEffects, loresheetSpecialties } from "~/data/loresheetGrants"
@@ -99,18 +101,39 @@ export const loresheetReview = (character: Character, discipline: string): strin
 }
 
 /** Caitiff have every Discipline open, but pay more than the in-clan price. */
-const canBeTradePick = (character: Character, discipline: string): boolean =>
+export const canBeTradePick = (character: Character, discipline: string): boolean =>
     lowClanDisciplines.has(discipline) &&
     (character.clan === "Caitiff" || !isInClan(character, discipline)) &&
     // A loresheet already prices it in-clan: the one pick is kept for another.
     !loresheetInClan(character, discipline)
 
 /**
+ * The Discipline the player named for Trade Among Equals (#480), or null when
+ * they haven't, or named one that isn't eligible (their clan's own, one a
+ * loresheet already prices in-clan, or not a Low Clan Discipline). Read from
+ * `loresheet_choices`, the pick on Low Clan dot 4; mirrored in cc_xp.py.
+ */
+export const tradeChoice = (character: Character): string | null => {
+    const dot = LORESHEETS.find((l) => l.id === "low-clan")?.dots.find((d) => d.dot === 4)
+    const index = (dot?.effects ?? []).findIndex((e) => e.kind === "pick")
+    if (!dot || index < 0) return null
+    const effect = dot.effects![index]
+    const picked = character.loresheet_choices?.[choiceKey("low-clan", 4, String(index))]?.pick
+    if (effect.kind !== "pick" || typeof picked !== "number") return null
+    const named = effect.options[picked]?.label.toLowerCase()
+    return named && canBeTradePick(character, named) ? named : null
+}
+
+/**
  * Trade Among Equals makes ONE Low Clan Discipline count as in-clan. The pick
- * is the first eligible Discipline bought, so it needs no field of its own.
+ * is the one the player named (#480). A draft with no usable choice (saved
+ * before the choice existed, or its pick no longer eligible) keeps the old
+ * rule: the first eligible Discipline bought.
  */
 export const isTradePick = (character: Character, discipline: string): boolean => {
     if (!hasTradeAmongEquals(character) || !canBeTradePick(character, discipline)) return false
+    const chosen = tradeChoice(character)
+    if (chosen) return chosen === discipline
     const first = (character.cc_xp_purchases ?? []).find(
         (p) => p.kind === "discipline" && canBeTradePick(character, p.discipline ?? "")
     )

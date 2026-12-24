@@ -1213,6 +1213,7 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
                                                                         selected={selected}
                                                                         choices={character.loresheet_choices ?? {}}
                                                                         onChoicesChange={(next) => setCharacter({ ...character, loresheet_choices: next })}
+                                                                        character={character}
                                                                     />
                                                                     </div>
                                                                 )
