@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Loresheet dots that open a Discipline now work in Starting XP (#478).** Five
+  dots let a character learn a Discipline, and the creator only kept the text:
+  Descendant of the Ankou 2 (Oblivion), Descendant of Baron Vollgirre 2 (Protean),
+  Tegyrius the Vizier 4 (Auspex) and Machinations of Saulot 5 (Blood Sorcery or
+  Fortitude) are bought at the in-clan price; Descendant of Kerwiya 1 (Obfuscate)
+  keeps the out-of-clan price and only drops the teacher. None asks for a Mawla;
+  the staff review page still flags the purchase for Storyteller review and names
+  the loresheet that allowed it. A new `discipline` loresheet effect carries this
+  through the catalogue; `ccPurchases.ts` and `cc_xp.py` price and flag it alike,
+  and a loresheet that already prices a Discipline in-clan no longer uses up Trade
+  Among Equals' one pick. Which powers must be taken (Ankou's information powers,
+  Vollgirre's Vicissitude) is not enforced yet; staff check it.
 - **Ingrained Discipline can be taken in the character creator (#475).** The flaw
   costs 0 dots, and the Merits & Flaws step disabled its button because "not
   picked" is also level 0. A 0-dot entry can now be picked and removed, and the

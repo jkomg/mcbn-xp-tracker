@@ -199,7 +199,9 @@ def loresheet_effects(char_data: Any, entries: list[dict]) -> tuple[list[dict], 
     """``(grants, open_choices)`` for the draft's loresheet dots.
 
     Each grant is ``{loresheet_id, loresheet, dot, dot_name, kind, name, level,
-    note?, skill?}``, kind one of background, merit, flaw, specialty, bonus.
+    note?, skill?, price?}``, kind one of background, merit, flaw, specialty,
+    bonus, discipline (``name`` is the Discipline, ``price`` in-clan or
+    out-of-clan: see cc_xp.purchase_rows).
     ``open_choices`` labels each choice the player still has to make.
     """
     if not isinstance(char_data, dict) or not entries:
@@ -243,6 +245,11 @@ def loresheet_effects(char_data: Any, entries: list[dict]) -> tuple[list[dict], 
                 elif kind == 'bonus':
                     if isinstance(effect.get('text'), str):
                         grant('bonus', effect['text'], 0)
+                elif kind == 'discipline':
+                    price = effect.get('price') if effect.get('price') in ('in-clan', 'out-of-clan') else None
+                    for name in effect.get('disciplines') if isinstance(effect.get('disciplines'), list) else []:
+                        if isinstance(name, str) and price:
+                            grant('discipline', name, 0, price=price, note=effect.get('note'))
                 elif kind == 'specialty':
                     skill = effect.get('skill') if isinstance(effect.get('skill'), str) else ''
                     fixed = effect.get('name') if isinstance(effect.get('name'), str) else ''

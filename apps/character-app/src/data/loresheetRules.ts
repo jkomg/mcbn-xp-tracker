@@ -62,6 +62,12 @@ const scoped = (effect: LoresheetEffect): LoresheetEffect =>
     effect.kind === "background" || effect.kind === "split" ? { ...effect, scoped: true } : effect
 const flaw = (name: string, level: number, note?: string): LoresheetEffect => ({ kind: "flaw", name, level, note })
 const bonus = (text: string): LoresheetEffect => ({ kind: "bonus", text })
+/**
+ * A Discipline the dot lets the character learn (#478): Starting XP buys it at
+ * the in-clan or the out-of-clan price, with no Mawla or teacher, and flags the
+ * purchase for ST review. Which powers must be taken stays in a bonus note.
+ */
+const learns = (price: "in-clan" | "out-of-clan", disciplines: string[], note?: string): LoresheetEffect => ({ kind: "discipline", disciplines, price, note })
 const merit = (name: string, level: number, note?: string): LoresheetEffect => ({ kind: "merit", name, level, note })
 const spec = (skill: SkillsKey, name?: string): LoresheetEffect => ({ kind: "specialty", skill, name })
 /** A specialty the sheet says doesn't count toward the skill's one-per-dot limit. */
@@ -555,7 +561,8 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             },
             2: {
                 effects: [
-                    bonus("Learn Protean at in-clan cost without drinking Kindred Blood; Presence can stand in for Dominate or Blood Sorcery amalgams. Take Vicissitude (Players Guide, p. 81) at Protean 2 and a Vicissitude-based power by Protean 4."),
+                    learns("in-clan", ["protean"], "no Kindred Blood needed"),
+                    bonus("Presence can stand in for Dominate or Blood Sorcery in Protean amalgams. Take Vicissitude (Players Guide, p. 81) at Protean 2 and a Vicissitude-based power by Protean 4 (not enforced yet)."),
                     flaw("Dark Secret", 1, "Vicissitude; if exposed, the ST swaps it for another Flaw"),
                 ],
             },
@@ -898,7 +905,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
     "descendant-of-kerwiya": {
         houseRule: "Source to confirm: the creator lists Succubus Club, but no page is recorded.",
         dots: {
-            1: { effects: [bonus("Learn Obfuscate without drinking another Kindred's Blood (still out-of-clan XP).")] },
+            1: { effects: [learns("out-of-clan", ["obfuscate"], "no other Kindred's Blood needed; still out-of-clan XP")] },
             2: { effects: [bonus("A specialty in Politics, Insight and Subterfuge for use against vampires (or the first dot if you have none). You can't take specialties in mortal politics or social customs.")] },
             3: {
                 houseRule: "Changed: SPCs only.",
@@ -976,7 +983,12 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: { effects: [bonus("Once per session, +2 dice to resist Auspex, Blood Sorcery, Dominate or Oblivion powers.")] },
             3: { effects: [bonus("Once per story, after watching a Kindred act, ask the ST why they did it.")] },
             4: { effects: [bonus("Once per story, summon your sire, a childe, or anyone who has tasted your Blood as with Presence's Summon, using Auspex or Dominate instead. Once per story, you can also ignore such a summons.")] },
-            5: { effects: [bonus("Buy Blood Sorcery or Fortitude as in-clan, but suffer both clans' Banes and Compulsions.")] },
+            5: {
+                effects: [
+                    learns("in-clan", ["blood sorcery", "fortitude"], "as if clan Disciplines"),
+                    bonus("You suffer both the Salubri and Tremere Banes and Compulsions (staff apply them)."),
+                ],
+            },
         },
     },
     "mark-decker": { status: "banned", houseRule: OTHER_CITY },
@@ -1128,7 +1140,7 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             1: { effects: [bonus("+2 dice to Intimidation or Persuasion when mediating between two opposing sides.")] },
             2: { effects: [bg("Haven", 2, "a Banu Haqim library from Alamut"), bg("Library", 2), flaw("Adversary", 2, "one of Ur-Shulgi's Shepherds wants the library")] },
             3: { effects: [bonus("+3 dice to Social tests against Banu Haqim of your sect, +2 against those of another sect.")] },
-            4: { effects: [bonus("Buy Auspex at in-clan XP cost (staff adjust the price).")] },
+            4: { effects: [learns("in-clan", ["auspex"], "as if one of your clan Disciplines")] },
             5: { effects: [bonus("Once per chronicle, Mawla (•••••): Tegyrius, short of breaking the Camarilla–Ashirra alliance.")] },
         },
     },
@@ -1166,7 +1178,8 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             },
             2: {
                 effects: [
-                    bonus("Learn Oblivion at in-clan cost without drinking Kindred Blood. Your first Oblivion power must gather information or perception; you need two such powers by your third and three by your fifth. When you learn your first Oblivion dot, take a 1-dot Folkloric Bane or Folkloric Block Flaw (staff add it then)."),
+                    learns("in-clan", ["oblivion"], "no Kindred Blood needed"),
+                    bonus("Your first Oblivion power must gather information or perception; you need two such powers by your third and three by your fifth (not enforced yet). When you learn your first Oblivion dot, take a 1-dot Folkloric Bane or Folkloric Block Flaw (staff add it then)."),
                 ],
             },
             3: { effects: [bonus("+2 dice to Auspex pools, or to Occult pools for information Rituals or Ceremonies, if you spill two extra Rouse Checks' worth of human blood or kill an animal. That blood can't slake Hunger. Blood Surge still works.")] },

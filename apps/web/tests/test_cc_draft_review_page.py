@@ -14,6 +14,7 @@ import pytest
 from flask import Blueprint, Flask
 from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
 
+import app.blueprints.cc_admin as cc_admin_module
 from app.blueprints.cc_admin import bp as cc_admin_bp
 from app.blueprints.character_creator import bp as character_creator_bp
 from app.db import CharacterDraft, db
@@ -116,6 +117,34 @@ def test_out_of_clan_discipline_is_flagged_for_review(app):
     body = _review_page(app, draft)
     assert 'ST Review Required: out-of-clan Discipline' in body
     assert 'with no Mawla' in body
+
+
+# The path of the built catalogue, before conftest points each test at a stand-in.
+_BUILT_CATALOG = cc_admin_module._CATALOG_JSON
+
+
+@pytest.mark.skipif(not os.path.exists(_BUILT_CATALOG) and os.environ.get('REQUIRE_LORESHEET_CATALOG') != '1',
+                    reason='needs the catalogue (npm run catalog in apps/character-app)')
+def test_a_loresheet_discipline_is_flagged_for_review_and_names_the_loresheet(app, monkeypatch):
+    """Tegyrius the Vizier 4 opens Auspex at the in-clan price with no Mawla (#478):
+    the purchase still goes to a Storyteller, who is told what allowed it."""
+    assert os.path.exists(_BUILT_CATALOG), 'run npm run catalog in apps/character-app'
+    monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _BUILT_CATALOG)
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+    draft = {
+        'clan': 'Brujah',
+        'age_category': 'neonate',
+        'disciplines': [{'name': 'Heightened Senses', 'discipline': 'auspex', 'level': 1}],
+        'cc_xp_purchases': [{'kind': 'discipline', 'name': 'Heightened Senses', 'discipline': 'auspex'}],
+        'loresheet_purchases': [{'loresheet_id': 'tegyrius-the-vizier', 'dot': 4}],
+    }
+    body = _review_page(app, draft)
+    assert 'ST Review Required: out-of-clan Discipline' in body
+    assert 'Out-of-clan, allowed by Tegyrius the Vizier' in body
+    assert 'with no Mawla' not in body
+    assert 'Auspex 1: Heightened Senses' in body
+    assert '(5 XP)' in body
+    assert 'Learn Auspex at the in-clan price, no teacher' in body
 
 
 def test_thin_blood_discipline_is_not_shown_as_allowed_by_a_mawla(app):

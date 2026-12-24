@@ -6,8 +6,10 @@ import {
     addCcPurchase,
     ccPurchaseRows,
     ccPurchasesSpent,
+    disciplineProblem,
     earlierStepView,
     forgetMissingPurchases,
+    isInClan,
     outOfClanTeacher,
     removeCcPurchase,
     revalidateCcPurchases,
@@ -164,6 +166,100 @@ describe("Disciplines", () => {
         expect(ccPurchasesSpent(c)).toBe(25)
         c = removeCcPurchase(c, 0)
         expect(ccPurchaseRows(c).map((r) => r.cost)).toEqual([10])
+    })
+})
+
+// Loresheet dots that open a Discipline (#478). The same cases are in
+// apps/web/tests/test_cc_xp.py: the two sides must price and flag alike.
+describe("Disciplines a loresheet dot opens", () => {
+    const brujah = (overrides: Partial<Character> = {}) => toreador({ clan: "Brujah", ...overrides })
+    const costs = (c: Character) => ccPurchaseRows(c).map((r) => r.cost)
+    const held = (id: string, dot: number) => ({ loresheet_purchases: [{ loresheet_id: id, dot }] })
+    const mawlaBg = { name: "Mawla", level: 1, summary: "", excludes: [], type: "merit" as const }
+    // [loresheet id, dot, loresheet name, Discipline, price of its first dot, not-held dot of the same sheet]
+    const cases: [string, number, string, string, number, number][] = [
+        ["descendant-of-the-ankou", 2, "Descendant of the Ankou", "oblivion", 5, 1],
+        ["descendant-of-baron-vollgirre", 2, "Descendant of Baron Vollgirre", "protean", 5, 1],
+        ["tegyrius-the-vizier", 4, "Tegyrius the Vizier", "auspex", 5, 3],
+        ["descendant-of-kerwiya", 1, "Descendant of Kerwiya", "obfuscate", 7, 2],
+        ["machinations-of-saulot", 5, "Machinations of Saulot", "blood sorcery", 5, 4],
+        ["machinations-of-saulot", 5, "Machinations of Saulot", "fortitude", 5, 4],
+    ]
+
+    // A Brujah (Celerity, Potence, Presence): none of these Disciplines is in clan.
+    it.each(cases)("%s dot %i opens %s without a Mawla", (id, dot, name, discipline, price) => {
+        const c = brujah(held(id, dot))
+        expect(isInClan(c, discipline)).toBe(false)
+        expect(disciplineProblem(c, discipline)).toBeNull()
+        // It is the loresheet that allows it: no Mawla is asked for.
+        expect(outOfClanTeacher(c, discipline)).toBe(name)
+        const bought = addCcPurchase(c, buyPower(discipline, 1))
+        expect(bought.cc_xp_purchases).toHaveLength(1)
+        expect(costs(bought)).toEqual([price])
+        expect(ccPurchasesSpent(bought)).toBe(price)
+    })
+
+    it.each(cases)("%s dot %i: the second dot costs the new rating times the same multiplier", (id, dot, _n, discipline, price) => {
+        const c = addCcPurchase(addCcPurchase(brujah(held(id, dot)), buyPower(discipline, 1)), buyPower(discipline, 2))
+        expect(costs(c)).toEqual([price, price * 2])
+    })
+
+    it.each(cases)("%s dot %i: a Mawla changes neither the price nor who is named", (id, dot, name, discipline, price) => {
+        const c = brujah({ ...held(id, dot), backgrounds: [mawlaBg] })
+        expect(outOfClanTeacher(c, discipline)).toBe(name)
+        expect(costs(addCcPurchase(c, buyPower(discipline, 1)))).toEqual([price])
+    })
+
+    it.each(cases)("%s dot %i: without the dot the price and the Mawla rule are the usual ones", (id, dot, _name, discipline, _price, other) => {
+        for (const c of [brujah(), brujah(held(id, other))]) {
+            expect(outOfClanTeacher(c, discipline)).toBeNull()
+            expect(disciplineProblem(c, discipline)).toMatch(/needs a Mawla/)
+            expect(addCcPurchase(c, buyPower(discipline, 1)).cc_xp_purchases).toEqual([])
+            expect(costs(addCcPurchase({ ...c, backgrounds: [mawlaBg] }, buyPower(discipline, 1)))).toEqual([7])
+            expect(outOfClanTeacher({ ...c, backgrounds: [mawlaBg] }, discipline)).toBe("Mawla")
+        }
+    })
+
+    it("opens only the Disciplines the dot names", () => {
+        const c = brujah(held("tegyrius-the-vizier", 4))
+        expect(outOfClanTeacher(c, "oblivion")).toBeNull()
+        expect(disciplineProblem(c, "oblivion")).toMatch(/needs a Mawla/)
+    })
+
+    it("never opens Thin-blood Alchemy or a Thin-blood's Disciplines", () => {
+        const thin = brujah({ ...held("tegyrius-the-vizier", 4), clan: "Thin-blood" })
+        expect(disciplineProblem(thin, "auspex")).toBe("Not available to this clan")
+    })
+
+    it("a Caitiff with a loresheet that prices it in-clan pays the in-clan price, and x6 for the rest", () => {
+        const c = brujah({ ...held("tegyrius-the-vizier", 4), clan: "Caitiff", disciplines: [] })
+        expect(costs(addCcPurchase(c, buyPower("auspex", 1)))).toEqual([5])
+        // Kerwiya only removes the teacher: a Caitiff still pays x6.
+        const k = brujah({ ...held("descendant-of-kerwiya", 1), clan: "Caitiff", disciplines: [] })
+        expect(costs(addCcPurchase(k, buyPower("obfuscate", 1)))).toEqual([6])
+    })
+
+    it("keeps Trade Among Equals for another Discipline when a loresheet already prices one in-clan", () => {
+        // Auspex is a Low Clan Discipline, so it would have used the one pick.
+        const c = brujah({ loresheet_purchases: [{ loresheet_id: "low-clan", dot: 4 }, { loresheet_id: "tegyrius-the-vizier", dot: 4 }] })
+        let d = addCcPurchase(c, buyPower("auspex", 1))
+        d = addCcPurchase(d, buyPower("animalism", 1))
+        expect(costs(d)).toEqual([5, 5])
+        expect(outOfClanTeacher(d, "auspex")).toBe("Tegyrius the Vizier")
+        expect(outOfClanTeacher(d, "animalism")).toBe("Trade Among Equals")
+    })
+
+    it("prices each Discipline by the dot that opens it", () => {
+        const c = brujah({ loresheet_purchases: [{ loresheet_id: "descendant-of-kerwiya", dot: 1 }, { loresheet_id: "machinations-of-saulot", dot: 5 }] })
+        expect(costs(addCcPurchase(c, buyPower("obfuscate", 1)))).toEqual([7])
+        expect(costs(addCcPurchase(c, buyPower("fortitude", 1)))).toEqual([5])
+    })
+
+    it("is dropped, with the purchase refunded, when the dot goes", () => {
+        const c = addCcPurchase(brujah(held("tegyrius-the-vizier", 4)), buyPower("auspex", 1))
+        const without = revalidateCcPurchases({ ...c, loresheet_purchases: [] })
+        expect(without.cc_xp_purchases).toEqual([])
+        expect(ccPurchasesSpent(without)).toBe(0)
     })
 })
 
