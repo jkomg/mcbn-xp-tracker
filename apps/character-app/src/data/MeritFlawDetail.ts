@@ -56,7 +56,7 @@ export const cleanTextDetail = (raw: unknown): string => {
     return capDetail(spaced.replace(CONTROL_OR_SPACE, " ").trim()).trimEnd()
 }
 
-type DetailLists = Partial<Pick<Character, "backgrounds" | "merits" | "flaws">> & {
+type DetailLists = Partial<Pick<Character, "backgrounds" | "merits" | "flaws" | "cc_xp_purchases">> & {
     predatorType?: Pick<Character["predatorType"], "pickedMeritsAndFlaws">
 }
 
@@ -74,17 +74,46 @@ const textDetailItems = (character: DetailLists) =>
         ...(character.predatorType?.pickedMeritsAndFlaws ?? [])
     ].filter((item) => needsTextDetail(item.name))
 
-/** One line per entry whose detail is missing, blank or too long; empty when fine. */
-export const textDetailProblems = (character: DetailLists): string[] =>
-    textDetailItems(character).flatMap((item) => {
-        if (typeof item.detail !== "string" || !cleanTextDetail(item.detail)) {
-            return [`${item.name} needs an answer to "${textDetailPrompt(item.name)}"`]
+const detailProblem = (name: string, raw: unknown): string | null => {
+    if (typeof raw !== "string" || !cleanTextDetail(raw)) {
+        return `${name} needs an answer to "${textDetailPrompt(name)}"`
+    }
+    if (detailLength(raw.trim()) > DETAIL_MAX_LENGTH) {
+        return `${name} has a detail over ${DETAIL_MAX_LENGTH} characters`
+    }
+    return null
+}
+
+/**
+ * One line per entry whose detail is missing, blank or too long; empty when
+ * fine. Mirrors cc_merit_detail.detail_problems: a merit bought with Starting
+ * XP is rebuilt from its purchase's own detail, so the purchase must carry a
+ * valid one and the sheet's entry must say the same once cleaned. A purchase
+ * that raises an item the sheet already held (`from` above 0) asks nothing.
+ */
+export const textDetailProblems = (character: DetailLists): string[] => {
+    const problems: string[] = []
+    const add = (problem: string | null) => {
+        if (problem && !problems.includes(problem)) problems.push(problem)
+    }
+    for (const item of textDetailItems(character)) add(detailProblem(item.name, item.detail))
+    for (const purchase of character.cc_xp_purchases ?? []) {
+        if (!["merit", "background"].includes(purchase.kind) || !needsTextDetail(purchase.name)) continue
+        const entry = [...(character.merits ?? []), ...(character.backgrounds ?? [])].find(
+            (m) => m.name === purchase.name
+        )
+        if (!entry) {
+            add(`${purchase.name} was bought with Starting XP but is not on the sheet`)
+        } else if ((purchase.from ?? 0) === 0) {
+            const own = detailProblem(purchase.name, purchase.detail)
+            add(own)
+            if (!own && cleanTextDetail(purchase.detail) !== cleanTextDetail(entry.detail)) {
+                add(`${purchase.name} has a different detail on the sheet and in its Starting XP purchase`)
+            }
         }
-        if (detailLength(item.detail.trim()) > DETAIL_MAX_LENGTH) {
-            return [`${item.name} has a detail over ${DETAIL_MAX_LENGTH} characters`]
-        }
-        return []
-    })
+    }
+    return problems
+}
 
 const titleCase = (key: string): string =>
   key.replace(/(^|[ -])([a-z])/g, (_m, sep: string, c: string) => sep + c.toUpperCase())

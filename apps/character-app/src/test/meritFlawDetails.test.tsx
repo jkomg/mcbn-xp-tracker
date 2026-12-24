@@ -590,6 +590,46 @@ describe("a merit bought with Starting XP", () => {
         expect(lang(save(view))?.detail).toBe("Latin")
     })
 
+    describe("the server's rule, mirrored: the purchase and the sheet entry must agree", () => {
+        const held = (detail?: string) =>
+            ({
+                name: "Linguistics", level: 1, summary: "s", excludes: [], type: "merit",
+                ...(detail ? { detail } : {})
+            }) as MeritFlaw
+        const withBoth = (sheet?: string, bought?: string, extra: Partial<CcXpPurchase> = {}): Character => ({
+            ...neonate(),
+            merits: [held(sheet)],
+            cc_xp_purchases: [{ ...linguistics(bought), from: 0, ...extra } as CcXpPurchase]
+        })
+
+        it("a matching pair is fine", () => {
+            expect(textDetailProblems(withBoth("Latin", "Latin"))).toEqual([])
+            // Cleaned the same way on both sides.
+            expect(textDetailProblems(withBoth("Latin", " **Latin** "))).toEqual([])
+        })
+        it("a purchase detail that cleans to nothing is refused, whatever the sheet says", () => {
+            expect(textDetailProblems(withBoth("Latin", "***"))).toHaveLength(1)
+        })
+        it("a purchase with no detail is refused, whatever the sheet says", () => {
+            expect(textDetailProblems(withBoth("Latin", undefined))).toHaveLength(1)
+        })
+        it("a purchase with no sheet entry is refused", () => {
+            const c = { ...withBoth("Latin", "Latin"), merits: [] }
+            expect(textDetailProblems(c)).toHaveLength(1)
+        })
+        it("a sheet entry that disagrees with the purchase is refused", () => {
+            expect(textDetailProblems(withBoth("Greek", "Latin"))).toHaveLength(1)
+        })
+        it("raising an item the sheet already held asks nothing of the purchase", () => {
+            const c: Character = {
+                ...neonate(),
+                merits: [{ ...held("Latin"), level: 2 } as MeritFlaw],
+                cc_xp_purchases: [{ kind: "merit", name: "Linguistics", dots: 1, from: 1 } as CcXpPurchase]
+            }
+            expect(textDetailProblems(c)).toEqual([])
+        })
+    })
+
     it("can be written or changed afterwards, and goes with an undo", () => {
         const bare = addCcPurchase(neonate(), linguistics())
         const written = setCcPurchaseDetail(bare, 0, "Greek")
@@ -703,5 +743,23 @@ describe("the playable sheet's predator picks", () => {
             </MantineProvider>
         )
         expect(screen.getAllByText("Cursed Object (A ring)")).toHaveLength(1)
+    })
+
+    it("lists a picked merit once when the sheet holds it as a background (raised with Starting XP)", () => {
+        const base = getBasicTestCharacter()
+        const pick = { name: "Resources", level: 1, type: "merit" as const, summary: "s", excludes: [] }
+        const character: Character = {
+            ...base,
+            flaws: [],
+            merits: [],
+            backgrounds: [{ name: "Resources", level: 2, summary: "s", excludes: [], type: "merit" } as MeritFlaw],
+            predatorType: { ...base.predatorType, name: "Extortionist", pickedMeritsAndFlaws: [pick] }
+        }
+        render(
+            <MantineProvider>
+                <SheetMeritsAndFlaws options={options(character)} />
+            </MantineProvider>
+        )
+        expect(screen.getAllByText(/^Resources\b/)).toHaveLength(1)
     })
 })

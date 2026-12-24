@@ -8,6 +8,7 @@ character never saw it. base.html is stubbed here so the page itself renders.
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 
 import pytest
@@ -102,7 +103,8 @@ def test_page_shows_the_servers_budget_not_the_drafts(app):
         'cc_xp_budget': 500,
         'inherited_xp': 20,
     })
-    assert '500' not in body
+    # Not a bare '500' substring: a generated id can contain those digits.
+    assert not re.search(r'(?<![0-9A-Za-z-])500(?![0-9A-Za-z-])', body)
     assert 'inherited' not in body
     assert '15 XP' in body
 

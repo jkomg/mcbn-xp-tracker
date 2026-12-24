@@ -82,9 +82,33 @@ def _detail_items(char_data: Any) -> list[dict]:
             for item in lst if isinstance(item, dict) and needs_text_detail(item.get('name'))]
 
 
+def _detail_purchases(char_data: Any) -> list[dict]:
+    """Starting XP purchases of a merit that needs a detail (cc_xp_purchases)."""
+    purchases = char_data.get('cc_xp_purchases') if isinstance(char_data, dict) else None
+    return [p for p in purchases if isinstance(p, dict) and p.get('kind') in ('merit', 'background')
+            and needs_text_detail(p.get('name'))] if isinstance(purchases, list) else []
+
+
+def _sheet_entry(char_data: dict, name: str) -> dict | None:
+    for key in ('merits', 'backgrounds'):
+        entries = char_data.get(key)
+        for item in entries if isinstance(entries, list) else []:
+            if isinstance(item, dict) and item.get('name') == name:
+                return item
+    return None
+
+
+def _raises_held_item(purchase: dict) -> bool:
+    """A purchase that raises an item the sheet already held (``from`` above 0)
+    asks nothing of its own: the sheet entry carries the detail and is checked."""
+    raised = purchase.get('from')
+    return isinstance(raised, int) and not isinstance(raised, bool) and raised > 0
+
+
 def holds_detail_items(char_data: Any) -> bool:
-    """Whether the sheet holds anything the detail check applies to."""
-    return bool(_detail_items(char_data))
+    """Whether the sheet holds anything the detail check applies to, a Starting
+    XP purchase of one included."""
+    return bool(_detail_items(char_data)) or bool(_detail_purchases(char_data))
 
 
 def detail_problems(char_data: Any) -> list[str]:
@@ -93,13 +117,37 @@ def detail_problems(char_data: Any) -> list[str]:
     A detail is wrong when it is not a string, is blank (or nothing but
     characters that are removed), or is longer than DETAIL_MAX_LENGTH.
     """
-    problems = []
-    for item in _detail_items(char_data):
-        name, raw = item['name'], item.get('detail')
+    problems: list[str] = []
+
+    def add(problem: str) -> None:
+        if problem not in problems:
+            problems.append(problem)
+
+    def check(name: str, raw: Any) -> bool:
         if not isinstance(raw, str) or not clean_text_detail(raw):
-            problems.append(f'{name} needs an answer to "{DETAIL_PROMPTS[name]}"')
+            add(f'{name} needs an answer to "{DETAIL_PROMPTS[name]}"')
         elif len(raw.strip()) > DETAIL_MAX_LENGTH:
-            problems.append(f'{name} has a detail over {DETAIL_MAX_LENGTH} characters')
+            add(f'{name} has a detail over {DETAIL_MAX_LENGTH} characters')
+        else:
+            return True
+        return False
+
+    for item in _detail_items(char_data):
+        check(item['name'], item.get('detail'))
+
+    # What the creator replays: it rebuilds a merit bought with Starting XP from
+    # the purchase's own detail (ccPurchases.ts buyOne). So the purchase must
+    # carry a valid one, and the sheet's entry must say the same once cleaned.
+    # A purchase that raises an item the sheet held already (``from`` above 0)
+    # asks nothing; its entry is checked above.
+    for purchase in _detail_purchases(char_data):
+        name = purchase['name']
+        entry = _sheet_entry(char_data, name)
+        if entry is None:
+            add(f'{name} was bought with Starting XP but is not on the sheet')
+        elif not _raises_held_item(purchase) and check(name, purchase.get('detail')) \
+                and clean_text_detail(purchase.get('detail')) != clean_text_detail(entry.get('detail')):
+            add(f'{name} has a different detail on the sheet and in its Starting XP purchase')
     return problems
 
 

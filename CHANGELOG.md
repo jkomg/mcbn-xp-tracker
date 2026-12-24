@@ -41,6 +41,14 @@
   replay of purchases. The playable sheet now lists what was picked at the
   predator type, with its answer. Length is counted in code points on both
   sides, so an emoji is one character.
+  The server also checks the detail a Starting XP purchase carries, since the
+  creator rebuilds the sheet's entry from it: a purchase of one of these that
+  raises nothing the sheet already held needs a valid detail of its own and a
+  matching entry on the sheet (compared after cleaning), or the submit is a `422`
+  `missing_merit_detail`; the same applies to a player's save of a draft in
+  review, and a save carrying such a purchase is bound to its loaded status.
+  Raising a merit Freebies already gave asks nothing of the purchase. The sheet
+  no longer lists a predator pick twice when the sheet holds it as a background.
 - **Trade Among Equals now asks which Discipline it applies to (#480).** The Low
   Clan 4-dot loresheet used to price the first eligible Low Clan Discipline bought
   with Starting XP in-clan without saying so, and recorded nothing if none was

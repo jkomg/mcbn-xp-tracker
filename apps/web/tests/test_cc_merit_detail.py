@@ -327,6 +327,133 @@ def test_a_save_holding_one_of_them_is_bound_to_the_status_it_was_loaded_in():
         assert stored['flaws'][0]['detail'] == 'Silver'
 
 
+# ── The Starting XP purchase carries a detail the creator uses (round 2) ─────
+
+def _bought(name='Linguistics', detail='Latin', dots=1, frm=0, kind='merit'):
+    p = {'kind': kind, 'name': name, 'dots': dots, 'from': frm}
+    if detail is not None:
+        p['detail'] = detail
+    return p
+
+
+def _with_purchase(sheet_detail, purchase, name='Linguistics', level=1, on_sheet=True):
+    merits = [_item(name, sheet_detail, 'merit', level)] if on_sheet else []
+    return _sheet(merits=merits, cc_xp_purchases=[purchase] if purchase else [])
+
+
+_PURCHASE_REFUSED = [
+    pytest.param(_with_purchase('Latin', _bought(detail='***')), id='purchase-cleans-to-nothing'),
+    pytest.param(_with_purchase('Latin', _bought(detail=None)), id='purchase-detail-missing'),
+    pytest.param(_with_purchase('Latin', _bought(detail='   ')), id='purchase-detail-blank'),
+    pytest.param(_with_purchase('Latin', _bought(detail=7)), id='purchase-detail-not-text'),
+    pytest.param(_with_purchase('Latin', _bought(detail='x' * (DETAIL_MAX_LENGTH + 1))), id='purchase-too-long'),
+    pytest.param(_with_purchase(None, _bought(detail='Latin'), on_sheet=False), id='no-sheet-entry'),
+    pytest.param(_with_purchase('Greek', _bought(detail='Latin')), id='mismatch'),
+    pytest.param(_with_purchase(None, _bought(detail=None)), id='neither-has-one'),
+]
+
+
+@pytest.mark.parametrize('sheet', _PURCHASE_REFUSED)
+def test_submit_refuses_a_starting_xp_purchase_the_creator_would_not_accept(sheet):
+    res, app, draft_id = _submit(sheet)
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'missing_merit_detail' and res.get_json()['missing']
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'draft'
+
+
+def test_submit_accepts_a_matching_pair_even_if_cleaned_differently():
+    for sheet_detail, bought in (('Latin', 'Latin'), ('Latin', ' **Latin** ')):
+        res, _a, _i = _submit(_with_purchase(sheet_detail, _bought(detail=bought)))
+        assert res.status_code == 200, res.get_json()
+
+
+def test_submit_accepts_a_purchase_that_only_raises_what_freebies_already_gave():
+    # Object of Power bought at Freebies 1, raised to 2 here: the purchase asks nothing.
+    sheet = _sheet(merits=[_item('Object of Power', 'A sword', 'merit', 2)],
+                   cc_xp_purchases=[_bought('Object of Power', None, dots=1, frm=1)])
+    res, _a, _i = _submit(sheet)
+    assert res.status_code == 200, res.get_json()
+
+
+def test_a_raise_still_has_its_sheet_entry_checked():
+    sheet = _sheet(merits=[_item('Object of Power', None, 'merit', 2)],
+                   cc_xp_purchases=[_bought('Object of Power', None, dots=1, frm=1)])
+    res, _a, _i = _submit(sheet)
+    assert res.status_code == 422
+
+
+def test_a_purchase_not_on_the_list_asks_nothing():
+    # A purchase whose name is not on the list asks nothing.
+    sheet = _sheet(cc_xp_purchases=[_bought('Resources', None, kind='background')])
+    res, _a, _i = _submit(sheet)
+    assert res.status_code == 200
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+@pytest.mark.parametrize('sheet', _PURCHASE_REFUSED)
+def test_player_put_to_a_draft_in_review_refuses_a_bad_purchase(status, sheet):
+    app = _app()
+    good = _with_purchase('Latin', _bought())
+    draft_id = _seed_draft(app, status=status, character_data=json.dumps(good))
+    res = _put(_real_player(app), draft_id, sheet)
+    assert res.status_code == 422 and res.get_json()['code'] == 'missing_merit_detail'
+    with app.app_context():
+        stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+        assert stored['cc_xp_purchases'][0]['detail'] == 'Latin'
+
+
+def test_player_put_to_a_draft_in_review_passes_with_a_good_purchase():
+    app = _app()
+    draft_id = _seed_draft(app, character_data=json.dumps(_with_purchase('Latin', _bought())))
+    changed = _with_purchase('Greek', _bought(detail='Greek'))
+    assert _put(_real_player(app), draft_id, changed).status_code == 200
+
+
+def test_staff_save_of_a_draft_in_review_is_not_held_to_the_purchase_check():
+    app = _app()
+    draft_id = _seed_draft(app, character_data=json.dumps(_with_purchase('Latin', _bought())))
+    assert _put(_staff_client(app), draft_id, _with_purchase('Greek', _bought(detail='Latin'))).status_code == 200
+
+
+def test_autosave_of_a_plain_draft_is_not_held_to_the_purchase_check():
+    app = _app()
+    draft_id = _seed_draft(app, status='draft', character_data=json.dumps(_with_purchase('Latin', _bought())))
+    assert _put(_real_player(app), draft_id, _with_purchase('Greek', _bought(detail='***'))).status_code == 200
+
+
+@pytest.mark.parametrize('sheet', [
+    pytest.param(_with_purchase(None, _bought(detail='Latin'), on_sheet=False), id='purchase-only'),
+    pytest.param(_with_purchase('Greek', _bought(detail='Latin')), id='mismatch'),
+])
+def test_a_save_carrying_a_purchase_is_bound_to_the_status_it_was_loaded_in(sheet):
+    """A purchase of one of these counts as holding one, so a plain-draft save is
+    bound even when the sheet has no entry for it."""
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    app = _app()
+    good = _with_purchase('Latin', _bought())
+    draft_id = _seed_draft(app, status='draft', character_data=json.dumps(good))
+    fired = []
+
+    def flip(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith('UPDATE CHARACTER_DRAFTS') and not fired:
+            fired.append(True)
+            cursor.execute("UPDATE character_drafts SET status = 'submitted'")
+
+    event.listen(Engine, 'before_cursor_execute', flip)
+    try:
+        res = _put(_real_player(app), draft_id, sheet)
+    finally:
+        event.remove(Engine, 'before_cursor_execute', flip)
+    assert fired
+    assert res.status_code == 409 and res.get_json()['code'] == 'draft_status_conflict'
+    with app.app_context():
+        stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+        assert stored['cc_xp_purchases'][0]['detail'] == 'Latin'
+
+
 # ── Staff review page ────────────────────────────────────────────────────────
 
 @pytest.fixture

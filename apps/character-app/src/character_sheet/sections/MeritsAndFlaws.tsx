@@ -80,13 +80,16 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
 
     // What the player picked at the predator type (a Folkloric Block, with its
     // answer) is kept under predatorType, not in merits/flaws (#482). A pick the
-    // sheet also holds under its own name is not listed twice.
+    // sheet also holds under its own name (merits, or backgrounds once raised
+    // with Starting XP) is not listed twice, and the sheet's entry is kept.
     const pickedPredatorMerits = useMemo(
         () =>
             (character.predatorType?.pickedMeritsAndFlaws ?? []).filter(
-                (mf) => mf.type === "merit" && !character.merits.some((m) => m.name === mf.name)
+                (mf) =>
+                    mf.type === "merit" &&
+                    ![...character.merits, ...(character.backgrounds ?? [])].some((m) => m.name === mf.name)
             ),
-        [character.predatorType?.pickedMeritsAndFlaws, character.merits]
+        [character.predatorType?.pickedMeritsAndFlaws, character.merits, character.backgrounds]
     )
     const pickedPredatorFlaws = useMemo(
         () =>
