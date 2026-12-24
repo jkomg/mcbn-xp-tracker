@@ -23,6 +23,7 @@ import { MeritFlaw } from "~/data/Character"
 import { IconPlus, IconX } from "@tabler/icons-react"
 import { PredatorTypes } from "~/data/PredatorType"
 import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
+import { nameWithDetail } from "~/data/MeritFlawDetail"
 
 type MeritsAndFlawsProps = {
     options: SheetOptions
@@ -335,7 +336,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                                         paddingRight: isFreeMode ? "60px" : "0"
                                                     }}
                                                 >
-                                                    {flaw.name}
+                                                    {nameWithDetail(flaw)}
                                                 </Text>
                                                 {!isFreeMode ? (
                                                     <Badge color="red" circle>

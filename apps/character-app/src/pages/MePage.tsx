@@ -78,6 +78,7 @@ import batWoman from "~/resources/backgrounds/peter-scherbatykh-VzQWVqHOCaE-unsp
 import alley from "~/resources/backgrounds/thomas-le-KNQEvvCGoew-unsplash.jpg"
 import Topbar from "~/topbar/Topbar"
 import { api } from "~/utils/api"
+import { nameWithDetail } from "~/data/MeritFlawDetail"
 import CharactersSection from "./sections/CharactersSection"
 import CoteriesSection from "./sections/CoteriesSection"
 import UserProfileSection from "./sections/UserProfileSection"
@@ -2698,7 +2699,7 @@ const CharacterSummaryContent = ({
                                         <Paper key={idx} p="xs" withBorder radius="sm">
                                             <Group justify="space-between" mb={2}>
                                                 <Text fw={500} size="sm">
-                                                    {flaw.name}
+                                                    {nameWithDetail(flaw)}
                                                 </Text>
                                                 <Badge size="xs" color="red" variant="light">
                                                     {flaw.level}

@@ -8,6 +8,7 @@ import {
     Grid,
     Group,
     ScrollArea,
+    Select,
     Stack,
     Tabs,
     Text,
@@ -20,6 +21,12 @@ import ReactGA from "react-ga4"
 import { trackEvent } from "../../utils/analytics"
 import { Character, MeritFlaw } from "../../data/Character"
 import { clans } from "../../data/Clans"
+import {
+    eligibleIngrainedDisciplines,
+    ingrainedNoneEligibleMessage,
+    ingrainedDisciplineProblems,
+    needsDisciplineDetail
+} from "../../data/MeritFlawDetail"
 import {
     advancedMeritsAndFlaws,
     essentialMeritsAndFlaws,
@@ -49,6 +56,10 @@ import ConfirmActionModal from "~/components/ConfirmActionModal"
 import { GeneratorSectionDivider, GeneratorStepHero } from "./sharedGeneratorUi"
 
 type MeritsAndFlawsPickerProps = {
+    // The sheet with Starting XP purchases still on it. This step works on a view
+    // without them, but Ingrained Discipline is judged on the complete sheet, as
+    // Review & Submit and the server do (#475). Defaults to `character`.
+    fullCharacter?: Character
     character: Character
     setCharacter: (character: Character) => void
     nextStep: () => void
@@ -89,7 +100,7 @@ const SOURCE_LABELS: Record<string, string> = {
     custom: "Nashville",
 }
 
-type MeritOrFlawCardProps = {
+export type MeritOrFlawCardProps = {
     meritOrFlaw: MeritOrFlaw
     type: "flaw" | "merit"
     pickedByName: Map<string, MeritFlaw>
@@ -99,13 +110,16 @@ type MeritOrFlawCardProps = {
     remainingFlaws: number
     remainingThinbloodMeritPoints: number
     phoneScreen: boolean
+    // Disciplines Ingrained Discipline may name now (#475).
+    ingrainedOptions: string[]
+    clan: Character["clan"]
     setPickedMeritsAndFlaws: Dispatch<SetStateAction<MeritFlaw[]>>
     setRemainingMerits: Dispatch<SetStateAction<number>>
     setRemainingFlaws: Dispatch<SetStateAction<number>>
     setRemainingThinbloodMeritPoints: Dispatch<SetStateAction<number>>
 }
 
-const MeritOrFlawCard = memo(
+export const MeritOrFlawCard = memo(
     ({
         meritOrFlaw,
         type,
@@ -116,6 +130,8 @@ const MeritOrFlawCard = memo(
         remainingFlaws,
         remainingThinbloodMeritPoints,
         phoneScreen,
+        ingrainedOptions,
+        clan,
         setPickedMeritsAndFlaws,
         setRemainingMerits,
         setRemainingFlaws,
@@ -144,6 +160,9 @@ const MeritOrFlawCard = memo(
         const meritInPredatorType = predatorTypeMeritsByName.get(meritOrFlaw.name)
         const meritInPredatorTypeLevel = meritInPredatorType?.level ?? 0
 
+        // Ingrained Discipline needs a Discipline to name: with none eligible it cannot be taken.
+        const noEligibleDiscipline =
+            needsDisciplineDetail(meritOrFlaw.name) && ingrainedOptions.length === 0
         const createButton = (level: number) => {
             const cost = level - meritInPredatorTypeLevel - ptUpgradeCredit
             return (
@@ -154,8 +173,9 @@ const MeritOrFlawCard = memo(
                         .replace(/\s+/g, "-")}-level-${level}-button`}
                     disabled={
                         isExcluded ||
+                        (noEligibleDiscipline && !alreadyPickedItem) ||
                         (meritInPredatorType && meritInPredatorType.level >= level) ||
-                        wasPickedLevel === level
+                        (alreadyPickedItem !== undefined && wasPickedLevel === level)
                     }
                     onClick={() => {
                         if (isThinbloodFlaw(meritOrFlaw.name)) {
@@ -177,7 +197,8 @@ const MeritOrFlawCard = memo(
                                 level,
                                 type,
                                 summary: meritOrFlaw.summary,
-                                excludes: meritOrFlaw.excludes
+                                excludes: meritOrFlaw.excludes,
+                                ...(alreadyPickedItem?.detail ? { detail: alreadyPickedItem.detail } : {})
                             }
                         ])
                     }}
@@ -279,6 +300,32 @@ const MeritOrFlawCard = memo(
                 >
                     {summaryText}
                 </Text>
+                {noEligibleDiscipline && !alreadyPickedItem ? (
+                    <Text size="xs" c="red.4" mt={4} data-testid="ingrained-none-eligible">
+                        {ingrainedNoneEligibleMessage(clan)}
+                    </Text>
+                ) : null}
+                {alreadyPickedItem && needsDisciplineDetail(meritOrFlaw.name) ? (
+                    <Select
+                        data-testid="discipline-detail-select"
+                        aria-label={`Discipline for ${meritOrFlaw.name}`}
+                        placeholder="Pick a Discipline"
+                        data={ingrainedOptions}
+                        value={alreadyPickedItem.detail ?? null}
+                        onChange={(value) =>
+                            setPickedMeritsAndFlaws((prev) =>
+                                prev.map((m) =>
+                                    m.name === meritOrFlaw.name
+                                        ? { ...m, detail: value ?? undefined }
+                                        : m
+                                )
+                            )
+                        }
+                        size="xs"
+                        mt={6}
+                        comboboxProps={{ withinPortal: true }}
+                    />
+                ) : null}
             </Box>
         )
 
@@ -298,7 +345,7 @@ const MeritOrFlawCard = memo(
     }
 )
 
-const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFlawsPickerProps) => {
+const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharacter, nextStep }: MeritsAndFlawsPickerProps) => {
     useEffect(() => {
         ReactGA.send({ hitType: "pageview", title: "Merits-and-flaws Picker" })
     }, [])
@@ -546,6 +593,16 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
         return map
     }, [pickedMeritsAndFlaws, character.predatorType.name, character.clan, freebiesSheet])
 
+    const ingrainedOptions = useMemo(
+        () =>
+            eligibleIngrainedDisciplines({
+                clan: fullCharacter.clan,
+                disciplines: fullCharacter.disciplines,
+                merits: pickedMeritsAndFlaws.filter((m) => m.type === "merit")
+            }),
+        [fullCharacter.clan, fullCharacter.disciplines, pickedMeritsAndFlaws]
+    )
+
     const cardProps: Omit<MeritOrFlawCardProps, "meritOrFlaw" | "type"> = {
         pickedByName,
         exclusionMap,
@@ -554,6 +611,8 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
         remainingFlaws,
         remainingThinbloodMeritPoints,
         phoneScreen,
+        ingrainedOptions,
+        clan: character.clan,
         setPickedMeritsAndFlaws,
         setRemainingMerits,
         setRemainingFlaws,
@@ -569,9 +628,19 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
         />
     )
 
+    // The Discipline is required, and must still qualify (#475). Read off the
+    // picks as they stand, so it also catches a choice the Disciplines step
+    // has since invalidated.
+    const ingrainedProblems = ingrainedDisciplineProblems({
+        ...fullCharacter,
+        merits: pickedMeritsAndFlaws.filter((m) => m.type === "merit"),
+        flaws: pickedMeritsAndFlaws.filter((m) => m.type === "flaw")
+    })
+
     const isConfirmDisabled =
         (isThinBlood && remainingThinbloodMeritPoints < 0) ||
-        (hasMandatoryFlaws && remainingFlaws > 0)
+        (hasMandatoryFlaws && remainingFlaws > 0) ||
+        ingrainedProblems.length > 0
 
     const withPicks = (): Character => {
         const bgNames = getKnownBackgroundNames()
@@ -1169,6 +1238,11 @@ const MeritsAndFlawsPicker = ({ character, setCharacter, nextStep }: MeritsAndFl
                         Need to balance Thin-blood merit points
                     </Text>
                 ) : null}
+                {ingrainedProblems.map((problem) => (
+                    <Text key={problem} c={theme.colors.red[5]} ta="center" data-testid="ingrained-problem">
+                        {problem}
+                    </Text>
+                ))}
                 {hasMandatoryFlaws && remainingFlaws > 0 ? (
                     <Text c={theme.colors.red[5]} ta="center">
                         Must take {flawPoints} flaw dot{flawPoints !== 1 ? "s" : ""} ({remainingFlaws} remaining)

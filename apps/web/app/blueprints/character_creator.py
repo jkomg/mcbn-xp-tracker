@@ -19,6 +19,7 @@ from app.cc_access import (
     require_character_creation_or_staff,
     require_character_creation_page,
 )
+from app.cc_merit_detail import ingrained_consent_discipline, ingrained_submit_problem
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
     loresheet_catalog_unavailable,
@@ -197,6 +198,9 @@ def cc_get_draft(draft_id):
     return jsonify(_draft_to_dict(draft))
 
 
+_EDITABLE_STATUSES = ('draft', 'submitted', 'revision_requested')
+
+
 @bp.route('/api/cc/characters/<draft_id>', methods=['PUT'])
 @require_login
 @require_character_creation_or_staff
@@ -207,7 +211,7 @@ def cc_update_draft(draft_id):
         return jsonify({'error': 'Not found'}), 404
     if draft.player_discord_id != _discord_id() and not is_staff():
         return jsonify({'error': 'Forbidden'}), 403
-    if draft.status not in ('draft', 'submitted', 'revision_requested'):
+    if draft.status not in _EDITABLE_STATUSES:
         return jsonify({'error': f'Cannot edit a draft with status: {draft.status}'}), 422
 
     body = request.get_json() or {}
@@ -241,20 +245,31 @@ def cc_update_draft(draft_id):
         if closed_path:
             return _closed_path_response(closed_path)
 
-    if conditional:
-        conflict = _save_draft_if_status(draft_id, expected_status, body)
-        if conflict is not None:
-            return conflict
-        # The UPDATE bypassed the loaded object; re-read what was committed.
-        db.session.refresh(draft)
-    else:
-        if 'character_name' in body:
-            draft.character_name = body['character_name'] or ''
-        if 'character_data' in body:
-            char_data = body['character_data']
-            draft.character_data = json.dumps(char_data) if char_data is not None else None
-        draft.updated_at = datetime.now(timezone.utc)
-        db.session.commit()
+    # Likewise Ingrained Discipline (#475): the submit check cannot cover a later
+    # save, so a player's save to a draft in review must still qualify. Staff
+    # (the staff draft editor) are not held to it; they may waive the limit.
+    if 'character_data' in body and draft.status != 'draft' and not is_staff():
+        ingrained = ingrained_submit_problem(body['character_data'])
+        if ingrained:
+            code, message = ingrained
+            return jsonify({'error': message, 'code': code}), 422
+
+    # The write only lands if the status is still the one validated above (the
+    # existing 409 otherwise). A save holding Ingrained Discipline must be bound to
+    # it: the player check above ran for that status, and a submit landing in
+    # between must not leave an unchecked sheet submitted (#475). Any other
+    # unconditioned save keeps tolerating a move between the editable statuses
+    # (autosave racing a submit still lands, as before); an approval is a conflict.
+    holds_ingrained = ingrained_consent_discipline(
+        body.get('character_data') if isinstance(body, dict) else None) is not None
+    conflict = _save_draft_if_status(
+        draft_id,
+        expected_status if conditional else (draft.status if holds_ingrained else _EDITABLE_STATUSES),
+        body)
+    if conflict is not None:
+        return conflict
+    # The UPDATE bypassed the loaded object; re-read what was committed.
+    db.session.refresh(draft)
 
     _log_draft_save(draft, conditional, expected_status)
     return jsonify(_draft_to_dict(draft))
@@ -278,7 +293,12 @@ def _save_draft_if_status(draft_id, expected_status, body):
 
     result = db.session.execute(
         update(CharacterDraft)
-        .where(CharacterDraft.id == draft_id, CharacterDraft.status == expected_status)
+        .where(
+            CharacterDraft.id == draft_id,
+            CharacterDraft.status.in_(expected_status)
+            if isinstance(expected_status, (tuple, list, set, frozenset))
+            else CharacterDraft.status == expected_status,
+        )
         .values(**values)
         .execution_options(synchronize_session=False)
     )
@@ -298,8 +318,8 @@ def _save_draft_if_status(draft_id, expected_status, body):
 def _draft_status_conflict(current):
     """A rejected conditional save, with no write or audit entry."""
     return jsonify({
-        'error': 'This draft changed while you were saving (it may have just been '
-                 'submitted for review), so it was not overwritten.',
+        'error': 'This draft changed status since it was loaded, so your save was '
+                 'not applied; reload it.',
         'code': 'draft_status_conflict',
         'status': current,
     }), 409
@@ -407,6 +427,13 @@ def cc_submit_draft(draft_id):
             'code': 'missing_background_stories',
             'missing': missing,
         }), 422
+
+    # Ingrained Discipline needs a qualifying Discipline chosen (#475); the
+    # creator checks the same, so this catches an edited or stale draft.
+    ingrained = ingrained_submit_problem(char_data)
+    if ingrained:
+        code, message = ingrained
+        return jsonify({'error': message, 'code': code}), 422
 
     draft.status = 'submitted'
     draft.submitted_at = datetime.now(timezone.utc)

@@ -176,3 +176,22 @@ def test_non_staff_request_is_redirected_to_login():
     assert resp.status_code == 302
     assert resp.headers['Location'] == '/login'
     assert _current_specialties(app) == {}
+
+
+def test_staff_edit_sheet_can_set_an_ingrained_discipline_the_submit_check_would_refuse():
+    # #475: the checks belong to the player's submit. Staff waive the clan limit
+    # (and the dot minimum) by editing the approved sheet's JSON.
+    app = _app()
+    _seed(app, {'clan': 'Toreador', 'disciplines': []})
+    edited = {
+        'clan': 'Toreador',
+        'disciplines': [],
+        'flaws': [{'name': 'Ingrained Discipline', 'level': 0, 'summary': 's',
+                   'excludes': [], 'type': 'flaw', 'detail': 'Potence'}],
+    }
+    res = _staff_client(app).post('/roster/Specialized Sam/edit-sheet',
+                                  data={'action': 'save', 'sheet_json': json.dumps(edited)})
+    assert res.status_code == 302
+    with app.app_context():
+        draft = CharacterDraft.query.filter_by(character_name='Specialized Sam', status='approved').first()
+        assert json.loads(draft.character_data)['flaws'][0]['detail'] == 'Potence'

@@ -2,6 +2,74 @@
 
 ## Unreleased
 
+- **Ingrained Discipline can be taken in the character creator (#475).** The flaw
+  costs 0 dots, and the Merits & Flaws step disabled its button because "not
+  picked" is also level 0. A 0-dot entry can now be picked and removed, and the
+  saved sheet accepts level 0. Per the book text, the player must choose a
+  Discipline, and the list offers only clan Disciplines (the clan data in
+  `packages/rules/clan_disciplines.json`; any for a Caitiff) in which they hold 3
+  or more dots, counting dots bought with Starting XP. A Thin-blood qualifies only
+  with the Discipline Affinity merit, in any Discipline but Thin-Blood Alchemy that
+  they hold at 3+ (the sheet does not record which Discipline the merit opens).
+  With none, the flaw is disabled with the reason. Freebies Confirm and Review &
+  Submit are blocked until a qualifying Discipline is chosen; if later changes
+  make the choice stop qualifying it is flagged, not silently cleared. Only one
+  can be held. The choice shows as "Ingrained Discipline (Auspex)" in the picker,
+  the playable sheet, the sidebar, the PDF, the staff draft review, the Flask
+  player sheet pages and the wiki stats block; the web app shows a `detail` only
+  when it is a known Discipline (`packages/rules/discipline_names.json`).
+- **Ingrained Discipline is enforced on the server, and staff approval needs a
+  consent tick.** A player's submit is refused, each with its own message and code,
+  when no Discipline is chosen, it has under 3 dots, it is not a clan Discipline
+  (Caitiff exempt), a Thin-blood lacks Discipline Affinity or names Thin-Blood
+  Alchemy, or the flaw is held twice. The same check applies when a player saves a
+  draft that is already in review (submitted or revision requested): the save is
+  refused with the same code and message, and the creator shows the reason instead
+  of failing silently. Staff saves in the staff draft editor are not held to it.
+- **Staff approve what they reviewed, and consent is explicit.** Each review page
+  (draft and imported sheet) carries a fingerprint, a hash of the stored name and
+  character data it was rendered from. Both approve routes check it first, before
+  writing anything, and refuse with "review it again" if it is missing or no longer
+  matches, whether or not the draft has Ingrained Discipline: a change made
+  between opening the review and pressing Approve is caught. A change landing in
+  the moment between that check and the end of the approval is not caught; the
+  consent box and the review warnings below are the cover for that. The approval
+  itself writes in the same order, with the same single final commit, as before.
+  When the sheet holds Ingrained Discipline, the approver must also tick
+  "Storyteller consents to Ingrained Discipline (<Discipline>)" (only the box's own
+  value counts), and the audit entry records the consent and lists every Ingrained
+  Discipline on the sheet. Drafts and imports without the flaw approve without
+  needing consent once the fingerprint matches. Every sheet-import approval now
+  writes a `sheet_import_approve` audit entry (log-only, like the draft
+  approval's), which follows a character rename; imports wrote no audit entry
+  before this change. Edit sheet does not ask for consent. The draft
+  review page also warns (without blocking), for every status it offers Approve
+  for, when the Discipline has under 3 dots, is not a clan Discipline, or is
+  missing, which covers drafts submitted before the check and drafts changed in the
+  staff draft editor. The import review page has no warnings section. Real Realm of
+  Darkness imports do not carry the Discipline, so their consent label shows none.
+- **Saving a draft can now return a 409 on a status change.** Every save is now
+  written only while the draft is still editable, so a save that lands just after
+  an approval is refused instead of overwriting the approved draft. A save that
+  carries Ingrained Discipline also only lands if the draft is still in the status
+  the server checked it against, so a submit that lands first cannot be followed
+  by an unchecked save; other autosaves still land across a move between draft,
+  submitted and revision requested, as before. A refused save says "This draft
+  changed status since it was loaded, so your save was not applied; reload it."
+  (this replaces the older wording, which blamed a submission, for every 409).
+  The other order is not guarded: a save landing between the submit check and the
+  submit's own status change can leave a submitted draft that fails the check.
+  Staff then see the review warning and still need the consent tick.
+- **Waiving the clan limit** has no draft-time route yet. Because a player's submit
+  refuses a non-clan Discipline, staff approve the character without the flaw and
+  then add it, with the Discipline, by editing the approved character's sheet JSON
+  (Edit sheet). Edit sheet records only the generic sheet-edit audit entry, with no
+  consent record. The owner accepted this until the staff draft editor can set a
+  flaw's Discipline (#531).
+- **Not built yet:** buying the extra powers Ingrained Discipline opens, and
+  offering it in the playable sheet's "add a flaw" window (only essential flaws are
+  listed there). The FoundryVTT and Inconnu exports do not carry the Discipline.
+  Other merits that need a detail are #482.
 - **Production deploys now wait for the owner's approval.** The prod deploy job
   uses the `production` GitHub Environment, so a run queued by a successful dev
   deploy (or a manual dispatch) sits waiting until the owner approves it in the

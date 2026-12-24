@@ -126,7 +126,7 @@
       <div class="mb-2">
         {% for item in f %}
         <div class="sheet-trait-row">
-          <span class="sheet-trait-name">{{ item.get('name','?') }}</span>
+          <span class="sheet-trait-name">{{ item|with_detail }}</span>
           <span class="dot-pips">{% set lv=item.get('level',0) %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
         </div>
         {% endfor %}
@@ -159,6 +159,15 @@
           <p class="small text-muted">Makes the proposed import the character's living sheet.</p>
           <form method="post" action="{{ url_for('cc_admin.sheet_import_approve', draft_id=draft.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="reviewed_fingerprint" value="{{ reviewed_fingerprint }}">
+            {% if ingrained_consent is not none %}
+            <div class="form-check mb-3" data-testid="ingrained-consent">
+              <input class="form-check-input" type="checkbox" name="ingrained_consent" id="ingrained_consent" value="1" required>
+              <label class="form-check-label small" for="ingrained_consent">
+                Storyteller consents to Ingrained Discipline{% if ingrained_consent %} ({{ ingrained_consent }}){% endif %}
+              </label>
+            </div>
+            {% endif %}
             <button type="submit" class="btn btn-success" data-loading-text="Approving…">Approve Import</button>
           </form>
         </div>

@@ -61,9 +61,14 @@ export type InMemoram = z.infer<typeof inMemoriamSchema>
 
 export const meritFlawSchema = z.object({
   name: z.string(),
-  level: z.number().min(1).int(),
+  // 0 is allowed: Ingrained Discipline is a flaw that costs no dots (#475).
+  level: z.number().min(0).int(),
   summary: z.string(),
   excludes: z.string().array(),
+  // What the entry applies to, for ones that need it: the Discipline an
+  // Ingrained Discipline flaw is taken for (#475). Optional so older sheets
+  // load unchanged.
+  detail: z.string().optional(),
   type: z.union([z.literal("merit"), z.literal("flaw")]),
   // A loresheet dot bought with Freebies (#479): which sheet and dot, so the
   // web app can place it even if the sheet's name changes or two sheets share

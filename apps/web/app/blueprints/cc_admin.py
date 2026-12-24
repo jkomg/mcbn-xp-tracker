@@ -15,6 +15,7 @@ Provides:
   POST /cc-admin/loresheets/<id>/unban    — staff: lift a loresheet ban
 """
 
+import hashlib
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -27,6 +28,11 @@ from sqlalchemy.exc import OperationalError
 import logging
 
 from app.auth import require_staff
+from app.cc_merit_detail import (
+    ingrained_consent_discipline,
+    ingrained_review_flags,
+    with_detail,
+)
 from app.cc_schema import (
     CURRENT_SCHEMA_VERSION,
     draft_schema_version,
@@ -186,6 +192,57 @@ def _load_loresheet_catalog():
     ]
 
 bp = Blueprint('cc_admin', __name__)
+
+def review_fingerprint(draft) -> str:
+    """A hash of what a reviewer was shown: the draft's stored name and character data.
+
+    Computed from the stored text itself (not re-serialised), so it is stable. The
+    review pages post it back and both approve routes refuse, before writing
+    anything, if it is missing or no longer matches what is stored. That catches a
+    change made between opening the review and pressing Approve; a change landing
+    in the moment between that check and the route's final commit is not caught
+    (#475).
+    """
+    raw = f'{draft.character_name or ""}\x00{draft.character_data or ""}'
+    return hashlib.sha256(raw.encode('utf-8')).hexdigest()
+
+
+_STALE_REVIEW = ('This draft changed since you opened the review; review it again. '
+                 'Approval aborted.')
+
+
+def _review_is_stale(draft) -> bool:
+    """True unless the posted fingerprint matches the draft as it is stored now."""
+    return request.form.get('reviewed_fingerprint') != review_fingerprint(draft)
+
+
+def _ingrained_consent_check(char_data):
+    """Ingrained Discipline consent for an approval, shared by draft and sheet-import approval.
+
+    Returns ``(consent_to, refusal)``. ``consent_to`` is None without the flaw, else
+    the chosen Discipline(s) ('' if none). ``refusal`` is a message when the box was
+    not ticked, else None. Only the checkbox's own value ('1') counts: 'false', '0',
+    'no' and '' are not consent. That the sheet is the one reviewed is the
+    fingerprint's job (review_fingerprint), checked first (#475).
+    """
+    consent_to = ingrained_consent_discipline(char_data)
+    if consent_to is None or request.form.get('ingrained_consent') == '1':
+        return consent_to, None
+    return consent_to, ('This character has Ingrained Discipline'
+                        f'{f" ({consent_to})" if consent_to else ""}. Tick the box to confirm the '
+                        "Storyteller's consent, then approve again. Approval aborted.")
+
+
+def _ingrained_consent_note(consent_to):
+    """The audit-log wording for a recorded consent."""
+    return ('Storyteller consented to Ingrained Discipline'
+            f'{f" ({consent_to})" if consent_to else ""}')
+
+
+# Statuses a draft's review page offers Approve / Request revision for. The
+# Ingrained Discipline warnings show for exactly these, so they cannot drift.
+_DECIDABLE_STATUSES = ('submitted', 'revision_requested')
+bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
 
 COMPONENT_TYPE_LORESHEET = 'loresheet'
 
@@ -380,6 +437,12 @@ def draft_review(draft_id):
         loresheet_catalog_unavailable=loresheet_catalog_unavailable(char_data),
         loresheet_rulings=loresheet_ruling_check(char_data, catalog, catalog_problem),
         background_overflow=background_overflow(char_data),
+        # Only while it awaits a decision: once approved, a waived limit is not news.
+        # Exactly the statuses the Approve form shows for.
+        ingrained_flags=ingrained_review_flags(char_data) if draft.status in _DECIDABLE_STATUSES else [],
+        decidable_statuses=_DECIDABLE_STATUSES,
+        ingrained_consent=ingrained_consent_discipline(char_data),
+        reviewed_fingerprint=review_fingerprint(draft),
         cc_xp_budget=cc_xp_budget,
         cc_xp_spent=cc_xp_spent,
         xp_purchases=purchase_rows(char_data),
@@ -439,6 +502,12 @@ def draft_approve(draft_id):
         abort(404)
     actor = session.get('staff_user') or session.get('discord_name') or 'unknown'
 
+    # Approve only what the reviewer was shown (#475). Checked before anything is
+    # written; everything below is built from the data this fingerprint matched.
+    if _review_is_stale(draft):
+        flash(_STALE_REVIEW, 'danger')
+        return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+
     char_name = (draft.character_name or '').strip()
     if not char_name:
         flash('This draft has no character name, so it can\'t go on the roster — '
@@ -449,6 +518,12 @@ def draft_approve(draft_id):
     if loresheet_catalog_unavailable(_safe_char_data(draft)):
         flash(f'{LORESHEET_CATALOG_UNAVAILABLE} Approval aborted; redeploy so the '
               'catalogue is rebuilt, then approve again.', 'danger')
+        return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+
+    # Ingrained Discipline needs the Storyteller's explicit consent (#475).
+    consent_to, refusal = _ingrained_consent_check(_safe_char_data(draft))
+    if refusal:
+        flash(refusal, 'danger')
         return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
 
     roster_row = _find_roster_row(draft, char_name)
@@ -573,6 +648,8 @@ def draft_approve(draft_id):
     # This route committed without any audit entry. An approval can now also
     # discard blanked dots, which must leave a trace.
     details = f'Approved character creation draft {draft.id}'
+    if consent_to is not None:
+        details += f'; {_ingrained_consent_note(consent_to)}'
     if unblanked:
         details += f'; rating reduced blanked dots: {", ".join(unblanked)}'
     db_service.log_action(
@@ -688,6 +765,8 @@ def sheet_import_review(draft_id):
         draft=draft,
         proposed=proposed,
         current=current,
+        ingrained_consent=ingrained_consent_discipline(_safe_char_data(draft)),
+        reviewed_fingerprint=review_fingerprint(draft),
     )
 
 
@@ -700,6 +779,16 @@ def sheet_import_approve(draft_id):
         abort(404)
     actor = session.get('staff_user') or session.get('discord_name') or 'unknown'
 
+    # Same checks as approving a creator draft (#475): the sheet must be the one
+    # reviewed, and Ingrained Discipline needs the Storyteller's explicit consent.
+    if _review_is_stale(draft):
+        flash(_STALE_REVIEW, 'danger')
+        return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
+    consent_to, refusal = _ingrained_consent_check(_safe_char_data(draft))
+    if refusal:
+        flash(refusal, 'danger')
+        return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
+
     if draft.roster_character_id:
         CharacterDraft.query.filter(
             CharacterDraft.roster_character_id == draft.roster_character_id,
@@ -711,6 +800,23 @@ def sheet_import_approve(draft_id):
     draft.approved_by = actor
     draft.approved_at = datetime.now(timezone.utc)
     db.session.commit()
+    # Every approval is audited (it wrote none before #475; AGENTS.md: a touched
+    # write path without an audit entry gets one). Log-only, like cc_draft_approve:
+    # no Sheets mirror, because this only changes draft statuses, not a roster,
+    # XP or ledger row the mirror carries.
+    details = f'Approved sheet import {draft.id}'
+    if consent_to is not None:
+        details += f'; {_ingrained_consent_note(consent_to)}'
+    # Target the linked roster character's current name: a rename does not touch
+    # the import draft's own character_name, and the entry must follow renames of
+    # this character only.
+    roster_row = db.session.get(DbCharacter, draft.roster_character_id) if draft.roster_character_id else None
+    db_service.log_action(
+        staff_user=actor,
+        action_type='sheet_import_approve',
+        target=(roster_row.character_name if roster_row else draft.character_name) or '',
+        details=details,
+    )
     flash(f'Sheet import for "{draft.character_name or draft.id}" approved.', 'success')
     return redirect(url_for('cc_admin.sheet_import_list'))
 

@@ -333,8 +333,9 @@ export const advancedMeritsAndFlaws: MeritsAndFlaws[] = [
             {
                 name: "Ingrained Discipline",
                 cost: [0],
+                // Book: "Ingrained Discipline" (owner-supplied text, #475).
                 summary:
-                    "take a Discipline-specific drawback to unlock extra purchasable powers in that Discipline",
+                    "needs 3+ dots in a clan Discipline (any, for Caitiff) and Storyteller consent. No dot value. Opens three ranks of extra powers in it, bought with XP",
                 excludes: []
             }
         ]

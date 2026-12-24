@@ -17,6 +17,7 @@ from app.blueprints import player as player_module
 from app.db import (CharacterDraft, DbAuditLog, DbCharacter, DbCharacterBackground,
                     DbPlayPeriod, db)
 from app.db_service import DBService
+from tests.approve_helpers import approve_post
 
 _TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates')
 _STATIC_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'static')
@@ -181,7 +182,7 @@ def _approve_draft(app, backgrounds):
         db.session.add(draft)
         db.session.commit()
         draft_id = draft.id
-    _staff(app).post(f'/cc-admin/drafts/{draft_id}/approve')
+    approve_post(_staff(app), f'/cc-admin/drafts/{draft_id}/approve')
     return draft_id
 
 

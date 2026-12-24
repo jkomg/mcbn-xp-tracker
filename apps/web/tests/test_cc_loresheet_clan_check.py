@@ -25,6 +25,7 @@ from app.blueprints.character_creator import bp as character_creator_bp
 from app.cc_loresheets import loresheet_clan_check, read_catalog
 from app.db import CharacterDraft, db
 from app.db_service import DBService
+from tests.approve_helpers import approve_post
 
 _TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates')
 
@@ -250,7 +251,7 @@ def test_is_read_only_and_blocks_neither_submission_nor_approval(app, catalog_pa
 
     assert _player(app).post(f'/api/cc/characters/{draft_id}/submit').status_code == 200
     assert _block(_review(app, draft_id), 'loresheet-clan-warning') is not None
-    res = _staff(app).post(f'/cc-admin/drafts/{draft_id}/approve')
+    res = approve_post(_staff(app), f'/cc-admin/drafts/{draft_id}/approve')
     assert res.status_code in (200, 302)
 
     with app.app_context():

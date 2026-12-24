@@ -22,7 +22,7 @@ import { useCharacterLocalStorage } from "~/hooks/useCharacterLocalStorage"
 import AsideBar from "~/sidebar/AsideBar"
 import Sidebar from "~/sidebar/Sidebar"
 import Topbar from "~/topbar/Topbar"
-import { cc } from "~/utils/api"
+import { ApiError, cc } from "~/utils/api"
 import { CC_DRAFT_ID_KEY as DRAFT_ID_KEY } from "~/utils/ccDraftSave"
 
 export default function CreatorPage() {
@@ -158,7 +158,20 @@ export default function CreatorPage() {
         if (draftLoadPendingRef.current) return
 
         const timer = setTimeout(() => {
-            void runSave(characterRef.current).catch((e) => console.warn("Auto-save failed:", e))
+            void runSave(characterRef.current).catch((e) => {
+                console.warn("Auto-save failed:", e)
+                // The server refuses some saves on a draft already in review (for
+                // example an Ingrained Discipline that no longer qualifies). Say so:
+                // otherwise the change looks saved and is not.
+                if ((e as ApiError).status === 422) {
+                    notifications.show({
+                        id: "autosave-refused",
+                        title: "Your latest change was not saved",
+                        message: (e as Error).message,
+                        color: "red",
+                    })
+                }
+            })
         }, 1500)
 
         return () => clearTimeout(timer)

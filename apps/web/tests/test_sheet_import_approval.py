@@ -6,13 +6,16 @@ sheet — approving one must supersede any prior 'approved' row for the same
 character so player.character()'s single-approved-row lookup stays correct.
 """
 
+import json
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from flask import Blueprint, Flask
+import pytest
+from flask import Blueprint, Flask, get_flashed_messages
 
 from app.blueprints.cc_admin import bp as cc_admin_bp
-from app.db import CharacterDraft, DbCharacter, db
+from app.db import CharacterDraft, DbAuditLog, DbCharacter, db
+from tests.approve_helpers import approve_post
 
 # require_staff redirects unauthenticated requests to 'dashboard.login'.
 # The real dashboard blueprint applies limiter.limit(...) at import time
@@ -141,7 +144,7 @@ def test_approve_supersedes_prior_approved_and_makes_new_one_live():
     review_id = _seed_sheet_review(app, char_id)
     client = _staff_client(app)
 
-    res = client.post(f'/cc-admin/sheet-imports/{review_id}/approve', follow_redirects=False)
+    res = approve_post(client, f'/cc-admin/sheet-imports/{review_id}/approve', follow_redirects=False)
     assert res.status_code == 302
 
     with app.app_context():
@@ -163,7 +166,7 @@ def test_approve_first_import_with_no_prior_approved_row():
     review_id = _seed_sheet_review(app, char_id)
     client = _staff_client(app)
 
-    res = client.post(f'/cc-admin/sheet-imports/{review_id}/approve', follow_redirects=False)
+    res = approve_post(client, f'/cc-admin/sheet-imports/{review_id}/approve', follow_redirects=False)
     assert res.status_code == 302
 
     with app.app_context():
@@ -199,8 +202,182 @@ def test_approve_requires_staff():
     char_id = _seed_character(app)
     review_id = _seed_sheet_review(app, char_id)
     with app.test_client() as client:
-        res = client.post(f'/cc-admin/sheet-imports/{review_id}/approve')
+        res = approve_post(client, f'/cc-admin/sheet-imports/{review_id}/approve')
     assert res.status_code == 302  # redirected to login, not applied
     with app.app_context():
         draft = db.session.get(CharacterDraft, review_id)
         assert draft.status == 'sheet_review'
+
+
+# ── Storyteller consent to Ingrained Discipline (#475) ──────────────────────
+
+_INGRAINED_SHEET = json.dumps({
+    'clan': 'Toreador',
+    'flaws': [{'name': 'Ingrained Discipline', 'level': 0, 'detail': 'Auspex'}],
+})
+
+
+def _approve_import(app, review_id, data=None):
+    from app.db_service import DBService
+    import app.blueprints.cc_admin as cc_admin_module
+    cc_admin_module.db_service = DBService()
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess['authenticated'] = True
+            sess['discord_name'] = 'teststaff'
+        res = approve_post(client, f'/cc-admin/sheet-imports/{review_id}/approve', data=data or {})
+        return res, get_flashed_messages(with_categories=True)
+
+
+def _status(app, draft_id):
+    with app.app_context():
+        return db.session.get(CharacterDraft, draft_id).status
+
+
+def _audit_details(app):
+    with app.app_context():
+        return [r.details for r in DbAuditLog.query.filter_by(action_type='sheet_import_approve')]
+
+
+def test_import_approve_refuses_ingrained_discipline_without_consent():
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
+    res, messages = _approve_import(app, review_id)
+    assert res.status_code == 302
+    assert res.headers['Location'].endswith(f'/cc-admin/sheet-imports/{review_id}')
+    assert "Storyteller's consent" in messages[0][1] and 'Auspex' in messages[0][1]
+    assert _status(app, review_id) == 'sheet_review'
+    assert _audit_details(app) == []
+
+
+@pytest.mark.parametrize('value', ['false', '0', 'no', '', 'on', 'true'])
+def test_import_approve_refuses_anything_but_the_checkboxs_own_value(value):
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
+    res, _messages = _approve_import(app, review_id, {'ingrained_consent': value})
+    assert res.status_code == 302
+    assert _status(app, review_id) == 'sheet_review'
+    assert _audit_details(app) == []
+
+
+def test_import_approve_with_consent_records_it():
+    app = _app()
+    char_id = _seed_character(app)
+    old_id = _seed_approved(app, char_id)
+    review_id = _seed_sheet_review(app, char_id, character_data=_INGRAINED_SHEET)
+    res, _messages = _approve_import(app, review_id, {'ingrained_consent': '1'})
+    assert res.status_code == 302
+    assert _status(app, review_id) == 'approved'
+    assert _status(app, old_id) == 'superseded'
+    assert any('Storyteller consented to Ingrained Discipline (Auspex)' in d for d in _audit_details(app))
+
+
+def test_import_without_the_flaw_approves_as_before_and_is_audited():
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app))
+    res, _messages = _approve_import(app, review_id)
+    assert res.status_code == 302
+    assert _status(app, review_id) == 'approved'
+    details = _audit_details(app)
+    assert details == [f'Approved sheet import {review_id}']
+
+
+def test_import_review_offers_the_consent_box_only_with_the_flaw():
+    app = _app()
+    char_id = _seed_character(app)
+    with_flaw = _seed_sheet_review(app, char_id, character_data=_INGRAINED_SHEET)
+    plain = _seed_sheet_review(app, char_id, character_name='Other')
+    client = _staff_client(app)
+    with patch('app.blueprints.cc_admin.render_template', return_value='') as mock_render:
+        client.get(f'/cc-admin/sheet-imports/{with_flaw}')
+        assert mock_render.call_args.kwargs['ingrained_consent'] == 'Auspex'
+        client.get(f'/cc-admin/sheet-imports/{plain}')
+        assert mock_render.call_args.kwargs['ingrained_consent'] is None
+
+
+def _fingerprint(app, draft_id):
+    from app.blueprints.cc_admin import review_fingerprint
+    with app.app_context():
+        return review_fingerprint(db.session.get(CharacterDraft, draft_id))
+
+
+def _rewrite(app, draft_id, data):
+    with app.app_context():
+        db.session.get(CharacterDraft, draft_id).character_data = json.dumps(data)
+        db.session.commit()
+
+
+def test_import_changed_after_the_review_opened_is_refused():
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
+    seen = _fingerprint(app, review_id)
+    _rewrite(app, review_id, {'clan': 'Toreador', 'flaws': [
+        {'name': 'Ingrained Discipline', 'level': 0, 'detail': 'Auspex'},
+        {'name': 'Ingrained Discipline', 'level': 0, 'detail': 'Celerity'}]})
+    res, messages = _approve_import(app, review_id, {'ingrained_consent': '1', 'reviewed_fingerprint': seen})
+    assert res.status_code == 302
+    assert 'changed since you opened the review' in messages[0][1]
+    assert _status(app, review_id) == 'sheet_review'
+    assert _audit_details(app) == []
+
+
+def test_import_with_a_matching_fingerprint_approves():
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
+    res, _messages = _approve_import(app, review_id, {'ingrained_consent': '1',
+                                                      'reviewed_fingerprint': _fingerprint(app, review_id)})
+    assert res.status_code == 302
+    assert _status(app, review_id) == 'approved'
+
+
+def test_import_without_the_flaw_approves_with_its_fingerprint_and_not_with_a_wrong_one():
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app))
+    _res, messages = _approve_import(app, review_id, {'reviewed_fingerprint': 'wrong'})
+    assert 'changed since you opened the review' in messages[0][1]
+    assert _status(app, review_id) == 'sheet_review'
+    _approve_import(app, review_id, {'reviewed_fingerprint': _fingerprint(app, review_id)})
+    assert _status(app, review_id) == 'approved'
+
+
+def test_import_approval_refuses_a_post_with_no_fingerprint_at_all():
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app), character_data=_INGRAINED_SHEET)
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess['authenticated'] = True
+            sess['discord_name'] = 'teststaff'
+        res = client.post(f'/cc-admin/sheet-imports/{review_id}/approve', data={'ingrained_consent': '1'})
+        messages = get_flashed_messages(with_categories=True)
+    assert res.status_code == 302
+    assert 'changed since you opened the review' in messages[0][1]
+    assert _status(app, review_id) == 'sheet_review'
+
+
+def test_the_import_approval_audit_entry_follows_a_rename():
+    from app.db_service import DBService
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app))
+    _approve_import(app, review_id)
+    with app.app_context():
+        DBService().rename_character('Emmet Brown', 'Emmet Vance')
+        targets = [r.target_character for r in DbAuditLog.query.filter_by(action_type='sheet_import_approve')]
+    assert targets == ['Emmet Vance']
+
+
+def test_an_import_approved_after_a_rename_is_audited_under_the_current_name():
+    # The import draft keeps the old name; the entry must name the linked
+    # character as it is now, so a later rename of someone else reusing the old
+    # name cannot move it.
+    from app.db_service import DBService
+    app = _app()
+    char_id = _seed_character(app, 'Emmet Brown')
+    review_id = _seed_sheet_review(app, char_id, character_name='Emmet Brown')
+    with app.app_context():
+        DBService().rename_character('Emmet Brown', 'Emmet Vance')
+    _approve_import(app, review_id)
+    _seed_character(app, 'Emmet Brown')
+    with app.app_context():
+        DBService().rename_character('Emmet Brown', 'Someone Else')
+        targets = [r.target_character for r in DbAuditLog.query.filter_by(action_type='sheet_import_approve')]
+    assert targets == ['Emmet Vance']

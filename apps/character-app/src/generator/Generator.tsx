@@ -176,6 +176,7 @@ const Generator = ({ character: fullCharacter, setCharacter: saveCharacter, sele
                 return (
                     <MeritsAndFlawsPicker
                         character={character}
+                        fullCharacter={fullCharacter}
                         setCharacter={setCharacter}
                         nextStep={nextStep}
                     />

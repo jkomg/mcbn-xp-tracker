@@ -178,16 +178,20 @@ Then approve and check the roster row:
 `character_data` and an optional `expected_status`.
 
 - **Without `expected_status`** (the creator's autosave, the staff draft editor
-  at `/st/draft/<id>`, and the `curl` in *Tampering checks*): the save works as
-  it always has, on a draft that is `draft`, `submitted` or `revision_requested`.
-  Staff can still edit a submitted draft this way.
+  at `/st/draft/<id>`, and the `curl` in *Tampering checks*): the save is one
+  `UPDATE ... WHERE id = ... AND status IN (draft, submitted, revision_requested)`,
+  so it works as it always has on an editable draft, and a save that lands just
+  after an approval is `409` instead of overwriting it. A save whose
+  `character_data` holds Ingrained Discipline is instead bound to the status the
+  server read (`AND status = <that status>`), so it is `409` if a submit or
+  approval landed first. Staff can still edit a submitted draft this way.
 - **With `expected_status`** (only the landing page's *Save and start new* sends
   it): the save is one `UPDATE ... WHERE id = ... AND status = <expected_status>`.
   If the row has that status the save is applied. If not (a submission landed
   after the status was read) nothing changes and the answer is `409`:
 
   ```json
-  {"error": "This draft changed while you were saving ...",
+  {"error": "This draft changed status since it was loaded, so your save was not applied; reload it.",
    "code": "draft_status_conflict", "status": "submitted"}
   ```
 

@@ -49,12 +49,12 @@ def app():
     return app
 
 
-def _review_page(app, character_data):
+def _review_page(app, character_data, status='submitted'):
     with app.app_context():
         draft = CharacterDraft(
             player_discord_id='111',
             character_name='Fiona Vale',
-            status='submitted',
+            status=status,
             character_data=json.dumps(character_data),
             submitted_at=datetime.now(timezone.utc),
         )
@@ -152,3 +152,124 @@ def test_in_clan_purchases_are_listed_without_a_flag(app):
     assert 'Bought with Starting XP' in body
     assert 'ST Review Required' not in body
     assert 'Does not match the sheet' not in body
+
+
+def _flaw(detail):
+    return {'name': 'Ingrained Discipline', 'level': 0, 'summary': 's', 'excludes': [],
+            'type': 'flaw', 'detail': detail}
+
+
+def test_review_page_shows_the_discipline_of_an_ingrained_discipline_flaw(app):
+    body = _review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('Auspex')]})
+    assert 'Ingrained Discipline (Auspex)' in body
+
+
+def test_review_page_drops_a_detail_that_is_not_a_known_discipline(app):
+    body = _review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('<script>alert(1)</script>')]})
+    assert '<script>alert(1)</script>' not in body
+    assert 'alert(1)' not in body
+    assert '<li>Ingrained Discipline (•0)</li>' in body
+
+
+def _power(discipline):
+    return {'name': f'{discipline} power', 'discipline': discipline, 'level': 1}
+
+
+def test_review_page_flags_an_ingrained_discipline_that_is_short_or_out_of_clan(app):
+    # Toreador: auspex, celerity, presence. Two dots of Auspex, and Potence is not clan.
+    body = _review_page(app, {
+        'clan': 'Toreador',
+        'disciplines': [_power('auspex')] * 2 + [_power('potence')] * 3,
+        'flaws': [_flaw('Auspex'), _flaw('Potence')],
+    })
+    assert 'data-testid="ingrained-discipline-warning"' in body
+    assert 'Auspex, which has 2 dots (needs 3+)' in body
+    assert 'Potence, which is not a clan Discipline for Toreador' in body
+    assert 'More than one Ingrained Discipline flaw' in body
+
+
+def test_review_page_has_no_ingrained_warning_for_a_qualifying_choice(app):
+    body = _review_page(app, {
+        'clan': 'Toreador',
+        'disciplines': [_power('auspex')] * 3,
+        'flaws': [_flaw('Auspex')],
+    })
+    assert 'ingrained-discipline-warning' not in body
+
+
+def test_review_page_accepts_any_discipline_for_a_caitiff(app):
+    body = _review_page(app, {
+        'clan': 'Caitiff',
+        'disciplines': [_power('potence')] * 3,
+        'flaws': [_flaw('Potence')],
+    })
+    assert 'ingrained-discipline-warning' not in body
+
+
+def test_review_page_warns_when_a_legacy_draft_has_no_discipline_chosen(app):
+    body = _review_page(app, {'clan': 'Toreador', 'flaws': [_flaw(None)]})
+    assert 'Ingrained Discipline has no Discipline chosen.' in body
+
+
+def test_review_page_flags_a_thin_blood_without_affinity_but_not_with_it(app):
+    held = {'clan': 'Thin-blood', 'disciplines': [_power('auspex')] * 3, 'flaws': [_flaw('Auspex')]}
+    assert 'needs Discipline Affinity' in _review_page(app, held)
+    affinity = {'name': 'Discipline Affinity', 'level': 1}
+    assert 'ingrained-discipline-warning' not in _review_page(app, {**held, 'merits': [affinity]})
+
+
+def test_review_page_hides_the_warnings_once_the_draft_is_approved(app):
+    # A limit staff waived after approval is not news on the approved draft.
+    body = _review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('Potence')]}, status='approved')
+    assert 'ingrained-discipline-warning' not in body
+    assert 'Approve only if you waive the limit' not in body
+
+
+def test_review_page_asks_for_consent_only_when_the_flaw_is_held(app):
+    held = _review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('Auspex')]})
+    assert 'Storyteller consents to Ingrained Discipline (Auspex)' in held
+    assert 'name="ingrained_consent"' in held
+    assert 'ingrained_consent' not in _review_page(app, {'clan': 'Toreador'})
+
+
+def test_review_page_shows_flags_and_consent_for_every_status_it_offers_approve_for(app):
+    # Approve is also offered on a revision_requested draft, so the warnings and
+    # the consent box must be too.
+    body = _review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('Potence')]}, status='revision_requested')
+    assert 'ingrained-discipline-warning' in body
+    assert 'name="ingrained_consent"' in body
+    assert 'value="1"' in body.split('name="ingrained_consent"')[1].split('>')[0]
+
+
+def _import_review_page(app, character_data):
+    with app.app_context():
+        draft = CharacterDraft(
+            player_discord_id='111', character_name='Imp Port', status='sheet_review',
+            character_data=json.dumps(character_data), submitted_at=datetime.now(timezone.utc),
+        )
+        db.session.add(draft)
+        db.session.commit()
+        draft_id = draft.id
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess['authenticated'] = True
+        sess['discord_name'] = 'teststaff'
+    res = client.get(f'/cc-admin/sheet-imports/{draft_id}')
+    assert res.status_code == 200
+    return res.get_data(as_text=True)
+
+
+def test_sheet_import_review_page_shows_the_consent_box_only_with_the_flaw(app):
+    body = _import_review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('Auspex')]})
+    assert 'Storyteller consents to Ingrained Discipline (Auspex)' in body
+    assert 'name="ingrained_consent" id="ingrained_consent" value="1"' in body
+    assert 'ingrained_consent' not in _import_review_page(app, {'clan': 'Toreador'})
+
+
+def test_both_review_pages_carry_the_fingerprint_of_what_they_show(app):
+    from app.blueprints.cc_admin import review_fingerprint
+    body = _review_page(app, {'clan': 'Toreador'})
+    with app.app_context():
+        expected = review_fingerprint(CharacterDraft.query.first())
+    assert f'name="reviewed_fingerprint" value="{expected}"' in body
+    assert 'name="reviewed_fingerprint"' in _import_review_page(app, {'clan': 'Toreador'})

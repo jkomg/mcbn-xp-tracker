@@ -27,6 +27,7 @@ from tests.test_roster_blanks_view import _staff
 from tests.test_roster_blanks_view import app as roster_page_app  # noqa: F401  (pytest fixture)
 from tests.test_cc_draft_review_page import _review_page
 from tests.test_cc_draft_review_page import app as review_app  # noqa: F401  (pytest fixture)
+from tests.approve_helpers import approve_post
 
 
 def _pick(name, level=1, kind='merit'):
@@ -202,7 +203,7 @@ _APPROVED = {
 def test_approval_stores_stories_and_granted_backgrounds_on_the_roster():
     app = _app()
     draft_id = _seed_draft(app, name='Fiona Vale', character_data=json.dumps(_APPROVED))
-    res = _staff_client(app).post(f'/cc-admin/drafts/{draft_id}/approve')
+    res = approve_post(_staff_client(app), f'/cc-admin/drafts/{draft_id}/approve')
     assert res.status_code in (200, 302)
     with app.app_context():
         assert db.session.get(CharacterDraft, draft_id).status == 'approved'
