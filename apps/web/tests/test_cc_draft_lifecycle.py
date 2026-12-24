@@ -1394,3 +1394,78 @@ def test_a_legacy_draft_with_no_trade_choice_is_still_asked_to_pick(real_catalog
     res = _player_client(lifecycle_app).post(f'/api/cc/characters/{draft_id}/submit')
     assert res.status_code == 422
     assert res.get_json()['code'] == 'missing_loresheet_choices'
+
+
+# ── Saves to a draft in review can't reopen a loresheet choice (#480) ─────────
+
+_MAWLA = [{'name': 'Mawla', 'level': 1}]
+
+
+def _saved(app, draft_id):
+    with app.app_context():
+        return json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+
+
+def test_a_player_cannot_break_the_trade_pick_after_submitting(real_catalog):
+    """The reviewer's sequence: submit with a Mawla and the pick, then PUT a malformed pick
+    and drop the Mawla, which would price Obfuscate at x5 through the first-bought fallback."""
+    from app.cc_xp import purchase_rows
+    lifecycle_app = _app()
+    submitted = {**_trade_draft(purchases=('obfuscate',)), 'backgrounds': _MAWLA,
+                 'background_stories': {'Mawla': {'text': 'A patient Nosferatu.'}}}
+    draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(submitted))
+    player = _real_player(lifecycle_app)
+    res = player.post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 200, res.get_json()
+    with lifecycle_app.app_context():
+        assert [(r['cost'], r['teacher']) for r in purchase_rows(submitted)] == [(7, 'Mawla')]
+
+    broken = {**submitted, 'backgrounds': [], 'loresheet_choices': {'low-clan:4:1': {'pick': 99}}}
+    res = _put(player, draft_id, broken)
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'missing_loresheet_choices'
+    assert _saved(lifecycle_app, draft_id) == submitted
+    with lifecycle_app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'submitted'
+        # Nothing was stored, so the draft still prices as submitted.
+        assert [(r['cost'], r['teacher']) for r in purchase_rows(_saved(lifecycle_app, draft_id))] == [(7, 'Mawla')]
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+@pytest.mark.parametrize('choices', [
+    {'low-clan:4:1': {'pick': 99}},        # out of range
+    {'low-clan:4:1': {}},                  # entry with no pick
+    {},                                    # no entry: still an open choice
+    {'low-clan:4:1': {'pick': 0}},         # Animalism: stale once the clan is Gangrel (below)
+])
+def test_a_players_save_to_a_draft_in_review_refuses_an_open_trade_pick(real_catalog, status, choices):
+    lifecycle_app = _app()
+    stored = _trade_draft()
+    draft_id = _seed_draft(lifecycle_app, status=status, character_data=json.dumps(stored))
+    incoming = {**stored, 'loresheet_choices': choices}
+    if choices == {'low-clan:4:1': {'pick': 0}}:
+        incoming['clan'] = 'Gangrel'
+    res = _put(_real_player(lifecycle_app), draft_id, incoming)
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'missing_loresheet_choices'
+    assert _saved(lifecycle_app, draft_id) == stored
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_a_valid_save_to_a_draft_in_review_passes(real_catalog, status):
+    lifecycle_app = _app()
+    draft_id = _seed_draft(lifecycle_app, status=status, character_data=json.dumps(_trade_draft()))
+    changed = _trade_draft(purchases=('animalism', 'obfuscate'), choices={'low-clan:4:1': {'pick': 6}})
+    assert _put(_real_player(lifecycle_app), draft_id, changed).status_code == 200
+    assert _saved(lifecycle_app, draft_id) == changed
+
+
+def test_staff_and_plain_drafts_save_an_open_trade_pick(real_catalog):
+    lifecycle_app = _app()
+    broken = {**_trade_draft(), 'loresheet_choices': {'low-clan:4:1': {'pick': 99}}}
+    in_review = _seed_draft(lifecycle_app, status='submitted', character_data=json.dumps(_trade_draft()))
+    assert _put(_staff_client(lifecycle_app), in_review, broken).status_code == 200
+    # An ordinary autosave on a plain draft is not held to it either.
+    plain = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(_trade_draft()))
+    assert _put(_real_player(lifecycle_app), plain, broken).status_code == 200
+    assert _saved(lifecycle_app, plain) == broken

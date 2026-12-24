@@ -628,20 +628,26 @@ def test_a_named_discipline_with_nothing_bought_yet_prices_nothing(real_catalog)
     {'pick': True},
     {'pick': 'animalism'},
     {'pick': 1.0},
+    {},
     'animalism',
     None,
 ])
-def test_a_malformed_pick_counts_as_no_choice(real_catalog, choice):
+def test_a_malformed_pick_with_its_key_present_gets_no_discount_and_is_open(real_catalog, choice):
+    from app.cc_background_stories import loresheet_open_choices
+    from app.cc_xp import trade_among_equals_pick
     bought = [_power('obfuscate', 'Ob1'), _power('animalism', 'An1')]
     data = _trade(bought, loresheet_choices={'low-clan:4:1': choice})
-    # Names nothing, so (as on a draft saved before the choice existed) the first eligible bought.
-    assert _priced(data) == [(5, 'Trade Among Equals'), (7, None)]
+    # The entry exists but names nothing valid: no first-bought fallback.
+    assert _priced(data) == [(7, None), (7, None)]
+    assert trade_among_equals_pick(data)['stale'] == ''
+    assert any('saved choice is not valid' in m for m in loresheet_open_choices(data))
 
 
 @needs_catalog
 def test_a_pick_on_the_wrong_key_or_for_a_dot_not_held_is_ignored(real_catalog):
     bought = [_power('obfuscate', 'Ob1'), _power('animalism', 'An1')]
     index = _TRADE_OPTIONS.index('animalism')
+    # No entry under the pick's own key: the legacy first-bought rule.
     for key in ('low-clan:4:0', 'low-clan:3:1', 'tegyrius-the-vizier:4:1'):
         data = _trade(bought, loresheet_choices={key: {'pick': index}})
         assert _priced(data) == [(5, 'Trade Among Equals'), (7, None)]

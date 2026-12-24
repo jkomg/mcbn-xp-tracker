@@ -111,9 +111,8 @@ describe("the Trade Among Equals pick", () => {
     })
 
     it("falls back to the first bought only when no usable choice was saved at all", () => {
-        // An out-of-range index, a pick on another key or an empty record name nothing.
+        // A pick on another key or an empty record: no entry for the choice at all.
         const unusable: Pick<Character, "loresheet_choices">[] = [
-            { loresheet_choices: { "low-clan:4:1": { pick: 99 } } },
             { loresheet_choices: { "low-clan:4:0": { pick: 6 } } },
             { loresheet_choices: {} },
         ]
@@ -125,6 +124,18 @@ describe("the Trade Among Equals pick", () => {
         }
     })
 
+    it("treats a malformed or out-of-range entry as an open choice that gets no discount", () => {
+        for (const entry of [{ pick: 99 }, {}, { specialty: "x" }]) {
+            const c = brujah({ ...withMawla, loresheet_choices: { "low-clan:4:1": entry } })
+            expect(tradeChoice(c)).toBeNull()
+            expect(staleTradeChoice(c)).toEqual({ discipline: null })
+            expect(staleTradeOpenChoice(c)?.label).toMatch(/saved choice is not valid/)
+            const bought = buyAll(c, "obfuscate")
+            expect(costs(bought)).toEqual([7]) // Mawla price, not the first-bought discount
+            expect(outOfClanTeacher(bought, "obfuscate")).toBe("Mawla")
+        }
+    })
+
     it("gives nobody the discount once the saved pick stops qualifying, and re-opens the choice", () => {
         // The reviewer's sequence: Brujah names Animalism, then becomes a Gangrel (Animalism is in clan).
         const named = brujah({ ...withMawla, ...names("animalism") })
@@ -132,7 +143,7 @@ describe("the Trade Among Equals pick", () => {
         expect(staleTradeOpenChoice(named)).toBeNull()
         const gangrel = { ...named, clan: "Gangrel" as const }
         expect(tradeChoice(gangrel)).toBeNull()
-        expect(staleTradeChoice(gangrel)).toBe("animalism")
+        expect(staleTradeChoice(gangrel)).toEqual({ discipline: "animalism" })
         expect(staleTradeOpenChoice(gangrel)?.label).toMatch(/Animalism no longer qualifies/)
         // Obfuscate was never chosen: no discount, so the Mawla price x7.
         const bought = buyAll({ ...gangrel, disciplines: [] }, "obfuscate")
@@ -155,7 +166,7 @@ describe("the Trade Among Equals pick", () => {
             ...names("auspex"),
         })
         expect(tradeChoice(c)).toBeNull()
-        expect(staleTradeChoice(c)).toBe("auspex")
+        expect(staleTradeChoice(c)).toEqual({ discipline: "auspex" })
         const bought = buyAll(c, "auspex", "animalism")
         expect(costs(bought)).toEqual([5, 7]) // Auspex by Tegyrius; Animalism gets nothing
         expect(outOfClanTeacher(bought, "animalism")).toBe("Mawla")

@@ -107,15 +107,22 @@ export const canBeTradePick = (character: Character, discipline: string): boolea
     // A loresheet already prices it in-clan: the one pick is kept for another.
     !loresheetInClan(character, discipline)
 
-/** The Discipline saved as the Trade Among Equals pick, eligible or not, or null if none is saved. */
-const savedTradeChoice = (character: Character): string | null => {
+/**
+ * The Trade Among Equals pick as saved (#480): `recorded` is whether the draft
+ * has an entry for it at all, `discipline` the option it names (eligible or
+ * not), or null when the entry is malformed or out of range. Not recorded is a
+ * draft saved before the choice existed.
+ */
+const savedTradeChoice = (character: Character): { recorded: boolean; discipline: string | null } => {
     const dot = LORESHEETS.find((l) => l.id === "low-clan")?.dots.find((d) => d.dot === 4)
     const index = (dot?.effects ?? []).findIndex((e) => e.kind === "pick")
-    if (!dot || index < 0) return null
+    if (!dot || index < 0) return { recorded: false, discipline: null }
     const effect = dot.effects![index]
-    const picked = character.loresheet_choices?.[choiceKey("low-clan", 4, String(index))]?.pick
-    if (effect.kind !== "pick" || typeof picked !== "number") return null
-    return effect.options[picked]?.label.toLowerCase() ?? null
+    const entry = character.loresheet_choices?.[choiceKey("low-clan", 4, String(index))]
+    if (effect.kind !== "pick" || entry === undefined) return { recorded: false, discipline: null }
+    const picked = entry?.pick
+    const label = typeof picked === "number" ? effect.options[picked]?.label : undefined
+    return { recorded: true, discipline: label ? label.toLowerCase() : null }
 }
 
 /**
@@ -125,32 +132,35 @@ const savedTradeChoice = (character: Character): string | null => {
  * 4; mirrored in cc_xp.py.
  */
 export const tradeChoice = (character: Character): string | null => {
-    const named = savedTradeChoice(character)
-    return named && canBeTradePick(character, named) ? named : null
+    const { discipline } = savedTradeChoice(character)
+    return discipline && canBeTradePick(character, discipline) ? discipline : null
 }
 
 /**
- * A saved Trade Among Equals pick that no longer qualifies (the clan changed,
- * or another loresheet dot now prices it in-clan), or null. The choice is open
- * again and nothing gets the discount until the player picks anew.
+ * A saved Trade Among Equals pick that is no longer valid: its Discipline no
+ * longer qualifies (the clan changed, or another loresheet dot now prices it
+ * in-clan), or the entry is malformed or out of range (`discipline` null). The
+ * choice is open again and nothing gets the discount until the player picks
+ * anew. Null when there is no entry at all, or it is fine.
  */
-export const staleTradeChoice = (character: Character): string | null => {
+export const staleTradeChoice = (character: Character): { discipline: string | null } | null => {
     if (!hasTradeAmongEquals(character)) return null
-    const named = savedTradeChoice(character)
-    return named && !canBeTradePick(character, named) ? named : null
+    const saved = savedTradeChoice(character)
+    if (!saved.recorded) return null
+    return saved.discipline && canBeTradePick(character, saved.discipline) ? null : { discipline: saved.discipline }
 }
 
 /** The open choice for a stale pick, in the shape the loresheet effects report, or null. */
 export const staleTradeOpenChoice = (character: Character): OpenLoresheetChoice | null => {
     const stale = staleTradeChoice(character)
-    return stale
-        ? {
-              key: "low-clan:4:stale-trade-pick",
-              loresheet_id: "low-clan",
-              dot: 4,
-              label: `Low Clan • Trade Among Equals: choose another Discipline for Trade Among Equals (${upcase(stale)} no longer qualifies)`,
-          }
-        : null
+    if (!stale) return null
+    const why = stale.discipline ? `${upcase(stale.discipline)} no longer qualifies` : "the saved choice is not valid"
+    return {
+        key: "low-clan:4:stale-trade-pick",
+        loresheet_id: "low-clan",
+        dot: 4,
+        label: `Low Clan • Trade Among Equals: choose another Discipline for Trade Among Equals (${why})`,
+    }
 }
 
 /**

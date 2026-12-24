@@ -121,14 +121,16 @@ def _has_trade_among_equals(character_data: dict) -> bool:
     )
 
 
-def _trade_choice(character_data: dict) -> str | None:
-    """The Discipline the player named for Trade Among Equals (#480), or None.
+def _trade_choice(character_data: dict) -> tuple[bool, str | None]:
+    """The Trade Among Equals pick (#480) as ``(recorded, discipline)``.
 
     It is the option picked on Low Clan dot 4, in ``loresheet_choices``, read
     against the catalogue's options (never trusted from the draft's own
-    ``loresheet_grants``). With no readable catalogue, or no choice made, there
-    is none. Mirrors ``tradeChoice`` in ccPurchases.ts; eligibility is checked
-    by the caller.
+    ``loresheet_grants``). ``recorded`` is whether the draft has an entry for the
+    pick at all; ``discipline`` is the option it names, or None when the entry
+    is malformed or out of range. Not recorded means a draft saved before the
+    choice existed (or no readable catalogue). Mirrors ``savedTradeChoice`` in
+    ccPurchases.ts; eligibility is checked by the caller.
     """
     from .cc_background_stories import _catalog_entries  # avoid an import cycle at load
     entry = next((e for e in _catalog_entries() if e.get('id') == 'low-clan'), None)
@@ -136,13 +138,16 @@ def _trade_choice(character_data: dict) -> str | None:
     effects = dot.get('effects') if dot and isinstance(dot.get('effects'), list) else []
     index = next((i for i, e in enumerate(effects) if isinstance(e, dict) and e.get('kind') == 'pick'), None)
     choices = character_data.get('loresheet_choices')
-    choice = choices.get(f'low-clan:4:{index}') if index is not None and isinstance(choices, dict) else None
+    key = f'low-clan:4:{index}'
+    if index is None or not isinstance(choices, dict) or key not in choices:
+        return False, None
+    choice = choices[key]
     picked = choice.get('pick') if isinstance(choice, dict) else None
-    options = effects[index].get('options') if index is not None and isinstance(effects[index].get('options'), list) else []
+    options = effects[index].get('options') if isinstance(effects[index].get('options'), list) else []
     if not isinstance(picked, int) or isinstance(picked, bool) or not 0 <= picked < len(options):
-        return None
+        return True, None
     option = options[picked]
-    return _text(option.get('label')).lower() if isinstance(option, dict) else None
+    return True, (_text(option.get('label')).lower() if isinstance(option, dict) else None) or None
 
 
 def _trade_pick(character_data: dict, purchases: list[dict], clan: str, in_clan: set[str],
@@ -155,8 +160,9 @@ def _trade_pick(character_data: dict, purchases: list[dict], clan: str, in_clan:
     for another. The player's named Discipline wins when it is eligible. A named
     one that no longer is (clan change, another dot prices it in-clan) is stale:
     nothing gets the discount and the choice counts as open until they pick
-    again (#480). Only a draft with no choice at all (saved before the choice
-    existed) takes the first eligible Discipline bought.
+    again (#480); so is an entry that is malformed or out of range. Only a draft
+    with no entry for the choice at all (saved before it existed) takes the first
+    eligible Discipline bought.
     """
     if clan == 'thin-blood' or not _has_trade_among_equals(character_data):
         return None, False, None
@@ -165,9 +171,10 @@ def _trade_pick(character_data: dict, purchases: list[dict], clan: str, in_clan:
         return (d in _LOW_CLAN_DISCIPLINES and (clan == 'caitiff' or d not in in_clan)
                 and not opened.get(d, ('', False))[1])
 
-    named = _trade_choice(character_data)
-    if named:
-        return (named, True, None) if eligible(named) else (None, False, named)
+    recorded, named = _trade_choice(character_data)
+    if recorded:
+        # '' stands for a malformed or out-of-range entry: also stale, never the fallback.
+        return (named, True, None) if named and eligible(named) else (None, False, named or '')
     bought = (_text(p.get('discipline')).lower() for p in purchases if p.get('kind') == 'discipline')
     return next((d for d in bought if eligible(d)), None), False, None
 
@@ -180,17 +187,17 @@ def trade_pick_open_choice(character_data: dict) -> str | None:
     stale = _trade_pick(
         character_data, _dicts(character_data.get('cc_xp_purchases')), clan,
         _CLAN_DISCIPLINES.get(clan, set()), _loresheet_disciplines(character_data))[2]
-    if not stale:
+    if stale is None:
         return None
-    return (f'Low Clan • Trade Among Equals: choose another Discipline for Trade Among Equals '
-            f'({stale.title()} no longer qualifies)')
+    why = f'{stale.title()} no longer qualifies' if stale else 'the saved choice is not valid'
+    return f'Low Clan • Trade Among Equals: choose another Discipline for Trade Among Equals ({why})'
 
 
 def trade_among_equals_pick(character_data: dict) -> dict | None:
     """What staff see for Trade Among Equals: ``{discipline, named, stale}`` or
     None when the draft doesn't hold it. ``discipline`` is None while nothing is
     picked or bought; ``named`` is False for the older first-bought rule;
-    ``stale`` is a saved pick that no longer qualifies."""
+    ``stale`` is a saved pick that no longer qualifies ('' when it is malformed), else None."""
     if not _has_trade_among_equals(character_data):
         return None
     clan = _text(character_data.get('clan')).lower()

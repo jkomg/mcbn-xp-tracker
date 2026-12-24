@@ -186,7 +186,7 @@ def test_staff_are_told_when_trade_among_equals_names_nothing(app, monkeypatch):
     monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _BUILT_CATALOG)
     cc_admin_module._read_loresheet_catalog.cache_clear()
     body = _review_page(app, _trade_draft())
-    assert 'no usable choice was recorded' in body
+    assert 'no choice was recorded (an older draft)' in body
     assert '<strong>Auspex</strong>, is priced in-clan' in body
     assert 'Auspex 1: Heightened Senses <span class="text-muted small">(5 XP)' in body
 
