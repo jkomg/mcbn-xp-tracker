@@ -24,7 +24,7 @@ import {
     MeritOrFlaw,
 } from "~/data/MeritsAndFlaws"
 import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
-import { choiceKey } from "~/data/loresheetEffects"
+import { choiceKey, type OpenLoresheetChoice } from "~/data/loresheetEffects"
 import { LORESHEETS } from "~/data/Loresheets"
 import { bannedSpecialtySkills } from "~/data/loresheetClashes"
 import { PredatorTypes } from "~/data/PredatorType"
@@ -107,33 +107,64 @@ export const canBeTradePick = (character: Character, discipline: string): boolea
     // A loresheet already prices it in-clan: the one pick is kept for another.
     !loresheetInClan(character, discipline)
 
-/**
- * The Discipline the player named for Trade Among Equals (#480), or null when
- * they haven't, or named one that isn't eligible (their clan's own, one a
- * loresheet already prices in-clan, or not a Low Clan Discipline). Read from
- * `loresheet_choices`, the pick on Low Clan dot 4; mirrored in cc_xp.py.
- */
-export const tradeChoice = (character: Character): string | null => {
+/** The Discipline saved as the Trade Among Equals pick, eligible or not, or null if none is saved. */
+const savedTradeChoice = (character: Character): string | null => {
     const dot = LORESHEETS.find((l) => l.id === "low-clan")?.dots.find((d) => d.dot === 4)
     const index = (dot?.effects ?? []).findIndex((e) => e.kind === "pick")
     if (!dot || index < 0) return null
     const effect = dot.effects![index]
     const picked = character.loresheet_choices?.[choiceKey("low-clan", 4, String(index))]?.pick
     if (effect.kind !== "pick" || typeof picked !== "number") return null
-    const named = effect.options[picked]?.label.toLowerCase()
+    return effect.options[picked]?.label.toLowerCase() ?? null
+}
+
+/**
+ * The Discipline the player named for Trade Among Equals (#480), or null when
+ * they haven't or the one they named no longer qualifies (see
+ * `staleTradeChoice`). Read from `loresheet_choices`, the pick on Low Clan dot
+ * 4; mirrored in cc_xp.py.
+ */
+export const tradeChoice = (character: Character): string | null => {
+    const named = savedTradeChoice(character)
     return named && canBeTradePick(character, named) ? named : null
 }
 
 /**
+ * A saved Trade Among Equals pick that no longer qualifies (the clan changed,
+ * or another loresheet dot now prices it in-clan), or null. The choice is open
+ * again and nothing gets the discount until the player picks anew.
+ */
+export const staleTradeChoice = (character: Character): string | null => {
+    if (!hasTradeAmongEquals(character)) return null
+    const named = savedTradeChoice(character)
+    return named && !canBeTradePick(character, named) ? named : null
+}
+
+/** The open choice for a stale pick, in the shape the loresheet effects report, or null. */
+export const staleTradeOpenChoice = (character: Character): OpenLoresheetChoice | null => {
+    const stale = staleTradeChoice(character)
+    return stale
+        ? {
+              key: "low-clan:4:stale-trade-pick",
+              loresheet_id: "low-clan",
+              dot: 4,
+              label: `Low Clan • Trade Among Equals: choose another Discipline for Trade Among Equals (${upcase(stale)} no longer qualifies)`,
+          }
+        : null
+}
+
+/**
  * Trade Among Equals makes ONE Low Clan Discipline count as in-clan. The pick
- * is the one the player named (#480). A draft with no usable choice (saved
- * before the choice existed, or its pick no longer eligible) keeps the old
- * rule: the first eligible Discipline bought.
+ * is the one the player named (#480). A named Discipline that no longer
+ * qualifies gives nobody the discount until they pick again. Only a draft with
+ * no choice at all (saved before the choice existed) keeps the old rule: the
+ * first eligible Discipline bought.
  */
 export const isTradePick = (character: Character, discipline: string): boolean => {
     if (!hasTradeAmongEquals(character) || !canBeTradePick(character, discipline)) return false
     const chosen = tradeChoice(character)
     if (chosen) return chosen === discipline
+    if (staleTradeChoice(character)) return false
     const first = (character.cc_xp_purchases ?? []).find(
         (p) => p.kind === "discipline" && canBeTradePick(character, p.discipline ?? "")
     )

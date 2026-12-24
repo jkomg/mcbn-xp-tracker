@@ -18,6 +18,8 @@ import {
     isTradePick,
     loresheetReview,
     outOfClanTeacher,
+    staleTradeChoice,
+    staleTradeOpenChoice,
     tradeChoice,
 } from "~/generator/ccPurchases"
 import LoresheetDotEffects from "~/generator/components/LoresheetDotEffects"
@@ -108,30 +110,55 @@ describe("the Trade Among Equals pick", () => {
         expect(addCcPurchase(c, buy("animalism")).cc_xp_purchases).toHaveLength(1)
     })
 
-    it("ignores a pick that is not eligible and falls back to the first bought", () => {
-        // Celerity is the Brujah's own; an out-of-range or missing index names nothing.
-        for (const choices of [
-            names("celerity"),
+    it("falls back to the first bought only when no usable choice was saved at all", () => {
+        // An out-of-range index, a pick on another key or an empty record name nothing.
+        const unusable: Pick<Character, "loresheet_choices">[] = [
             { loresheet_choices: { "low-clan:4:1": { pick: 99 } } },
             { loresheet_choices: { "low-clan:4:0": { pick: 6 } } },
             { loresheet_choices: {} },
-        ]) {
+        ]
+        for (const choices of unusable) {
             const c = brujah(choices)
             expect(tradeChoice(c)).toBeNull()
+            expect(staleTradeChoice(c)).toBeNull()
             expect(costs(buyAll({ ...c, ...withMawla }, "obfuscate", "animalism"))).toEqual([5, 7])
         }
     })
 
-    it("ignores a pick for a Discipline a loresheet already prices in-clan", () => {
-        // Tegyrius 4 makes Auspex in-clan, so naming it would waste the pick.
+    it("gives nobody the discount once the saved pick stops qualifying, and re-opens the choice", () => {
+        // The reviewer's sequence: Brujah names Animalism, then becomes a Gangrel (Animalism is in clan).
+        const named = brujah({ ...withMawla, ...names("animalism") })
+        expect(characterLoresheetEffects(named).open).toEqual([])
+        expect(staleTradeOpenChoice(named)).toBeNull()
+        const gangrel = { ...named, clan: "Gangrel" as const }
+        expect(tradeChoice(gangrel)).toBeNull()
+        expect(staleTradeChoice(gangrel)).toBe("animalism")
+        expect(staleTradeOpenChoice(gangrel)?.label).toMatch(/Animalism no longer qualifies/)
+        // Obfuscate was never chosen: no discount, so the Mawla price x7.
+        const bought = buyAll({ ...gangrel, disciplines: [] }, "obfuscate")
+        expect(costs(bought)).toEqual([7])
+        expect(isTradePick(bought, "obfuscate")).toBe(false)
+        expect(outOfClanTeacher(bought, "obfuscate")).toBe("Mawla")
+        // With no Mawla it is simply refused, not discounted.
+        expect(addCcPurchase({ ...gangrel, disciplines: [], backgrounds: [] }, buy("obfuscate")).cc_xp_purchases).toEqual([])
+        // Re-picking a valid Discipline restores the discount and closes the choice.
+        const repicked = { ...gangrel, disciplines: [], ...names("obfuscate") }
+        expect(staleTradeOpenChoice(repicked)).toBeNull()
+        expect(costs(buyAll(repicked, "obfuscate"))).toEqual([5])
+    })
+
+    it("treats a pick another loresheet dot now prices in-clan as stale", () => {
+        // Tegyrius 4 makes Auspex in-clan, so a saved Auspex pick stops qualifying.
         const c = brujah({
+            ...withMawla,
             loresheet_purchases: [{ loresheet_id: "low-clan", dot: 4 }, { loresheet_id: "tegyrius-the-vizier", dot: 4 }],
             ...names("auspex"),
         })
         expect(tradeChoice(c)).toBeNull()
+        expect(staleTradeChoice(c)).toBe("auspex")
         const bought = buyAll(c, "auspex", "animalism")
-        expect(costs(bought)).toEqual([5, 5])
-        expect(outOfClanTeacher(bought, "animalism")).toBe("Trade Among Equals")
+        expect(costs(bought)).toEqual([5, 7]) // Auspex by Tegyrius; Animalism gets nothing
+        expect(outOfClanTeacher(bought, "animalism")).toBe("Mawla")
     })
 
     it("keeps a legacy draft with no pick at today's first-bought price", () => {
@@ -207,5 +234,15 @@ describe("the pick in the creator", () => {
     it("shows the saved pick as chosen", () => {
         renderDot(brujah({ ...names("dominate") }))
         expect(screen.getByLabelText("Dominate")).toBeChecked()
+    })
+
+    it("says so when the saved pick no longer qualifies", () => {
+        renderDot(brujah({ clan: "Gangrel", ...names("animalism") }))
+        expect(screen.getByTestId("ls-trade-pick-stale")).toHaveTextContent(/Animalism no longer qualifies/)
+    })
+
+    it("shows no warning for a valid pick", () => {
+        renderDot(brujah({ ...names("animalism") }))
+        expect(screen.queryByTestId("ls-trade-pick-stale")).toBeNull()
     })
 })

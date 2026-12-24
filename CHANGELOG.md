@@ -11,10 +11,16 @@
   It is a `pick` loresheet choice, so an unmade pick blocks submission like any
   open choice. `ccPurchases.ts` and `cc_xp.py` price by the chosen Discipline; the
   web app reads the choice from the stored draft and ignores one that isn't
-  eligible. A draft with no usable choice keeps the old first-bought rule, so
-  nothing already saved changes price. The staff review page shows the chosen
+  eligible. A saved pick that stops qualifying (a clan change, or another
+  loresheet dot now pricing it in-clan) counts as an open choice again: the
+  creator marks it, Final and the server (`missing_loresheet_choices`) block
+  submission, and until a valid Discipline is picked no Discipline gets the
+  discount (it does not fall back to the first one bought). Only a draft with no
+  choice recorded at all, such as an already-submitted older one, keeps the old
+  first-bought rule, so nothing already saved changes price; an unsubmitted one
+  must pick before it can submit. The staff review page shows the chosen
   Discipline, and the choice stays in the sheet's `loresheet_choices` for later.
-  Pricing of purchases after approval does not read it yet.
+  Pricing of purchases after approval does not read the pick yet.
 - **Loresheet dots that open a Discipline now work in Starting XP (#478).** Five
   dots let a character learn a Discipline, and the creator only kept the text:
   Descendant of the Ankou 2 (Oblivion), Descendant of Baron Vollgirre 2 (Protean),

@@ -145,7 +145,11 @@ def loresheet_grants(char_data: Any) -> list[dict]:
 
 def loresheet_open_choices(char_data: Any) -> list[str]:
     """Loresheet choices the player hasn't made yet, worked out as grants are."""
-    return loresheet_effects(char_data, _catalog_entries())[1]
+    from .cc_xp import trade_pick_open_choice  # avoid an import cycle at load
+    open_choices = list(loresheet_effects(char_data, _catalog_entries())[1])
+    # A saved Trade Among Equals pick that no longer qualifies is open again (#480).
+    stale = trade_pick_open_choice(char_data) if isinstance(char_data, dict) else None
+    return [*open_choices, stale] if stale else open_choices
 
 
 def roster_backgrounds(char_data: Any) -> list[tuple[str, int]]:

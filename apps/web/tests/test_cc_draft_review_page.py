@@ -149,11 +149,11 @@ def test_a_loresheet_discipline_is_flagged_for_review_and_names_the_loresheet(ap
     assert 'in-clan price, no teacher' not in body
 
 
-def _trade_draft(**extra):
+def _trade_draft(clan='Brujah', **extra):
     power = {'kind': 'discipline', 'name': 'Heightened Senses', 'discipline': 'auspex'}
     animal = {'kind': 'discipline', 'name': 'Bond Famulus', 'discipline': 'animalism'}
     return {
-        'clan': 'Brujah',
+        'clan': clan,
         'age_category': 'neonate',
         'disciplines': [power, animal],
         'cc_xp_purchases': [power, animal],
@@ -346,3 +346,15 @@ def test_both_review_pages_carry_the_fingerprint_of_what_they_show(app):
         expected = review_fingerprint(CharacterDraft.query.first())
     assert f'name="reviewed_fingerprint" value="{expected}"' in body
     assert 'name="reviewed_fingerprint"' in _import_review_page(app, {'clan': 'Toreador'})
+
+
+@pytest.mark.skipif(not os.path.exists(_BUILT_CATALOG) and os.environ.get('REQUIRE_LORESHEET_CATALOG') != '1',
+                    reason='needs the catalogue (npm run catalog in apps/character-app)')
+def test_staff_are_told_when_the_saved_trade_pick_no_longer_qualifies(app, monkeypatch):
+    monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _BUILT_CATALOG)
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+    # Animalism (option 0) was picked as a Brujah; as a Gangrel it is the clan's own.
+    body = _review_page(app, _trade_draft(clan='Gangrel', loresheet_choices={'low-clan:4:1': {'pick': 0}}))
+    assert 'no longer qualifies' in body
+    assert 'until the player picks again' in body
+    assert 'Animalism no longer qualifies' in body  # also listed as an open loresheet choice

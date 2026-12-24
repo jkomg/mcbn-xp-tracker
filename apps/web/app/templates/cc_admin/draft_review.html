@@ -416,7 +416,9 @@
   {% if trade_pick %}
   <div class="alert alert-secondary py-2 small" data-testid="trade-among-equals-pick">
     <strong>Trade Among Equals:</strong>
-    {% if trade_pick.discipline and trade_pick.named %}
+    {% if trade_pick.stale %}
+      the saved pick, <strong>{{ trade_pick.stale | title }}</strong>, no longer qualifies (clan change, or another loresheet dot prices it in-clan), so no Discipline gets the in-clan price until the player picks again.
+    {% elif trade_pick.discipline and trade_pick.named %}
       the player chose <strong>{{ trade_pick.discipline | title }}</strong> as their one Low Clan Discipline at the in-clan price.
     {% elif trade_pick.discipline %}
       no usable choice was recorded (an older draft, or the named Discipline no longer qualifies), so the first eligible Low Clan Discipline bought, <strong>{{ trade_pick.discipline | title }}</strong>, is priced in-clan.

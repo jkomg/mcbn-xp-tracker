@@ -236,7 +236,9 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                     predator type Disciplines are always open. Others need a Mawla, a loresheet dot
                     that opens the Discipline (some also set the price), or the Low Clan loresheet
                     dot Trade Among Equals: that makes the Low Clan Discipline you chose there
-                    (or, on an older draft, the first you buy here) cost the in-clan price. A Storyteller will check them.
+                    (an already-submitted older draft with no choice uses the first you buy here)
+                    cost the in-clan price. If that choice stops qualifying, no Discipline gets it
+                    until you choose again. A Storyteller will check them.
                 </Hint>
                 {boughtList}
                 <Group gap={8} mb={14}>

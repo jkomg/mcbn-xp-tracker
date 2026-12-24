@@ -146,41 +146,58 @@ def _trade_choice(character_data: dict) -> str | None:
 
 
 def _trade_pick(character_data: dict, purchases: list[dict], clan: str, in_clan: set[str],
-                opened: dict[str, tuple[str, bool]]) -> tuple[str | None, bool]:
+                opened: dict[str, tuple[str, bool]]) -> tuple[str | None, bool, str | None]:
     """The one Discipline Trade Among Equals prices in-clan, as ``(discipline,
-    named by the player)``; ``(None, False)`` when none applies yet.
+    named by the player, stale pick)``; ``(None, False, None)`` when none applies yet.
 
     Eligible: a Low Clan Discipline that is not the clan's own (Caitiff have
     none) and that no loresheet dot already prices in-clan, so the pick is kept
-    for another. The player's named Discipline wins when it is eligible; an
-    ineligible one is ignored. With no usable choice (a draft saved before the
-    choice existed) it is the first eligible Discipline bought.
+    for another. The player's named Discipline wins when it is eligible. A named
+    one that no longer is (clan change, another dot prices it in-clan) is stale:
+    nothing gets the discount and the choice counts as open until they pick
+    again (#480). Only a draft with no choice at all (saved before the choice
+    existed) takes the first eligible Discipline bought.
     """
     if clan == 'thin-blood' or not _has_trade_among_equals(character_data):
-        return None, False
+        return None, False, None
 
     def eligible(d: str) -> bool:
         return (d in _LOW_CLAN_DISCIPLINES and (clan == 'caitiff' or d not in in_clan)
                 and not opened.get(d, ('', False))[1])
 
     named = _trade_choice(character_data)
-    if named and eligible(named):
-        return named, True
+    if named:
+        return (named, True, None) if eligible(named) else (None, False, named)
     bought = (_text(p.get('discipline')).lower() for p in purchases if p.get('kind') == 'discipline')
-    return next((d for d in bought if eligible(d)), None), False
+    return next((d for d in bought if eligible(d)), None), False, None
+
+
+def trade_pick_open_choice(character_data: dict) -> str | None:
+    """A message when the saved Trade Among Equals pick no longer qualifies, so
+    the choice is open again; None otherwise. Used with the catalogue's own
+    open-choice check, which only sees that an option was picked."""
+    clan = _text(character_data.get('clan')).lower()
+    stale = _trade_pick(
+        character_data, _dicts(character_data.get('cc_xp_purchases')), clan,
+        _CLAN_DISCIPLINES.get(clan, set()), _loresheet_disciplines(character_data))[2]
+    if not stale:
+        return None
+    return (f'Low Clan • Trade Among Equals: choose another Discipline for Trade Among Equals '
+            f'({stale.title()} no longer qualifies)')
 
 
 def trade_among_equals_pick(character_data: dict) -> dict | None:
-    """What staff see for Trade Among Equals: ``{discipline, named}`` or None
-    when the draft doesn't hold it. ``discipline`` is None while nothing is
-    picked or bought; ``named`` is False for the older first-bought rule."""
+    """What staff see for Trade Among Equals: ``{discipline, named, stale}`` or
+    None when the draft doesn't hold it. ``discipline`` is None while nothing is
+    picked or bought; ``named`` is False for the older first-bought rule;
+    ``stale`` is a saved pick that no longer qualifies."""
     if not _has_trade_among_equals(character_data):
         return None
     clan = _text(character_data.get('clan')).lower()
-    discipline, named = _trade_pick(
+    discipline, named, stale = _trade_pick(
         character_data, _dicts(character_data.get('cc_xp_purchases')), clan,
         _CLAN_DISCIPLINES.get(clan, set()), _loresheet_disciplines(character_data))
-    return {'discipline': discipline, 'named': named}
+    return {'discipline': discipline, 'named': named, 'stale': stale}
 
 
 def _sheet_item(character_data: dict, key: str, name: str) -> dict | None:
@@ -200,8 +217,9 @@ def purchase_rows(character_data: dict) -> list[dict]:
     not themselves bought.
 
     Trade Among Equals makes one Low Clan Discipline cost the in-clan price: the
-    one the player named on the loresheet (#480) if it is eligible, else (a
-    draft with no usable choice) the first eligible one bought.
+    one the player named on the loresheet (#480) if it is eligible; a named one
+    that no longer is gets nobody the discount; a draft with no choice at all
+    takes the first eligible one bought.
 
     A loresheet dot can open a Discipline (#478): the in-clan price or the
     out-of-clan one as its text says, and no Mawla needed. It is always flagged

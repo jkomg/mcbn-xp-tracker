@@ -1,7 +1,7 @@
 import { NumberInput, Radio, Stack, Text, TextInput } from "@mantine/core"
 import type { Character } from "~/data/Character"
 import { Loresheet, LoresheetDot } from "~/data/Loresheets"
-import { canBeTradePick } from "../ccPurchases"
+import { canBeTradePick, staleTradeChoice } from "../ccPurchases"
 import {
     choiceKey,
     describeEffect,
@@ -130,6 +130,11 @@ const LoresheetDotEffects = ({
                                 })}
                             </Stack>
                         </Radio.Group>
+                        {character !== undefined && loresheet.id === "low-clan" && dot.dot === 4 && staleTradeChoice(character) ? (
+                            <Text data-testid="ls-trade-pick-stale" style={{ fontFamily: FONT_UI, fontSize: "0.72rem", marginLeft: 12, color: C_WARN }}>
+                                {effect.options[picked ?? -1]?.label} no longer qualifies, so no Discipline gets the in-clan price. Choose another.
+                            </Text>
+                        ) : null}
                         {typeof picked === "number" && effect.options[picked] && (
                             <div style={{ marginLeft: 12 }}>{renderEffects(effect.options[picked].effects, `${path}/${picked}`)}</div>
                         )}

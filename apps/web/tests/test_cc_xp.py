@@ -623,7 +623,6 @@ def test_a_named_discipline_with_nothing_bought_yet_prices_nothing(real_catalog)
 
 @needs_catalog
 @pytest.mark.parametrize('choice', [
-    {'pick': 3},                 # Celerity: Brujah's own
     {'pick': 99},                # out of range
     {'pick': -1},
     {'pick': True},
@@ -632,10 +631,10 @@ def test_a_named_discipline_with_nothing_bought_yet_prices_nothing(real_catalog)
     'animalism',
     None,
 ])
-def test_an_ineligible_or_malformed_pick_is_ignored(real_catalog, choice):
+def test_a_malformed_pick_counts_as_no_choice(real_catalog, choice):
     bought = [_power('obfuscate', 'Ob1'), _power('animalism', 'An1')]
     data = _trade(bought, loresheet_choices={'low-clan:4:1': choice})
-    # Falls back to the first eligible Discipline bought.
+    # Names nothing, so (as on a draft saved before the choice existed) the first eligible bought.
     assert _priced(data) == [(5, 'Trade Among Equals'), (7, None)]
 
 
@@ -652,11 +651,60 @@ def test_a_pick_on_the_wrong_key_or_for_a_dot_not_held_is_ignored(real_catalog):
 
 
 @needs_catalog
-def test_a_discipline_in_the_characters_own_clan_cannot_be_the_pick(real_catalog):
-    # A Toreador has Auspex in clan; the pick falls back to the first eligible bought.
+def test_a_pick_in_the_characters_own_clan_gives_nobody_the_discount(real_catalog):
+    # A Toreador has Auspex in clan, so a saved Auspex pick doesn't qualify. Nothing
+    # falls back to the first bought: no Discipline is discounted until they pick again.
     data = {**_toreador([_power('potence', 'Po1'), _power('animalism', 'An1')],
                         loresheet_purchases=[_LOW_CLAN_TRADE], **_names('auspex'))}
-    assert _priced(data) == [(5, 'Trade Among Equals'), (7, None)]
+    assert _priced(data) == [(7, None), (7, None)]
+    from app.cc_background_stories import loresheet_open_choices
+    from app.cc_xp import trade_among_equals_pick, trade_pick_open_choice
+    assert 'Auspex no longer qualifies' in trade_pick_open_choice(data)
+    assert any('Auspex no longer qualifies' in m for m in loresheet_open_choices(data))
+    assert trade_among_equals_pick(data) == {'discipline': None, 'named': False, 'stale': 'auspex'}
+
+
+@needs_catalog
+def test_the_reviewers_sequence_a_clan_change_invalidates_the_pick(real_catalog):
+    from app.cc_xp import trade_pick_open_choice
+    brujah = _trade([_power('obfuscate', 'Ob1')], named='animalism')
+    assert trade_pick_open_choice(brujah) is None
+    gangrel = {**brujah, 'clan': 'Gangrel'}  # Animalism is now the clan's own
+    assert 'Animalism no longer qualifies' in trade_pick_open_choice(gangrel)
+    row = purchase_rows(gangrel)[0]
+    assert (row['cost'], row['teacher']) == (7, None)  # no ×5, no Trade Among Equals
+
+
+@needs_catalog
+def test_naming_a_valid_discipline_again_restores_the_discount(real_catalog):
+    from app.cc_xp import trade_pick_open_choice
+    gangrel = {**_trade([_power('obfuscate', 'Ob1')], named='animalism'), 'clan': 'Gangrel'}
+    assert _priced(gangrel) == [(7, None)]
+    repicked = {**gangrel, **_names('obfuscate')}
+    assert trade_pick_open_choice(repicked) is None
+    assert _priced(repicked) == [(5, 'Trade Among Equals')]
+
+
+@needs_catalog
+def test_a_discipline_a_loresheet_already_prices_in_clan_makes_the_pick_stale(real_catalog):
+    # Tegyrius 4 prices Auspex in-clan, so a saved Auspex pick stops qualifying:
+    # Animalism, bought later, does not inherit it.
+    from app.cc_xp import trade_pick_open_choice
+    tegyrius = [{'loresheet_id': 'tegyrius-the-vizier', 'dot': 4}]
+    data = _trade([_power('auspex'), _power('animalism', 'An1')], named='auspex', extra_dots=tegyrius)
+    assert _priced(data) == [(5, 'Tegyrius the Vizier'), (7, None)]
+    assert 'Auspex no longer qualifies' in trade_pick_open_choice(data)
+    # Naming the other one works as usual.
+    named = _trade([_power('auspex'), _power('animalism', 'An1')], named='animalism', extra_dots=tegyrius)
+    assert _priced(named) == [(5, 'Tegyrius the Vizier'), (5, 'Trade Among Equals')]
+    assert trade_pick_open_choice(named) is None
+
+
+@needs_catalog
+def test_a_stale_pick_is_not_open_without_the_dot_or_for_a_thin_blood(real_catalog):
+    from app.cc_xp import trade_pick_open_choice
+    assert trade_pick_open_choice({**_brujah([], **_names('celerity'))}) is None  # dot not held
+    assert trade_pick_open_choice({**_trade([], named='celerity'), 'clan': 'Thin-blood'}) is None
 
 
 @needs_catalog
@@ -686,18 +734,6 @@ def test_the_named_discipline_is_still_named_to_the_storyteller_with_a_loresheet
     # Not named: Obfuscate stays at the Kerwiya price unless it is the first bought.
     other = purchase_rows(_trade([_power('animalism', 'An1'), _power('obfuscate', 'Ob1')], named='animalism', extra_dots=kerwiya))
     assert [(r['cost'], r['teacher']) for r in other] == [(5, 'Trade Among Equals'), (7, 'Descendant of Kerwiya')]
-
-
-@needs_catalog
-def test_a_discipline_a_loresheet_already_prices_in_clan_cannot_be_the_pick(real_catalog):
-    # Tegyrius 4 prices Auspex in-clan, so naming it wastes the pick: it is ignored
-    # and the first other eligible Discipline bought takes it.
-    tegyrius = [{'loresheet_id': 'tegyrius-the-vizier', 'dot': 4}]
-    data = _trade([_power('auspex'), _power('animalism', 'An1')], named='auspex', extra_dots=tegyrius)
-    assert _priced(data) == [(5, 'Tegyrius the Vizier'), (5, 'Trade Among Equals')]
-    # Naming the other one works as usual.
-    named = _trade([_power('auspex'), _power('animalism', 'An1')], named='animalism', extra_dots=tegyrius)
-    assert _priced(named) == [(5, 'Tegyrius the Vizier'), (5, 'Trade Among Equals')]
 
 
 @needs_catalog
@@ -732,5 +768,5 @@ def test_trade_among_equals_pick_summary_for_staff():
     assert trade_among_equals_pick(_toreador([])) is None
     held = _toreador([_power('potence', 'Po1')], merits=[{'name': 'Low Clan: Trade Among Equals', 'level': 4}])
     # No catalogue here, so no choice can be read: the old first-bought rule.
-    assert trade_among_equals_pick(held) == {'discipline': 'potence', 'named': False}
-    assert trade_among_equals_pick({**held, 'cc_xp_purchases': []}) == {'discipline': None, 'named': False}
+    assert trade_among_equals_pick(held) == {'discipline': 'potence', 'named': False, 'stale': None}
+    assert trade_among_equals_pick({**held, 'cc_xp_purchases': []}) == {'discipline': None, 'named': False, 'stale': None}
