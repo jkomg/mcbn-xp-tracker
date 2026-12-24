@@ -13,6 +13,7 @@ import { ingrainedDisciplineProblems } from "~/data/MeritFlawDetail"
 import { describeGrant } from "../../data/loresheetEffects"
 import { cc } from "../../utils/api"
 import { GeneratorStepId } from "../steps"
+import { staleTradeOpenChoice } from "../ccPurchases"
 
 // Returns manual (non-XP) benefit strings for an IM era that require ST allocation
 function imEraManualBenefits(era: InMemoriamEra): string[] {
@@ -118,7 +119,10 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
     const missingStories = getMissingStories(character)
     // What loresheet dots grant, and choices about them still to make (#479).
     // The server refuses a submission with an open choice too.
-    const loresheet = characterLoresheetEffects(character)
+    const loresheetEffects = characterLoresheetEffects(character)
+    // A saved Trade Among Equals pick that no longer qualifies is open again (#480).
+    const staleTrade = staleTradeOpenChoice(character)
+    const loresheet = { ...loresheetEffects, open: staleTrade ? [...loresheetEffects.open, staleTrade] : loresheetEffects.open }
     // Specialties a held loresheet dot forbids (Descendant of Phaedyme 1).
     // The server doesn't check this.
     const forbiddenSpecialties = heldSpecialtyConflicts(character)

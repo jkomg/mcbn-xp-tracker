@@ -24,6 +24,8 @@ import {
     MeritOrFlaw,
 } from "~/data/MeritsAndFlaws"
 import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
+import { choiceKey, type OpenLoresheetChoice } from "~/data/loresheetEffects"
+import { LORESHEETS } from "~/data/Loresheets"
 import { bannedSpecialtySkills } from "~/data/loresheetClashes"
 import { PredatorTypes } from "~/data/PredatorType"
 import { characterLoresheetEffects, loresheetSpecialties } from "~/data/loresheetGrants"
@@ -99,18 +101,80 @@ export const loresheetReview = (character: Character, discipline: string): strin
 }
 
 /** Caitiff have every Discipline open, but pay more than the in-clan price. */
-const canBeTradePick = (character: Character, discipline: string): boolean =>
+export const canBeTradePick = (character: Character, discipline: string): boolean =>
     lowClanDisciplines.has(discipline) &&
     (character.clan === "Caitiff" || !isInClan(character, discipline)) &&
     // A loresheet already prices it in-clan: the one pick is kept for another.
     !loresheetInClan(character, discipline)
 
 /**
+ * The Trade Among Equals pick as saved (#480): `recorded` is whether the draft
+ * has an entry for it at all, `discipline` the option it names (eligible or
+ * not), or null when the entry is malformed or out of range. Not recorded is a
+ * draft saved before the choice existed.
+ */
+const savedTradeChoice = (character: Character): { recorded: boolean; discipline: string | null } => {
+    const dot = LORESHEETS.find((l) => l.id === "low-clan")?.dots.find((d) => d.dot === 4)
+    const index = (dot?.effects ?? []).findIndex((e) => e.kind === "pick")
+    if (!dot || index < 0) return { recorded: false, discipline: null }
+    const effect = dot.effects![index]
+    const entry = character.loresheet_choices?.[choiceKey("low-clan", 4, String(index))]
+    if (effect.kind !== "pick" || entry === undefined) return { recorded: false, discipline: null }
+    const picked = entry?.pick
+    const label = typeof picked === "number" ? effect.options[picked]?.label : undefined
+    return { recorded: true, discipline: label ? label.toLowerCase() : null }
+}
+
+/**
+ * The Discipline the player named for Trade Among Equals (#480), or null when
+ * they haven't or the one they named no longer qualifies (see
+ * `staleTradeChoice`). Read from `loresheet_choices`, the pick on Low Clan dot
+ * 4; mirrored in cc_xp.py.
+ */
+export const tradeChoice = (character: Character): string | null => {
+    const { discipline } = savedTradeChoice(character)
+    return discipline && canBeTradePick(character, discipline) ? discipline : null
+}
+
+/**
+ * A saved Trade Among Equals pick that is no longer valid: its Discipline no
+ * longer qualifies (the clan changed, or another loresheet dot now prices it
+ * in-clan), or the entry is malformed or out of range (`discipline` null). The
+ * choice is open again and nothing gets the discount until the player picks
+ * anew. Null when there is no entry at all, or it is fine.
+ */
+export const staleTradeChoice = (character: Character): { discipline: string | null } | null => {
+    if (!hasTradeAmongEquals(character)) return null
+    const saved = savedTradeChoice(character)
+    if (!saved.recorded) return null
+    return saved.discipline && canBeTradePick(character, saved.discipline) ? null : { discipline: saved.discipline }
+}
+
+/** The open choice for a stale pick, in the shape the loresheet effects report, or null. */
+export const staleTradeOpenChoice = (character: Character): OpenLoresheetChoice | null => {
+    const stale = staleTradeChoice(character)
+    if (!stale) return null
+    const why = stale.discipline ? `${upcase(stale.discipline)} no longer qualifies` : "the saved choice is not valid"
+    return {
+        key: "low-clan:4:stale-trade-pick",
+        loresheet_id: "low-clan",
+        dot: 4,
+        label: `Low Clan • Trade Among Equals: choose another Discipline for Trade Among Equals (${why})`,
+    }
+}
+
+/**
  * Trade Among Equals makes ONE Low Clan Discipline count as in-clan. The pick
- * is the first eligible Discipline bought, so it needs no field of its own.
+ * is the one the player named (#480). A named Discipline that no longer
+ * qualifies gives nobody the discount until they pick again. Only a draft with
+ * no choice at all (saved before the choice existed) keeps the old rule: the
+ * first eligible Discipline bought.
  */
 export const isTradePick = (character: Character, discipline: string): boolean => {
     if (!hasTradeAmongEquals(character) || !canBeTradePick(character, discipline)) return false
+    const chosen = tradeChoice(character)
+    if (chosen) return chosen === discipline
+    if (staleTradeChoice(character)) return false
     const first = (character.cc_xp_purchases ?? []).find(
         (p) => p.kind === "discipline" && canBeTradePick(character, p.discipline ?? "")
     )

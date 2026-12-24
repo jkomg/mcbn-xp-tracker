@@ -663,6 +663,7 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                                                                 selected={purchased}
                                                                 choices={character.loresheet_choices ?? {}}
                                                                 onChoicesChange={(next) => setCharacter({ ...character, loresheet_choices: next })}
+                                                                character={character}
                                                             />
                                                             </div>
                                                         )

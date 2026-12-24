@@ -1317,3 +1317,190 @@ def test_approval_refuses_a_post_with_no_fingerprint_at_all():
         res = client.post(f'/cc-admin/drafts/{draft_id}/approve', data={'ingrained_consent': '1'})
         messages = get_flashed_messages(with_categories=True)
     _assert_nothing_recorded(app, draft_id, res, messages)
+
+
+# ── Trade Among Equals: a saved pick that stops qualifying (#480) ────────────
+
+_REAL_CATALOG = cc_admin_module._CATALOG_JSON  # before the autouse stand-in replaces it
+_TRADE_ANIMALISM = {'low-clan:4:1': {'pick': 0}}  # option 0 of the pick is Animalism
+
+
+@pytest.fixture()
+def real_catalog(monkeypatch):
+    import os
+    assert os.path.exists(_REAL_CATALOG) or os.environ.get('REQUIRE_LORESHEET_CATALOG') != '1', 'run npm run catalog'
+    if not os.path.exists(_REAL_CATALOG):
+        pytest.skip('needs the catalogue (npm run catalog in apps/character-app)')
+    monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _REAL_CATALOG)
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+    yield
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+
+
+def _trade_draft(clan='Brujah', purchases=('animalism',), choices=_TRADE_ANIMALISM):
+    bought = [{'kind': 'discipline', 'discipline': d, 'name': f'{d} 1'} for d in purchases]
+    return {
+        'clan': clan, 'age_category': 'ancilla',
+        'predatorType': {'name': 'Osiris', 'pickedDiscipline': 'presence'},
+        'disciplines': [{'discipline': p['discipline'], 'name': p['name'], 'level': 1} for p in bought],
+        'cc_xp_purchases': bought,
+        'loresheet_purchases': [{'loresheet_id': 'low-clan', 'dot': 4}],
+        'loresheet_choices': choices,
+    }
+
+
+def test_a_saved_trade_pick_that_stops_qualifying_blocks_submission_and_gives_no_discount(real_catalog):
+    from app.cc_xp import purchase_rows
+    lifecycle_app = _app()
+    draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(_trade_draft()))
+    player = _player_client(lifecycle_app)
+
+    # The pick is valid for a Brujah: Animalism is priced in-clan, and submitting works.
+    with lifecycle_app.app_context():
+        assert [r['cost'] for r in purchase_rows(_trade_draft())] == [5]
+
+    # The reviewer's sequence: change clan to Gangrel (Animalism is now in clan), buy Obfuscate.
+    changed = _trade_draft(clan='Gangrel', purchases=('animalism', 'obfuscate'))
+    assert player.put(f'/api/cc/characters/{draft_id}', json={'character_data': changed}).status_code == 200
+    with lifecycle_app.app_context():
+        costs = {r['label'].split()[0]: r['cost'] for r in purchase_rows(changed)}
+    assert costs['Obfuscate'] == 7  # not the in-clan ×5: the stale pick gives nobody the discount
+
+    res = player.post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 422
+    body = res.get_json()
+    assert body['code'] == 'missing_loresheet_choices'
+    assert any('Animalism no longer qualifies' in m for m in body['missing'])
+    with lifecycle_app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'draft'
+
+    # Naming a valid Discipline again restores the discount and lets it submit.
+    repicked = {**changed, 'loresheet_choices': {'low-clan:4:1': {'pick': 6}}}  # Obfuscate
+    assert player.put(f'/api/cc/characters/{draft_id}', json={'character_data': repicked}).status_code == 200
+    with lifecycle_app.app_context():
+        assert {r['label'].split()[0]: r['cost'] for r in purchase_rows(repicked)}['Obfuscate'] == 5
+    assert player.post(f'/api/cc/characters/{draft_id}/submit').status_code == 200
+
+
+def test_a_valid_trade_pick_submits(real_catalog):
+    lifecycle_app = _app()
+    draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(_trade_draft()))
+    assert _player_client(lifecycle_app).post(f'/api/cc/characters/{draft_id}/submit').status_code == 200
+
+
+def test_a_legacy_draft_with_no_trade_choice_is_still_asked_to_pick(real_catalog):
+    lifecycle_app = _app()
+    draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(_trade_draft(choices={})))
+    res = _player_client(lifecycle_app).post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'missing_loresheet_choices'
+
+
+# ── Saves to a draft in review can't reopen a loresheet choice (#480) ─────────
+
+_MAWLA = [{'name': 'Mawla', 'level': 1}]
+
+
+def _saved(app, draft_id):
+    with app.app_context():
+        return json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+
+
+def test_a_player_cannot_break_the_trade_pick_after_submitting(real_catalog):
+    """The reviewer's sequence: submit with a Mawla and the pick, then PUT a malformed pick
+    and drop the Mawla, which would price Obfuscate at x5 through the first-bought fallback."""
+    from app.cc_xp import purchase_rows
+    lifecycle_app = _app()
+    submitted = {**_trade_draft(purchases=('obfuscate',)), 'backgrounds': _MAWLA,
+                 'background_stories': {'Mawla': {'text': 'A patient Nosferatu.'}}}
+    draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(submitted))
+    player = _real_player(lifecycle_app)
+    res = player.post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 200, res.get_json()
+    with lifecycle_app.app_context():
+        assert [(r['cost'], r['teacher']) for r in purchase_rows(submitted)] == [(7, 'Mawla')]
+
+    broken = {**submitted, 'backgrounds': [], 'loresheet_choices': {'low-clan:4:1': {'pick': 99}}}
+    res = _put(player, draft_id, broken)
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'missing_loresheet_choices'
+    assert _saved(lifecycle_app, draft_id) == submitted
+    with lifecycle_app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'submitted'
+        # Nothing was stored, so the draft still prices as submitted.
+        assert [(r['cost'], r['teacher']) for r in purchase_rows(_saved(lifecycle_app, draft_id))] == [(7, 'Mawla')]
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+@pytest.mark.parametrize('choices', [
+    {'low-clan:4:1': {'pick': 99}},        # out of range
+    {'low-clan:4:1': {}},                  # entry with no pick
+    {},                                    # no entry: still an open choice
+    {'low-clan:4:1': {'pick': 0}},         # Animalism: stale once the clan is Gangrel (below)
+])
+def test_a_players_save_to_a_draft_in_review_refuses_an_open_trade_pick(real_catalog, status, choices):
+    lifecycle_app = _app()
+    stored = _trade_draft()
+    draft_id = _seed_draft(lifecycle_app, status=status, character_data=json.dumps(stored))
+    incoming = {**stored, 'loresheet_choices': choices}
+    if choices == {'low-clan:4:1': {'pick': 0}}:
+        incoming['clan'] = 'Gangrel'
+    res = _put(_real_player(lifecycle_app), draft_id, incoming)
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'missing_loresheet_choices'
+    assert _saved(lifecycle_app, draft_id) == stored
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_a_valid_save_to_a_draft_in_review_passes(real_catalog, status):
+    lifecycle_app = _app()
+    draft_id = _seed_draft(lifecycle_app, status=status, character_data=json.dumps(_trade_draft()))
+    changed = _trade_draft(purchases=('animalism', 'obfuscate'), choices={'low-clan:4:1': {'pick': 6}})
+    assert _put(_real_player(lifecycle_app), draft_id, changed).status_code == 200
+    assert _saved(lifecycle_app, draft_id) == changed
+
+
+def test_staff_and_plain_drafts_save_an_open_trade_pick(real_catalog):
+    lifecycle_app = _app()
+    broken = {**_trade_draft(), 'loresheet_choices': {'low-clan:4:1': {'pick': 99}}}
+    in_review = _seed_draft(lifecycle_app, status='submitted', character_data=json.dumps(_trade_draft()))
+    assert _put(_staff_client(lifecycle_app), in_review, broken).status_code == 200
+    # An ordinary autosave on a plain draft is not held to it either.
+    plain = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(_trade_draft()))
+    assert _put(_real_player(lifecycle_app), plain, broken).status_code == 200
+    assert _saved(lifecycle_app, plain) == broken
+
+
+def test_an_autosave_with_an_open_trade_pick_cannot_race_a_submit(real_catalog):
+    """A plain-draft autosave is not checked for open choices. If a submit lands
+    between that check and the write, the open pick must not end up submitted:
+    the save is bound to the status it was loaded with, so it conflicts."""
+    from tests.test_cc_draft_atomic_save import _flip_status_before_the_update
+    lifecycle_app = _app()
+    stored = _trade_draft()
+    draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(stored))
+    broken = {**stored, 'loresheet_choices': {'low-clan:4:1': {'pick': 99}}}
+    fired, remove = _flip_status_before_the_update(lifecycle_app, draft_id)
+    try:
+        res = _put(_real_player(lifecycle_app), draft_id, broken)
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 409
+    assert res.get_json()['code'] == 'draft_status_conflict'
+    assert _saved(lifecycle_app, draft_id) == stored
+
+
+def test_an_autosave_with_valid_choices_still_lands_across_a_submit(real_catalog):
+    from tests.test_cc_draft_atomic_save import _flip_status_before_the_update
+    lifecycle_app = _app()
+    draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(_trade_draft()))
+    changed = _trade_draft(purchases=('animalism', 'obfuscate'))
+    fired, remove = _flip_status_before_the_update(lifecycle_app, draft_id)
+    try:
+        res = _put(_real_player(lifecycle_app), draft_id, changed)
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 200
+    assert _saved(lifecycle_app, draft_id) == changed

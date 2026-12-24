@@ -253,18 +253,30 @@ def cc_update_draft(draft_id):
         if ingrained:
             code, message = ingrained
             return jsonify({'error': message, 'code': code}), 422
+        # Open loresheet choices (a pick that is missing, malformed, or no longer
+        # qualifies, such as Trade Among Equals) are refused at submit; a later
+        # save must not reopen them, or the draft is priced on a Discipline
+        # nobody chose (#480). Same check and message as submit.
+        incoming = body['character_data']
+        open_choices = loresheet_open_choices(incoming) if isinstance(incoming, dict) else []
+        if open_choices:
+            return _open_choices_response(open_choices)
 
     # The write only lands if the status is still the one validated above (the
     # existing 409 otherwise). A save holding Ingrained Discipline must be bound to
     # it: the player check above ran for that status, and a submit landing in
-    # between must not leave an unchecked sheet submitted (#475). Any other
+    # between must not leave an unchecked sheet submitted (#475). The same holds
+    # for a save with an open loresheet choice (#480): a plain-draft autosave skips
+    # that check, so a submit landing first must not leave it submitted. Any other
     # unconditioned save keeps tolerating a move between the editable statuses
     # (autosave racing a submit still lands, as before); an approval is a conflict.
-    holds_ingrained = ingrained_consent_discipline(
-        body.get('character_data') if isinstance(body, dict) else None) is not None
+    incoming = body.get('character_data') if isinstance(body, dict) else None
+    bind_to_loaded = (
+        ingrained_consent_discipline(incoming) is not None
+        or (isinstance(incoming, dict) and bool(loresheet_open_choices(incoming))))
     conflict = _save_draft_if_status(
         draft_id,
-        expected_status if conditional else (draft.status if holds_ingrained else _EDITABLE_STATUSES),
+        expected_status if conditional else (draft.status if bind_to_loaded else _EDITABLE_STATUSES),
         body)
     if conflict is not None:
         return conflict
@@ -273,6 +285,17 @@ def cc_update_draft(draft_id):
 
     _log_draft_save(draft, conditional, expected_status)
     return jsonify(_draft_to_dict(draft))
+
+
+def _open_choices_response(open_choices):
+    """The 422 for loresheet choices still to make, shared by submit and by saves to a draft in review."""
+    return jsonify({
+        'error': 'Some loresheet choices still need making: '
+                 f'{"; ".join(open_choices)}. Make them where you took the loresheet, '
+                 'then submit again.',
+        'code': 'missing_loresheet_choices',
+        'missing': open_choices,
+    }), 422
 
 
 def _save_draft_if_status(draft_id, expected_status, body):
@@ -408,13 +431,7 @@ def cc_submit_draft(draft_id):
     # (#479). The creator sends what is still open on every save.
     open_choices = loresheet_open_choices(char_data)
     if open_choices:
-        return jsonify({
-            'error': 'Some loresheet choices still need making: '
-                     f'{"; ".join(open_choices)}. Make them where you took the loresheet, '
-                     'then submit again.',
-            'code': 'missing_loresheet_choices',
-            'missing': open_choices,
-        }), 422
+        return _open_choices_response(open_choices)
 
     # Backgrounds and flaws with a story prompt need a write-up (and Allies,
     # Contacts and Influence a sphere) before staff review them (#494).

@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **Trade Among Equals now asks which Discipline it applies to (#480).** The Low
+  Clan 4-dot loresheet used to price the first eligible Low Clan Discipline bought
+  with Starting XP in-clan without saying so, and recorded nothing if none was
+  bought. The dot now asks for the Discipline (any Low Clan Discipline that is not
+  the character's own clan's and that no other loresheet dot already prices
+  in-clan; the rest are greyed out) and the player can change it until submission.
+  It is a `pick` loresheet choice, so an unmade pick blocks submission like any
+  open choice. `ccPurchases.ts` and `cc_xp.py` price by the chosen Discipline; the
+  web app reads the choice from the stored draft. A saved pick that stops
+  qualifying (a clan change, or another loresheet dot now pricing it in-clan), or
+  whose entry is malformed or out of range, counts as an open choice again: the
+  creator marks it, Final and the server (`missing_loresheet_choices`) block
+  submission, and until a valid Discipline is picked no Discipline gets the
+  discount (it does not fall back to the first one bought). A player's save to a
+  draft that is already submitted or awaiting revision is refused with the same
+  code while a loresheet choice is open, so the pick can't be broken after
+  submitting; staff saves and ordinary autosaves of a plain draft are not held to
+  it, but an autosave carrying an open choice is bound to the status it was
+  loaded with, so a submit landing first turns it into a `409` conflict. Only a
+  draft with no entry for the choice at all, such as an already-submitted older
+  one, keeps the old first-bought rule for pricing, so nothing already saved
+  changes price; it still counts as an open choice, so the player must pick
+  before submitting it or saving it again. The staff review page shows the chosen
+  Discipline, and the choice stays in the sheet's `loresheet_choices` for later.
+  Pricing of purchases after approval does not read the pick yet.
 - **Loresheet dots that open a Discipline now work in Starting XP (#478).** Five
   dots let a character learn a Discipline, and the creator only kept the text:
   Descendant of the Ankou 2 (Oblivion), Descendant of Baron Vollgirre 2 (Protean),

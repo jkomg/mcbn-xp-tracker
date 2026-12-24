@@ -51,7 +51,7 @@ from app.cc_background_stories import (
     roster_story_records,
 )
 from app.cc_loresheets import loresheet_clan_check, loresheet_ruling_check, read_catalog
-from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows
+from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows, trade_among_equals_pick
 from app.db import CharacterDraft, CcRestriction, DbCharacter, DbCharacterBackground, db
 from app import db_service, sheets_sync
 from app.db_service import _background_key as background_key
@@ -446,6 +446,7 @@ def draft_review(draft_id):
         cc_xp_budget=cc_xp_budget,
         cc_xp_spent=cc_xp_spent,
         xp_purchases=purchase_rows(char_data),
+        trade_pick=trade_among_equals_pick(char_data),
         cc_xp_remaining=cc_xp_budget - cc_xp_spent,
         cc_xp_banked=compute_banked_xp(char_data),
         schema_outdated=is_outdated(char_data),
