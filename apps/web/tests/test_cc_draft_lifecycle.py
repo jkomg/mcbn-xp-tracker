@@ -1469,3 +1469,38 @@ def test_staff_and_plain_drafts_save_an_open_trade_pick(real_catalog):
     plain = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(_trade_draft()))
     assert _put(_real_player(lifecycle_app), plain, broken).status_code == 200
     assert _saved(lifecycle_app, plain) == broken
+
+
+def test_an_autosave_with_an_open_trade_pick_cannot_race_a_submit(real_catalog):
+    """A plain-draft autosave is not checked for open choices. If a submit lands
+    between that check and the write, the open pick must not end up submitted:
+    the save is bound to the status it was loaded with, so it conflicts."""
+    from tests.test_cc_draft_atomic_save import _flip_status_before_the_update
+    lifecycle_app = _app()
+    stored = _trade_draft()
+    draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(stored))
+    broken = {**stored, 'loresheet_choices': {'low-clan:4:1': {'pick': 99}}}
+    fired, remove = _flip_status_before_the_update(lifecycle_app, draft_id)
+    try:
+        res = _put(_real_player(lifecycle_app), draft_id, broken)
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 409
+    assert res.get_json()['code'] == 'draft_status_conflict'
+    assert _saved(lifecycle_app, draft_id) == stored
+
+
+def test_an_autosave_with_valid_choices_still_lands_across_a_submit(real_catalog):
+    from tests.test_cc_draft_atomic_save import _flip_status_before_the_update
+    lifecycle_app = _app()
+    draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(_trade_draft()))
+    changed = _trade_draft(purchases=('animalism', 'obfuscate'))
+    fired, remove = _flip_status_before_the_update(lifecycle_app, draft_id)
+    try:
+        res = _put(_real_player(lifecycle_app), draft_id, changed)
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 200
+    assert _saved(lifecycle_app, draft_id) == changed

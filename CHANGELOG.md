@@ -19,9 +19,12 @@
   draft that is already submitted or awaiting revision is refused with the same
   code while a loresheet choice is open, so the pick can't be broken after
   submitting; staff saves and ordinary autosaves of a plain draft are not held to
-  it. Only a draft with no entry for the choice at all, such as an
-  already-submitted older one, keeps the old first-bought rule, so nothing
-  already saved changes price; an unsubmitted one must pick before it can submit. The staff review page shows the chosen
+  it, but an autosave carrying an open choice is bound to the status it was
+  loaded with, so a submit landing first turns it into a `409` conflict. Only a
+  draft with no entry for the choice at all, such as an already-submitted older
+  one, keeps the old first-bought rule for pricing, so nothing already saved
+  changes price; it still counts as an open choice, so the player must pick
+  before submitting it or saving it again. The staff review page shows the chosen
   Discipline, and the choice stays in the sheet's `loresheet_choices` for later.
   Pricing of purchases after approval does not read the pick yet.
 - **Loresheet dots that open a Discipline now work in Starting XP (#478).** Five

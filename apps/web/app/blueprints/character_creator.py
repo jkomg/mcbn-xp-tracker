@@ -265,14 +265,18 @@ def cc_update_draft(draft_id):
     # The write only lands if the status is still the one validated above (the
     # existing 409 otherwise). A save holding Ingrained Discipline must be bound to
     # it: the player check above ran for that status, and a submit landing in
-    # between must not leave an unchecked sheet submitted (#475). Any other
+    # between must not leave an unchecked sheet submitted (#475). The same holds
+    # for a save with an open loresheet choice (#480): a plain-draft autosave skips
+    # that check, so a submit landing first must not leave it submitted. Any other
     # unconditioned save keeps tolerating a move between the editable statuses
     # (autosave racing a submit still lands, as before); an approval is a conflict.
-    holds_ingrained = ingrained_consent_discipline(
-        body.get('character_data') if isinstance(body, dict) else None) is not None
+    incoming = body.get('character_data') if isinstance(body, dict) else None
+    bind_to_loaded = (
+        ingrained_consent_discipline(incoming) is not None
+        or (isinstance(incoming, dict) and bool(loresheet_open_choices(incoming))))
     conflict = _save_draft_if_status(
         draft_id,
-        expected_status if conditional else (draft.status if holds_ingrained else _EDITABLE_STATUSES),
+        expected_status if conditional else (draft.status if bind_to_loaded else _EDITABLE_STATUSES),
         body)
     if conflict is not None:
         return conflict
