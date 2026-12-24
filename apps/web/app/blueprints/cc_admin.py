@@ -807,10 +807,14 @@ def sheet_import_approve(draft_id):
     details = f'Approved sheet import {draft.id}'
     if consent_to is not None:
         details += f'; {_ingrained_consent_note(consent_to)}'
+    # Target the linked roster character's current name: a rename does not touch
+    # the import draft's own character_name, and the entry must follow renames of
+    # this character only.
+    roster_row = db.session.get(DbCharacter, draft.roster_character_id) if draft.roster_character_id else None
     db_service.log_action(
         staff_user=actor,
         action_type='sheet_import_approve',
-        target=draft.character_name or '',
+        target=(roster_row.character_name if roster_row else draft.character_name) or '',
         details=details,
     )
     flash(f'Sheet import for "{draft.character_name or draft.id}" approved.', 'success')

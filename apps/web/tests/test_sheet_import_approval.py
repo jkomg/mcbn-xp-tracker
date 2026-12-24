@@ -361,5 +361,23 @@ def test_the_import_approval_audit_entry_follows_a_rename():
     _approve_import(app, review_id)
     with app.app_context():
         DBService().rename_character('Emmet Brown', 'Emmet Vance')
-        targets = [r.target_character for r in DbAuditLog.query.filter_by(action_type="sheet_import_approve")]
+        targets = [r.target_character for r in DbAuditLog.query.filter_by(action_type='sheet_import_approve')]
+    assert targets == ['Emmet Vance']
+
+
+def test_an_import_approved_after_a_rename_is_audited_under_the_current_name():
+    # The import draft keeps the old name; the entry must name the linked
+    # character as it is now, so a later rename of someone else reusing the old
+    # name cannot move it.
+    from app.db_service import DBService
+    app = _app()
+    char_id = _seed_character(app, 'Emmet Brown')
+    review_id = _seed_sheet_review(app, char_id, character_name='Emmet Brown')
+    with app.app_context():
+        DBService().rename_character('Emmet Brown', 'Emmet Vance')
+    _approve_import(app, review_id)
+    _seed_character(app, 'Emmet Brown')
+    with app.app_context():
+        DBService().rename_character('Emmet Brown', 'Someone Else')
+        targets = [r.target_character for r in DbAuditLog.query.filter_by(action_type='sheet_import_approve')]
     assert targets == ['Emmet Vance']
