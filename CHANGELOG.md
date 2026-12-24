@@ -39,7 +39,9 @@
   "Storyteller consents to Ingrained Discipline (<Discipline>)" (only the box's own
   value counts), and the audit entry records the consent and lists every Ingrained
   Discipline on the sheet. Drafts and imports without the flaw approve as before
-  once the fingerprint matches. Edit sheet does not ask for consent. The draft
+  once the fingerprint matches. Every sheet-import approval now writes a
+  `sheet_import_approve` audit entry (log-only, like the draft approval's); it
+  wrote none before. Edit sheet does not ask for consent. The draft
   review page also warns (without blocking), for every status it offers Approve
   for, when the Discipline has under 3 dots, is not a clan Discipline, or is
   missing, which covers drafts submitted before the check and drafts changed in the

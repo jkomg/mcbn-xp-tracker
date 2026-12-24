@@ -272,13 +272,14 @@ def test_import_approve_with_consent_records_it():
     assert any('Storyteller consented to Ingrained Discipline (Auspex)' in d for d in _audit_details(app))
 
 
-def test_import_without_the_flaw_approves_as_before_and_logs_nothing():
+def test_import_without_the_flaw_approves_as_before_and_is_audited():
     app = _app()
     review_id = _seed_sheet_review(app, _seed_character(app))
     res, _messages = _approve_import(app, review_id)
     assert res.status_code == 302
     assert _status(app, review_id) == 'approved'
-    assert _audit_details(app) == []
+    details = _audit_details(app)
+    assert details == [f'Approved sheet import {review_id}']
 
 
 def test_import_review_offers_the_consent_box_only_with_the_flaw():

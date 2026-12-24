@@ -800,13 +800,18 @@ def sheet_import_approve(draft_id):
     draft.approved_by = actor
     draft.approved_at = datetime.now(timezone.utc)
     db.session.commit()
+    # Every approval is audited (it wrote none before #475; AGENTS.md: a touched
+    # write path without an audit entry gets one). Log-only, like the other
+    # approval entries in this blueprint.
+    details = f'Approved sheet import {draft.id}'
     if consent_to is not None:
-        db_service.log_action(
-            staff_user=actor,
-            action_type='sheet_import_approve',
-            target=draft.character_name or '',
-            details=f'Approved sheet import {draft.id}; {_ingrained_consent_note(consent_to)}',
-        )
+        details += f'; {_ingrained_consent_note(consent_to)}'
+    db_service.log_action(
+        staff_user=actor,
+        action_type='sheet_import_approve',
+        target=draft.character_name or '',
+        details=details,
+    )
     flash(f'Sheet import for "{draft.character_name or draft.id}" approved.', 'success')
     return redirect(url_for('cc_admin.sheet_import_list'))
 
