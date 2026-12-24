@@ -19,7 +19,12 @@ from app.cc_access import (
     require_character_creation_or_staff,
     require_character_creation_page,
 )
-from app.cc_merit_detail import ingrained_consent_discipline, ingrained_submit_problem
+from app.cc_merit_detail import (
+    detail_submit_problem,
+    holds_detail_items,
+    ingrained_consent_discipline,
+    ingrained_submit_problem,
+)
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
     loresheet_catalog_unavailable,
@@ -253,6 +258,10 @@ def cc_update_draft(draft_id):
         if ingrained:
             code, message = ingrained
             return jsonify({'error': message, 'code': code}), 422
+        # Merits and flaws that need a detail (#482): a later save must not blank one.
+        detail = detail_submit_problem(body['character_data'])
+        if detail:
+            return _missing_detail_response(detail)
         # Open loresheet choices (a pick that is missing, malformed, or no longer
         # qualifies, such as Trade Among Equals) are refused at submit; a later
         # save must not reopen them, or the draft is priced on a Discipline
@@ -263,9 +272,10 @@ def cc_update_draft(draft_id):
             return _open_choices_response(open_choices)
 
     # The write only lands if the status is still the one validated above (the
-    # existing 409 otherwise). A save holding Ingrained Discipline must be bound to
-    # it: the player check above ran for that status, and a submit landing in
-    # between must not leave an unchecked sheet submitted (#475). The same holds
+    # existing 409 otherwise). A save holding Ingrained Discipline, or a merit or
+    # flaw that needs a detail (#482), must be bound to it: the player check above
+    # ran for that status, and a submit landing in between must not leave an
+    # unchecked sheet submitted (#475). The same holds
     # for a save with an open loresheet choice (#480): a plain-draft autosave skips
     # that check, so a submit landing first must not leave it submitted. Any other
     # unconditioned save keeps tolerating a move between the editable statuses
@@ -273,6 +283,7 @@ def cc_update_draft(draft_id):
     incoming = body.get('character_data') if isinstance(body, dict) else None
     bind_to_loaded = (
         ingrained_consent_discipline(incoming) is not None
+        or holds_detail_items(incoming)
         or (isinstance(incoming, dict) and bool(loresheet_open_choices(incoming))))
     conflict = _save_draft_if_status(
         draft_id,
@@ -285,6 +296,12 @@ def cc_update_draft(draft_id):
 
     _log_draft_save(draft, conditional, expected_status)
     return jsonify(_draft_to_dict(draft))
+
+
+def _missing_detail_response(problem):
+    """The 422 for merits and flaws still lacking their detail, shared by submit and by saves to a draft in review."""
+    code, message, problems = problem
+    return jsonify({'error': message, 'code': code, 'missing': problems}), 422
 
 
 def _open_choices_response(open_choices):
@@ -451,6 +468,12 @@ def cc_submit_draft(draft_id):
     if ingrained:
         code, message = ingrained
         return jsonify({'error': message, 'code': code}), 422
+
+    # Merits and flaws that mean nothing without a detail (Folkloric Bane,
+    # Grief Phobia, ...) need one (#482); the creator blocks the same.
+    detail = detail_submit_problem(char_data)
+    if detail:
+        return _missing_detail_response(detail)
 
     draft.status = 'submitted'
     draft.submitted_at = datetime.now(timezone.utc)

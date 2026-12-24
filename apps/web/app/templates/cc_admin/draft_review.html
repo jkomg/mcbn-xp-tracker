@@ -63,6 +63,17 @@
   </div>
   {% endif %}
 
+  {# ── Merits and flaws that need a detail (#482): read-only, never blocks approval ── #}
+  {% if detail_flags %}
+  <div class="alert alert-warning py-2 small" data-testid="merit-detail-warning">
+    <strong>Some merits and flaws have no detail.</strong>
+    This is a warning only: it does not block approval or change the draft.
+    <ul class="mb-0 mt-1">
+      {% for flag in detail_flags %}<li>{{ flag }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
   {# ── Loresheet clan check (#476): read-only, never blocks approval ── #}
   {% set ls_check = loresheet_check %}
   {% if ls_check.incompatible %}
@@ -273,7 +284,7 @@
   {# ── Merits & Flaws ── #}
   {% set merits = char_data.get('merits', []) %}
   {% set flaws = char_data.get('flaws', []) %}
-  {% if merits or flaws %}
+  {% if merits or flaws or predator_picks %}
   <div class="card mb-3">
     <div class="card-header py-2 fw-semibold">Merits & Flaws</div>
     <div class="card-body">
@@ -283,7 +294,7 @@
           <div class="text-muted small mb-1">Merits</div>
           <ul class="mb-0 ps-3">
             {% for m in merits %}
-              <li>{{ m.get('name', '?') }} (•{{ m.get('level', '') }})
+              <li>{{ m|with_detail }} (•{{ m.get('level', '') }})
                 {%- set flag = ls_check.merit_flags.get(loop.index0) %}
                 {% if flag == 'incompatible' %}<span class="badge bg-warning text-dark">Not open to clan</span>
                 {% elif flag == 'unchecked' %}<span class="badge bg-secondary">Clan not checked</span>{% endif %}
@@ -298,6 +309,17 @@
           <ul class="mb-0 ps-3">
             {% for f in flaws %}
               <li>{{ f|with_detail }} (•{{ f.get('level', '') }})</li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+        {% if predator_picks %}
+        <div class="col-12" data-testid="predator-picks">
+          <div class="text-muted small mb-1">Picked at the predator type</div>
+          <ul class="mb-0 ps-3">
+            {% for p in predator_picks %}
+              <li data-testid="predator-pick">{{ p.label }} (•{{ p.level }})
+                <span class="badge bg-secondary">{{ p.type }}</span></li>
             {% endfor %}
           </ul>
         </div>

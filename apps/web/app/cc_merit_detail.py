@@ -1,25 +1,60 @@
-"""The ``detail`` a merit or flaw carries on a creator sheet (#475).
+"""The ``detail`` a merit or flaw carries on a creator sheet (#475, #482).
 
-Today that is the Discipline an Ingrained Discipline flaw applies to. The draft
-JSON is client-authored, so a detail is only shown when it is one of the known
+Two kinds. Ingrained Discipline carries a Discipline (#475); the draft JSON is
+client-authored, so that detail is only shown when it is one of the known
 Discipline names (packages/rules/discipline_names.json, which a character-app
-test keeps equal to the creator's list); anything else is dropped rather than
-escaped into the sheet, the stats markdown or the staff review.
+test keeps equal to the creator's list).
+
+The merits and flaws in packages/rules/merit_flaw_details.json (Folkloric Bane,
+Grief Phobia, ...) mean nothing without a short player-written subject, and a
+player's submit is refused while one is missing (#482). That text is free, so it
+is cleaned wherever it is shown or exported: control characters and the
+``strip_characters`` in that file are removed (markdown, Discord mentions and
+the wiki sheet's ``<!-- -->`` markers all need one of them) and it is capped at
+``max_length``. Templates escape it as HTML on top of that.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from .shared_contract import load_json
 
 _DISCIPLINE_NAMES: frozenset[str] = frozenset(load_json('packages/rules/discipline_names.json')['names'])
 
+_DETAIL_RULES = load_json('packages/rules/merit_flaw_details.json')
+DETAIL_MAX_LENGTH: int = _DETAIL_RULES['max_length']
+_STRIP_TABLE = {ord(c): ' ' for c in _DETAIL_RULES['strip_characters']}
+# Names needing a free-text detail, with the prompt the creator shows for each.
+DETAIL_PROMPTS: dict[str, str] = {i['name']: i['prompt'] for i in _DETAIL_RULES['items']}
+
+_CONTROL_OR_SPACE = re.compile(r'[\s\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+')
+
+
+def needs_text_detail(name: Any) -> bool:
+    return isinstance(name, str) and name in DETAIL_PROMPTS
+
+
+def clean_text_detail(raw: Any) -> str:
+    """A free-text detail as it is shown: markup characters and control/line
+    characters become spaces, runs of whitespace one space, ends trimmed,
+    capped at DETAIL_MAX_LENGTH. '' for anything that is not a string.
+    """
+    if not isinstance(raw, str):
+        return ''
+    text = _CONTROL_OR_SPACE.sub(' ', raw.translate(_STRIP_TABLE)).strip()
+    return text[:DETAIL_MAX_LENGTH].rstrip()
+
 
 def clean_detail(item: Any) -> str:
-    """The saved detail of a merit/flaw dict if it is a known Discipline, else ''."""
+    """The detail of a merit/flaw dict that may be shown: cleaned free text for a
+    name in the detail list, or a known Discipline name (Ingrained Discipline);
+    else ''."""
     if not isinstance(item, dict):
         return ''
     detail = item.get('detail')
+    if needs_text_detail(item.get('name')):
+        return clean_text_detail(detail)
     return detail if isinstance(detail, str) and detail in _DISCIPLINE_NAMES else ''
 
 
@@ -28,6 +63,81 @@ def with_detail(item: Any) -> str:
     name = item.get('name', '?') if isinstance(item, dict) else '?'
     detail = clean_detail(item)
     return f'{name} ({detail})' if detail else str(name)
+
+
+# ── Details a submission needs (#482) ────────────────────────────────────────
+
+def _detail_items(char_data: Any) -> list[dict]:
+    """Every entry on the sheet that is on the detail list, wherever it sits: the
+    sheet's merits, flaws and backgrounds and what the predator type let the
+    player pick (a Folkloric Bane from Osiris, say). What a predator type
+    grants outright (predator_type_grants) names its own subject and is not here."""
+    if not isinstance(char_data, dict):
+        return []
+    lists: list[Any] = [char_data.get(key) for key in ('backgrounds', 'merits', 'flaws')]
+    predator = char_data.get('predatorType')
+    if isinstance(predator, dict):
+        lists.append(predator.get('pickedMeritsAndFlaws'))
+    return [item for lst in lists if isinstance(lst, list)
+            for item in lst if isinstance(item, dict) and needs_text_detail(item.get('name'))]
+
+
+def holds_detail_items(char_data: Any) -> bool:
+    """Whether the sheet holds anything the detail check applies to."""
+    return bool(_detail_items(char_data))
+
+
+def detail_problems(char_data: Any) -> list[str]:
+    """What is wrong with the details on a sheet, one line per entry; [] when fine.
+
+    A detail is wrong when it is not a string, is blank (or nothing but
+    characters that are removed), or is longer than DETAIL_MAX_LENGTH.
+    """
+    problems = []
+    for item in _detail_items(char_data):
+        name, raw = item['name'], item.get('detail')
+        if not isinstance(raw, str) or not clean_text_detail(raw):
+            problems.append(f'{name} needs an answer to "{DETAIL_PROMPTS[name]}"')
+        elif len(raw.strip()) > DETAIL_MAX_LENGTH:
+            problems.append(f'{name} has a detail over {DETAIL_MAX_LENGTH} characters')
+    return problems
+
+
+def detail_submit_problem(char_data: Any) -> tuple[str, str, list[str]] | None:
+    """The reason a player's submission is refused over missing details, or None.
+
+    Returns ``(code, message, problems)``. Like the Ingrained Discipline check it
+    binds a player's submit and their later saves to a draft in review; staff
+    editing a sheet are not held to it.
+    """
+    problems = detail_problems(char_data)
+    if not problems:
+        return None
+    return ('missing_merit_detail',
+            'Some merits and flaws need a detail before they can be submitted: '
+            f'{"; ".join(problems)}. Fill them in on the Freebies step '
+            '(or the Predator Type step for ones it gave you), then submit again.',
+            problems)
+
+
+def predator_pick_items(char_data: Any) -> list[dict]:
+    """What the player picked at the predator type, for staff and sheet pages:
+    ``{'name', 'level', 'type', 'label'}`` each, ``label`` being 'Name (detail)'."""
+    predator = char_data.get('predatorType') if isinstance(char_data, dict) else None
+    picks = predator.get('pickedMeritsAndFlaws') if isinstance(predator, dict) else None
+    out = []
+    for item in picks if isinstance(picks, list) else []:
+        if isinstance(item, dict) and isinstance(item.get('name'), str):
+            out.append({'name': item['name'], 'level': item.get('level'),
+                        'type': 'flaw' if item.get('type') == 'flaw' else 'merit',
+                        'label': with_detail(item)})
+    return out
+
+
+def detail_review_flags(char_data: Any) -> list[str]:
+    """Warnings for staff: an entry that needs a detail has none (drafts submitted
+    before the check existed, or edited in the staff draft editor)."""
+    return [f'{p}.' for p in detail_problems(char_data)]
 
 
 # ── Ingrained Discipline (#475) ──────────────────────────────────────────────

@@ -332,6 +332,29 @@ other flaw to fill the flaw budget).
 | 11.26 | Take **Nashville Sewers** dot 3 and **Plagues of Gehenna** dot 4 (Starting XP or Freebies), write the background stories, submit and open the draft in staff review; then search the picker for **Capone Gang** and **Succubus Club Copycat** | Nashville Sewers adds Side Hustler and Contacts •; in staff review, Plagues of Gehenna's Influence ••••• carries a "place by hand" badge; Capone Gang isn't listed (banned sheets are hidden unless a draft already holds one); Copycat's dots show the one-per-server rule and add only notes |
 | 11.27 | As a Ravnos, give the character an Academics specialty, then open **Descendant of Phaedyme**; drop the specialty, take dot 1, and go back to the Skills step | Dot 1 can't be taken at first: "This dot forbids Academics specialties…"; once taken, the Skills step's specialty dialog no longer offers Academics, Science or Medicine, and Starting XP refuses a Medicine specialty |
 
+## Set 12 — Merit and flaw details (#482)
+
+Some merits and flaws mean nothing without a subject: the bane, the object, the
+phobia. They are listed, with the question each asks, in
+`packages/rules/merit_flaw_details.json`. A neonate on Freebies; use a draft you
+can edit in a dev database for the tampering rows.
+
+| # | Step | Expected |
+|---|------|----------|
+| 12.1 | On **Freebies**, take **Folkloric Bane** (flaw, 1 dot) | A text box appears under it, asking *What is the bane?*, marked *Required*. **Confirm** is disabled and a red line under the list says Folkloric Bane needs an answer. A merit with no detail (Beautiful) shows no box |
+| 12.2 | Type a bane, click away | Confirm enables (once the flaw budget is met). Leading and trailing spaces are removed when you leave the box; the box stops you at 120 characters |
+| 12.3 | Repeat for **Grief Phobia**, **Folkloric Block**, **Remarkable Feature**, **Object of Power** (try 1 then 3 dots) and **Cursed Object** | Each asks its own question. Changing the dots keeps what you typed. Removing the entry (×) removes the box |
+| 12.4 | Take a few more from the list: **Prey Exclusion**, **Linguistics**, **Banned From...**, **Addiction**, **Knowledge Hungry** | Each asks its question (the prey, the language, the city, the drug, the subject) |
+| 12.5 | Reload the page and return to Freebies | The details are still there |
+| 12.6 | Choose predator type **Osiris** and, in its flaw group, take **Folkloric Bane** (or **Folkloric Block**) | A box asking for the bane/block appears under the group; **Confirm** stays disabled until it is filled. After confirming, the pick carries the text. Do the same with **Scene Queen** and **Prey Exclusion (another scene)**. Predator types that grant **Prey Exclusion** outright (Extortionist, Consensualist, Sandman, Farmer) ask nothing: the grant already says who |
+| 12.7 | Clear a detail on Freebies after confirming (or go straight to **Review & Submit** with one empty, via a draft edited in the database) | Review & Submit shows *Merits and flaws need a detail*, naming each, and **Submit for Review** is disabled |
+| 12.8 | With a draft holding one with no detail, `POST /api/cc/characters/<id>/submit` directly | `422` with `"code": "missing_merit_detail"`, the entries listed in `missing`, and the draft stays a draft. Also try a blank (`"   "`), a number, a list, and 121 characters: all refused. Exactly 120 is accepted. Do the same for a predator pick (`predatorType.pickedMeritsAndFlaws`) |
+| 12.9 | As the player (not staff), with a *submitted* draft and then a *revision requested* one, `PUT` the draft with one of the details blanked | `422` with the same code; the stored draft keeps its detail, and the creator shows *Your latest change was not saved*. The same `PUT` as staff (the draft editor, `/st/draft/<id>`) saves. An ordinary autosave of a plain draft with the box still empty also saves |
+| 12.10 | Submit a draft with every detail given, then as staff open it in CC Admin | The Merits & Flaws card lists **Folkloric Bane (Silver) (•1)** and so on for merits and flaws, and a *Picked at the predator type* list shows the Osiris pick with its text. No warning shows |
+| 12.11 | Staff: open a draft submitted before this change that holds one of them with no detail (edit the JSON in a dev database) | A yellow *Some merits and flaws have no detail* warning names it. Approval is not blocked (the Storyteller may know the answer) |
+| 12.12 | Approve the draft from 12.10 and open the player's pages: the character page, **/player/<name>/sheet**, the character app's sheet, sidebar, and the PDF export | The merit/flaw names read **Name (detail)** everywhere, including the predator pick on the two Flask pages and in the PDF's merit rows. The header on the Flask sheet shows only the predator type's name |
+| 12.13 | Use a detail of `**bold** @everyone <@123> [x](https://example.com) <script>alert(1)</script>` (type it in the box; or tamper with the JSON) | The box accepts it. Everywhere it is shown (review page, both Flask pages, the character app, the PDF and the wiki stats block) it reads as plain words: the markup, mention and bracket characters (`strip_characters` in `merit_flaw_details.json`) are dropped, no script runs, nothing pings, no link or formatting appears. A detail made only of those characters counts as empty |
+
 ## Recording results
 
 Worth noting for anything that fails:

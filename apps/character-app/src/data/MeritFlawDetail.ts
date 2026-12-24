@@ -1,15 +1,81 @@
 import { disciplines } from "./Disciplines"
 import { Character } from "./Character"
 import { clans } from "./Clans"
+import detailRules from "~rules/merit_flaw_details.json"
 
 /**
- * Merits and flaws that name a Discipline (#475). The choice is stored on the
- * saved entry as `detail`, so it stays on the sheet for later purchases. A
- * general detail field for every merit that needs one is #482.
+ * The `detail` a merit or flaw carries on the saved entry, so it stays on the
+ * sheet for later purchases. Two kinds:
+ *  - Ingrained Discipline names a Discipline (#475), picked from a list.
+ *  - The merits and flaws in packages/rules/merit_flaw_details.json (Folkloric
+ *    Bane, Grief Phobia, ...) mean nothing without a short player-written
+ *    subject (#482). The web app reads the same file and refuses a submission
+ *    while one is empty.
  */
 const DISCIPLINE_DETAIL_NAMES = new Set(["Ingrained Discipline"])
 
 export const needsDisciplineDetail = (name: string): boolean => DISCIPLINE_DETAIL_NAMES.has(name)
+
+// ─── Free-text details (#482) ────────────────────────────────────────────────
+
+/** The longest detail the creator accepts, and the server. */
+export const DETAIL_MAX_LENGTH: number = detailRules.max_length
+
+const TEXT_DETAIL_PROMPTS = new Map<string, string>(detailRules.items.map((i) => [i.name, i.prompt]))
+const STRIP_CHARACTERS = new Set(detailRules.strip_characters.split(""))
+// Control, line and invisible characters; mirrors cc_merit_detail._CONTROL_OR_SPACE.
+// oxlint-disable-next-line no-control-regex
+const CONTROL_OR_SPACE = /[\s\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+/g
+
+/** Names of the merits and flaws that need a free-text detail. */
+export const textDetailNames = (): string[] => [...TEXT_DETAIL_PROMPTS.keys()]
+
+export const needsTextDetail = (name: string): boolean => TEXT_DETAIL_PROMPTS.has(name)
+
+/** The question to ask for a merit or flaw that needs a free-text detail. */
+export const textDetailPrompt = (name: string): string => TEXT_DETAIL_PROMPTS.get(name) ?? ""
+
+/**
+ * A free-text detail as it is shown and exported: markup, mention and marker
+ * characters and control/line characters become spaces, whitespace runs one
+ * space, ends trimmed, capped at DETAIL_MAX_LENGTH. The web app does the same
+ * (cc_merit_detail.clean_text_detail), so every surface shows the same text.
+ */
+export const cleanTextDetail = (raw: unknown): string => {
+    if (typeof raw !== "string") return ""
+    const spaced = [...raw].map((c) => (STRIP_CHARACTERS.has(c) ? " " : c)).join("")
+    return spaced.replace(CONTROL_OR_SPACE, " ").trim().slice(0, DETAIL_MAX_LENGTH).trimEnd()
+}
+
+type DetailLists = Partial<Pick<Character, "backgrounds" | "merits" | "flaws">> & {
+    predatorType?: Pick<Character["predatorType"], "pickedMeritsAndFlaws">
+}
+
+/**
+ * Every entry on the sheet that needs a free-text detail: the sheet's own
+ * merits, flaws and backgrounds, and what the player picked at the predator
+ * type (a Folkloric Bane from Osiris). What a predator type grants outright
+ * names its own subject and needs none.
+ */
+const textDetailItems = (character: DetailLists) =>
+    [
+        ...(character.backgrounds ?? []),
+        ...(character.merits ?? []),
+        ...(character.flaws ?? []),
+        ...(character.predatorType?.pickedMeritsAndFlaws ?? [])
+    ].filter((item) => needsTextDetail(item.name))
+
+/** One line per entry whose detail is missing, blank or too long; empty when fine. */
+export const textDetailProblems = (character: DetailLists): string[] =>
+    textDetailItems(character).flatMap((item) => {
+        if (typeof item.detail !== "string" || !cleanTextDetail(item.detail)) {
+            return [`${item.name} needs an answer to "${textDetailPrompt(item.name)}"`]
+        }
+        if (item.detail.trim().length > DETAIL_MAX_LENGTH) {
+            return [`${item.name} has a detail over ${DETAIL_MAX_LENGTH} characters`]
+        }
+        return []
+    })
 
 const titleCase = (key: string): string =>
   key.replace(/(^|[ -])([a-z])/g, (_m, sep: string, c: string) => sep + c.toUpperCase())
@@ -21,13 +87,16 @@ export const disciplineDetailOptions = (): string[] =>
     .map(titleCase)
 
 /**
- * The detail to show for a saved merit or flaw: only a known Discipline name
- * (the list a test ties to packages/rules/discipline_names.json), else "". A
- * saved sheet is client-authored, so nothing else is displayed; the web app
- * applies the same allow-list.
+ * The detail to show for a saved merit or flaw: cleaned free text for one on the
+ * detail list, or a known Discipline name (the list a test ties to
+ * packages/rules/discipline_names.json); else "". A saved sheet is
+ * client-authored, so nothing else is displayed; the web app applies the same
+ * rules.
  */
-export const displayDetail = (item: { detail?: string }): string =>
-  item.detail && disciplineDetailOptions().includes(item.detail) ? item.detail : ""
+export const displayDetail = (item: { name?: string; detail?: string }): string => {
+  if (item.name && needsTextDetail(item.name)) return cleanTextDetail(item.detail)
+  return item.detail && disciplineDetailOptions().includes(item.detail) ? item.detail : ""
+}
 
 /** "Name (Detail)" for display, or just the name. */
 export const nameWithDetail = (item: { name: string; detail?: string }): string => {

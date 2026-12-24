@@ -1,0 +1,463 @@
+"""Merits and flaws that need a player-written detail (#482).
+
+Folkloric Bane, Grief Phobia and the rest in packages/rules/merit_flaw_details.json
+mean nothing without their subject. A player's submit is refused while one is
+missing, so is a later save of a draft in review, and the text is cleaned and
+escaped wherever it is shown. The creator's side is
+apps/character-app/src/test/meritFlawDetails.test.tsx.
+"""
+
+import json
+import os
+import re
+from datetime import datetime, timezone
+
+import pytest
+from flask import Blueprint, Flask
+from flask_wtf.csrf import CSRFProtect
+from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
+
+import app as app_module
+import app.blueprints.cc_admin as cc_admin_module
+from app.blueprints import player as player_module
+from app.blueprints.cc_admin import bp as cc_admin_bp
+from app.blueprints.character_creator import bp as character_creator_bp
+from app.cc_merit_detail import (
+    DETAIL_MAX_LENGTH,
+    DETAIL_PROMPTS,
+    clean_text_detail,
+    detail_problems,
+    detail_review_flags,
+    predator_pick_items,
+    with_detail,
+)
+from app.character_sheet import _generate_stats_markdown
+from app.db import CharacterDraft, DbCharacter, db
+from app.db_service import DBService
+from tests.test_cc_draft_lifecycle import (
+    _DEFAULT_DATA,
+    _app,
+    _player_client,
+    _put,
+    _real_player,
+    _seed_draft,
+    _staff_client,
+)
+
+_TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates')
+_STATIC_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'static')
+
+REPORTED = ['Grief Phobia', 'Folkloric Bane', 'Folkloric Block', 'Remarkable Feature',
+            'Object of Power', 'Cursed Object']
+
+# Anything that could break out of the page, the sheet's wiki section or Discord.
+HOSTILE = '<script>alert(1)</script> **bold** [x](https://evil.example) @everyone <@123> `tick`'
+
+
+def _item(name='Folkloric Bane', detail='Silver', kind='flaw', level=1):
+    entry = {'name': name, 'level': level, 'summary': 's', 'excludes': [], 'type': kind}
+    if detail is not None:
+        entry['detail'] = detail
+    return entry
+
+
+def _sheet(flaws=(), merits=(), picked=(), **extra):
+    return {**_DEFAULT_DATA, 'flaws': list(flaws), 'merits': list(merits),
+            'predatorType': {'name': 'Osiris', 'pickedMeritsAndFlaws': list(picked)}, **extra}
+
+
+# ── The shared list ──────────────────────────────────────────────────────────
+
+def test_the_six_reported_merits_and_flaws_are_on_the_list():
+    for name in REPORTED:
+        assert name in DETAIL_PROMPTS and DETAIL_PROMPTS[name].endswith('?')
+
+
+def test_the_list_does_not_hold_ingrained_discipline():
+    # It has its own Discipline picker and checks (#475).
+    assert 'Ingrained Discipline' not in DETAIL_PROMPTS
+
+
+# ── Cleaning ─────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize('raw,shown', [
+    ('Silver (and holy water)', 'Silver (and holy water)'),
+    ('**bold** and _italic_', 'bold and italic'),
+    ('@everyone <@123456> look', 'everyone 123456 look'),
+    ('<!-- /CHARACTER_SHEET -->', '!-- /CHARACTER SHEET --'),
+    ('line one\nline two\t\ttabbed', 'line one line two tabbed'),
+    ('  padded  ', 'padded'),
+    ('rtl\u202eoverride\u200bzero', 'rtl override zero'),
+])
+def test_clean_text_detail(raw, shown):
+    assert clean_text_detail(raw) == shown
+
+
+def test_clean_text_detail_caps_the_length_and_drops_non_strings():
+    assert len(clean_text_detail('x' * 500)) == DETAIL_MAX_LENGTH
+    for bad in (None, 5, ['a'], {'a': 1}, True):
+        assert clean_text_detail(bad) == ''
+
+
+def test_with_detail_shows_a_detail_only_for_a_name_on_the_list():
+    assert with_detail(_item(detail='Silver **now**')) == 'Folkloric Bane (Silver now)'
+    assert with_detail(_item(detail=None)) == 'Folkloric Bane'
+    assert with_detail(_item('Beautiful', 'tall', 'merit')) == 'Beautiful'
+
+
+def test_the_ingrained_discipline_detail_is_unchanged():
+    assert with_detail(_item('Ingrained Discipline', 'Auspex')) == 'Ingrained Discipline (Auspex)'
+    assert with_detail(_item('Ingrained Discipline', 'Sorcery')) == 'Ingrained Discipline'
+
+
+# ── What counts as a missing detail ──────────────────────────────────────────
+
+@pytest.mark.parametrize('detail', [None, '', '   ', '\n\t', '***', 5, ['Silver'], {'a': 1}, True])
+def test_a_missing_blank_or_non_string_detail_is_a_problem(detail):
+    problems = detail_problems(_sheet([_item(detail=detail)]))
+    assert problems == ['Folkloric Bane needs an answer to "What is the bane?"']
+
+
+def test_a_detail_over_the_limit_is_a_problem_and_one_at_it_is_not():
+    assert detail_problems(_sheet([_item(detail='x' * DETAIL_MAX_LENGTH)])) == []
+    assert detail_problems(_sheet([_item(detail=f'  {"x" * DETAIL_MAX_LENGTH}  ')])) == []
+    assert len(detail_problems(_sheet([_item(detail='x' * (DETAIL_MAX_LENGTH + 1))]))) == 1
+
+
+def test_a_merit_is_checked_as_well_as_a_flaw():
+    problems = detail_problems(_sheet(merits=[_item('Object of Power', None, 'merit')]))
+    assert problems == ['Object of Power needs an answer to "What is the object?"']
+
+
+def test_a_predator_type_pick_is_checked_but_a_grant_is_not():
+    picked = _item('Folkloric Block', None)
+    assert len(detail_problems(_sheet(picked=[picked]))) == 1
+    assert detail_problems(_sheet(picked=[{**picked, 'detail': 'Running water'}])) == []
+    # What a predator type grants outright carries its own subject in its summary.
+    assert detail_problems(_sheet(predator_type_grants=[
+        {'name': 'Prey Exclusion', 'level': 1, 'type': 'flaw', 'background': False}])) == []
+
+
+def test_malformed_sheets_do_not_raise():
+    for data in (None, 5, [], {'flaws': 'x'}, {'merits': [5, None, 'x']},
+                 {'predatorType': 'Osiris'}, {'predatorType': {'pickedMeritsAndFlaws': 3}}):
+        assert detail_problems(data) == []
+
+
+# ── Submit ───────────────────────────────────────────────────────────────────
+
+def _submit(data):
+    app = _app()
+    draft_id = _seed_draft(app, status='draft', character_data=json.dumps(data))
+    res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')
+    return res, app, draft_id
+
+
+@pytest.mark.parametrize('name', REPORTED)
+def test_submit_refuses_each_reported_one_without_a_detail(name):
+    kind = 'merit' if name == 'Object of Power' else 'flaw'
+    item = _item(name, None, kind)
+    data = _sheet(merits=[item]) if kind == 'merit' else _sheet(flaws=[item])
+    res, app, draft_id = _submit(data)
+    assert res.status_code == 422
+    body = res.get_json()
+    assert body['code'] == 'missing_merit_detail'
+    assert name in body['error'] and DETAIL_PROMPTS[name] in body['error']
+    assert body['missing'] == [f'{name} needs an answer to "{DETAIL_PROMPTS[name]}"']
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'draft'
+
+
+@pytest.mark.parametrize('detail', [None, '', '   ', 5, ['Silver'], 'x' * (DETAIL_MAX_LENGTH + 1)])
+def test_submit_refuses_a_detail_that_is_missing_blank_not_text_or_too_long(detail):
+    res, app, draft_id = _submit(_sheet([_item(detail=detail)]))
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'missing_merit_detail'
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'draft'
+
+
+def test_submit_names_every_entry_still_to_fill_in():
+    res, _app_, _id = _submit(_sheet([_item(detail=None), _item('Grief Phobia', None)],
+                                     picked=[_item('Folkloric Block', None)]))
+    assert res.status_code == 422
+    assert len(res.get_json()['missing']) == 3
+
+
+def test_submit_refuses_a_predator_type_pick_without_its_detail():
+    res, _app_, _id = _submit(_sheet(picked=[_item('Folkloric Bane', None)]))
+    assert res.status_code == 422 and res.get_json()['code'] == 'missing_merit_detail'
+
+
+def test_submit_accepts_a_sheet_with_every_detail_given():
+    res, app, draft_id = _submit(_sheet(
+        [_item(detail='Silver')], [_item('Object of Power', 'Lucky dice', 'merit')],
+        picked=[_item('Folkloric Block', 'Running water')]))
+    assert res.status_code == 200 and res.get_json()['status'] == 'submitted'
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'submitted'
+
+
+def test_submit_accepts_a_detail_at_the_limit():
+    res, _app_, _id = _submit(_sheet([_item(detail='x' * DETAIL_MAX_LENGTH)]))
+    assert res.status_code == 200
+
+
+def test_submit_accepts_a_predator_grant_that_names_its_own_subject():
+    res, _app_, _id = _submit(_sheet(predator_type_grants=[
+        {'name': 'Prey Exclusion', 'level': 1, 'type': 'flaw', 'background': False}]))
+    assert res.status_code == 200
+
+
+def test_submit_without_any_of_them_is_unchanged():
+    res, _app_, _id = _submit(_sheet(merits=[_item('Beautiful', None, 'merit', 2)]))
+    assert res.status_code == 200
+
+
+# ── A player's later save of a draft in review ───────────────────────────────
+
+_GOOD = _sheet([_item(detail='Silver')])
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+@pytest.mark.parametrize('sheet', [
+    _sheet([_item(detail=None)]),
+    _sheet([_item(detail='   ')]),
+    _sheet([_item(detail=7)]),
+    _sheet([_item(detail='x' * (DETAIL_MAX_LENGTH + 1))]),
+    _sheet(picked=[_item('Folkloric Block', None)]),
+    _sheet(merits=[_item('Cursed Object', None, 'merit')]),
+], ids=['missing', 'blank', 'number', 'too-long', 'predator-pick', 'merit'])
+def test_player_put_to_a_draft_in_review_refuses_a_missing_detail(status, sheet):
+    app = _app()
+    draft_id = _seed_draft(app, status=status, character_data=json.dumps(_GOOD))
+    res = _put(_real_player(app), draft_id, sheet)
+    assert res.status_code == 422
+    body = res.get_json()
+    assert body['code'] == 'missing_merit_detail' and body['error'] and body['missing']
+    with app.app_context():
+        stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+        assert stored['flaws'][0]['detail'] == 'Silver'
+
+
+def test_player_put_to_a_draft_in_review_passes_with_the_details_given():
+    app = _app()
+    draft_id = _seed_draft(app, character_data=json.dumps(_GOOD))
+    changed = _sheet([_item(detail='Garlic')])
+    assert _put(_real_player(app), draft_id, changed).status_code == 200
+    with app.app_context():
+        assert json.loads(db.session.get(CharacterDraft, draft_id).character_data)['flaws'][0]['detail'] == 'Garlic'
+
+
+def test_player_put_without_one_of_them_is_unchanged():
+    app = _app()
+    draft_id = _seed_draft(app, character_data=json.dumps(_GOOD))
+    assert _put(_real_player(app), draft_id, _sheet([])).status_code == 200
+
+
+def test_autosave_of_a_plain_draft_is_not_held_to_the_check():
+    # Mid-creation saves are incomplete by nature; only a draft in review is checked.
+    app = _app()
+    draft_id = _seed_draft(app, status='draft', character_data=json.dumps(_GOOD))
+    assert _put(_real_player(app), draft_id, _sheet([_item(detail=None)])).status_code == 200
+
+
+def test_staff_save_of_a_draft_in_review_is_not_held_to_the_check():
+    app = _app()
+    draft_id = _seed_draft(app, character_data=json.dumps(_GOOD))
+    assert _put(_staff_client(app), draft_id, _sheet([_item(detail=None)])).status_code == 200
+
+
+def test_a_save_holding_one_of_them_is_bound_to_the_status_it_was_loaded_in():
+    """A plain-draft autosave skips the check; if a submit lands before the write,
+    that unchecked sheet must not end up submitted."""
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    app = _app()
+    draft_id = _seed_draft(app, status='draft', character_data=json.dumps(_GOOD))
+    fired = []
+
+    def flip(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith('UPDATE CHARACTER_DRAFTS') and not fired:
+            fired.append(True)
+            cursor.execute("UPDATE character_drafts SET status = 'submitted'")
+
+    event.listen(Engine, 'before_cursor_execute', flip)
+    try:
+        res = _put(_real_player(app), draft_id, _sheet([_item(detail=None)]))
+    finally:
+        event.remove(Engine, 'before_cursor_execute', flip)
+    assert fired
+    assert res.status_code == 409 and res.get_json()['code'] == 'draft_status_conflict'
+    with app.app_context():
+        stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+        assert stored['flaws'][0]['detail'] == 'Silver'
+
+
+# ── Staff review page ────────────────────────────────────────────────────────
+
+@pytest.fixture
+def review_app():
+    app = Flask(__name__)
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI='sqlite:///:memory:',
+                      SQLALCHEMY_TRACK_MODIFICATIONS=False, SECRET_KEY='test')
+    app.jinja_loader = ChoiceLoader([
+        DictLoader({'base.html': '{% block content %}{% endblock %}'}),
+        FileSystemLoader(_TEMPLATES_DIR),
+    ])
+    app.jinja_env.globals['csrf_token'] = lambda: 'token'
+    fake_dashboard = Blueprint('dashboard', __name__)
+    fake_dashboard.add_url_rule('/login', 'login', lambda: ('login', 200))
+    db.init_app(app)
+    app.register_blueprint(cc_admin_bp)
+    app.register_blueprint(character_creator_bp)
+    app.register_blueprint(fake_dashboard)
+    with app.app_context():
+        db.create_all()
+    return app
+
+
+def _review(app, data, status='submitted'):
+    with app.app_context():
+        draft = CharacterDraft(player_discord_id='111', character_name='Fiona Vale', status=status,
+                               character_data=json.dumps(data), submitted_at=datetime.now(timezone.utc))
+        db.session.add(draft)
+        db.session.commit()
+        draft_id = draft.id
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess['authenticated'] = True
+        sess['discord_name'] = 'teststaff'
+    res = client.get(f'/cc-admin/drafts/{draft_id}')
+    assert res.status_code == 200
+    return res.get_data(as_text=True)
+
+
+def test_review_page_shows_the_detail_of_a_flaw_and_a_merit(review_app):
+    body = _review(review_app, _sheet([_item(detail='Silver')],
+                                      [_item('Object of Power', 'Lucky dice', 'merit', 2)]))
+    assert 'Folkloric Bane (Silver)' in body
+    assert 'Object of Power (Lucky dice) (•2)' in body
+    assert 'merit-detail-warning' not in body
+
+
+def test_review_page_shows_what_was_picked_at_the_predator_type(review_app):
+    body = _review(review_app, _sheet(picked=[_item('Folkloric Block', 'Running water')]))
+    assert 'data-testid="predator-picks"' in body
+    assert 'Folkloric Block (Running water) (•1)' in body
+
+
+def test_review_page_escapes_a_hostile_detail(review_app):
+    body = _review(review_app, _sheet([_item(detail=HOSTILE)],
+                                      [_item('Cursed Object', HOSTILE, 'merit')],
+                                      picked=[_item('Folkloric Block', HOSTILE)]))
+    assert '<script>' not in body and 'alert(1)</script>' not in body
+    assert '@everyone' not in body and '<@123>' not in body
+    assert '[x](' not in body and '**bold**' not in body
+    # What is left is the cleaned text, HTML-escaped on top.
+    assert 'Folkloric Bane (script alert(1) /script bold x (https://evil.example) everyone 123 tick)' in body
+
+
+def test_review_page_flags_an_entry_with_no_detail(review_app):
+    body = _review(review_app, _sheet([_item(detail=None)]))
+    assert 'data-testid="merit-detail-warning"' in body
+    assert 'Folkloric Bane needs an answer to' in body
+
+
+def test_review_page_flags_nothing_once_decided(review_app):
+    body = _review(review_app, _sheet([_item(detail=None)]), status='approved')
+    assert 'merit-detail-warning' not in body
+
+
+def test_review_flags_match_the_problems():
+    assert detail_review_flags(_sheet([_item(detail=None)])) == [
+        'Folkloric Bane needs an answer to "What is the bane?".']
+    assert detail_review_flags(_sheet([_item(detail='Silver')])) == []
+    assert predator_pick_items(_sheet(picked=[_item('Folkloric Block', 'Water')])) == [
+        {'name': 'Folkloric Block', 'level': 1, 'type': 'flaw', 'label': 'Folkloric Block (Water)'}]
+
+
+# ── The approved sheet ───────────────────────────────────────────────────────
+
+def _player_app():
+    app = Flask(__name__, template_folder=_TEMPLATES_DIR, static_folder=_STATIC_DIR)
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI='sqlite:///:memory:',
+                      SQLALCHEMY_TRACK_MODIFICATIONS=False, SECRET_KEY='test',
+                      ALLOWED_DISCORD_IDS=set(), WTF_CSRF_ENABLED=False,
+                      CHARACTER_CREATION_MODE='everyone')
+    db.init_app(app)
+    CSRFProtect().init_app(app)
+    app_module.db_service = DBService(sheets_client=None)
+    player_module.db_service = DBService(sheets_client=None)
+    cc_admin_module.db_service = DBService(sheets_client=None)
+    fake_dashboard = Blueprint('dashboard', __name__)
+    fake_dashboard.add_url_rule('/login', 'login', lambda: ('login', 200))
+    app.register_blueprint(player_module.bp, url_prefix='/player')
+    app.register_blueprint(cc_admin_module.bp)
+    app.register_blueprint(fake_dashboard)
+    return app
+
+
+def _approved_sheet_pages(data):
+    app = _player_app()
+    with app.app_context():
+        db.create_all()
+        char = DbCharacter(character_name='Alice', player_discord='111', active=True, status='active')
+        db.session.add(char)
+        db.session.commit()
+        db.session.add(CharacterDraft(player_discord_id='111', character_name='Alice', status='approved',
+                                      roster_character_id=char.id, character_data=json.dumps(data),
+                                      approved_at=datetime.now(timezone.utc)))
+        db.session.commit()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess['discord_id'] = '111'
+        sess['discord_name'] = 'alice-player'
+    pages = []
+    for url in ('/player/Alice', '/player/Alice/sheet'):
+        res = client.get(url)
+        assert res.status_code == 200, url
+        pages.append(res.get_data(as_text=True))
+    return pages
+
+
+def test_approved_sheet_pages_show_the_detail_of_merits_flaws_and_predator_picks():
+    for body in _approved_sheet_pages(_sheet(
+            [_item(detail='Silver')], [_item('Object of Power', 'Lucky dice', 'merit', 2)],
+            picked=[_item('Folkloric Block', 'Running water')])):
+        assert 'Folkloric Bane (Silver)' in body
+        assert 'Object of Power (Lucky dice)' in body
+        assert 'Folkloric Block (Running water)' in body
+        assert 'data-testid="predator-pick"' in body
+        # The header names the predator type; it once printed the whole dict, picks and all.
+        assert 'pickedMeritsAndFlaws' not in re.sub(r'<script\b.*?</script>', '', body, flags=re.DOTALL)
+
+
+def test_approved_sheet_pages_escape_a_hostile_detail():
+    for body in _approved_sheet_pages(_sheet(
+            [_item(detail=HOSTILE)], [_item('Cursed Object', HOSTILE, 'merit')],
+            picked=[_item('Folkloric Block', HOSTILE)])):
+        # The player page also hands the sheet to its own script as JSON, in which
+        # `<` is already \u003c; what a reader sees is the markup outside it.
+        markup = re.sub(r'<script\b.*?</script>', '', body, flags=re.DOTALL)
+        assert 'Cursed Object (script alert(1) /script bold x (https://evil.example) everyone 123 tick)' in markup
+        assert '<script>alert' not in markup and '@everyone' not in markup
+        assert '[x](' not in markup and '**bold**' not in markup
+
+
+# ── The wiki's stats block ───────────────────────────────────────────────────
+
+def test_stats_markdown_shows_a_free_text_detail_cleaned():
+    markdown = _generate_stats_markdown({'flaws': [_item(detail='Silver')],
+                                         'merits': [_item('Object of Power', 'Lucky dice', 'merit')]})
+    assert 'Folkloric Bane (Silver)' in markdown
+    assert 'Object of Power (Lucky dice)' in markdown
+
+
+@pytest.mark.parametrize('detail', [HOSTILE, '<!-- /CHARACTER_SHEET -->', 'Silver\n## Injected heading',
+                                    '[x](javascript:alert(1))'])
+def test_stats_markdown_cannot_be_injected_through_a_detail(detail):
+    markdown = _generate_stats_markdown({'flaws': [_item(detail=detail)]})
+    for bad in ('<', '>', '@', '`', '*', '[', ']', '\n##', 'CHARACTER_SHEET'):
+        assert bad not in markdown.replace('**Flaws:**', '').replace('**Merits', '')

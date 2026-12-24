@@ -9,6 +9,11 @@ Shared rule artifacts used by both `apps/web` and `apps/bot`.
 - `background_stories.json`: which backgrounds and flaws need a write-up in the
   character creator, and the questions to ask (#494). Read by the creator and by
   `apps/web/app/cc_background_stories.py`, which refuses a submission with any missing.
+- `merit_flaw_details.json`: the merits and flaws that need a short player-written
+  detail (Folkloric Bane, Grief Phobia, ...), each with the question the creator
+  asks, plus the length limit and the characters stripped from a detail wherever
+  it is shown (#482). Read by the creator (`MeritFlawDetail.ts`) and by
+  `apps/web/app/cc_merit_detail.py`, which refuses a submission with one missing.
 - `influence_spheres.json`: the influence spheres for Allies, Contacts and Influence,
   each with what one to five dots can do.
 - `server_calendar.json`: Server Time (#501).

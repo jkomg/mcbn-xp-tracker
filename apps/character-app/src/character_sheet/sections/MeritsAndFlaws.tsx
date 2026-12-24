@@ -216,7 +216,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                                         paddingRight: isFreeMode ? "60px" : "0"
                                                     }}
                                                 >
-                                                    {merit.name}
+                                                    {nameWithDetail(merit)}
                                                 </Text>
                                                 {!isFreeMode ? (
                                                     <Badge color={primaryColor} circle>

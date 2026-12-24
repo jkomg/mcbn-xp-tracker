@@ -25,6 +25,12 @@ import PredatorHuntingInfo from "./PredatorHuntingInfo"
 import Tally from "./Tally"
 import { useEffect, useState } from "react"
 import { DisciplineName, disciplineNameSchema, PredatorTypeName } from "~/data/NameSchemas"
+import {
+    DETAIL_MAX_LENGTH,
+    cleanTextDetail,
+    needsTextDetail,
+    textDetailPrompt
+} from "~/data/MeritFlawDetail"
 
 type CategoryInfo = {
     label: string
@@ -177,6 +183,8 @@ const PredatorTypeModal = ({
     const cat = CATEGORY_INFO[PREDATOR_TO_CATEGORY[pickedPredatorType] ?? "violent"]
 
     const [customSpecialtyText, setCustomSpecialtyText] = useState("")
+    // What the player wrote for a pick that needs a detail (a Folkloric Bane), by name (#482).
+    const [pickDetails, setPickDetails] = useState<Record<string, string>>({})
 
     const {
         pointStates,
@@ -187,6 +195,7 @@ const PredatorTypeModal = ({
     useEffect(() => {
         setFromSelectableMeritsAndFlaws(predatorType.selectableMeritsAndFlaws)
         setCustomSpecialtyText("")
+        setPickDetails({})
     }, [pickedPredatorType])
 
     // Prevent crashing modal in render before useEffect-update goes through.
@@ -210,7 +219,19 @@ const PredatorTypeModal = ({
         return subPointStates.some((s) => s.selectedPoints > 0)
     })
 
-    const canConfirm = exclusiveGroupsFilled
+    // Picks that need a subject before they mean anything (Folkloric Bane,
+    // Folkloric Block, Prey Exclusion (another scene)); chosen ones must have it.
+    const pickedNeedingDetail = predatorType.selectableMeritsAndFlaws.flatMap((selectable, i) =>
+        selectable.options.filter(
+            (option, j) =>
+                pointStates[i].subPointStates[j].selectedPoints > 0 && needsTextDetail(option.name)
+        )
+    )
+    const detailsFilled = pickedNeedingDetail.every((option) =>
+        cleanTextDetail(pickDetails[option.name])
+    )
+
+    const canConfirm = exclusiveGroupsFilled && detailsFilled
 
     const hasMeritsSection =
         predatorType.meritsAndFlaws.length !== 0 ||
@@ -607,6 +628,28 @@ const PredatorTypeModal = ({
                                     )
                                 }
                             )}
+                            {pickedNeedingDetail.map((option) => (
+                                <TextInput
+                                    key={`detail-${option.name}`}
+                                    data-testid={`predator-pick-detail-${option.name
+                                        .toLowerCase()
+                                        .replace(/[^a-z0-9]+/g, "-")}`}
+                                    label={`${option.name}: ${textDetailPrompt(option.name)}`}
+                                    placeholder={textDetailPrompt(option.name)}
+                                    maxLength={DETAIL_MAX_LENGTH}
+                                    value={pickDetails[option.name] ?? ""}
+                                    error={
+                                        cleanTextDetail(pickDetails[option.name])
+                                            ? undefined
+                                            : "Required: answer this to continue"
+                                    }
+                                    onChange={(e) => {
+                                        const value = e.currentTarget.value
+                                        setPickDetails((prev) => ({ ...prev, [option.name]: value }))
+                                    }}
+                                    size="xs"
+                                />
+                            ))}
                         </Stack>
                     </div>
                 )}
@@ -721,9 +764,13 @@ const PredatorTypeModal = ({
                                             return selectable.options.flatMap((option, j) => {
                                                 const { selectedPoints } = subPointStates[j]
                                                 if (selectedPoints === 0) return []
+                                                const detail = needsTextDetail(option.name)
+                                                    ? pickDetails[option.name]?.trim()
+                                                    : undefined
                                                 return meritFlawSchema.parse({
                                                     ...option,
-                                                    level: selectedPoints
+                                                    level: selectedPoints,
+                                                    ...(detail ? { detail } : {})
                                                 })
                                             })
                                         }

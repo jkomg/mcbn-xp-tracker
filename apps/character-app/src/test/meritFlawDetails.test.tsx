@@ -1,0 +1,432 @@
+import { MantineProvider } from "@mantine/core"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { useState } from "react"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { MeritFlaw, Character } from "~/data/Character"
+import { advancedMeritsAndFlaws } from "~/data/MeritsAndFlawsAdvanced"
+import { essentialMeritsAndFlaws } from "~/data/MeritsAndFlawsEssentials"
+import { MeritOrFlaw } from "~/data/MeritsAndFlaws"
+import { PredatorTypes } from "~/data/PredatorType"
+import {
+    DETAIL_MAX_LENGTH,
+    cleanTextDetail,
+    displayDetail,
+    nameWithDetail,
+    needsTextDetail,
+    textDetailNames,
+    textDetailProblems,
+    textDetailPrompt
+} from "~/data/MeritFlawDetail"
+import detailRules from "~rules/merit_flaw_details.json"
+import { MeritOrFlawCard } from "~/generator/components/MeritsAndFlawsPicker"
+import PredatorTypeModal from "~/components/PredatorTypeModal"
+import Final from "~/generator/components/Final"
+import MeritsAndFlawsPicker from "~/generator/components/MeritsAndFlawsPicker"
+import MeritsAndFlawsDisplay from "~/sidebar/components/MeritsAndFlawsDisplay"
+import { getBasicTestCharacter } from "./testUtils"
+
+// Issue #482. Some merits and flaws mean nothing without a subject (the bane,
+// the object, the phobia); the creator asks for one and the server refuses a
+// submission without it (tests/test_cc_merit_detail.py).
+
+vi.mock("~/utils/api", () => ({
+    cc: { getRestrictions: () => new Promise(() => {}), submitDraft: vi.fn() }
+}))
+
+beforeAll(() => {
+    window.matchMedia = vi.fn((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+    }))
+    window.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    }
+})
+
+afterEach(cleanup)
+
+const catalogue = [...essentialMeritsAndFlaws, ...advancedMeritsAndFlaws].flatMap((c) => [
+    ...c.merits.map((m) => ({ ...m, kind: "merit" as const })),
+    ...c.flaws.map((f) => ({ ...f, kind: "flaw" as const }))
+])
+const find = (name: string) => catalogue.find((m) => m.name === name)!
+
+const REPORTED = [
+    "Grief Phobia",
+    "Folkloric Bane",
+    "Folkloric Block",
+    "Remarkable Feature",
+    "Object of Power",
+    "Cursed Object"
+]
+
+describe("the shared list of merits and flaws that need a detail", () => {
+    it("holds the six from the issue", () => {
+        for (const name of REPORTED) expect(needsTextDetail(name)).toBe(true)
+    })
+
+    it("names real merits or flaws, or a predator type's selectable one", () => {
+        const names = new Set([
+            ...catalogue.map((m) => m.name),
+            ...Object.values(PredatorTypes).flatMap((p) =>
+                p.selectableMeritsAndFlaws.flatMap((s) => s.options.map((o) => o.name))
+            )
+        ])
+        for (const { name } of detailRules.items) expect(names.has(name), name).toBe(true)
+    })
+
+    it("has one short prompt per name and no repeats", () => {
+        const seen = new Set<string>()
+        for (const { name, prompt } of detailRules.items) {
+            expect(seen.has(name), name).toBe(false)
+            seen.add(name)
+            expect(prompt.trim().length, name).toBeGreaterThan(0)
+            expect(prompt.length, name).toBeLessThan(60)
+        }
+        expect(textDetailNames()).toHaveLength(detailRules.items.length)
+    })
+
+    it("does not touch Ingrained Discipline, which has its own picker", () => {
+        expect(needsTextDetail("Ingrained Discipline")).toBe(false)
+    })
+
+    it("leaves out what a predator type grants by name alone", () => {
+        // Prey Exclusion is on the list, but a predator type that grants it
+        // states the prey in its summary, so nothing is asked for.
+        const fixed = Object.values(PredatorTypes).flatMap((p) => p.meritsAndFlaws)
+        expect(fixed.some((m) => m.name === "Prey Exclusion")).toBe(true)
+        const character = {
+            ...getBasicTestCharacter(),
+            predatorType: { ...getBasicTestCharacter().predatorType, name: "Consensualist" as const }
+        }
+        expect(textDetailProblems(character)).toEqual([])
+    })
+})
+
+describe("cleaning a detail for display", () => {
+    it("keeps ordinary text", () => {
+        expect(cleanTextDetail("Silver (and holy water)")).toBe("Silver (and holy water)")
+    })
+
+    it.each([
+        ["**bold** and _italic_", "bold and italic"],
+        ["[click](https://example.com)", "click (https://example.com)"],
+        ["@everyone <@123456> look", "everyone 123456 look"],
+        ["`code` ~~gone~~ | pipe # heading", "code gone pipe heading"],
+        ["<!-- /CHARACTER_SHEET -->", "!-- /CHARACTER SHEET --"],
+        ["line one\nline two\t\ttabbed", "line one line two tabbed"],
+        ["  padded  ", "padded"],
+        ["back\\slash", "back slash"]
+    ])("%j shows as %j", (raw, shown) => {
+        expect(cleanTextDetail(raw)).toBe(shown)
+    })
+
+    it("caps the length", () => {
+        expect(cleanTextDetail("x".repeat(500))).toHaveLength(DETAIL_MAX_LENGTH)
+    })
+
+    it("shows nothing for a non-string", () => {
+        for (const bad of [undefined, null, 5, {}, ["a"]]) expect(cleanTextDetail(bad)).toBe("")
+    })
+})
+
+describe("showing the detail beside the name", () => {
+    const bane: MeritFlaw = {
+        name: "Folkloric Bane",
+        level: 1,
+        type: "flaw",
+        summary: "",
+        excludes: [],
+        detail: "Silver **now**"
+    }
+
+    it("is Name (detail) with the text cleaned", () => {
+        expect(displayDetail(bane)).toBe("Silver now")
+        expect(nameWithDetail(bane)).toBe("Folkloric Bane (Silver now)")
+    })
+
+    it("is just the name without one", () => {
+        expect(nameWithDetail({ ...bane, detail: undefined })).toBe("Folkloric Bane")
+        expect(nameWithDetail({ ...bane, detail: "  " })).toBe("Folkloric Bane")
+    })
+
+    it("is shown only for a name on the list", () => {
+        expect(nameWithDetail({ name: "Beautiful", detail: "anything at all" })).toBe("Beautiful")
+    })
+
+    it("shows on the sidebar", () => {
+        render(
+            <MantineProvider>
+                <MeritsAndFlawsDisplay backgrounds={[]} merits={[]} flaws={[bane]} />
+            </MantineProvider>
+        )
+        expect(screen.getByText("Folkloric Bane (Silver now):")).toBeInTheDocument()
+    })
+})
+
+describe("what still needs a detail", () => {
+    const mf = (name: string, extra: Partial<MeritFlaw> = {}): MeritFlaw => ({
+        name,
+        level: 1,
+        type: "flaw",
+        summary: "",
+        excludes: [],
+        ...extra
+    })
+    const sheet = (flaws: MeritFlaw[], merits: MeritFlaw[] = [], picked: MeritFlaw[] = []) => ({
+        merits,
+        flaws,
+        backgrounds: [],
+        predatorType: { ...getBasicTestCharacter().predatorType, pickedMeritsAndFlaws: picked }
+    })
+
+    it("is nothing for a sheet with none of them", () => {
+        expect(textDetailProblems(sheet([mf("Beautiful")]))).toEqual([])
+    })
+
+    it.each([
+        ["missing", undefined],
+        ["empty", ""],
+        ["blank", "   "],
+        ["only removed characters", "***"]
+    ])("flags a detail that is %s", (_label, detail) => {
+        const problems = textDetailProblems(sheet([mf("Folkloric Bane", { detail })]))
+        expect(problems).toEqual([`Folkloric Bane needs an answer to "${textDetailPrompt("Folkloric Bane")}"`])
+    })
+
+    it("flags one that is too long", () => {
+        const long = mf("Cursed Object", { type: "merit", detail: "x".repeat(DETAIL_MAX_LENGTH + 1) })
+        expect(textDetailProblems(sheet([], [long]))).toHaveLength(1)
+        expect(textDetailProblems(sheet([], [{ ...long, detail: "x".repeat(DETAIL_MAX_LENGTH) }]))).toEqual([])
+    })
+
+    it("accepts an answered one, merit or flaw", () => {
+        const flaw = mf("Grief Phobia", { detail: "Church bells" })
+        const merit = mf("Object of Power", { type: "merit", detail: "Lucky dice" })
+        expect(textDetailProblems(sheet([flaw], [merit]))).toEqual([])
+    })
+
+    it("covers what the player picked at the predator type", () => {
+        const picked = mf("Folkloric Block")
+        expect(textDetailProblems(sheet([], [], [picked]))).toHaveLength(1)
+        expect(textDetailProblems(sheet([], [], [{ ...picked, detail: "Running water" }]))).toEqual([])
+    })
+})
+
+describe("the picker card", () => {
+    let latest: MeritFlaw[] = []
+    const Harness = ({ name, initial = [] }: { name: string; initial?: MeritFlaw[] }) => {
+        const [picked, setPicked] = useState<MeritFlaw[]>(initial)
+        latest = picked
+        const item = find(name)
+        const type = item.kind
+        return (
+            <MantineProvider>
+                <MeritOrFlawCard
+                    meritOrFlaw={item as MeritOrFlaw}
+                    type={type}
+                    pickedByName={new Map(picked.map((m) => [m.name, m]))}
+                    exclusionMap={new Map()}
+                    predatorTypeMeritsByName={new Map()}
+                    remainingMerits={9}
+                    remainingFlaws={9}
+                    remainingThinbloodMeritPoints={0}
+                    phoneScreen={false}
+                    ingrainedOptions={[]}
+                    clan="Toreador"
+                    setPickedMeritsAndFlaws={setPicked}
+                    setRemainingMerits={() => {}}
+                    setRemainingFlaws={() => {}}
+                    setRemainingThinbloodMeritPoints={() => {}}
+                />
+            </MantineProvider>
+        )
+    }
+
+    const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+    const input = (name: string) => screen.getByTestId(`merit-flaw-detail-${slug(name)}`)
+
+    it.each(REPORTED)("%s asks for its detail once taken, not before", (name) => {
+        render(<Harness name={name} />)
+        expect(screen.queryByTestId(`merit-flaw-detail-${slug(name)}`)).toBeNull()
+        const level = find(name).cost[0]
+        fireEvent.click(screen.getByTestId(`${find(name).kind}-${name.toLowerCase().replace(/\s+/g, "-")}-level-${level}-button`))
+        expect(input(name)).toBeInTheDocument()
+        expect(input(name)).toHaveAttribute("placeholder", textDetailPrompt(name))
+        expect(input(name)).toHaveAttribute("maxlength", String(DETAIL_MAX_LENGTH))
+    })
+
+    it("does not ask for one on an ordinary merit", () => {
+        render(<Harness name="Beautiful" />)
+        fireEvent.click(screen.getByTestId("merit-beautiful-level-2-button"))
+        expect(screen.queryByTestId(/merit-flaw-detail-/)).toBeNull()
+    })
+
+    it("keeps what is typed on the entry and trims it when the field is left", () => {
+        render(<Harness name="Folkloric Bane" />)
+        fireEvent.click(screen.getByTestId("flaw-folkloric-bane-level-1-button"))
+        fireEvent.change(input("Folkloric Bane"), { target: { value: "  Silver " } })
+        expect(latest[0].detail).toBe("  Silver ")
+        fireEvent.blur(input("Folkloric Bane"))
+        expect(latest[0].detail).toBe("Silver")
+    })
+
+    it("marks the empty field as required", () => {
+        render(<Harness name="Folkloric Bane" />)
+        fireEvent.click(screen.getByTestId("flaw-folkloric-bane-level-1-button"))
+        expect(screen.getByText(/Required/)).toBeInTheDocument()
+        fireEvent.change(input("Folkloric Bane"), { target: { value: "Silver" } })
+        expect(screen.queryByText(/Required/)).toBeNull()
+    })
+
+    it("keeps the detail when the rating is changed", () => {
+        render(<Harness name="Object of Power" />)
+        fireEvent.click(screen.getByTestId("merit-object-of-power-level-1-button"))
+        fireEvent.change(input("Object of Power"), { target: { value: "Lucky dice" } })
+        fireEvent.click(screen.getByTestId("merit-object-of-power-level-2-button"))
+        expect(latest[0]).toMatchObject({ level: 2, detail: "Lucky dice" })
+    })
+
+    it("shows a detail saved on the sheet", () => {
+        const saved: MeritFlaw = { name: "Grief Phobia", level: 1, type: "flaw", summary: "", excludes: [], detail: "Roses" }
+        render(<Harness name="Grief Phobia" initial={[saved]} />)
+        expect(input("Grief Phobia")).toHaveValue("Roses")
+    })
+})
+
+describe("what a predator type lets the player pick", () => {
+    const osirisCharacter = (): Character => ({
+        ...getBasicTestCharacter(),
+        predatorType: { ...getBasicTestCharacter().predatorType, name: "Osiris", pickedMeritsAndFlaws: [] }
+    })
+    let saved: Character | undefined
+
+    const renderModal = () => {
+        saved = undefined
+        render(
+            <MantineProvider>
+                <PredatorTypeModal
+                    modalOpened
+                    closeModal={() => {}}
+                    character={osirisCharacter()}
+                    pickedPredatorType="Osiris"
+                    setCharacter={(c) => (saved = c)}
+                    nextStep={() => {}}
+                    specialty="occult_Tradition"
+                    setSpecialty={() => {}}
+                    discipline="presence"
+                    setDiscipline={() => {}}
+                />
+            </MantineProvider>
+        )
+    }
+
+    // The Osiris flaw group offers Folkloric Bane: its row holds the name and a
+    // PointPicker whose single clickable droplet takes the one dot.
+    const pickBane = () => {
+        const row = screen.getByText("Folkloric Bane").parentElement!
+        fireEvent.click(row.querySelector("span[style*='cursor: pointer']")!)
+    }
+
+    it("asks for the bane once Folkloric Bane is picked, and holds Confirm until it is given", () => {
+        renderModal()
+        expect(screen.queryByTestId("predator-pick-detail-folkloric-bane")).toBeNull()
+        pickBane()
+        const field = screen.getByTestId("predator-pick-detail-folkloric-bane")
+        expect(screen.getByTestId("predator-type-confirm-button")).toBeDisabled()
+        fireEvent.change(field, { target: { value: "Silver" } })
+        expect(screen.getByTestId("predator-type-confirm-button")).not.toBeDisabled()
+    })
+
+    it("saves the detail on the pick", async () => {
+        renderModal()
+        pickBane()
+        fireEvent.change(screen.getByTestId("predator-pick-detail-folkloric-bane"), {
+            target: { value: "  Silver  " }
+        })
+        fireEvent.click(screen.getByTestId("predator-type-confirm-button"))
+        await vi.waitFor(() => expect(saved).toBeDefined())
+        const bane = saved!.predatorType.pickedMeritsAndFlaws.find((m) => m.name === "Folkloric Bane")
+        expect(bane).toMatchObject({ level: 1, detail: "Silver" })
+    })
+})
+
+describe("Review & Submit", () => {
+    const withBane = (detail?: string): Character => ({
+        ...getBasicTestCharacter(),
+        // No predator type, so nothing it grants needs a background story first.
+        predatorType: { ...getBasicTestCharacter().predatorType, name: "" as never, pickedMeritsAndFlaws: [] },
+        flaws: [{ name: "Folkloric Bane", level: 1, type: "flaw", summary: "", excludes: [], ...(detail ? { detail } : {}) }]
+    })
+    const renderFinal = (character: Character) =>
+        render(
+            <MantineProvider>
+                <Final
+                    character={character}
+                    setCharacter={() => {}}
+                    setSelectedStep={() => {}}
+                    draftId="d1"
+                    onFlushSave={async () => "d1"}
+                />
+            </MantineProvider>
+        )
+
+    it("blocks submission, saying which, while a detail is empty", () => {
+        renderFinal(withBane())
+        expect(screen.getByTestId("final-merit-detail-problems")).toHaveTextContent("Folkloric Bane")
+        expect(screen.getByTestId("final-submit-button")).toBeDisabled()
+    })
+
+    it("lets it through once the detail is given", () => {
+        renderFinal(withBane("Silver"))
+        expect(screen.queryByTestId("final-merit-detail-problems")).toBeNull()
+        expect(screen.getByTestId("final-submit-button")).not.toBeDisabled()
+    })
+})
+
+describe("the Freebies step", () => {
+    // A neonate owes two flaw dots, so these two meet the budget and only the
+    // detail can hold Confirm.
+    const flaw = (name: string, detail?: string): MeritFlaw => ({
+        name,
+        level: 1,
+        type: "flaw",
+        summary: "s",
+        excludes: [],
+        ...(detail ? { detail } : {})
+    })
+    const withFlaws = (flaws: MeritFlaw[]): Character => ({
+        ...getBasicTestCharacter(),
+        age_category: "neonate",
+        predatorType: { ...getBasicTestCharacter().predatorType, name: "Osiris", pickedMeritsAndFlaws: [] },
+        backgrounds: [],
+        merits: [],
+        flaws
+    })
+    const renderFreebies = (character: Character) =>
+        render(
+            <MantineProvider>
+                <MeritsAndFlawsPicker character={character} setCharacter={() => {}} nextStep={() => {}} />
+            </MantineProvider>
+        )
+
+    it("holds Confirm, saying which, until the detail is given", () => {
+        renderFreebies(withFlaws([flaw("Folkloric Bane"), flaw("Folkloric Block", "Running water")]))
+        expect(screen.getByTestId("merit-detail-problem")).toHaveTextContent("Folkloric Bane")
+        expect(screen.getByTestId("merits-confirm-button")).toBeDisabled()
+    })
+
+    it("lets Confirm through once every detail is given", () => {
+        renderFreebies(withFlaws([flaw("Folkloric Bane", "Silver"), flaw("Folkloric Block", "Running water")]))
+        expect(screen.queryByTestId("merit-detail-problem")).toBeNull()
+        expect(screen.getByTestId("merits-confirm-button")).not.toBeDisabled()
+    })
+})
