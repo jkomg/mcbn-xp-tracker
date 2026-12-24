@@ -801,8 +801,9 @@ def sheet_import_approve(draft_id):
     draft.approved_at = datetime.now(timezone.utc)
     db.session.commit()
     # Every approval is audited (it wrote none before #475; AGENTS.md: a touched
-    # write path without an audit entry gets one). Log-only, like the other
-    # approval entries in this blueprint.
+    # write path without an audit entry gets one). Log-only, like cc_draft_approve:
+    # no Sheets mirror, because this only changes draft statuses, not a roster,
+    # XP or ledger row the mirror carries.
     details = f'Approved sheet import {draft.id}'
     if consent_to is not None:
         details += f'; {_ingrained_consent_note(consent_to)}'

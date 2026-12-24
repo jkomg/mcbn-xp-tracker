@@ -352,3 +352,14 @@ def test_import_approval_refuses_a_post_with_no_fingerprint_at_all():
     assert res.status_code == 302
     assert 'changed since you opened the review' in messages[0][1]
     assert _status(app, review_id) == 'sheet_review'
+
+
+def test_the_import_approval_audit_entry_follows_a_rename():
+    from app.db_service import DBService
+    app = _app()
+    review_id = _seed_sheet_review(app, _seed_character(app))
+    _approve_import(app, review_id)
+    with app.app_context():
+        DBService().rename_character('Emmet Brown', 'Emmet Vance')
+        targets = [r.target_character for r in DbAuditLog.query.filter_by(action_type="sheet_import_approve")]
+    assert targets == ['Emmet Vance']
