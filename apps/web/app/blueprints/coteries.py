@@ -505,9 +505,31 @@ def remove_member(slug: str, member_id: int):
 @require_staff
 def activate(slug: str):
     coterie = _get_coterie_or_404(slug)
+    if coterie.creation_state in ('forming', 'submitted'):
+        flash(
+            f'{coterie.name} has not been signed off: approve its '
+            'formation first.',
+            'warning',
+        )
+        return redirect(url_for('coteries.manage', slug=slug))
+    coterie_name = coterie.name
     coterie.status = 'active'
     coterie.updated_at = datetime.now(timezone.utc)
-    db.session.commit()
+    # One commit for the change and its audit row (log-only, no mirror).
+    try:
+        db_service.stage_audit_row(
+            staff_user=session.get('staff_user') or session.get('discord_name') or 'staff',
+            action_type='coterie_activated',
+            target=coterie.name,
+            details='Activated from the manage page.',
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception('coterie activation failed')
+        flash(f'Could not activate {coterie_name}; nothing was changed. '
+              'Try again.', 'danger')
+        return redirect(url_for('coteries.manage', slug=slug))
     flash(f'{coterie.name} is now active.', 'success')
     return redirect(url_for('coteries.manage', slug=slug))
 

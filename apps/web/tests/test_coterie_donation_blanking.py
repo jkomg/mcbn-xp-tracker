@@ -43,6 +43,14 @@ def detail(name):
     return 'ok'
 
 
+_atlas_stub = Blueprint('atlas', __name__)
+
+
+@_atlas_stub.route('/atlas/')
+def index():
+    return 'ok'
+
+
 def _app():
     app = Flask(__name__, template_folder=_TEMPLATES_DIR, static_folder=_STATIC_DIR)
     app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI='sqlite:///:memory:',
@@ -53,6 +61,7 @@ def _app():
     app.register_blueprint(coteries_module.bp, url_prefix='/coteries')
     app.register_blueprint(_player_stub)
     app.register_blueprint(_roster_stub)
+    app.register_blueprint(_atlas_stub)
     with app.app_context():
         db.create_all()
     return app

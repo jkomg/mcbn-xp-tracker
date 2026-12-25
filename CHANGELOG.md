@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Bot coterie activation no longer skips staff sign-off (#395).**
+  `/api/coteries/activate`, behind `/lasombra coterie-create`, used to mark
+  any non-active coterie active, even one still forming or awaiting sign-off.
+  It now answers 409 (`error_code: not_signed_off`) for those and changes
+  nothing; the bot shows the message to staff. Approve the formation on the
+  site, then run the command to bind the channel and post the link. Legacy
+  coteries with no channel work as before; one that already has a channel
+  (also on a re-run in the same channel) gets 409 `channel_already_bound`
+  (rebind by entering the new ID on the manage page). A name matching two
+  coteries that differ only by case gets 409 `ambiguous_name`; an exact match
+  wins. Both activation paths now write an audit entry.
+  The staff Activate button's route refuses the same states. The coterie page
+  gains an "Atlas" link (map placement waits on #546). The `coterie` and
+  `lasombra.coterie-create` commands stay disabled in Settings; the checklist
+  for re-enabling them is in `docs/RELEASE_2026-06-18_COTERIE_SYSTEM.md`.
+  No database change.
+
 - **Optional coterie pick at character creation (#395, #429).** Review &
   Submit gains a *Coterie (optional)* section: a player may name a coterie
   they plan to join, say they plan to form a new one (with a proposed name and

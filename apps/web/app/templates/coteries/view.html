@@ -5,8 +5,11 @@
 <div class="d-flex align-items-center gap-3 mb-1 flex-wrap">
     <a href="{{ url_for('coteries.index') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i></a>
     <h2 class="mb-0">{{ coterie.name }}</h2>
+    <a href="{{ url_for('atlas.index') }}" class="btn btn-sm btn-outline-secondary ms-auto">
+        <i class="bi bi-map"></i> Atlas
+    </a>
     {% if is_staff_user %}
-    <a href="{{ url_for('coteries.manage', slug=coterie.slug) }}" class="btn btn-sm btn-outline-secondary ms-auto">
+    <a href="{{ url_for('coteries.manage', slug=coterie.slug) }}" class="btn btn-sm btn-outline-secondary">
         <i class="bi bi-gear"></i> Manage
     </a>
     {% endif %}

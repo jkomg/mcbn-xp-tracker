@@ -138,7 +138,7 @@ The CC character schema now has a top-level `backgrounds` array, split from `mer
 | Method | Path | Scope | Description |
 |--------|------|-------|-------------|
 | `GET` | `/api/coteries` | read | List all active coteries with members |
-| `POST` | `/api/coteries/activate` | write | Find pending coterie by name, set Discord channel, activate |
+| `POST` | `/api/coteries/activate` | write | Bind a signed-off coterie to its Discord channel (409 until staff approve formation; see below) |
 | `GET` | `/api/coteries/by-character/<discord_id>` | read | Get coterie for a player's active character |
 
 `GET /api/coteries/by-character/<discord_id>` accepts optional `?character_name=` query param for players with multiple characters.
@@ -153,3 +153,48 @@ The CC character schema now has a top-level `backgrounds` array, split from `mer
 | `4f2a1b8e6c9d` | `donation_pending_coterie_id` FK on `character_backgrounds` |
 | `5a9b2c7e1d3f` | `chasse`, `lien`, `portillon` columns on `coteries` |
 | `6b3c8d2f1a4e` | `creation_state`, `creation_notes` columns on `coteries` |
+
+---
+
+## Update (#395): sign-off and re-enabling the commands
+
+`/api/coteries/activate` (the bot's staff-only `/lasombra coterie-create`) used
+to set any non-active coterie to `active`, even one still `forming` or
+`submitted`. That skipped staff sign-off, left `creation_state` stale and left
+the sheet's allocation routes open. It now answers **409** with
+`error_code: "not_signed_off"` for those two states and changes nothing. The
+bot shows the server's message to staff.
+
+The flow is: players form and submit the coterie, staff **Approve Formation**
+on the site (this already sets `status` to `active`), then staff run
+`/lasombra coterie-create name:<coterie>` in the coterie's channel to bind that
+channel and post the sheet link. Legacy coteries (no `creation_state`) with no
+channel work as before. A coterie that already has a channel, legacy or
+approved, gets 409 `channel_already_bound`, including when the command is run
+again in the same channel; staff use the manage page's Activate button for a
+legacy coterie that is only pending, and to rebind enter the new channel ID on
+the manage page (the edit form overwrites the stored ID; it cannot clear it).
+A name that matches two coteries differing only by case gets 409
+`ambiguous_name`: use the exact name shown on the site. The staff Activate
+route applies the same sign-off rule, and both paths write a
+`coterie_activated` audit entry in the same commit as the activation, so a
+failure (API: 500 `activation_failed`) changes nothing and a retry works.
+
+The coterie page also links to the Atlas (`/atlas/`). Placing a coterie on the
+map waits on #546.
+
+### Before switching `coterie` and `lasombra.coterie-create` back on
+
+The commands stay disabled in Settings until the owner re-enables them in prod
+config. Staff should check first:
+
+1. The deployed web app includes this change (`/api/coteries/activate` returns
+   409 `not_signed_off` for a forming coterie; try it on dev).
+2. Every coterie that is `forming` or `submitted` is either signed off or
+   intended to stay out of Discord for now.
+3. Legacy coteries you expect to bind have no channel set; if one is already
+   bound to the wrong channel, enter the right ID on the manage page.
+4. The deployed bot image includes the command change, and
+   `BOT_TESTER_IDS` lists exactly the staff who may run it.
+5. Re-enable `coterie` (players' `/coterie status`) and
+   `lasombra.coterie-create` separately; try `coterie-create` on dev first.

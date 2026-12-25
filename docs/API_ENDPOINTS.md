@@ -1231,7 +1231,12 @@ Returns all active coteries with their members. Used by wiki sync and the bot.
 
 **Scope:** write | **Rate limit:** 30/min
 
-Finds a pending coterie by name, sets its Discord channel ID, and activates it. Called by the bot after provisioning a coterie channel.
+Binds a signed-off coterie to a Discord channel. Called by the bot's staff-only
+`/lasombra coterie-create`. It does **not** replace staff sign-off: a coterie
+created through the site formation flow must be approved on the site first
+(`approve-formation` sets `creation_state` and `status` to active). Legacy
+coteries (`creation_state` null) and approved ones are accepted; status is set
+to `active` and the channel is stored.
 
 **Body:**
 ```json
@@ -1258,7 +1263,29 @@ Finds a pending coterie by name, sets its Discord channel ID, and activates it. 
 ```
 
 **Response 404:** No coterie found with that name.
-**Response 409:** Coterie is already active.
+
+**Response 409:** Three distinct cases, told apart by `error_code`:
+
+```json
+{
+  "error": "The Dusk Compact has not been signed off: approve its formation on the site first",
+  "error_code": "not_signed_off"
+}
+```
+
+- `not_signed_off` — `creation_state` is `forming` or `submitted`. Nothing is
+  changed.
+- `ambiguous_name` — the name matches several coteries that differ only by
+  case and none exactly. An exact (case-sensitive) match is used when there is
+  one.
+- `channel_already_bound` — a Discord channel is already stored for the coterie
+  (an approved coterie with no channel yet is *not* refused). To move a
+  coterie to another channel, enter the new channel ID on its manage page
+  (the edit form overwrites the stored ID; it cannot clear it).
+
+**Response 500:** `error_code: "activation_failed"`. The activation and its
+`coterie_activated` audit entry are saved in one commit; if that commit fails
+it is rolled back, nothing is changed, and a retry is safe.
 
 ---
 
