@@ -1,0 +1,133 @@
+"""Lone UTF-16 surrogates in a draft must not 500 staff or reach the roster (#555).
+
+``json.loads`` accepts ``"Allies\\ud800"``, but the string cannot be encoded into a
+response, so the staff review page crashed. Saves now refuse such text with a 400
+and store nothing; drafts already stored this way still open, list and send back,
+and approve refuses and leaves the draft unchanged.
+"""
+import json
+from unittest.mock import patch
+
+import pytest
+
+from app.cc_normalize import scrub_unencodable_text, unencodable_text_problem
+from app.db import CharacterDraft, DbAuditLog, DbCharacter, DbCharacterBackground, db
+from tests.approve_helpers import approve_post
+from tests.test_cc_draft_lifecycle import _DEFAULT_DATA, _app, _player_client, _seed_draft, _staff_client
+from tests.test_cc_draft_review_page import _review_page
+from tests.test_cc_draft_review_page import app as review_app  # noqa: F401,F811  (pytest fixture)
+
+_BAD = 'Allies\ud800'
+
+_BODIES = {
+    'background name': {'character_name': 'Fiona', 'character_data': {
+        **_DEFAULT_DATA, 'backgrounds': [{'name': _BAD, 'level': 2}]}},
+    'character name': {'character_name': 'Fiona\udc00', 'character_data': dict(_DEFAULT_DATA)},
+    'nested story': {'character_name': 'Fiona', 'character_data': {
+        **_DEFAULT_DATA, 'story': {'chapters': [{'text': ['ok', 'bad \ud83d']}]}}},
+    'dict key': {'character_name': 'Fiona', 'character_data': {**_DEFAULT_DATA, 'bad\ud800key': 1}},
+    'nested dict key': {'character_name': 'Fiona', 'character_data': {
+        **_DEFAULT_DATA, 'story': {'x\udfff': 'fine'}}},
+}
+_STORED = {k: v['character_data'] for k, v in _BODIES.items() if k != 'character name'}
+
+
+def _post_raw(client, method, url, body):
+    # json.dumps writes the surrogate as an escape, exactly as a real client does.
+    return getattr(client, method)(url, data=json.dumps(body), content_type='application/json')
+
+
+@pytest.mark.parametrize('body', _BODIES.values(), ids=_BODIES.keys())
+def test_create_refuses_and_stores_nothing(body):
+    app = _app()
+    res = _post_raw(_player_client(app), 'post', '/api/cc/characters', body)
+    assert res.status_code == 400
+    assert res.get_json()['code'] == 'unencodable_text'
+    assert 'cannot be saved' in res.get_json()['error']
+    with app.app_context():
+        assert CharacterDraft.query.count() == 0
+
+
+@pytest.mark.parametrize('body', _BODIES.values(), ids=_BODIES.keys())
+def test_save_refuses_and_leaves_the_draft_alone(body):
+    app = _app()
+    raw = json.dumps(_DEFAULT_DATA)
+    draft_id = _seed_draft(app, status='draft', character_data=raw)
+    with app.app_context():
+        audits = DbAuditLog.query.count()
+    res = _post_raw(_player_client(app), 'put', f'/api/cc/characters/{draft_id}', body)
+    assert res.status_code == 400
+    assert res.get_json()['code'] == 'unencodable_text'
+    with app.app_context():
+        draft = db.session.get(CharacterDraft, draft_id)
+        assert draft.character_data == raw
+        assert draft.character_name == 'Fiona Vale'
+        assert DbAuditLog.query.count() == audits
+
+
+def test_staff_save_is_refused_too():
+    app = _app()
+    draft_id = _seed_draft(app, status='submitted')
+    res = _post_raw(_staff_client(app), 'put', f'/api/cc/characters/{draft_id}', _BODIES['dict key'])
+    assert res.status_code == 400
+
+
+def test_clean_text_with_real_astral_characters_still_saves():
+    app = _app()
+    data = {**_DEFAULT_DATA, 'story': 'caf\u00e9 \U0001f9db'}
+    res = _post_raw(_player_client(app), 'post', '/api/cc/characters',
+                    {'character_name': 'Zo\u00eb', 'character_data': data})
+    assert res.status_code == 201
+
+
+def test_helpers_find_the_text_wherever_it_hides():
+    assert unencodable_text_problem({'a': [{'b': 'x\ud800'}]}) == 'a[0].b'
+    assert unencodable_text_problem({'k\ud800': 1})
+    assert unencodable_text_problem({'a': ['fine', 3, None, {'b': 'caf\u00e9'}]}) == ''
+    assert scrub_unencodable_text({'k\ud800': ['a\udc00b']}) == {'k\ufffd': ['a\ufffdb']}
+
+
+# ── Drafts already stored with a lone surrogate ────────────────────────────
+
+@pytest.mark.parametrize('data', _STORED.values(), ids=_STORED.keys())
+def test_review_page_opens(review_app, data):  # noqa: F811
+    body = _review_page(review_app, data)
+    assert '/request-revision' in body
+
+
+@pytest.mark.parametrize('data', _STORED.values(), ids=_STORED.keys())
+def test_drafts_list_opens(data):
+    app = _app()
+    _seed_draft(app, character_data=json.dumps(data))
+    with patch('app.blueprints.cc_admin.render_template', return_value=''):
+        assert _staff_client(app).get('/cc-admin/drafts').status_code == 200
+
+
+@pytest.mark.parametrize('data', _STORED.values(), ids=_STORED.keys())
+def test_send_back_works(data):
+    app = _app()
+    draft_id = _seed_draft(app, character_data=json.dumps(data))
+    res = _staff_client(app).post(
+        f'/cc-admin/drafts/{draft_id}/request-revision', data={'revision_notes': 'x'})
+    assert res.status_code in (200, 302)
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'revision_requested'
+
+
+@pytest.mark.parametrize('data', _STORED.values(), ids=_STORED.keys())
+def test_approve_refuses_and_changes_nothing(data):
+    app = _app()
+    raw = json.dumps(data)
+    draft_id = _seed_draft(app, character_data=raw)
+    with app.app_context():
+        audits = DbAuditLog.query.count()
+    res = approve_post(_staff_client(app), f'/cc-admin/drafts/{draft_id}/approve')
+    assert res.status_code == 302
+    with app.app_context():
+        draft = db.session.get(CharacterDraft, draft_id)
+        assert draft.status == 'submitted'
+        assert draft.character_data == raw
+        assert draft.roster_character_id is None
+        assert DbCharacter.query.count() == 0
+        assert DbCharacterBackground.query.count() == 0
+        assert DbAuditLog.query.count() == audits

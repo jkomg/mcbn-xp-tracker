@@ -11,6 +11,7 @@ from flask import (
 )
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
+from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, unencodable_text_problem
 from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
 )
@@ -1183,6 +1184,11 @@ def edit_sheet(name):
         new_data = json.loads(json_text)
     except json.JSONDecodeError as exc:
         flash(f'Invalid JSON: {exc}', 'danger')
+        return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json=json_text)
+
+    bad_text = unencodable_text_problem(new_data)
+    if bad_text:
+        flash(UNENCODABLE_TEXT_MESSAGE.format(where=bad_text), 'danger')
         return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json=json_text)
 
     staff = get_staff_user()

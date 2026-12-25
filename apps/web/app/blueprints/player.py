@@ -15,6 +15,7 @@ from app.auth import (
     get_player_discord_id,
 )
 from app.cc_flaw_links import flaw_parent
+from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, unencodable_text_problem
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
 from app.models import AGE_CATEGORIES, SPEND_CATEGORIES
@@ -1211,6 +1212,11 @@ def import_sheet(name):
         rod_data = json.loads(json_text)
     except json.JSONDecodeError:
         flash('Invalid JSON — please copy the exact output from the /sheet export command.', 'danger')
+        return render_template('player/import_sheet.html', char=char)
+
+    bad_text = unencodable_text_problem(rod_data)
+    if bad_text:
+        flash(UNENCODABLE_TEXT_MESSAGE.format(where=bad_text), 'danger')
         return render_template('player/import_sheet.html', char=char)
 
     if not isinstance(rod_data, dict) or 'attributes' not in rod_data:

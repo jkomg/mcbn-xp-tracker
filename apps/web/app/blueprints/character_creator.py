@@ -35,6 +35,7 @@ from app.cc_background_stories import (
     loresheet_open_choices,
     missing_stories,
 )
+from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, unencodable_text_problem
 from app.cc_xp import compute_budget, compute_spent
 from app.date_utils import parse_date_added
 from app.db import CharacterDraft, DbCharacter, db
@@ -73,6 +74,26 @@ def _closed_path_response(path):
                  'Go back to Creation Path and choose Standard Ancilla.',
         'code': 'creation_path_closed',
     }), 422
+
+
+def _unencodable_text_response(body):
+    """A 400 when the request body holds text that cannot be stored (#555), else None.
+
+    Refused rather than scrubbed: silently rewriting what a player typed would
+    change the sheet behind their back. Covers every string and dict key in
+    ``character_data`` and the name, before anything is written.
+    """
+    if not isinstance(body, dict):
+        return None
+    for field in ('character_name', 'character_data'):
+        where = unencodable_text_problem(body.get(field))
+        if where:
+            where = field if where == 'value' else f'{field}: {where}'
+            return jsonify({
+                'error': UNENCODABLE_TEXT_MESSAGE.format(where=where),
+                'code': 'unencodable_text',
+            }), 400
+    return None
 
 
 def _draft_character_data(draft):
@@ -183,6 +204,9 @@ def cc_create_draft():
     """Create a new character draft."""
     discord_id = _discord_id()
     body = request.get_json() or {}
+    refused = _unencodable_text_response(body)
+    if refused:
+        return refused
     # The SPA's first autosave is this POST, so the coterie pick (#429) is cleaned
     # here as on every later save.
     char_data = sanitise_coterie_plan(body.get('character_data'))
@@ -228,6 +252,9 @@ def cc_update_draft(draft_id):
         return jsonify({'error': f'Cannot edit a draft with status: {draft.status}'}), 422
 
     body = request.get_json() or {}
+    refused = _unencodable_text_response(body)
+    if refused:
+        return refused
     # The optional coterie pick (#429) never blocks a save: a malformed one is
     # normalised or dropped here, so the stored sheet only ever holds a clean one.
     if isinstance(body, dict) and 'character_data' in body:
