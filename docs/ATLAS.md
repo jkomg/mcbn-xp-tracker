@@ -11,7 +11,8 @@ staff sidebar). It needs a Discord sign-in; there is no public version.
   approximate.
 - **Coteries** — active coteries that already have a public Chronicle Wiki
   page. Each links to that page and shows the page's own summary. Coteries are
-  **not placed on the map**: nothing in the coterie records says where one is.
+  **not placed on the map**: nothing in the coterie records says where one is
+  (follow-up #546).
 - Toggle each layer, search by name, or use the list instead of the map. If
   the basemap fails to load, the shapes and the list still work.
 - The basemap is © OpenStreetMap contributors © CARTO. It needs the

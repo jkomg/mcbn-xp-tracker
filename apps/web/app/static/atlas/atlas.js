@@ -128,7 +128,7 @@
           if (!matches(c.name) && !matches(c.summary)) return;
           var li = el('li', { class: 'coterie-item' });
           var a = el('a', { text: c.name });
-          if (typeof c.wiki_url === 'string' && c.wiki_url.charAt(0) === '/') a.setAttribute('href', c.wiki_url);
+          if (typeof c.wiki_url === 'string' && c.wiki_url.indexOf('/wiki/') === 0) a.setAttribute('href', c.wiki_url);
           li.appendChild(a);
           li.appendChild(el('span', { class: 'atlas-sub', text: c.summary || 'Chronicle Wiki page' }));
           items.push(li);

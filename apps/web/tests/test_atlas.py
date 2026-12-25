@@ -172,6 +172,19 @@ def test_staff_session_also_gets_the_data():
     assert _client(app, STAFF_ID).get('/atlas/data.json').status_code == 200
 
 
+def test_staff_session_also_gets_the_page():
+    app = _app()
+    resp = _client(app, STAFF_ID).get('/atlas/')
+    assert resp.status_code == 200
+    assert 'id="atlas-map"' in resp.get_data(as_text=True)
+
+
+def test_client_only_links_coteries_to_wiki_paths():
+    js = (Path(__file__).resolve().parents[1] / 'app' / 'static' / 'atlas' / 'atlas.js').read_text()
+    assert "c.wiki_url.indexOf('/wiki/') === 0" in js
+    assert "c.wiki_url.charAt(0) === '/'" not in js
+
+
 # ---------------------------------------------------------------------------
 # Basemap key: page config only, never the data, never a logged-out visitor
 # ---------------------------------------------------------------------------

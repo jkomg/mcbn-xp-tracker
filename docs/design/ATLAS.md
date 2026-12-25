@@ -67,14 +67,30 @@ Placing a coterie by guessing from either would be exactly what the issue
 forbids. Giving coteries a real location needs a schema decision (for
 example, a staff-set domain id per coterie, matching the GeoJSON feature ids
 such as `domains-downtown`). That is a migration, so it is **out of this
-slice** and is an open owner question.
+slice**. The owner made it a follow-up: issue #546.
 
 ## What comes next
 
-1. Decide the coterie-to-domain link (above); show coteries on their domain.
+1. The coterie-to-domain link (#546); show coteries on their domain.
 2. Haven pins: a player places, moves and removes a pin for a character they
    own. Visibility by default: the owner and staff only. Placing a pin grants
    no Haven dots or territory. Needs a table, an audit entry, and an explicit
    Sheets-mirror decision.
 3. Staff management of boundaries and layers, and publication controls.
 4. Shared/coterie havens, once ownership and edit rights are defined.
+
+## Issue #497 acceptance criteria: this slice
+
+| Criterion | This slice |
+|---|---|
+| Reviewed design records decisions and initial scope | Met: this file |
+| KML seed features render in their layers, provenance kept | Met |
+| Coterie wiki updates reach the map; no orphans | Met: read per request |
+| Player places/moves/removes an owned haven | Deferred: next slice |
+| Visibility holds at the payload level | Met: logged-in only |
+| Staff controls, shared havens | Deferred |
+| Audit entries, Sheets-mirror decision | Deferred: no writes yet |
+| Entry-point tests; phone-width check | Tests met; phone width is a manual check on dev |
+| User/admin docs | Met: `docs/ATLAS.md` |
+
+Issue #497 stays open after this slice.
