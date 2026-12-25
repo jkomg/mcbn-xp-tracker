@@ -25,6 +25,7 @@ from app.cc_mystic_of_the_void import (
     holds_mystic_problem,
     mystic_problems,
     mystic_review,
+    mystic_staff_notes,
     mystic_submit_problem,
 )
 from app.db import CharacterDraft, db
@@ -175,15 +176,27 @@ def test_a_name_that_is_not_an_oblivion_power_is_refused(pick):
     assert _codes(_sheet(_mystic(1, [pick]))) == ['mystic_unknown_power']
 
 
-def test_no_oblivion_at_all_refuses_the_merit():
-    assert _codes(_sheet(_mystic(1, ['Ashes to Ashes']), known=())) == ['mystic_no_oblivion']
-    assert _codes(_sheet(_mystic(1, ['Ashes to Ashes']), known=(), disciplines=[])) == ['mystic_no_oblivion']
+def test_no_oblivion_at_all_allows_the_merit_with_nothing_chosen():
+    """Owner ruling: no power can qualify, so it may be taken with an empty list."""
+    assert _codes(_sheet(_mystic(1, []), known=())) == []
+    assert _codes(_sheet(_mystic(2, []), known=(), disciplines=[])) == []
+    assert _codes(_sheet(_mystic(1), known=())) == []
+
+
+def test_a_power_held_with_no_oblivion_dots_is_still_refused_by_the_level_rule():
+    assert _codes(_sheet(_mystic(1, ['Ashes to Ashes']), known=())) == ['mystic_power_too_high']
+    assert _codes(_sheet(_mystic(1, ['Celerity']), known=())) == ['mystic_unknown_power']
+
+
+def test_the_count_rule_applies_again_with_a_dot():
+    assert _codes(_sheet(_mystic(1, []), known=('Shadow Cloak',))) == ['mystic_wrong_count']
 
 
 def test_dots_in_another_discipline_are_not_oblivion_dots():
-    data = _sheet(_mystic(1, ['Ashes to Ashes']), known=())
+    data = _sheet(_mystic(1, []), known=())
     data['disciplines'] = [{'name': 'Shadow Cloak', 'level': 1, 'discipline': 'celerity'}]
-    assert _codes(data) == ['mystic_no_oblivion']
+    assert _codes(data) == []
+    assert mystic_staff_notes(data) == ['Mystic of the Void taken with no Oblivion dots \u2014 check with staff.']
 
 
 @pytest.mark.parametrize('level', [0, 3, -1, 1.5, '1', None, True, [1]])
@@ -359,10 +372,10 @@ def _submit(app, data, client=None):
     (_sheet(_mystic(1, ['Shadow Cloak'])), 'mystic_known_power'),
     (_sheet(_mystic(1, ['Necrotic Plague'])), 'mystic_power_too_high'),
     (_sheet(_mystic(2, ['Ashes to Ashes', 'Ashes to Ashes', 'The Binding Fetter'])), 'mystic_duplicate_power'),
-    (_sheet(_mystic(1, ['Ashes to Ashes']), known=()), 'mystic_no_oblivion'),
+    (_sheet(_mystic(1, ['Ashes to Ashes']), known=()), 'mystic_power_too_high'),
     ({**GOOD_1, 'cc_xp_purchases': [_bought([])]}, 'mystic_purchase_mismatch'),
 ], ids=['none', 'two-at-one', 'one-at-two', 'clan-limit', 'unknown', 'non-string', 'non-list', 'known',
-        'too-high', 'duplicate', 'no-oblivion', 'purchase'])
+        'too-high', 'duplicate', 'no-oblivion-with-power', 'purchase'])
 def test_submit_refuses_with_a_specific_code(app, data, code):
     draft_id, res = _submit(app, data, client=_real_player(app))
     assert res.status_code == 422, res.get_data(as_text=True)
@@ -532,7 +545,63 @@ def test_review_page_survives_odd_shapes(app, powers):
     assert '<script>' not in body
 
 
-def test_review_data_for_a_sheet_with_no_oblivion(app):
+def test_review_data_for_a_sheet_with_no_oblivion():
     review = mystic_review(_sheet(_mystic(1, ['Ashes to Ashes']), known=()))
-    assert review['need'] == 1 and review['picks'][0]['problem']
+    assert review['need'] == 0 and review['picks'][0]['problem']
     assert mystic_review(_sheet()) is None
+
+
+# ── Owner rulings: no Oblivion dots, Umbrous Clutch, amalgam powers ──────────
+
+ZERO = _sheet(_mystic(1, []), known=())
+CLUTCH = _sheet(_mystic(1, ['Umbrous Clutch']), known=THREE + ('Necrotic Plague',))
+ZERO_NOTE = 'Mystic of the Void taken with no Oblivion dots \u2014 check with staff.'
+CLUTCH_NOTE = 'Mystic of the Void names Umbrous Clutch (Sabbat-restricted) \u2014 check with staff.'
+
+
+def test_the_staff_notes():
+    assert mystic_staff_notes(ZERO) == [ZERO_NOTE]
+    assert mystic_staff_notes(CLUTCH) == [CLUTCH_NOTE]
+    assert mystic_staff_notes(GOOD_1) == [] and mystic_staff_notes(_sheet()) == []
+    assert mystic_staff_notes(_sheet(_mystic(1, [['Umbrous Clutch']]), known=())) == [ZERO_NOTE]
+    assert mystic_staff_notes('x') == []
+
+
+@pytest.mark.parametrize('data', [ZERO, CLUTCH], ids=['no-oblivion', 'umbrous-clutch'])
+def test_a_real_player_submits_it_and_saves_it_in_review(app, data):
+    draft_id, res = _submit(app, data, client=_real_player(app))
+    assert res.status_code == 200, res.get_data(as_text=True)
+    assert _status(app, draft_id) == 'submitted'
+    assert _put(_real_player(app), draft_id, data).status_code == 200
+
+
+def test_a_zero_dot_character_holding_a_power_is_still_refused_on_submit(app):
+    draft_id, res = _submit(app, _sheet(_mystic(1, ['Ashes to Ashes']), known=()), client=_real_player(app))
+    assert res.status_code == 422 and res.get_json()['code'] == 'mystic_power_too_high'
+    assert _status(app, draft_id) == 'draft'
+
+
+@pytest.mark.parametrize('power', ['Arms of Ahriman', 'Fatal Prediction', 'Passion Feast'])
+def test_an_amalgam_power_is_allowed_with_no_prerequisite_check(power):
+    # Needs Oblivion 3 for Passion Feast; no Potence, Auspex or Fortitude held.
+    assert _codes(_sheet(_mystic(1, [power]))) == []
+
+
+def test_review_page_flags_a_zero_dot_merit_and_umbrous_clutch(app):
+    body = _review(app, ZERO)
+    assert 'data-testid="mystic-notes"' in body and 'taken with no Oblivion dots' in body
+    body = _review(app, CLUTCH)
+    assert 'data-testid="mystic-notes"' in body
+    assert 'Mystic of the Void names Umbrous Clutch (Sabbat-restricted)' in body
+    assert 'mystic-warning' not in body
+
+
+def test_review_page_shows_no_flag_for_an_ordinary_sheet_or_once_decided(app):
+    assert 'mystic-notes' not in _review(app, GOOD_1)
+    assert 'mystic-notes' not in _review(app, ZERO, status='approved')
+
+
+def test_review_page_escapes_a_hostile_name_beside_the_flags(app):
+    body = _review(app, _sheet(_mystic(2, [HOSTILE, 'Umbrous Clutch', 'Ashes to Ashes']), known=THREE + ('Necrotic Plague',)))
+    assert '<script>' not in body and 'alert(1)</script>' not in body
+    assert 'Umbrous Clutch (Sabbat-restricted)' in body

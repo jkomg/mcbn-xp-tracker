@@ -11,9 +11,14 @@
   (owner-supplied book text). Each must be an Oblivion power the character does
   not know, of a level at or under their dots in Oblivion, and distinct. The
   picker offers only those. The two-dot button is disabled for other clans
-  with the reason, and **the merit cannot be taken with no Oblivion dots**: no
-  power would qualify, so it is disabled with "Needs at least one dot of
-  Oblivion" (a judgment call, not book text). The chosen powers count as known
+  with the reason. **With no Oblivion dots the merit may still be taken**
+  (owner ruling): no power qualifies, so it holds an empty list, the picker
+  says so, submit is not refused and staff see a flag; the count rule applies
+  once there is a dot, and a power held with none is still refused. Powers with
+  amalgam prerequisites (Arms of Ahriman, Fatal Prediction, Passion Feast) are
+  allowed with no prerequisite check, by owner decision: the merit only counts
+  toward Ceremony prerequisites. **Umbrous Clutch** (Sabbat-restricted) is
+  allowed too, and staff see a flag. The chosen powers count as known
   for Ceremony prerequisites and nothing else: the creator's ceremony checks
   (Starting XP, and the Ceremonies step when revisited) and the sheet's
   Ceremony picker use them. A power the character
@@ -26,7 +31,7 @@
   the merit carries a copy, as it does a `detail`, because the creator rebuilds
   the entry from it. The server refuses a submission, and a non-staff save to a
   submitted or revision-requested draft, with `422`: `mystic_wrong_count`,
-  `mystic_clan_limit`, `mystic_no_oblivion`, `mystic_unknown_power`,
+  `mystic_clan_limit`, `mystic_unknown_power`,
   `mystic_known_power`, `mystic_duplicate_power`, `mystic_power_too_high`,
   `mystic_bad_level`, `mystic_multiple` or `mystic_purchase_mismatch`, with
   every problem listed. A save that would fail is bound to its loaded status,

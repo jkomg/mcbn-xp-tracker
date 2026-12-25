@@ -196,13 +196,13 @@ export const MeritOrFlawCard = memo(
         const cap = capFor(restrictions, meritOrFlaw.name)
         const overCapPick = cap !== null && alreadyPickedItem !== undefined && alreadyPickedItem.level > cap
         const restrictionText = restrictionNote(restrictions, meritOrFlaw.name)
-        // Mystic of the Void (#481) needs an Oblivion dot to choose from, and its two-dot
-        // level is for Hecata and Lasombra. The reason shows; the server refuses the same.
+        // Mystic of the Void (#481): its two-dot level is for Hecata and Lasombra, and with no
+        // Oblivion dots it may be taken but nothing can be chosen (staff are told). The server agrees.
         const isMystic = isMysticOfTheVoid(meritOrFlaw.name)
         const mysticSheet = { clan, disciplines: knownDisciplines }
         const mysticNoOblivion = isMystic && oblivionDots(mysticSheet) === 0
         const mysticBlock = (level: number): string | null =>
-            !isMystic ? null : mysticNoOblivion && !alreadyPickedItem ? MYSTIC_NO_OBLIVION_REASON : mysticLevelProblem(clan, level)
+            !isMystic ? null : mysticLevelProblem(clan, level)
         const createButton = (level: number) => {
             const cost = level - meritInPredatorTypeLevel - ptUpgradeCredit
             return (
@@ -367,11 +367,11 @@ export const MeritOrFlawCard = memo(
                     </Text>
                 ) : null}
                 {isMystic && !alreadyPickedItem && mysticNoOblivion ? (
-                    <Text size="xs" c="red.4" mt={4} data-testid="mystic-none-eligible">
-                        {MYSTIC_NO_OBLIVION_REASON}.
+                    <Text size="xs" c="yellow.5" mt={4} data-testid="mystic-none-eligible">
+                        {MYSTIC_NO_OBLIVION_REASON}
                     </Text>
                 ) : null}
-                {isMystic && !alreadyPickedItem && !mysticNoOblivion && mysticLevelProblem(clan, 2) ? (
+                {isMystic && !alreadyPickedItem && mysticLevelProblem(clan, 2) ? (
                     <Text size="xs" c="yellow.5" mt={4} data-testid="mystic-two-dot-note">
                         {mysticLevelProblem(clan, 2)}.
                     </Text>

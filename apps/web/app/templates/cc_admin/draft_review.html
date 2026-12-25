@@ -75,6 +75,15 @@
   {% endif %}
 
   {# ── Mystic of the Void (#481): read-only, never blocks approval ── #}
+  {% if mystic_note and mystic_decidable and mystic_note.notes %}
+  <div class="alert alert-info py-2 small" data-testid="mystic-notes">
+    <strong>Flagged for staff review.</strong>
+    Allowed at creation, but staff are asked to look at this. It does not block approval or change the draft.
+    <ul class="mb-0 mt-1">
+      {% for note in mystic_note.notes %}<li>{{ note }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
   {% if mystic_note and mystic_decidable and mystic_note.flags %}
   <div class="alert alert-warning py-2 small" data-testid="mystic-warning">
     <strong>Mystic of the Void needs a Storyteller's check.</strong>

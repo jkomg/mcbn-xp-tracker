@@ -163,10 +163,17 @@ describe("what is wrong with the merit", () => {
         const problems = mysticProblems(sheet("Brujah", THREE, mystic(2, ["Ashes to Ashes"])))
         expect(problems.join(" ")).toMatch(/Hecata and Lasombra only/)
     })
-    it("refuses it with no Oblivion at all", () => {
-        expect(mysticProblems(sheet("Brujah", [], mystic(1, [])))).toEqual([
-            "Mystic of the Void: Needs at least one dot of Oblivion."
-        ])
+    it("allows it with no Oblivion at all and nothing chosen (owner ruling)", () => {
+        expect(mysticProblems(sheet("Brujah", [], mystic(1, [])))).toEqual([])
+        expect(mysticProblems(sheet("Hecata", [], mystic(2, [])))).toEqual([])
+    })
+    it("still refuses a power held under the level rule with no Oblivion dots", () => {
+        const problems = mysticProblems(sheet("Brujah", [], mystic(1, ["Ashes to Ashes"])))
+        expect(problems.join(" ")).toMatch(/Ashes to Ashes is level 1 and you have 0 dots of Oblivion/)
+    })
+    it("allows Umbrous Clutch and Arms of Ahriman (no prerequisite check)", () => {
+        const c = sheet("Hecata", [...THREE, "Necrotic Plague"], mystic(2, ["Umbrous Clutch", "Arms of Ahriman", "Fatal Prediction"]))
+        expect(mysticProblems(c)).toEqual([])
     })
     it("refuses a power the character knows", () => {
         expect(mysticProblems(sheet("Hecata", THREE, mystic(1, ["Shadow Cloak"]))).join(" ")).toMatch(
@@ -294,9 +301,10 @@ describe("the power picker", () => {
         expect(chosen()).toHaveLength(3)
         expect(box("Aura of Decay")).toBeDisabled()
     })
-    it("offers nothing and says why with no Oblivion", () => {
+    it("says why nothing is offered with no Oblivion, and that the merit may still be taken", () => {
         render(<Harness character={sheet("Brujah", [])} level={1} />)
-        expect(screen.getByTestId("mystic-no-oblivion")).toHaveTextContent("Needs at least one dot of Oblivion")
+        expect(screen.getByTestId("mystic-no-oblivion")).toHaveTextContent("You may still take it")
+        expect(screen.queryByTestId("mystic-count")).toBeNull()
         expect(screen.queryByTestId("mystic-power-ashes-to-ashes")).toBeNull()
     })
     it("offers nothing at two dots for a clan that may not, and says why", () => {
@@ -371,11 +379,18 @@ describe("the Freebies card", () => {
             expect(button(2)).not.toBeDisabled()
         }
     })
-    it("cannot be taken with no Oblivion", () => {
+    it("can be taken with no Oblivion, with a note instead of a block", () => {
         render(<Card clan="Hecata" known={[]} />)
-        expect(button(1)).toBeDisabled()
-        expect(button(2)).toBeDisabled()
-        expect(screen.getByTestId("mystic-none-eligible")).toHaveTextContent("Needs at least one dot of Oblivion")
+        expect(button(1)).not.toBeDisabled()
+        expect(button(2)).not.toBeDisabled()
+        expect(screen.getByTestId("mystic-none-eligible")).toHaveTextContent("You may still take it")
+        fireEvent.click(button(1))
+        expect(latest[0]).toMatchObject({ name: MYSTIC_OF_THE_VOID, level: 1 })
+        expect(screen.getByTestId("mystic-no-oblivion")).toBeTruthy()
+    })
+    it("marks Umbrous Clutch as one staff will check", () => {
+        render(<Card clan="Hecata" known={[...THREE, "Necrotic Plague"]} initial={[mystic(1, [])]} />)
+        expect(screen.getByText("Umbrous Clutch (level 4, Sabbat-restricted: staff will check)")).toBeTruthy()
     })
     it("shows the picker once taken, and keeps the powers (trimmed) across a change of rating", () => {
         render(<Card clan="Hecata" known={THREE} />)
@@ -400,13 +415,13 @@ describe("Starting XP", () => {
             </MantineProvider>
         )
 
-    it("is refused with no Oblivion, and at two dots for another clan", () => {
+    it("is allowed with no Oblivion, and refused at two dots for another clan", () => {
         const merit = advancedMeritsAndFlaws.flatMap((c) => c.merits).find((m) => m.name === MYSTIC_OF_THE_VOID)!
-        expect(advantageProblem(sheet("Hecata", []), merit, 1)).toBe("Needs at least one dot of Oblivion")
+        expect(advantageProblem(sheet("Hecata", []), merit, 1)).toBeNull()
         expect(advantageProblem(sheet("Brujah", THREE), merit, 2)).toBe("Two dots is for Hecata and Lasombra only")
         expect(advantageProblem(sheet("Brujah", THREE), merit, 1)).toBeNull()
         expect(advantageProblem(sheet("Hecata", THREE), merit, 2)).toBeNull()
-        expect(addCcPurchase(sheet("Brujah", []), buy(1)).merits).toEqual([])
+        expect(addCcPurchase(sheet("Brujah", []), buy(1, [])).merits).toHaveLength(1)
     })
     it("shows the buy buttons with the reason on the two-dot one", () => {
         render_(sheet("Brujah", THREE))

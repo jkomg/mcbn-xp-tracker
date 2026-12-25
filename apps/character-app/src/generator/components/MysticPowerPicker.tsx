@@ -2,6 +2,7 @@ import { Checkbox, Stack, Text } from "@mantine/core"
 import type { Character } from "~/data/Character"
 import {
     MYSTIC_NO_OBLIVION_REASON,
+    MYSTIC_STAFF_CHECK_POWERS,
     MYSTIC_OF_THE_VOID,
     eligibleMysticPowers,
     mysticLevelProblem,
@@ -53,8 +54,8 @@ export default function MysticPowerPicker({ character, entry, onChange }: Props)
                 </Text>
             ) : null}
             {oblivionDots(character) === 0 ? (
-                <Text size="xs" c="red.4" data-testid="mystic-no-oblivion">
-                    {MYSTIC_NO_OBLIVION_REASON}.
+                <Text size="xs" c="yellow.5" data-testid="mystic-no-oblivion">
+                    {MYSTIC_NO_OBLIVION_REASON}
                 </Text>
             ) : need > 0 ? (
                 <Text size="xs" c="dimmed" data-testid="mystic-count">
@@ -69,7 +70,7 @@ export default function MysticPowerPicker({ character, entry, onChange }: Props)
                               key={name}
                               size="xs"
                               data-testid={`mystic-power-${slug(name)}`}
-                              label={`${name} (level ${level})`}
+                              label={`${name} (level ${level}${MYSTIC_STAFF_CHECK_POWERS[name] ? `, ${MYSTIC_STAFF_CHECK_POWERS[name]}: staff will check` : ""})`}
                               checked={checked}
                               disabled={!checked && chosenValid.length >= need}
                               onChange={(e) =>

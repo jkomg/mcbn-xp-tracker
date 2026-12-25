@@ -16,10 +16,8 @@
 import { CcXpPurchase, Character, MeritFlaw } from "~/data/Character"
 import { Ceremonies, Ceremony, characterHasCeremonyPrerequisite } from "~/data/Ceremonies"
 import {
-    MYSTIC_NO_OBLIVION_REASON,
     isMysticOfTheVoid,
-    mysticLevelProblem,
-    oblivionDots
+    mysticLevelProblem
 } from "~/data/MysticOfTheVoid"
 import { clans } from "~/data/Clans"
 import { disciplines, Power, Ritual } from "~/data/Disciplines"
@@ -308,9 +306,8 @@ export const advantageProblem = (
         return `Excluded by ${character.clan} clan`
     }
     const target = advantageLevel(character, merit.name) + dots
-    // Mystic of the Void (#481): something to choose from, and two dots for Hecata and Lasombra only.
+    // Mystic of the Void (#481): two dots for Hecata and Lasombra only.
     if (isMysticOfTheVoid(merit.name)) {
-        if (oblivionDots(character) === 0) return MYSTIC_NO_OBLIVION_REASON
         const levelProblem = mysticLevelProblem(character.clan, target)
         if (levelProblem) return levelProblem
     }

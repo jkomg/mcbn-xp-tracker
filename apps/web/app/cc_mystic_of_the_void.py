@@ -15,9 +15,11 @@ entry in the sheet's ``merits`` (apps/character-app/src/data/MysticOfTheVoid.ts 
 its twin). The draft JSON is client-authored, so nothing here trusts its shape.
 
 A player's submit, and a player's later save to a draft in review, are refused
-while the merit is wrong: a rating the clan may not take, no Oblivion to choose
-from, the wrong number of powers, or a power that is unknown, already known,
-too high a level or chosen twice. A power a player learns after choosing it
+while the merit is wrong: a rating the clan may not take, the wrong number of powers, or a power that is unknown, already known,
+too high a level or chosen twice. Owner rulings: the merit may be taken with no
+Oblivion dots (nothing can be chosen, staff are flagged), a power with amalgam
+prerequisites may be chosen (the merit only counts toward Ceremony prerequisites),
+and Umbrous Clutch may be chosen (Sabbat-restricted, staff are flagged). A power a player learns after choosing it
 (Starting XP, say) makes the pick invalid, and the merit has to be chosen again.
 Staff saving a sheet are not held to it, and approval never blocks on it; the
 review page shows the powers and flags any that no longer qualify. Replacing a
@@ -34,6 +36,8 @@ from .cc_merit_detail import clean_text_detail
 
 MYSTIC_OF_THE_VOID = 'Mystic of the Void'
 TWO_DOT_CLANS = frozenset({'hecata', 'lasombra'})
+# Allowed, but staff are told (owner ruling): a power under a Sabbat restriction.
+STAFF_CHECK_POWERS = {'Umbrous Clutch': 'Sabbat-restricted'}
 POWERS_ONE_DOT = 1
 POWERS_TWO_DOTS = 3
 
@@ -69,7 +73,6 @@ OBLIVION_POWERS: dict[str, int] = {
 MULTIPLE = 'mystic_multiple'
 BAD_LEVEL = 'mystic_bad_level'
 CLAN_LIMIT = 'mystic_clan_limit'
-NO_OBLIVION = 'mystic_no_oblivion'
 WRONG_COUNT = 'mystic_wrong_count'
 UNKNOWN_POWER = 'mystic_unknown_power'
 DUPLICATE_POWER = 'mystic_duplicate_power'
@@ -166,11 +169,10 @@ def mystic_problems(char_data: Any) -> list[Problem]:
         problems.append((BAD_LEVEL, f'{MYSTIC_OF_THE_VOID} is a one or two dot merit.'))
     elif level == 2 and not _clan_may_take_two(char_data):
         problems.append((CLAN_LIMIT, f'{MYSTIC_OF_THE_VOID} at two dots is for Hecata and Lasombra only.'))
-    if _oblivion_known(char_data)[0] == 0:
-        problems.append((NO_OBLIVION, f'{MYSTIC_OF_THE_VOID} needs at least one dot of Oblivion to choose from.'))
-        return problems + _purchase_problems(char_data, entry)
+    # With no Oblivion dots nothing can be chosen and the merit is allowed (staff are
+    # flagged, see mystic_review); the count rule applies once there is a dot to choose from.
     picks = _picks(entry)
-    need = powers_needed(char_data, entry)
+    need = powers_needed(char_data, entry) if _oblivion_known(char_data)[0] > 0 else 0
     if need and len(picks) != need:
         problems.append((WRONG_COUNT,
                          f'{MYSTIC_OF_THE_VOID} at {level} dot{"" if level == 1 else "s"} needs exactly '
@@ -223,25 +225,45 @@ def mystic_submit_problem(char_data: Any) -> tuple[str, str, list[str]] | None:
             lines)
 
 
+def mystic_staff_notes(char_data: Any) -> list[str]:
+    """What staff are told to check although the player's submission is not refused for it.
+
+    The merit taken with no Oblivion dots, and a chosen power under a Sabbat restriction
+    (owner rulings). Read-only; neither blocks approval.
+    """
+    entries = _entries(char_data)
+    if not entries:
+        return []
+    notes = []
+    if _oblivion_known(char_data)[0] == 0:
+        notes.append(f'{MYSTIC_OF_THE_VOID} taken with no Oblivion dots \u2014 check with staff.')
+    for power, why in STAFF_CHECK_POWERS.items():
+        if power in _picks(entries[0]):
+            notes.append(f'{MYSTIC_OF_THE_VOID} names {power} ({why}) \u2014 check with staff.')
+    return notes
+
+
 def mystic_review(char_data: Any) -> dict | None:
     """What the staff review page shows, or None when the merit is not on the sheet.
 
     ``picks`` lists every saved entry cleaned for display with the reason it does not
-    qualify (or ''), ``need`` is how many the rating asks for, ``flags`` the warnings.
+    qualify (or ''), ``need`` is how many the rating asks for (0 with no Oblivion dots),
+    ``flags`` the warnings for a sheet a player's submit would refuse, ``notes`` what staff
+    are asked to check on one it would not.
     """
     entries = _entries(char_data)
     if not entries:
         return None
     entry = entries[0]
     picks = _picks(entry)
-    judged = pick_problems(char_data, picks) if _oblivion_known(char_data)[0] > 0 else None
+    judged = pick_problems(char_data, picks)
     rows = []
     for i, pick in enumerate(picks):
         if isinstance(pick, str):
             shown = clean_text_detail(pick) or '(blank)'
         else:
             shown = '(not a power name)'
-        problem = judged[i] if judged is not None else (UNKNOWN_POWER, 'No Oblivion dots.')
+        problem = judged[i]
         rows.append({
             'name': shown,
             'level': OBLIVION_POWERS.get(pick) if isinstance(pick, str) else None,
@@ -249,6 +271,7 @@ def mystic_review(char_data: Any) -> dict | None:
         })
     return {
         'picks': rows,
-        'need': powers_needed(char_data, entry),
+        'need': powers_needed(char_data, entry) if _oblivion_known(char_data)[0] > 0 else 0,
         'flags': [message for _, message in mystic_problems(char_data)],
+        'notes': mystic_staff_notes(char_data),
     }

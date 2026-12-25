@@ -27,7 +27,10 @@ export const MYSTIC_POWERS_ONE_DOT = 1
 export const MYSTIC_POWERS_TWO_DOTS = 3
 
 export const MYSTIC_TWO_DOT_REASON = "Two dots is for Hecata and Lasombra only"
-export const MYSTIC_NO_OBLIVION_REASON = "Needs at least one dot of Oblivion"
+export const MYSTIC_NO_OBLIVION_REASON =
+    "No Oblivion dots, so no power can be chosen. You may still take it; staff will check it."
+/** Chosen powers staff are told about (owner ruling): allowed, never refused. */
+export const MYSTIC_STAFF_CHECK_POWERS: Record<string, string> = { "Umbrous Clutch": "Sabbat-restricted" }
 
 type MysticSheet = Pick<Character, "clan" | "disciplines"> & { merits?: Character["merits"] }
 
@@ -102,13 +105,11 @@ export const mysticProblems = (character: MysticSheet): string[] => {
         ? mysticLevelProblem(character.clan, entry.level)
         : `${name} is a one or two dot merit`
     if (levelProblem) problems.push(`${name}: ${levelProblem}.`)
-    if (oblivionDots(character) === 0) {
-        problems.push(`${name}: ${MYSTIC_NO_OBLIVION_REASON}.`)
-        return problems
-    }
     const need = mysticPowerCount(entry.level, character.clan)
     const picks = mysticPicks(entry)
-    if (need > 0 && picks.length !== need) {
+    // With no Oblivion dots nothing can be chosen, and the merit is allowed (staff are
+    // told, owner ruling): the count rule applies once there is a dot to choose from.
+    if (need > 0 && oblivionDots(character) > 0 && picks.length !== need) {
         problems.push(
             `${name} at ${entry.level} dot${entry.level === 1 ? "" : "s"} needs exactly ${need} Oblivion power${need === 1 ? "" : "s"} chosen (you have ${picks.length}).`
         )
