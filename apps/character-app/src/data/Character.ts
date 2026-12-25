@@ -139,6 +139,17 @@ export const characterSchema = z.object({
   player: z.string().optional().default(""),
   chronicle: z.string().optional().default(""),
   sect: z.string().optional().default(""),
+  // Optional note of which coterie the player plans to join or form (#429). For
+  // staff only; nothing acts on it. Absent on every earlier draft, so it needs no
+  // version bump or patch; a malformed stored value reads as absent.
+  coterie_plan: z
+    .object({
+      mode: z.enum(["join", "form", "none"]),
+      name: z.string().default(""),
+      note: z.string().default(""),
+    })
+    .optional()
+    .catch(undefined),
 
   clan: clanNameSchema,
   predatorType: z.object({

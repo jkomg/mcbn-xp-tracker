@@ -57,6 +57,7 @@ from app.cc_background_stories import (
     roster_story_records,
 )
 from app import cc_merit_restrictions as merit_rules
+from app import cc_coterie_plan
 from app import cc_sect as sect_rules
 from app.cc_loresheets import loresheet_clan_check, loresheet_ruling_check, read_catalog
 from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows, trade_among_equals_pick
@@ -599,6 +600,7 @@ def draft_review(draft_id):
         loresheet_rulings=loresheet_ruling_check(char_data, catalog, catalog_problem),
         background_overflow=background_overflow(char_data),
         sect_note=sect_rules.review_note(char_data, _review_clan(char_data)),
+        coterie_plan=cc_coterie_plan.review_pick(char_data),
         # Approval only files a sect for a new roster entry; a linked one keeps its own.
         sect_roster_kept=_find_roster_row(draft, draft.character_name or '') is not None,
         # Only while it awaits a decision: once approved, a waived limit is not news.

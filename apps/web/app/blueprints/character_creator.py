@@ -27,6 +27,7 @@ from app.cc_merit_detail import (
 )
 from app.cc_merit_restrictions import holds_restriction_problems, restriction_submit_problem
 from app.cc_mystic_of_the_void import holds_mystic_problem, mystic_submit_problem
+from app.cc_coterie_plan import sanitise_character_data as sanitise_coterie_plan
 from app.cc_sect import holds_sect_problem, sect_save_problem, sect_submit_problem
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
@@ -59,6 +60,7 @@ _DRAFT_STATUSES = ('draft', 'submitted', 'revision_requested', 'approved')
 
 # Stable audit action type for a successful draft save (see cc_update_draft).
 _DRAFT_SAVE_AUDIT = 'cc_draft_save'
+_DRAFT_CREATE_AUDIT = 'cc_draft_create'
 
 
 def _discord_id():
@@ -181,7 +183,9 @@ def cc_create_draft():
     """Create a new character draft."""
     discord_id = _discord_id()
     body = request.get_json() or {}
-    char_data = body.get('character_data')
+    # The SPA's first autosave is this POST, so the coterie pick (#429) is cleaned
+    # here as on every later save.
+    char_data = sanitise_coterie_plan(body.get('character_data'))
     draft = CharacterDraft(
         player_discord_id=discord_id,
         character_name=body.get('character_name') or '',
@@ -191,6 +195,7 @@ def cc_create_draft():
     )
     db.session.add(draft)
     db.session.commit()
+    _log_draft_create(draft)
     return jsonify(_draft_to_dict(draft)), 201
 
 
@@ -223,6 +228,10 @@ def cc_update_draft(draft_id):
         return jsonify({'error': f'Cannot edit a draft with status: {draft.status}'}), 422
 
     body = request.get_json() or {}
+    # The optional coterie pick (#429) never blocks a save: a malformed one is
+    # normalised or dropped here, so the stored sheet only ever holds a clean one.
+    if isinstance(body, dict) and 'character_data' in body:
+        body['character_data'] = sanitise_coterie_plan(body['character_data'])
 
     # Optional precondition from the landing page's "Save and start new": write
     # only if the draft is still in the status the client just read. Absent, the
@@ -428,6 +437,22 @@ def _log_draft_save(draft, conditional, expected_status):
     )
 
 
+def _log_draft_create(draft):
+    """Audit a new draft, after its commit. Never the character itself.
+
+    The create route had no audit entry (AGENTS.md: a touched write path gets
+    one). Like ``_log_draft_save`` this is a second commit, log-only: drafts have
+    no Sheets representation, and reconciliation copies audit rows regardless.
+    """
+    actor = session.get('discord_name') or _discord_id() or 'unknown'
+    DBService().log_action(
+        staff_user=actor,
+        action_type=_DRAFT_CREATE_AUDIT,
+        target=draft.character_name or draft.id,
+        details=f'Created character creation draft {draft.id}; status={draft.status}',
+    )
+
+
 @bp.route('/api/cc/characters/<draft_id>', methods=['DELETE'])
 @require_login
 def cc_delete_draft(draft_id):
@@ -541,6 +566,27 @@ def cc_submit_draft(draft_id):
     draft.submitted_at = datetime.now(timezone.utc)
     db.session.commit()
     return jsonify(_draft_to_dict(draft))
+
+
+# ---------------------------------------------------------------------------
+# Coteries a player may name at creation (#429)
+# ---------------------------------------------------------------------------
+
+@bp.route('/api/cc/coteries')
+@require_login
+def cc_known_coteries():
+    """Names of the coteries any player could already know about, for the creator's
+    optional "which coterie do you plan to join" pick.
+
+    The same rule as the atlas (active, with a public Chronicle Wiki page), and
+    names only: no ids, members, summaries or links. Anything else a player types
+    is free text that staff match by eye.
+    """
+    from app.blueprints.atlas import _visible_coteries
+    response = jsonify({'coteries': [c['name'] for c in _visible_coteries()]})
+    response.headers['Cache-Control'] = 'private, no-store'
+    response.headers['Vary'] = 'Cookie'
+    return response
 
 
 # ---------------------------------------------------------------------------
