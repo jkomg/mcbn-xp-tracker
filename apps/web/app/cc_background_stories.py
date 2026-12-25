@@ -152,6 +152,11 @@ def loresheet_open_choices(char_data: Any) -> list[str]:
     return [*open_choices, stale] if stale else open_choices
 
 
+def _clean_name(raw: Any) -> str:
+    """A draft's background name, '' when it is not a string."""
+    return raw.strip() if isinstance(raw, str) else ''
+
+
 def roster_backgrounds(char_data: Any) -> list[tuple[str, int]]:
     """(name, dots) for every background approval should put on the roster:
     the sheet's backgrounds plus backgrounds the predator type grants, at the
@@ -171,7 +176,7 @@ def roster_backgrounds(char_data: Any) -> list[tuple[str, int]]:
             dots[name] = max(dots.get(name, 0), level)
 
     for bg in char_data.get('backgrounds') or []:
-        add((bg.get('name') or '').strip(), int(bg.get('level') or 0))
+        add(_clean_name(bg.get('name')), int(bg.get('level') or 0))
     for grant in predator_type_grants(char_data):
         if grant.get('background') is True:
             add(grant['name'].strip(), grant['level'])
@@ -204,7 +209,7 @@ def background_overflow(char_data: Any) -> list[tuple[str, int]]:
     for bg in char_data.get('backgrounds') or []:
         if not isinstance(bg, dict):
             continue
-        name = (bg.get('name') or '').strip()
+        name = _clean_name(bg.get('name'))
         try:
             level = int(bg.get('level') or 0)
         except (TypeError, ValueError):
