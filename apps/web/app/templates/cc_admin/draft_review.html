@@ -699,6 +699,26 @@
   </div>
   {% endif %}
 
+  {# ── Coterie plan (#429): the player's note. Nothing is linked or moved by it. ── #}
+  {% if coterie_plan and coterie_plan.mode != 'none' %}
+  <div class="card mb-3 border-info" data-testid="coterie-plan">
+    <div class="card-header py-2 fw-semibold">Coterie plan</div>
+    <div class="card-body">
+      <p class="mb-1" data-testid="coterie-plan-line">
+        {% if coterie_plan.mode == 'join' %}Plans to join the coterie{% else %}Plans to form a new coterie{% endif %}:
+        <strong data-testid="coterie-plan-name">{{ coterie_plan.name }}</strong>
+      </p>
+      {% if coterie_plan.note %}<p class="mb-1" data-testid="coterie-plan-note">{{ coterie_plan.note }}</p>{% endif %}
+      <p class="text-muted small mb-0">
+        This is the player's note only. Approving does not add them to a coterie, move any
+        dots or donate a background; link the membership yourself if it is agreed.
+      </p>
+    </div>
+  </div>
+  {% elif coterie_plan %}
+  <p class="text-muted small mb-3" data-testid="coterie-plan-none">The player chose not to name a coterie.</p>
+  {% endif %}
+
   {# ── Submission notes ── #}
   {% set notes = char_data.get('submission_notes', '') %}
   {% if notes %}

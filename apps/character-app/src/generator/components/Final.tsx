@@ -5,6 +5,7 @@ import { useState } from "react"
 import { RAW_RED, RAW_GOLD, RAW_GREY, rgba } from "~/theme/colors"
 import ErrorDetails from "~/components/ErrorDetails"
 import ResetModal from "../../components/ResetModal"
+import CoterieChoice from "./CoterieChoice"
 import { Character, InMemoriamEra } from "../../data/Character"
 import { getMissingStories } from "../../data/backgroundStories"
 import { characterLoresheetEffects } from "../../data/loresheetGrants"
@@ -419,6 +420,9 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                         ))}
                     </div>
                 )}
+
+                {/* Optional coterie pick (#429): a note for staff, never blocks submit */}
+                <CoterieChoice character={character} setCharacter={setCharacter} />
 
                 {/* Submission notes */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

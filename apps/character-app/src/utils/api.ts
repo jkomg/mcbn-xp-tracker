@@ -153,6 +153,11 @@ export const cc = {
     getEligibility: () =>
         apiRequest<EligibilityResult>("/cc/eligibility"),
 
+    // Names of the coteries any player could already know about (#429), for the
+    // optional coterie pick. Names only; a player may also type one.
+    getCoteries: () =>
+        apiRequest<{ coteries: string[] }>("/cc/coteries"),
+
     getRestrictions: () =>
         apiRequest<{
             loresheets: string[]
