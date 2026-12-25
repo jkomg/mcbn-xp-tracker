@@ -41,6 +41,10 @@ class Config:
     SPREADSHEET_ID = os.environ.get('SPREADSHEET_ID', '')
     DISCORD_WEBHOOK_URL = os.environ.get('DISCORD_WEBHOOK_URL', '')
 
+    # CARTO basemap key for the atlas (#497). Unset/empty: the atlas draws no
+    # street map at all (keyless CARTO tiles only return a watermark).
+    CARTO_BASEMAP_KEY = os.environ.get('CARTO_BASEMAP_KEY', '').strip()
+
     # GCP project the Cloud Run web service deploys to (see deploy.sh) — used
     # only to build "View in Cloud Logs" deep links from Error Alerts.
     GCP_PROJECT_ID = os.environ.get('GCP_PROJECT_ID', 'mcbn-xp-tracker')

@@ -17,7 +17,9 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from flask import Blueprint, jsonify, render_template, url_for
+from urllib.parse import quote
+
+from flask import Blueprint, current_app, jsonify, render_template, url_for
 
 from app.auth import is_logged_in, require_login
 from app.blueprints.wiki import WIKI_PUBLIC_STATUSES
@@ -100,10 +102,25 @@ def _private_cache(response):
     return response
 
 
+TILE_URL = 'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png?key='
+
+
+def _tile_url() -> str | None:
+    """The keyed tile template, or None when no key is configured.
+
+    Goes to the page only (never the data JSON), and only after the login
+    check. With no key there is no tile URL at all: keyless CARTO tiles return
+    a watermark, so the map is not asked for them.
+    """
+    key = (current_app.config.get('CARTO_BASEMAP_KEY') or '').strip()
+    return TILE_URL + quote(key, safe='') if key else None
+
+
 @bp.route('/atlas/')
 @require_login
 def index():
     return render_template('atlas/index.html',
+                           tile_url=_tile_url(),
                            data_url=url_for('atlas.data'),
                            leaflet_base=url_for('static', filename='vendor/leaflet'))
 

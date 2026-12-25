@@ -14,7 +14,11 @@ staff sidebar). It needs a Discord sign-in; there is no public version.
   **not placed on the map**: nothing in the coterie records says where one is.
 - Toggle each layer, search by name, or use the list instead of the map. If
   the basemap fails to load, the shapes and the list still work.
-- The basemap is © OpenStreetMap contributors © CARTO.
+- The basemap is © OpenStreetMap contributors © CARTO. It needs the
+  `CARTO_BASEMAP_KEY` environment variable. Without it the atlas draws no
+  street map, only the shapes on a dark background, with a "Street map
+  unavailable" note. Production and dev each need the variable bound in the
+  deploy workflows (the owner does this; see `docs/ENV_AND_SECRETS.md`).
 
 ## What it never shows
 

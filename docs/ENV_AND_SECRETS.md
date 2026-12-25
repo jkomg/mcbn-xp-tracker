@@ -109,6 +109,7 @@ At least one token must be set for the bot API to function. If only scoped token
 | `LOCAL_STATUS_LOG_LINES` | No | `120` | How many log lines to show on the status page. |
 | `WEB_LOG_DIR` | No | — | If set, writes JSON error logs to this directory. |
 | `DISCORD_WEBHOOK_URL` | No | — | Optional Discord webhook for web app alerts. |
+| `CARTO_BASEMAP_KEY` | No | — | CARTO key for the atlas street map (#497). Unset: no street map, and the atlas says "Street map unavailable". Production and dev must each have it bound in the deploy workflows (owner task). It is domain-restricted rather than secret: signed-in browsers see it. |
 
 ---
 

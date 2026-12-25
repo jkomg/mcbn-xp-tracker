@@ -10,7 +10,7 @@
     <span class="text-muted small">Domains, sewers and domain merits of Nashville. Boundaries are approximate.</span>
 </div>
 
-<div class="atlas" id="atlas" data-data-url="{{ data_url }}">
+<div class="atlas" id="atlas" data-data-url="{{ data_url }}"{% if tile_url %} data-tile-url="{{ tile_url }}"{% endif %}>
     <section class="atlas-panel" aria-label="Atlas controls">
         <div class="mb-3">
             <label for="atlas-search" class="form-label small text-muted mb-1">Search</label>
@@ -25,6 +25,11 @@
         </fieldset>
 
         <div id="atlas-status" class="alert alert-secondary small py-2" role="status">Loading the atlas…</div>
+        {% if not tile_url %}
+        <div id="atlas-tiles-note" class="alert alert-secondary small py-2" role="status">
+            Street map unavailable. The shapes and the list still work.
+        </div>
+        {% endif %}
         <div id="atlas-tiles-warning" class="alert alert-warning small py-2 d-none" role="status">
             The basemap tiles could not be loaded. The shapes and the list still work.
         </div>

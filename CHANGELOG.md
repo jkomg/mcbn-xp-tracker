@@ -12,8 +12,10 @@
   in step. Coteries appear in the list only, linked to their wiki page, and
   only when active with a public page. No coterie has a location, because no
   record holds one, so none is drawn. Basemap: CARTO dark tiles,
-  "(c) OpenStreetMap contributors (c) CARTO". Leaflet 1.9.4 is vendored. No
-  database change. See `docs/ATLAS.md` and `docs/design/ATLAS.md`.
+  "(c) OpenStreetMap contributors (c) CARTO", keyed by the new
+  `CARTO_BASEMAP_KEY` env var (owner binds it in the deploy workflows).
+  Unset, there is no street map and the page says so. Leaflet 1.9.4 is
+  vendored. No database change. See `docs/ATLAS.md` and `docs/design/ATLAS.md`.
 
 - **Mystic of the Void now names its Oblivion powers (#481).** The merit
   said it counts chosen powers as known for Ceremony prerequisites, but there

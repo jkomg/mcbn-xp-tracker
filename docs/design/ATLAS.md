@@ -7,11 +7,19 @@ Status: first slice, read-only. Issue:
 
 - **Scope.** A read-only, layered map of domains and coteries, linked to the
   wiki. No haven placement, no editing, no staff boundary management.
-- **Basemap.** CARTO dark tiles, free tier
-  (`basemaps.cartocdn.com/dark_all`), shown with the attribution
-  "© OpenStreetMap contributors © CARTO". Tiles are the only external request
-  the map makes. If they fail, the shapes and the list still work and the page
-  says so.
+- **Basemap.** CARTO dark raster tiles
+  (`basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png?key=...`),
+  shown with the attribution "© OpenStreetMap contributors © CARTO". The key
+  comes from `CARTO_BASEMAP_KEY` (Flask config). If it is unset or empty no
+  tile layer is added and no CARTO request is made (keyless tiles only return
+  an "API KEY REQUIRED" watermark): the shapes show on a dark background with
+  a "Street map unavailable" note. The key is passed in the login-gated page
+  (a `data-tile-url` attribute), never in `/atlas/data.json`. A browser tile
+  key is necessarily visible to signed-in users' browsers, so the owner should
+  restrict it to the site's domains in the CARTO dashboard. Production and dev
+  need the variable bound in the deploy workflows (owner's job). Tiles are the
+  only external request the map makes; if they fail at runtime a notice says
+  so and the shapes and list still work.
 - **Visibility.** Logged-in players only, enforced server-side on the page and
   on the JSON. A logged-out visitor is redirected to login from `/atlas/` and
   gets `401` (no body data) from `/atlas/data.json`. Responses are
@@ -19,7 +27,7 @@ Status: first slice, read-only. Issue:
 - **Leaflet 1.9.4** is vendored under `app/static/vendor/leaflet/` (BSD-2,
   licence included). The app sets no Content-Security-Policy, so no header
   needed changing; if one is added later it must allow
-  `img-src https://*.basemaps.cartocdn.com` and nothing broader for the map.
+  `img-src https://basemaps.cartocdn.com` and nothing broader for the map.
 
 ## What is in the slice
 

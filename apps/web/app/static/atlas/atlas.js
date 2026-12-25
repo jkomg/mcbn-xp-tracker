@@ -16,7 +16,6 @@
     sewers:  { color: '#d9a441', weight: 4, opacity: 0.9 },
     merits:  { color: '#ffffff', fill: '#f5c542', fillOpacity: 0.95, weight: 1.5, radius: 6 }
   };
-  var TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
   var ATTRIBUTION =
     '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors ' +
     '&copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
@@ -35,17 +34,20 @@
   var map = L.map('atlas-map', { zoomControl: true, minZoom: 8 });
   map.attributionControl.setPrefix(false);
   var tileErrors = 0;
-  var tileLayer = L.tileLayer(TILE_URL, {
-    subdomains: 'abcd', maxZoom: 19, attribution: ATTRIBUTION
-  }).addTo(map);
-  tileLayer.on('tileerror', function () {
-    tileErrors += 1;
-    if (tileErrors >= 3) els.tiles.classList.remove('d-none');
-  });
-  tileLayer.on('tileload', function () {
-    tileErrors = 0;
-    els.tiles.classList.add('d-none');
-  });
+  // The keyed tile URL arrives in the page, not the data JSON. With no key
+  // there is no tile layer (and no request to CARTO) at all.
+  var tileUrl = root.getAttribute('data-tile-url');
+  if (tileUrl) {
+    var tileLayer = L.tileLayer(tileUrl, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
+    tileLayer.on('tileerror', function () {
+      tileErrors += 1;
+      if (tileErrors >= 3) els.tiles.classList.remove('d-none');
+    });
+    tileLayer.on('tileload', function () {
+      tileErrors = 0;
+      els.tiles.classList.add('d-none');
+    });
+  }
 
   var state = { data: null, enabled: {}, query: '', selectedId: null };
   var groups = {};      // layer id -> L.layerGroup

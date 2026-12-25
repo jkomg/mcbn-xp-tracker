@@ -13,6 +13,7 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import pytest
 from flask import Blueprint, Flask
 from flask_wtf.csrf import CSRFProtect
 
@@ -169,6 +170,64 @@ def test_logged_in_player_gets_the_data():
 def test_staff_session_also_gets_the_data():
     app = _app()
     assert _client(app, STAFF_ID).get('/atlas/data.json').status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Basemap key: page config only, never the data, never a logged-out visitor
+# ---------------------------------------------------------------------------
+
+FAKE_KEY = 'fake-key-for-tests-0123'
+
+
+def _keyed_app(key=FAKE_KEY):
+    app = _app()
+    app.config['CARTO_BASEMAP_KEY'] = key
+    return app
+
+
+def test_page_carries_the_keyed_tile_template_when_a_key_is_set():
+    app = _keyed_app()
+    html = _client(app, PLAYER_ID).get('/atlas/').get_data(as_text=True)
+    assert ('data-tile-url="https://basemaps.cartocdn.com/rastertiles/dark_all/'
+            '{z}/{x}/{y}.png?key=' + FAKE_KEY + '"') in html
+    assert 'Street map unavailable' not in html
+    assert '{s}' not in html
+
+
+@pytest.mark.parametrize('key', [None, '', '   '])
+def test_page_has_no_tile_url_and_shows_a_note_without_a_key(key):
+    app = _keyed_app(key)
+    html = _client(app, PLAYER_ID).get('/atlas/').get_data(as_text=True)
+    assert 'data-tile-url' not in html
+    assert 'cartocdn' not in html
+    assert 'Street map unavailable' in html
+
+
+def test_data_endpoint_never_contains_the_key():
+    app = _keyed_app()
+    _coterie(app, 'The Night Choir')
+    resp = _client(app, PLAYER_ID).get('/atlas/data.json')
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert FAKE_KEY not in body
+    assert 'cartocdn' not in body
+    assert 'key=' not in body
+
+
+def test_logged_out_visitor_never_sees_the_key():
+    app = _keyed_app()
+    client = _client(app)
+    for path in ('/atlas/', '/atlas/data.json'):
+        resp = client.get(path, follow_redirects=True)
+        assert FAKE_KEY not in resp.get_data(as_text=True)
+        assert FAKE_KEY not in str(resp.headers)
+
+
+def test_client_adds_no_tile_layer_without_a_tile_url():
+    code = ATLAS_JS.read_text(encoding='utf-8')
+    assert 'cartocdn' not in code          # the URL is the server's to supply
+    assert "getAttribute('data-tile-url')" in code
+    assert re.search(r'if \(tileUrl\)\s*\{\s*var tileLayer = L\.tileLayer\(tileUrl', code)
 
 
 # ---------------------------------------------------------------------------
