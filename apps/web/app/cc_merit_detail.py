@@ -183,9 +183,14 @@ def predator_pick_items(char_data: Any) -> list[dict]:
     out = []
     for item in picks if isinstance(picks, list) else []:
         if isinstance(item, dict) and isinstance(item.get('name'), str):
-            out.append({'name': item['name'], 'level': item.get('level'),
-                        'type': 'flaw' if item.get('type') == 'flaw' else 'merit',
-                        'label': with_detail(item)})
+            entry = {'name': item['name'], 'level': item.get('level'),
+                     'type': 'flaw' if item.get('type') == 'flaw' else 'merit',
+                     'label': with_detail(item)}
+            # The creator's link to the background a flaw modifies (#264); the
+            # sheet pages check it with flaw_parent before showing it.
+            if isinstance(item.get('background'), str):
+                entry['background'] = item['background']
+            out.append(entry)
     return out
 
 

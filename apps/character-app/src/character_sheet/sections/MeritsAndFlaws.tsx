@@ -23,6 +23,7 @@ import { MeritFlaw } from "~/data/Character"
 import { IconPlus, IconX } from "@tabler/icons-react"
 import { PredatorTypes } from "~/data/PredatorType"
 import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
+import { heldBackgroundNames } from "~/data/backgroundFlawLinks"
 import { nameWithDetail } from "~/data/MeritFlawDetail"
 
 type MeritsAndFlawsProps = {
@@ -122,6 +123,8 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
     }, [character.flaws, predatorTypeFlaws, pickedPredatorFlaws, granted])
 
     const allBackgrounds = [...(character.backgrounds ?? []), ...granted.backgrounds]
+    // A flaw's link shows only while the sheet still holds that background (#264).
+    const heldBackgrounds = useMemo(() => heldBackgroundNames(character), [character])
 
     if (
         allMerits.length === 0 &&
@@ -358,6 +361,18 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                                     }}
                                                 >
                                                     {nameWithDetail(flaw)}
+                                                    {flaw.background &&
+                                                    heldBackgrounds.has(flaw.background) ? (
+                                                        <Text
+                                                            span
+                                                            size="xs"
+                                                            c="dimmed"
+                                                            ml={6}
+                                                            data-testid="flaw-background"
+                                                        >
+                                                            on {flaw.background}
+                                                        </Text>
+                                                    ) : null}
                                                 </Text>
                                                 {!isFreeMode ? (
                                                     <Badge color="red" circle>

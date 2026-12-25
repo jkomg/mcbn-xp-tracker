@@ -149,7 +149,7 @@
         <div class="sheet-group-label mt-3">Flaws</div>
         {% for f in _f %}
         <div class="sheet-trait-row">
-            <span class="sheet-trait-name">{{ f|with_detail }}</span>
+            <span class="sheet-trait-name">{{ f|with_detail }}{% set _fp = f|flaw_parent(sheet_data) %}{% if _fp %}<small class="text-muted ms-1" data-testid="flaw-background">on {{ _fp }}</small>{% endif %}</span>
             <span class="dot-pips">
                 {% set lv = f.get('level', 0) %}
                 {% for i in range(1, 6) %}<span class="dot-pip {% if i <= lv %}filled{% endif %}"></span>{% endfor %}
@@ -161,7 +161,7 @@
         <div class="sheet-group-label mt-3">Predator Type Picks</div>
         {% for p in _pp %}
         <div class="sheet-trait-row" data-testid="predator-pick">
-            <span class="sheet-trait-name">{{ p.label }}</span>
+            <span class="sheet-trait-name">{{ p.label }}{% if p.type == 'flaw' %}{% set _pf = p|flaw_parent(sheet_data) %}{% if _pf %}<small class="text-muted ms-1" data-testid="flaw-background">on {{ _pf }}</small>{% endif %}{% endif %}</span>
             <span class="dot-pips">
                 {% set lv = p.level or 0 %}
                 {% for i in range(1, 6) %}<span class="dot-pip {% if i <= lv %}filled{% endif %}"></span>{% endfor %}

@@ -1,8 +1,9 @@
+import { withBackgroundFlawLinks } from "../data/backgroundFlawLinks"
 import { withLoresheetGrants } from "../data/loresheetGrants"
 import { withPredatorTypeGrants } from "../data/predatorTypeGrants"
 
 /** What every draft save sends: the sheet plus the grants the server cannot work out. */
-const withGrants = <T>(characterData: T): T => withLoresheetGrants(withPredatorTypeGrants(characterData))
+const withGrants = <T>(characterData: T): T => withBackgroundFlawLinks(withLoresheetGrants(withPredatorTypeGrants(characterData)))
 
 // All API calls go through /api — proxied to Flask in dev, same-origin in prod.
 const API_URL = "/api"

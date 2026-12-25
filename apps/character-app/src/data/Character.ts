@@ -75,6 +75,10 @@ export const meritFlawSchema = z.object({
   // one (The Book of Nod). Merits saved before this carry only the name.
   loresheet_id: z.string().optional(),
   loresheet_dot: z.number().int().optional(),
+  // On a flaw: the background it modifies, by name (Haven for Creepy, #264).
+  // Set when the draft is saved (backgroundFlawLinks.ts); the web app only
+  // trusts it while the sheet still holds that background.
+  background: z.string().optional(),
 });
 
 export type MeritFlaw = z.infer<typeof meritFlawSchema>;
