@@ -210,6 +210,15 @@ def _json_object_body():
     return body, None
 
 
+def _stage_bot_audit(actor: str, action_type: str, target: str, details: str) -> None:
+    """Stage a log-only audit row so it commits with the change it records.
+
+    Log-only (no Sheets mirror): these tables are not mirrored to the sheets, the
+    same decision as the coterie and plot-scene entries. The caller commits.
+    """
+    db_service.stage_audit_row(f'bot:{actor}' if actor else 'bot', action_type, target, details)
+
+
 def _require_db():
     if db_service is None:
         return jsonify({'error': 'Database backend is not configured'}), 503
@@ -954,6 +963,7 @@ def bot_heartbeat_post():
     from datetime import datetime, timezone
     from app.db import db
     from sqlalchemy import text
+    # Audit: exempt, telemetry (liveness and flag state the bot reports), not user data.
     body, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -1310,6 +1320,7 @@ def set_reminder_pref(discord_id):
     """Upsert reminder preference for a Discord user."""
     if not discord_id or not discord_id.isdigit():
         return jsonify({'error': 'Invalid discord_id'}), 400
+    # Audit: exempt, a personal reminder preference, not game state.
     data, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -1326,6 +1337,7 @@ def wiki_sync_ack():
     """Bot calls this to report Wiki sync status."""
     from datetime import datetime, timezone
     from app.db import AppSetting, WikiSyncEvent, db
+    # Audit: exempt, telemetry (the bot reporting a sync run); WikiSyncEvent is its own history.
     data, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -1454,6 +1466,7 @@ def bot_log():
         dashboard_link, is_network_failure,
     )
     from flask import current_app
+    # Audit: exempt, telemetry (this is the log).
     entries = request.get_json(silent=True) or []
     if not isinstance(entries, list):
         return jsonify({'error': 'expected a JSON array'}), 400
@@ -1591,6 +1604,7 @@ def upsert_wiki_page():
     """Create or update a wiki page (used by the Discord→Wiki sync script)."""
     from datetime import datetime, timezone
     from app.db import db, WikiPage
+    # Audit: exempt, bulk Discord-to-wiki mirror (hundreds of pages a run); each WikiPage carries source and updated_by.
     data, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -1678,18 +1692,28 @@ def set_character_status(name):
     if not row:
         return jsonify({'error': 'character not found'}), 404
     previous_status = row.status or ('active' if row.active else 'retired')
+    requester_name = (data.get('requesterDiscordName') or 'bot').strip() or 'bot'
     row.status = new_status
     row.active = (new_status == 'active')
     if new_status != 'active':
         # This route writes the character row directly rather than going through
         # db_service.set_character_status, so it needs its own call.
-        orphan_donated_backgrounds(row.character_name)
+        moved = orphan_donated_backgrounds(row.character_name)
+        moved_note = f'{len(moved)} donated background(s) orphaned' if moved else ''
     else:
-        reclaim_donated_backgrounds(row.character_name)
+        moved = reclaim_donated_backgrounds(row.character_name)
+        moved_note = f'{len(moved)} donated background(s) reclaimed' if moved else ''
+    job = None
     if previous_status != 'retired' and new_status == 'retired':
-        enqueue_retirement_job(
-            row.character_name,
-            (data.get('requesterDiscordName') or 'bot').strip() or 'bot',
+        job = enqueue_retirement_job(row.character_name, requester_name)
+    # Audited in the same commit as the change; log-only (no Sheets mirror), like
+    # the other bot status and roster entries. A repeat of the current status that
+    # moved nothing writes no entry.
+    if previous_status != new_status or moved:
+        notes = [n for n in (moved_note, 'retirement job queued' if job else '') if n]
+        _stage_bot_audit(
+            requester_name, 'bot_character_status', row.character_name,
+            f'{previous_status} -> {new_status}' + (f' ({"; ".join(notes)})' if notes else ''),
         )
     db.session.commit()
     return jsonify({'status': 'updated', 'character': row.character_name, 'new_status': new_status})
@@ -1726,6 +1750,7 @@ def get_pending_retirement_jobs():
 @_limit('120 per minute')
 def mark_retirement_job_discord_complete(job_id: int):
     from app.db import RetirementAutomationJob, db
+    # Audit: exempt, queue bookkeeping; the retirement job row is the record, and the status change that queued it is audited.
     data, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -1755,6 +1780,7 @@ def mark_retirement_job_discord_complete(job_id: int):
 @_limit('120 per minute')
 def mark_retirement_job_discord_failed(job_id: int):
     from app.db import RetirementAutomationJob, db
+    # Audit: exempt, queue bookkeeping; the failure lives in the job row's last_error.
     data, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -2271,6 +2297,7 @@ def discord_activity_record():
     """
     from app.db import db
     from sqlalchemy import text
+    # Audit: exempt, telemetry (post counters).
     body, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -2392,6 +2419,7 @@ def discord_member_events_record():
     """
     from app.db import db
     from sqlalchemy import text
+    # Audit: exempt, telemetry (join and role-gain counters).
     body, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -2560,6 +2588,8 @@ def staff_sync():
     valid_actions = {'upsert', 'remove'}
 
     upserted_ids: set[str] = set()
+    removed_ops = 0
+    dropped_by_full_sync = 0
 
     for op in operations:
         action = op.get('action')
@@ -2589,6 +2619,7 @@ def staff_sync():
                 db.session.add(AppSetting(key=name_key, value=display_name))
             upserted_ids.add(discord_id)
         else:  # remove
+            removed_ops += 1
             member_key = f'STAFF_MEMBER_{discord_id}'
             name_key = f'STAFF_NAME_{discord_id}'
             row = AppSetting.query.get(member_key)
@@ -2606,11 +2637,19 @@ def staff_sync():
         for row in existing:
             existing_id = row.key[len('STAFF_MEMBER_'):]
             if existing_id not in upserted_ids:
+                dropped_by_full_sync += 1
                 db.session.delete(row)
                 name_row = AppSetting.query.get(f'STAFF_NAME_{existing_id}')
                 if name_row:
                     db.session.delete(name_row)
 
+    if upserted_ids or removed_ops or dropped_by_full_sync:
+        # Staff membership grants access, so it is audited; log-only (no Sheets mirror).
+        _stage_bot_audit(
+            'staff-sync', 'bot_staff_sync', 'staff roster',
+            f'{len(upserted_ids)} upserted, {removed_ops} removed'
+            + (f', {dropped_by_full_sync} dropped by full sync' if full_sync else ''),
+        )
     db.session.commit()
     return jsonify({'ok': True, 'processed': len(operations)})
 
@@ -2886,6 +2925,10 @@ def create_boon():
         created_by_discord_id=effective_discord_id,
     )
     db.session.add(boon)
+    _stage_bot_audit(
+        effective_discord_id, 'bot_boon_create', creditor.character_name,
+        f'{tier} boon: {debtor.character_name} owes {creditor.character_name}',
+    )
     db.session.commit()
 
     return jsonify({'ok': True, 'boon': _boon_to_dict(boon, creditor, debtor)}), 201
@@ -2966,6 +3009,10 @@ def boon_repay_action(boon_id: int):
         if not (is_debtor or is_staff):
             return jsonify({'error': 'Only the debtor can propose repayment of an owed boon'}), 409
         boon.status = 'repayment_offered'
+        _stage_bot_audit(
+            effective_discord_id, 'bot_boon_repay', boon.creditor.character_name,
+            f'boon #{boon.id}: owed -> repayment_offered (debtor {boon.debtor.character_name})',
+        )
         db.session.commit()
         return jsonify({'ok': True, 'boon': _boon_to_dict(boon, boon.creditor, boon.debtor)})
 
@@ -2974,6 +3021,10 @@ def boon_repay_action(boon_id: int):
             return jsonify({'error': 'Only the creditor can confirm a proposed repayment'}), 409
         boon.status = 'repaid'
         boon.resolved_at = datetime.now(timezone.utc)
+        _stage_bot_audit(
+            effective_discord_id, 'bot_boon_repay', boon.creditor.character_name,
+            f'boon #{boon.id}: repayment_offered -> repaid (debtor {boon.debtor.character_name})',
+        )
         db.session.commit()
         return jsonify({'ok': True, 'boon': _boon_to_dict(boon, boon.creditor, boon.debtor)})
 
@@ -3052,6 +3103,10 @@ def create_scene_request():
         created_by_discord_id=effective_discord_id,
     )
     db.session.add(scene_request)
+    _stage_bot_audit(
+        effective_discord_id, 'bot_scene_request_create', character.character_name,
+        f'scene with SPC {spc_name} requested',
+    )
     db.session.commit()
 
     return jsonify({'ok': True, 'request': _scene_request_to_dict(scene_request, character)}), 201
@@ -3070,6 +3125,7 @@ def set_scene_request_queue_message(request_id: int):
     if backend:
         return backend
 
+    # Audit: exempt, bot plumbing (where a message was posted).
     payload, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -3134,6 +3190,10 @@ def _scene_request_action(request_id: int, build_updates):
             'request': _scene_request_to_dict(scene_request, requester),
         }), 409
 
+    _stage_bot_audit(
+        requester_discord_name or effective_discord_id, f'bot_scene_request_{updates["status"]}',
+        scene_request.spc_name, f'scene request #{request_id} {updates["status"]}',
+    )
     db.session.commit()
     db.session.refresh(scene_request)
 
@@ -3701,6 +3761,10 @@ def create_rumor():
         requester_character_name=requester_character_name,
     )
     db.session.add(rumor)
+    _stage_bot_audit(
+        effective_discord_id, 'bot_rumor_create', requester_character_name,
+        f'{kind} rumor queued ({discovery})',
+    )
     db.session.commit()
 
     return jsonify({'ok': True, 'rumor': _rumor_to_dict(rumor)}), 201
@@ -3719,6 +3783,7 @@ def set_rumor_cubby_message(rumor_id: int):
     if backend:
         return backend
 
+    # Audit: exempt, bot plumbing (where a message was posted).
     payload, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -3779,6 +3844,13 @@ def _rumor_action(rumor_id: int, expected_status: str, build_updates):
             'rumor': _rumor_to_dict(rumor),
         }), 409
 
+    # The expiry worker is a scheduled sweep, not a decision, so it is not audited
+    # per rumor; approvals and rejections by staff are.
+    if updates['status'] != 'expired':
+        _stage_bot_audit(
+            requester_discord_name or effective_discord_id, f'bot_rumor_{updates["status"]}',
+            rumor.requester_character_name or '', f'rumor #{rumor_id} {updates["status"]}',
+        )
     db.session.commit()
     db.session.refresh(rumor)
     return jsonify({'ok': True, 'rumor': _rumor_to_dict(rumor)})
@@ -3839,6 +3911,7 @@ def set_rumor_posted_message(rumor_id: int):
     if backend:
         return backend
 
+    # Audit: exempt, bot plumbing (where a message was posted).
     payload, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -3971,6 +4044,11 @@ def create_contact_thread():
     for char in all_participants:
         db.session.add(DbContactParticipant(thread_id=thread.id, character_id=char.id))
     db.session.add(DbContactMessage(thread_id=thread.id, sender_character_id=sender.id, body=body))
+    # Metadata only: the message text is private and stays out of the audit log.
+    _stage_bot_audit(
+        effective_discord_id, 'bot_contact_thread_create', sender.character_name,
+        f'thread #{thread.id} with {len(recipients)} recipient(s)',
+    )
     db.session.commit()
 
     return jsonify({
@@ -4066,6 +4144,11 @@ def reply_to_contact_thread(thread_id: int):
     message = DbContactMessage(thread_id=thread.id, sender_character_id=sender.id, body=body)
     thread.last_message_at = datetime.now(timezone.utc)
     db.session.add(message)
+    # Metadata only: the message text is private and stays out of the audit log.
+    _stage_bot_audit(
+        effective_discord_id, 'bot_contact_reply', sender.character_name,
+        f'reply in thread #{thread.id}',
+    )
     db.session.commit()
 
     other_participants = [

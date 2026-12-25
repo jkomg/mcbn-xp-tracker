@@ -32,6 +32,19 @@
     the check runs before any write, and `DELETE` still answers 404 and 409 first.
     A non-object element inside a list (such as `entries: [1]`) and a non-string
     `status` on `PUT /api/character/{name}/status` still raise a 500, as before.
+  - Audit log: `PUT /api/character/{name}/status` now records who changed a
+    character's status and the transition (`active -> retired`), with a note when
+    a retirement job was queued or donated backgrounds were orphaned or
+    reclaimed, in the same commit as the change. A repeat of the current status
+    that moves nothing writes no entry. Also newly audited, log-only: staff
+    sync (`POST /api/staff/sync`, one summary entry), boon create and repay,
+    scene-request create, claim and reject, rumor create, approve and reject,
+    and `#kindred-contact` thread create and reply (metadata only, never the
+    message text). Not audited, on purpose: bot-log, heartbeat, wiki-sync-ack and
+    the activity and member-event counters (telemetry); the retirement
+    discord-complete and discord-failed calls and the queue, cubby and posted
+    message records (bookkeeping); reminder preferences; rumor expiry; and the
+    bulk `POST /api/wiki/page` mirror. No Sheets mirror for any of these.
   - `docs/API_ENDPOINTS.md` now documents `POST /api/rumors` in full (body,
     201 example, the `discovery` and `kind` values) and the other rumor routes,
     the three batch routes above, and each new 400 or scrub.

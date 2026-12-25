@@ -63,6 +63,7 @@ Same fields as above but in the JSON body.
   `POST /api/wiki-sync-ack`, `POST /api/retirement-automation/{id}/discord-failed`,
   and the display names on `POST /api/discord-activity/record`,
   `POST /api/discord-member-events/record` and `POST /api/staff/sync`.
+- **Audit log.** Successful staff-visible writes (character status, staff sync, boons, scene requests, rumors, contact threads) add a log-only audit entry in the same commit; refused, no-op and 409 requests add none. Telemetry and bookkeeping routes do not.
 - On replay-protected routes, a refused request still uses up its nonce; send a fresh one when retrying. Routes marked replay-exempt (for example `PUT /api/character/{name}/status`) have no nonce to spend.
 
 ---

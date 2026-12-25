@@ -323,3 +323,111 @@ def test_refused_heartbeat_writes_nothing(app_ctx):  # noqa: F811
         assert AppSetting.query.count() == 0
         assert _send(client, '/api/bot-heartbeat', {'wikiSyncCapable': True}).status_code == 200
     assert db.session.get(AppSetting, 'BOT_LAST_HEARTBEAT') is not None
+
+
+# --- 5. successful writes are audited (log-only), refused ones are not ----------
+
+def _audit():
+    return DbAuditLog.query.order_by(DbAuditLog.id).all()
+
+
+def test_status_change_writes_exactly_one_audit_row_with_the_transition(app_ctx):  # noqa: F811
+    db.session.add(DbCharacter(character_name='Alice', status='active', active=True))
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/character/Alice/status',
+                    {'status': 'retired', 'requesterDiscordName': 'storyteller'}, method='put')
+    assert res.status_code == 200
+    rows = _audit()
+    assert len(rows) == 1
+    assert rows[0].staff_user == 'bot:storyteller' and rows[0].target_character == 'Alice'
+    assert 'active -> retired' in rows[0].details and 'retirement job queued' in rows[0].details
+    assert RetirementAutomationJob.query.count() == 1
+
+
+def test_status_no_op_refused_and_unknown_write_no_audit_row(app_ctx):  # noqa: F811
+    db.session.add(DbCharacter(character_name='Alice', status='active', active=True))
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        assert _send(client, '/api/character/Alice/status', {'status': 'active'}, method='put').status_code == 200
+        _refused(_send(client, '/api/character/Alice/status',
+                       {'status': 'retired', 'requesterDiscordName': _BAD}, method='put'))
+        assert _send(client, '/api/character/Alice/status', {'status': 'bogus'}, method='put').status_code == 400
+        assert _send(client, '/api/character/Nobody/status', {'status': 'retired'}, method='put').status_code == 404
+        assert _send(client, '/api/character/Alice/status', '[]', method='put').status_code == 400
+    assert DbAuditLog.query.count() == 0
+
+
+def test_staff_sync_is_audited_once_and_an_empty_sync_is_not(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        assert _send(client, '/api/staff/sync', {'operations': []}).status_code == 200
+        assert DbAuditLog.query.count() == 0
+        _send(client, '/api/staff/sync', {'operations': [
+            {'action': 'upsert', 'discord_id': _PLAYER, 'display_name': 'S', 'role': 'storyteller'}]})
+    rows = _audit()
+    assert len(rows) == 1 and rows[0].action_type == 'bot_staff_sync' and '1 upserted' in rows[0].details
+
+
+def test_boon_create_and_repay_are_audited(app_ctx):  # noqa: F811
+    db.session.add_all([
+        DbCharacter(character_name='Alice', player_discord=_PLAYER, active=True),
+        DbCharacter(character_name='Marcus', player_discord=_OTHER, active=True),
+    ])
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/boons', {
+            'creditorCharacterName': 'Alice', 'debtorCharacterName': 'Marcus', 'tier': 'minor',
+            'reason': 'x', 'requesterDiscordId': _PLAYER})
+        assert res.status_code == 201
+        bid = res.get_json()['boon']['id']
+        assert _send(client, f'/api/boons/{bid}/repay-action', {'requesterDiscordId': _OTHER}).status_code == 200
+        assert _send(client, f'/api/boons/{bid}/repay-action', {'requesterDiscordId': _PLAYER}).status_code == 200
+        assert _send(client, f'/api/boons/{bid}/repay-action', {'requesterDiscordId': _PLAYER}).status_code == 409
+    assert [r.action_type for r in _audit()] == ['bot_boon_create', 'bot_boon_repay', 'bot_boon_repay']
+
+
+def test_scene_request_create_and_resolution_are_audited(app_ctx):  # noqa: F811
+    rid = _seed_scene_request()
+    with app_ctx.test_client() as client:
+        assert _send(client, '/api/scene-requests', {
+            'characterName': 'Alice', 'spcName': 'Prince', 'justification': 'j',
+            'requesterDiscordId': _PLAYER}).status_code == 201
+        assert _send(client, f'/api/scene-requests/{rid}/claim-action',
+                     {'requesterDiscordId': STAFF}).status_code == 200
+        # already resolved: 409, no second entry
+        assert _send(client, f'/api/scene-requests/{rid}/reject-action',
+                     {'requesterDiscordId': STAFF}).status_code == 409
+        _send(client, f'/api/scene-requests/{rid}/queue-message', {'channelId': '1', 'messageId': '2'})
+    assert [r.action_type for r in _audit()] == ['bot_scene_request_create', 'bot_scene_request_claimed']
+
+
+def test_rumor_create_and_decisions_are_audited_but_expiry_is_not(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/rumors', {
+            'discovery': 'Kindred', 'rumorText': 't', 'roll': 'r', 'kind': 'permanent',
+            'requesterCharacterName': 'Alice', 'requesterDiscordId': _PLAYER})
+        assert res.status_code == 201
+        rid = res.get_json()['rumor']['id']
+        assert _send(client, f'/api/rumors/{rid}/approve-action', {'requesterDiscordId': STAFF}).status_code == 200
+        assert _send(client, f'/api/rumors/{rid}/expire-action', {'requesterDiscordId': STAFF}).status_code == 200
+        assert _send(client, f'/api/rumors/{rid}/reject-action', {'requesterDiscordId': STAFF}).status_code == 409
+    assert [r.action_type for r in _audit()] == ['bot_rumor_create', 'bot_rumor_approved']
+
+
+def test_contact_thread_and_reply_audit_metadata_only(app_ctx):  # noqa: F811
+    db.session.add_all([
+        DbCharacter(character_name='Alice', player_discord=_PLAYER, active=True),
+        DbCharacter(character_name='Marcus', player_discord=_OTHER, active=True),
+    ])
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/contact-threads', {
+            'senderCharacterName': 'Alice', 'recipientCharacterNames': ['Marcus'],
+            'body': 'secret meeting', 'requesterDiscordId': _PLAYER})
+        assert res.status_code == 201
+        tid = res.get_json()['thread_id']
+        assert _send(client, f'/api/contact-threads/{tid}/messages', {
+            'senderCharacterName': 'Marcus', 'body': 'secret reply', 'requesterDiscordId': _OTHER}).status_code == 201
+    rows = _audit()
+    assert [r.action_type for r in rows] == ['bot_contact_thread_create', 'bot_contact_reply']
+    assert not any('secret' in (r.details or '') for r in rows)
