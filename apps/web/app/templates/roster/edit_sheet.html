@@ -91,12 +91,12 @@
                 </small>
             </div>
             <div class="card-body">
-                {% if skill_specialties %}
+                {% if specialty_rows %}
                 <ul class="list-unstyled mb-3" style="font-size:0.85rem;">
-                    {% for skill, specs in skill_specialties.items() %}
-                        {% for spec in specs %}
+                    {% for skill, spec, removable in specialty_rows %}
                         <li class="d-flex justify-content-between align-items-center mb-1">
                             <span><strong>{{ skill|capitalize }}</strong>: {{ spec }}</span>
+                            {% if removable %}
                             <form method="POST" action="{{ url_for('roster.edit_skill_specialty', name=char.character_name) }}" class="d-inline">
                                 <input type="hidden" name="action" value="remove">
                                 <input type="hidden" name="skill" value="{{ skill }}">
@@ -105,8 +105,10 @@
                                     <i class="bi bi-x"></i>
                                 </button>
                             </form>
+                            {% else %}
+                            <small class="text-warning" data-testid="specialty-unremovable">Has unsaveable text; fix it in the JSON box</small>
+                            {% endif %}
                         </li>
-                        {% endfor %}
                     {% endfor %}
                 </ul>
                 {% else %}

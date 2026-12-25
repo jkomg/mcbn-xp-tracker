@@ -5,7 +5,9 @@ response, so the staff review page crashed. Saves now refuse such text with a 40
 and store nothing; drafts already stored this way still open, list and send back,
 and approve refuses and leaves the draft unchanged.
 """
+import html
 import json
+import re
 
 import pytest
 from flask import get_flashed_messages
@@ -291,8 +293,6 @@ def test_sheet_editor_shows_the_stored_text_and_an_unedited_save_is_refused(page
     page = client.get('/roster/Emmet Brown/edit-sheet').get_data(as_text=True)
     assert '\ufffd' not in page
     assert 'Looks\\ud800' in page  # the escape, as stored, not a replacement mark
-    import html
-    import re
     textarea = html.unescape(re.search(r'<textarea[^>]*name="sheet_json"[^>]*>(.*?)</textarea>',
                                        page, re.S).group(1))
     with client:
@@ -304,3 +304,23 @@ def test_sheet_editor_shows_the_stored_text_and_an_unedited_save_is_refused(page
         stored = db.session.get(CharacterDraft, draft_id).character_data
         assert stored == _LEGACY
         assert '\ufffd' not in stored
+
+
+def test_a_scrubbed_specialty_cannot_remove_a_different_entry(page_app):
+    raw = json.dumps({'skill_specialties': {'athletics': ['Jump\ud800', 'Jump\ufffd']}})
+    char_id = _character(page_app)
+    draft_id = _sheet_draft(page_app, char_id, 'approved', raw)
+    client = _staff(page_app)
+    page = client.get('/roster/Emmet Brown/edit-sheet').get_data(as_text=True)
+    # The broken entry has no Remove form; the clean one keeps its own.
+    assert page.count('data-testid="specialty-unremovable"') == 1
+    removes = re.findall(r'<input type="hidden" name="specialty" value="([^"]*)"', page)
+    assert removes == ['Jump\ufffd']
+    assert page.count('value="remove"') == 1
+    # Only the literal U+FFFD entry goes; the surrogate one stays.
+    res = client.post('/roster/Emmet Brown/skill-specialty',
+                      data={'action': 'remove', 'skill': 'athletics', 'specialty': 'Jump\ufffd'})
+    assert res.status_code == 302
+    with page_app.app_context():
+        stored = db.session.get(CharacterDraft, draft_id).character_data
+        assert json.loads(stored) == {'skill_specialties': {'athletics': ['Jump\ud800']}}
