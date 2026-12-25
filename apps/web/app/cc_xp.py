@@ -8,6 +8,7 @@ so the creator, the roster grant, and the spend engine cannot drift apart.
 The server recomputes rather than trusting a submitted total: the creator is a
 browser app and the draft JSON is client-authored.
 """
+from .cc_normalize import known_cc_age_category
 from .shared_contract import load_json
 from .xp_rules import XP_COSTS
 
@@ -405,7 +406,7 @@ def era_xp_spent(character_data: dict) -> int:
 def _is_in_memoriam_ancilla(character_data: dict) -> bool:
     in_memoriam = character_data.get('in_memoriam')
     return (
-        (character_data.get('age_category') or '').strip().lower() == 'ancilla'
+        known_cc_age_category(character_data.get('age_category')) == 'Ancilla'
         and isinstance(in_memoriam, dict)
         and not in_memoriam.get('use_standard')
     )
@@ -442,7 +443,7 @@ def compute_budget(character_data: dict) -> int:
         # so spending 3 more here must leave 2 — not 5.
         base = min(max(0, era_remainder), MAX_BANKED_XP)
     else:
-        age = (character_data.get('age_category') or '').strip().lower()
+        age = known_cc_age_category(character_data.get('age_category')).lower()
         base = CC_XP_BUDGETS.get(age, 0)
     return max(0, base)
 

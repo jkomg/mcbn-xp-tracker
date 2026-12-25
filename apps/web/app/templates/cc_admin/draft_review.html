@@ -204,7 +204,7 @@
         <div class="col-sm-4">
           <div class="text-muted small">Predator Type</div>
           {% set _pt = char_data.get('predatorType', '') %}
-          <div>{{ (_pt if _pt is string else (_pt.get('name', '') if _pt else '')) or '—' }}</div>
+          <div>{{ (_pt if _pt is string else (_pt.get('name', '') if _pt is mapping else '')) or '—' }}</div>
         </div>
         <div class="col-sm-4">
           <div class="text-muted small">{{ 'Domitor' if char_data.get('age_category') == 'ghoul' else 'Sire' }}</div>
