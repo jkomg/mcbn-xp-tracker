@@ -74,6 +74,29 @@
   </div>
   {% endif %}
 
+  {# ── Merits and flaws staff restrict (#485): read-only, never blocks approval ── #}
+  {% if merit_notes.violations %}
+  <div class="alert alert-danger py-2 small" data-testid="merit-restriction-violations">
+    <strong>This draft holds merits or flaws that are not allowed at character creation.</strong>
+    A player's submission is refused for these, so this draft predates the rule or was edited
+    by staff. This is a warning only: it does not block approval or change the draft.
+    <ul class="mb-0 mt-1">
+      {% for line in merit_notes.violations %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% if merit_notes.flags %}
+  <div class="alert alert-info py-2 small" data-testid="merit-restriction-flags">
+    <strong>Flagged for staff review.</strong>
+    Allowed at creation, but staff asked to look at these. This does not block approval or change the draft.
+    <ul class="mb-0 mt-1">
+      {% for f in merit_notes.flags %}
+      <li><strong>{{ f.name }}</strong>{% if f.level %} ({{ f.level }} dot{{ '' if f.level == 1 else 's' }}){% endif %}{% if f.granted %} <span class="badge bg-secondary">granted</span>{% endif %}{% if f.reason %} — {{ f.reason }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
   {# ── Loresheet clan check (#476): read-only, never blocks approval ── #}
   {% set ls_check = loresheet_check %}
   {% if ls_check.incompatible %}

@@ -28,7 +28,7 @@ from sqlalchemy import event
 import app.blueprints.cc_admin as cc_admin_module
 from app.blueprints.cc_admin import bp as cc_admin_bp
 from app.blueprints.character_creator import bp as character_creator_bp
-from app.db import CharacterDraft, DbAuditLog, db
+from app.db import CcRestriction, CharacterDraft, DbAuditLog, db
 from app.db_service import DBService
 from tests.approve_helpers import approve_post
 
@@ -327,6 +327,58 @@ def test_a_save_holding_ingrained_discipline_is_bound_to_the_status_it_was_check
     assert res.get_json()['code'] == 'draft_status_conflict'
     assert 'changed status since it was loaded' in res.get_json()['error']
     assert _row(app, draft_id)['data'] == before['data']
+
+
+def _ban(app, name):
+    """A staff ban as the CC Admin route stores it (test_cc_merit_restrictions.py drives that route)."""
+    with app.app_context():
+        db.session.add(CcRestriction(component_type='merit_ban', component_id=name, reason='', updated_by='staff'))
+        db.session.commit()
+
+
+# A merit that needs no detail, so the detail binding cannot be what holds the save.
+_BANNED_MERIT = {'name': 'Beautiful', 'level': 1, 'summary': '', 'excludes': [], 'type': 'merit'}
+
+
+def test_a_save_holding_a_banned_merit_is_bound_to_the_status_it_was_checked_against():
+    """#485: a player's save to a plain draft is not restriction-checked (autosave). If a
+    submit lands before the write, that sheet must not end up submitted, so an
+    unconditioned save that breaks a ban or cap conflicts instead."""
+    app, draft_id = _create_app_and_draft()
+    _ban(app, 'Beautiful')
+    before = _row(app, draft_id)
+    fired, remove = _flip_status_before_the_update(app, draft_id)
+    try:
+        res = _put(_player(app), draft_id, character_data={**BASE_DATA, 'merits': [_BANNED_MERIT]})
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 409
+    assert res.get_json()['code'] == 'draft_status_conflict'
+    assert 'changed status since it was loaded' in res.get_json()['error']
+    assert _row(app, draft_id)['data'] == before['data']
+
+
+def test_a_save_within_the_rules_is_not_bound_by_the_merit_check_and_still_lands_in_the_race():
+    """The binding is only for a sheet that breaks a rule: an ordinary autosave racing a
+    submit keeps landing, as before."""
+    app, draft_id = _create_app_and_draft()
+    _ban(app, 'Beautiful')
+    fired, remove = _flip_status_before_the_update(app, draft_id)
+    # A flagged cult merit with no detail to ask for: restricted, but within the rules.
+    ok = {'name': 'Gardener', 'level': 2, 'summary': '', 'excludes': [], 'type': 'merit'}
+    try:
+        res = _put(_player(app), draft_id, character_data={**BASE_DATA, 'merits': [ok]})
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 200
+    assert json.loads(_row(app, draft_id)['data'])['merits'] == [ok]
+
+
+def _create_app_and_draft():
+    app = _app()
+    return app, _create(app, status='draft')
 
 
 def test_the_unconditioned_save_is_unchanged_by_the_same_race():

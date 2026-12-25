@@ -11,6 +11,8 @@ import { characterLoresheetEffects } from "../../data/loresheetGrants"
 import { heldSpecialtyConflicts, loresheetGrantProblems } from "~/data/loresheetClashes"
 import { ingrainedDisciplineProblems, textDetailProblems } from "~/data/MeritFlawDetail"
 import { describeGrant } from "../../data/loresheetEffects"
+import { flaggedChoices, meritRestrictionProblems } from "~/data/meritRestrictions"
+import { useMeritRestrictions } from "~/hooks/useMeritRestrictions"
 import { cc } from "../../utils/api"
 import { GeneratorStepId } from "../steps"
 import { staleTradeOpenChoice } from "../ccPurchases"
@@ -135,6 +137,12 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
     // Folkloric Bane, Grief Phobia and the rest need their subject written in (#482).
     // The server refuses a submission with one missing too.
     const detailProblems = textDetailProblems(character)
+    // Merits and flaws staff ban or cap (#485), wherever they were taken: Freebies, Starting
+    // XP or a predator-type pick. The server refuses a submission with one too. A flagged
+    // one is allowed; the note just says staff will look.
+    const restrictions = useMeritRestrictions()
+    const restrictionProblems = meritRestrictionProblems(character, restrictions)
+    const flagged = flaggedChoices(character, restrictions)
     const submitBlocked =
         submitStatus === "submitting" ||
         missingStories.length > 0 ||
@@ -142,7 +150,8 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
         forbiddenSpecialties.length > 0 ||
         grantProblems.length > 0 ||
         ingrainedProblems.length > 0 ||
-        detailProblems.length > 0
+        detailProblems.length > 0 ||
+        restrictionProblems.length > 0
 
     const handleSubmit = async () => {
         setSubmitStatus("submitting")
@@ -628,6 +637,31 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                             >
                                 {detailProblems.join("; ")}. Fill them in on the Freebies step (or the
                                 Predator Type step for ones it gave you), then submit.
+                            </Alert>
+                        ) : null}
+
+                        {restrictionProblems.length > 0 ? (
+                            <Alert
+                                data-testid="final-merit-restriction-problems"
+                                color="yellow"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Merits and flaws not allowed here"
+                            >
+                                {restrictionProblems.join(" ")} Change them on the Freebies, Starting XP
+                                or Predator Type step, then submit.
+                            </Alert>
+                        ) : null}
+
+                        {flagged.length > 0 ? (
+                            <Alert
+                                data-testid="final-merit-flags"
+                                color="blue"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Staff will look at these"
+                            >
+                                {flagged.join(", ")}: allowed, but staff review them when they look at your character.
                             </Alert>
                         ) : null}
 

@@ -19,6 +19,7 @@ import {
 } from "~/generator/steps"
 import { globals } from "~/globals"
 import { useCharacterLocalStorage } from "~/hooks/useCharacterLocalStorage"
+import { MeritRestrictionsProvider } from "~/hooks/useMeritRestrictions"
 import AsideBar from "~/sidebar/AsideBar"
 import Sidebar from "~/sidebar/Sidebar"
 import Topbar from "~/topbar/Topbar"
@@ -434,15 +435,17 @@ export default function CreatorPage() {
                         }
                     >
                         <RenderProfiler id="Generator">
-                            <Generator
-                                character={character}
-                                setCharacter={setCharacter}
-                                selectedStep={selectedStep}
-                                setSelectedStep={setSelectedStep}
-                                draftId={draftId}
-                                onFlushSave={flushSave}
-                                onReset={handleReset}
-                            />
+                            <MeritRestrictionsProvider>
+                                <Generator
+                                    character={character}
+                                    setCharacter={setCharacter}
+                                    selectedStep={selectedStep}
+                                    setSelectedStep={setSelectedStep}
+                                    draftId={draftId}
+                                    onFlushSave={flushSave}
+                                    onReset={handleReset}
+                                />
+                            </MeritRestrictionsProvider>
                         </RenderProfiler>
                     </div>
                 </div>

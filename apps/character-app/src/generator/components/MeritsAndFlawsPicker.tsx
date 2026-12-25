@@ -46,6 +46,14 @@ import { globals } from "../../globals"
 import { Loresheet, LORESHEETS, LoresheetDot } from "~/data/Loresheets"
 import { anyDotSummary, bloodlineConflict, isDotBanned, isSheetClosed, loresheetMeritName, loresheetMeritNames, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
 import { cc } from "~/utils/api"
+import { useMeritRestrictions } from "~/hooks/useMeritRestrictions"
+import {
+    capFor,
+    isBanned,
+    meritRestrictionProblems,
+    restrictionFor,
+    restrictionNote
+} from "~/data/meritRestrictions"
 import { loresheetDotClash } from "~/data/loresheetClashes"
 import { loresheetGrantLists } from "~/data/loresheetGrants"
 import LoresheetDotEffects from "./LoresheetDotEffects"
@@ -168,6 +176,14 @@ export const MeritOrFlawCard = memo(
         // Ingrained Discipline needs a Discipline to name: with none eligible it cannot be taken.
         const noEligibleDiscipline =
             needsDisciplineDetail(meritOrFlaw.name) && ingrainedOptions.length === 0
+        // Staff bans, caps and flags (#485). A banned item can't be taken or changed, only
+        // removed; a capped one offers no rating above its cap. The server refuses the same.
+        const restrictions = useMeritRestrictions()
+        const restriction = restrictionFor(restrictions, meritOrFlaw.name)
+        const banned = isBanned(restrictions, meritOrFlaw.name)
+        const cap = capFor(restrictions, meritOrFlaw.name)
+        const overCapPick = cap !== null && alreadyPickedItem !== undefined && alreadyPickedItem.level > cap
+        const restrictionText = restrictionNote(restrictions, meritOrFlaw.name)
         const createButton = (level: number) => {
             const cost = level - meritInPredatorTypeLevel - ptUpgradeCredit
             return (
@@ -178,6 +194,8 @@ export const MeritOrFlawCard = memo(
                         .replace(/\s+/g, "-")}-level-${level}-button`}
                     disabled={
                         isExcluded ||
+                        banned ||
+                        (cap !== null && level > cap) ||
                         (noEligibleDiscipline && !alreadyPickedItem) ||
                         (meritInPredatorType && meritInPredatorType.level >= level) ||
                         (alreadyPickedItem !== undefined && wasPickedLevel === level)
@@ -243,7 +261,7 @@ export const MeritOrFlawCard = memo(
                     borderLeft: alreadyPickedItem ? `3px solid ${accentColor}` : "3px solid transparent",
                     borderBottom: `1px solid ${alreadyPickedItem ? selectedBorder : baseBorder}`,
                     background: alreadyPickedItem ? selectedBg : "transparent",
-                    opacity: isExcluded ? 0.5 : 1,
+                    opacity: isExcluded || (banned && !alreadyPickedItem) ? 0.5 : 1,
                     transition: "background 180ms ease",
                 }}
             >
@@ -305,6 +323,23 @@ export const MeritOrFlawCard = memo(
                 >
                     {summaryText}
                 </Text>
+                {restriction && restrictionText ? (
+                    <Text
+                        size="xs"
+                        mt={4}
+                        c={banned || overCapPick ? "red.4" : "yellow.5"}
+                        data-testid={`merit-restriction-${restriction.kind}-${meritOrFlaw.name
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]+/g, "-")}`}
+                    >
+                        {restrictionText}
+                        {alreadyPickedItem && (banned || overCapPick)
+                            ? banned
+                                ? " Remove it to continue."
+                                : " Lower it to continue."
+                            : ""}
+                    </Text>
+                ) : null}
                 {noEligibleDiscipline && !alreadyPickedItem ? (
                     <Text size="xs" c="red.4" mt={4} data-testid="ingrained-none-eligible">
                         {ingrainedNoneEligibleMessage(clan)}
@@ -686,11 +721,24 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
         flaws: pickedMeritsAndFlaws.filter((m) => m.type === "flaw")
     })
 
+    // Staff may ban or cap a merit or flaw (#485); a pick that breaks one has to go
+    // before Confirm. The server refuses a submission with one too. Only this step's
+    // own picks: a predator-type pick is fixed on that step, and Review & Submit says so.
+    const restrictions = useMeritRestrictions()
+    const restrictionProblems = meritRestrictionProblems(
+        {
+            merits: pickedMeritsAndFlaws.filter((m) => m.type === "merit"),
+            flaws: pickedMeritsAndFlaws.filter((m) => m.type === "flaw")
+        },
+        restrictions
+    )
+
     const isConfirmDisabled =
         (isThinBlood && remainingThinbloodMeritPoints < 0) ||
         (hasMandatoryFlaws && remainingFlaws > 0) ||
         ingrainedProblems.length > 0 ||
-        detailProblems.length > 0
+        detailProblems.length > 0 ||
+        restrictionProblems.length > 0
 
     const withPicks = (): Character => {
         const bgNames = getKnownBackgroundNames()
@@ -1296,6 +1344,11 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
                 ))}
                 {detailProblems.map((problem) => (
                     <Text key={problem} c={theme.colors.red[5]} ta="center" data-testid="merit-detail-problem">
+                        {problem}
+                    </Text>
+                ))}
+                {restrictionProblems.map((problem) => (
+                    <Text key={problem} c={theme.colors.red[5]} ta="center" data-testid="merit-restriction-problem">
                         {problem}
                     </Text>
                 ))}

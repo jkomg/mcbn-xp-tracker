@@ -23,7 +23,9 @@ import usePointStates from "../hooks/usePointStates"
 import PointPicker from "./PointPicker"
 import PredatorHuntingInfo from "./PredatorHuntingInfo"
 import Tally from "./Tally"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { restrictSelectables } from "~/data/meritRestrictions"
+import { useMeritRestrictions } from "~/hooks/useMeritRestrictions"
 import { DisciplineName, disciplineNameSchema, PredatorTypeName } from "~/data/NameSchemas"
 import {
     capDetail,
@@ -177,7 +179,19 @@ const PredatorTypeModal = ({
 }: PredatorTypeModalProps) => {
     const phoneScreen = globals.isPhoneScreen
 
-    const predatorType = PredatorTypes[pickedPredatorType]
+    // What staff ban or cap among the pickable merits and flaws is taken out or lowered (#485).
+    const restrictions = useMeritRestrictions()
+    const basePredatorType = PredatorTypes[pickedPredatorType]
+    const { predatorType, removedPicks } = useMemo(() => {
+        const { selectables, removed } = restrictSelectables(
+            basePredatorType.selectableMeritsAndFlaws,
+            restrictions
+        )
+        return {
+            predatorType: { ...basePredatorType, selectableMeritsAndFlaws: selectables },
+            removedPicks: removed
+        }
+    }, [basePredatorType, restrictions])
     const pickedDiscipline = disciplines[discipline as DisciplineName]
 
     const cat = CATEGORY_INFO[PREDATOR_TO_CATEGORY[pickedPredatorType] ?? "violent"]
@@ -196,7 +210,7 @@ const PredatorTypeModal = ({
         setFromSelectableMeritsAndFlaws(predatorType.selectableMeritsAndFlaws)
         setCustomSpecialtyText("")
         setPickDetails({})
-    }, [pickedPredatorType])
+    }, [pickedPredatorType, predatorType])
 
     // Prevent crashing modal in render before useEffect-update goes through.
     // Guard against both wrong number of groups AND wrong number of options within a group.
@@ -439,6 +453,17 @@ const PredatorTypeModal = ({
                                     </div>
                                 </Group>
                             ))}
+
+                            {removedPicks.length > 0 ? (
+                                <Text
+                                    size="xs"
+                                    c="yellow.5"
+                                    data-testid="predator-restricted-picks"
+                                >
+                                    Not available at character creation:{" "}
+                                    {removedPicks.map((p) => `${p.name} (${p.reason})`).join("; ")}
+                                </Text>
+                            ) : null}
 
                             {predatorType.selectableMeritsAndFlaws.map(
                                 ({ options, totalPoints, exclusive }, i) => {

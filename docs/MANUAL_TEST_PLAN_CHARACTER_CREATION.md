@@ -388,6 +388,33 @@ can edit in a dev database for the tampering rows.
 | 13.10 | Repeat 13.7 to 13.9, clearing the box before approving | Approved with no flaw entry added |
 | 13.11 | Legacy sheet: donate a Haven from a character approved before this change, or imported from Realm of Darkness | The Flaw Notes box is empty and staff type the flaws by hand, as before |
 
+## Set 14 — Merit and flaw restrictions (#485)
+
+Staff can ban, cap or flag a merit or flaw in **CC Admin → Merit & Flaw
+Restrictions**, like loresheet bans. Defaults apply with nothing stored
+(`packages/rules/merit_restrictions.json`): **Object of Power** is capped at 2 dots
+and every item in the **Cult** category is flagged. A ban and a cap bound what the
+player *chooses* (Freebies, Starting XP, predator-type picks); what a predator
+type or loresheet dot grants outright is exempt. Staff are never held to them.
+A neonate; use a draft you can edit in a dev database for the tampering rows,
+and a staff account plus a separate non-staff player account.
+
+| # | Step | Expected |
+|---|------|----------|
+| 14.1 | As staff, open **CC Admin → Merit & Flaw Restrictions** | Lists **Object of Power** *Capped at 2* and every Cult merit and flaw (Apocryphal Texts … Yearning, 22 in all) *Flagged*, each marked *Default*. Cursed Object is not listed. Nothing needed saving for them to show |
+| 14.2 | As the player, on **Freebies** → Merits & Flaws, find **Object of Power** | Ratings 1 and 2 can be taken; 3 is disabled, with *Limited to 2 dots at character creation.* under it. **Cursed Object** is unrestricted. Do the same for **Starting XP → Merits & Backgrounds**: only 1 and 2 are offered, and with 2 held the row says why nothing more can be bought |
+| 14.3 | Take a Cult merit (say **Gardener**) and a Cult flaw (**Empty**) | Both are accepted with a note *Staff will review this…*. On **Review & Submit** a blue *Staff will look at these* box names them. Submit works |
+| 14.4 | As staff, open that draft | A blue *Flagged for staff review* box lists Gardener (with its dots) and Empty with the reason. Approval is not blocked |
+| 14.5 | As staff, **ban** **Beautiful** with a reason, **cap** **Contacts** at 2, then set **Gardener** to *allow* | Each saves ("saved." flash), shows the right badge and *Staff* source, and the audit log has a `cc_merit_restriction_set` row each. Reload the creator as the player: Beautiful's ratings are all disabled with your reason; Contacts stops at 2; Gardener has no note |
+| 14.6 | The cap form: try a cap of 0, 4 on Object of Power (max 3), `abc`, blank, and an item name that is not a merit | Each is refused with a message and nothing is stored. A cap equal to the item's maximum is accepted |
+| 14.7 | A player holding Beautiful (taken before the ban) opens Freebies | The note says *Remove it to continue.*, Confirm is disabled until it is removed (× works). A pick over a cap says *Lower it to continue.* |
+| 14.8 | As the player, `POST /api/cc/characters/<id>/submit` for a draft holding Object of Power at 3 dots (tamper in a dev database), then one holding a banned item | `422` with `"code": "merit_over_cap"` / `"merit_banned"`, the lines in `problems`, and the draft stays a draft. Object of Power at 2 submits. A ban outranks a cap for the code when both apply |
+| 14.9 | As the player, `PUT` a *submitted* and then a *revision requested* draft with a banned or over-cap item added | `422` with the same codes and the stored draft unchanged. The same `PUT` as staff saves, and so does an ordinary autosave of a plain draft |
+| 14.10 | A predator type that grants a restricted item outright (ban it, e.g. a predator-granted Resources), then submit | Not refused: grants are exempt. A predator-type *pick* of a banned item (try **Folkloric Bane** on Osiris after banning it) is hidden in the picker with *Not available at character creation:* and refused by the server if tampered in |
+| 14.11 | Staff: open a draft submitted before a ban or cap that holds a now-restricted item | A red *holds merits or flaws that are not allowed at character creation* box lists each; approval is still allowed |
+| 14.12 | Staff: **Reset to default** on Object of Power after changing it; **Lift default** on it | Reset brings the 2-dot cap back. Lift (an *allow* row) removes the cap: the creator offers all three dots. Reset again to restore |
+| 14.13 | As a non-staff player, open `/cc-admin/merit-restrictions` and `POST` its `/set` and `/reset` routes | Redirected to log in; nothing changes |
+
 ## Recording results
 
 Worth noting for anything that fails:
