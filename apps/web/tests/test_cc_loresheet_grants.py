@@ -234,7 +234,7 @@ def test_submit_and_approval_wait_for_a_catalogue_that_has_effects(effects_catal
         _write(effects_catalog, _without_effects(EFFECTS_CATALOG))
     _clear_catalog_cache()
     lifecycle_app = _app()
-    data = {'clan': 'Toreador', 'age_category': 'neonate',
+    data = {'clan': 'Toreador', 'age_category': 'neonate', 'sect': 'Camarilla',
             **_held(('wolves-in-sheeps-clothing', 5), choices=_SHEPHERD_SPLIT),
             'background_stories': {'Allies': {'text': 'Wolves.', 'sphere': 'Street'}}}
     draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(data))
@@ -258,7 +258,7 @@ def test_a_draft_without_loresheet_dots_needs_no_catalogue(effects_catalog):
     _clear_catalog_cache()
     lifecycle_app = _app()
     draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps({
-        'clan': 'Toreador', 'age_category': 'neonate', 'merits': [_merit('Luxury', 1)]}))
+        'clan': 'Toreador', 'age_category': 'neonate', 'sect': 'Camarilla', 'merits': [_merit('Luxury', 1)]}))
     assert _player_client(lifecycle_app).post(f'/api/cc/characters/{draft_id}/submit').status_code == 200
 
 
@@ -374,7 +374,7 @@ def test_scoped_backgrounds_and_domain_are_left_for_staff_to_place(effects_catal
 ])
 def test_a_pick_the_catalogue_does_not_list_waits_too(pick):
     lifecycle_app = _app()
-    data = {'clan': 'Toreador', 'age_category': 'neonate', **pick}
+    data = {'clan': 'Toreador', 'age_category': 'neonate', 'sect': 'Camarilla', **pick}
     draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(data))
     res = _player_client(lifecycle_app).post(f'/api/cc/characters/{draft_id}/submit')
     assert res.status_code == 503
@@ -390,7 +390,7 @@ def test_an_entry_without_dots_cannot_back_a_purchase(effects_catalog):
     _clear_catalog_cache()
     lifecycle_app = _app()
     draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps({
-        'clan': 'Toreador', 'age_category': 'neonate', **_held(('wolves-in-sheeps-clothing', 1))}))
+        'clan': 'Toreador', 'age_category': 'neonate', 'sect': 'Camarilla', **_held(('wolves-in-sheeps-clothing', 1))}))
     assert _player_client(lifecycle_app).post(f'/api/cc/characters/{draft_id}/submit').status_code == 503
 
 
@@ -409,7 +409,7 @@ def test_two_sheets_sharing_a_name_both_resolve(effects_catalog, merit):
     _write(effects_catalog, [_book_of_nod('the-book-of-nod', 'Well-versed'),
                              _book_of_nod('book-of-nod', 'Well-Versed')])
     _clear_catalog_cache()
-    data = {'clan': 'Toreador', 'age_category': 'neonate', 'merits': [merit]}
+    data = {'clan': 'Toreador', 'age_category': 'neonate', 'sect': 'Camarilla', 'merits': [merit]}
     assert [g['name'] for g in loresheet_grants(data)] == ['the-book-of-nod bonus']
     lifecycle_app = _app()
     draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(data))
@@ -431,7 +431,7 @@ def test_a_freebies_dot_whose_sheet_is_gone_waits_for_the_catalogue(effects_cata
     _write(effects_catalog, [NICTUKU])
     _clear_catalog_cache()
     lifecycle_app = _app()
-    data = {'clan': 'Toreador', 'age_category': 'neonate',
+    data = {'clan': 'Toreador', 'age_category': 'neonate', 'sect': 'Camarilla',
             'merits': [_freebies('wolves-in-sheeps-clothing', 5, "Wolves in Sheep's Clothing: The Shepherd")],
             'loresheet_choices': _SHEPHERD_SPLIT,
             'background_stories': {'Allies': {'text': 'Wolves.', 'sphere': 'Street'}}}
@@ -460,7 +460,7 @@ def test_story_rating_does_not_depend_on_purchase_order(effects_catalog, order):
     picks = [('salvador-garcia', 2), ('fiorenza-savona', 3)]
     if order == 'ordinary first':
         picks.reverse()
-    data = {'clan': 'Toreador', 'age_category': 'neonate', 'cc_xp_budget': 15,
+    data = {'clan': 'Toreador', 'age_category': 'neonate', 'sect': 'Camarilla', 'cc_xp_budget': 15,
             'backgrounds': [{'name': 'Mawla', 'level': 1, 'summary': '', 'excludes': [], 'type': 'merit'}],
             **_held(*picks), 'background_stories': {'Mawla': {'text': 'Two mentors.'}}}
     (row,) = review_rows(data)
@@ -479,13 +479,13 @@ def test_story_rating_does_not_depend_on_purchase_order(effects_catalog, order):
 def test_an_ordinary_merit_with_a_colon_is_not_a_loresheet_pick():
     lifecycle_app = _app()
     draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps({
-        'clan': 'Toreador', 'age_category': 'neonate', 'merits': [_merit('Linguistics: Latin', 1)]}))
+        'clan': 'Toreador', 'age_category': 'neonate', 'sect': 'Camarilla', 'merits': [_merit('Linguistics: Latin', 1)]}))
     assert _player_client(lifecycle_app).post(f'/api/cc/characters/{draft_id}/submit').status_code == 200
 
 
 def test_approval_puts_loresheet_backgrounds_on_the_roster(effects_catalog):
     data = {
-        'clan': 'Toreador', 'age_category': 'neonate', 'cc_xp_budget': 15,
+        'clan': 'Toreador', 'age_category': 'neonate', 'sect': 'Camarilla', 'cc_xp_budget': 15,
         'backgrounds': [{'name': 'Herd', 'level': 1, 'summary': '', 'excludes': [], 'type': 'merit'}],
         'merits': [_merit("Wolves in Sheep's Clothing: Sheep", 1)],
         **_held(('wolves-in-sheeps-clothing', 5), choices=_SHEPHERD_SPLIT),
@@ -510,7 +510,7 @@ def test_approval_puts_loresheet_backgrounds_on_the_roster(effects_catalog):
 def test_submit_refuses_a_draft_with_open_loresheet_choices(status):
     lifecycle_app = _app()
     draft_id = _seed_draft(lifecycle_app, status=status, character_data=json.dumps({
-        'clan': 'Toreador', 'age_category': 'neonate',
+        'clan': 'Toreador', 'age_category': 'neonate', 'sect': 'Camarilla',
         # The creator claiming nothing is open changes nothing.
         **_held(('fatima-al-faqadi', 2), loresheet_open_choices=[]),
     }))
@@ -529,7 +529,7 @@ def test_submit_refuses_a_draft_with_open_loresheet_choices(status):
 def test_submit_accepts_a_draft_whose_choices_are_made():
     lifecycle_app = _app()
     draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps({
-        'clan': 'Toreador', 'age_category': 'neonate',
+        'clan': 'Toreador', 'age_category': 'neonate', 'sect': 'Camarilla',
         **_held(('the-nictuku', 3), choices={'the-nictuku:3:0': {'pick': 0}}),
         'loresheet_open_choices': ['stale label from the creator'],
     }))
@@ -541,7 +541,7 @@ def test_submit_accepts_a_draft_whose_choices_are_made():
 
 def test_review_page_lists_grants_open_choices_and_overflow(review_app):  # noqa: F811
     body = _review_page(review_app, {
-        'clan': 'Toreador', 'age_category': 'neonate',
+        'clan': 'Toreador', 'age_category': 'neonate', 'sect': 'Camarilla',
         'backgrounds': [{'name': 'Allies: Effectiveness', 'level': 3}],
         **_held(('wolves-in-sheeps-clothing', 5), ('the-nictuku', 4), ('fatima-al-faqadi', 2),
                 choices=_SHEPHERD_SPLIT),

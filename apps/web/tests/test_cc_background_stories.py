@@ -93,6 +93,7 @@ def test_review_rows_show_sphere_abilities_up_to_the_rating_and_level_questions(
 # ── Submit route ─────────────────────────────────────────────────────────────
 
 _NEEDS_STORIES = {
+    'sect': 'Camarilla',
     'age_category': 'neonate',
     'clan': 'Toreador',
     'cc_xp_budget': 15,

@@ -17,6 +17,8 @@ export const NEONATE_SKILLS = [
 /** A complete neonate Brujah, from the age-category step to Starting XP. */
 export async function walkNeonateToStartingXp(page: Page, characterName: string) {
     await page.getByTestId("age-category-neonate-card").click()
+    // The sect is the player's choice (#483); a Brujah here is an Anarch.
+    await page.getByTestId("sect-anarch-card").click()
     await page.getByTestId("clan-brujah-card").click()
     await pickAttributes(page, NEONATE_ATTRIBUTES)
     await page.getByTestId("skill-distribution-balanced-button").click()

@@ -103,8 +103,9 @@ have no characters and no drafts, the landing page shows *Create a Character* /
    download. The draft goes to `submitted`.
 5. As staff: **CC Admin → Drafts** (`/cc-admin/drafts`), open the draft, check
    the **Budget / Spent / Banks into play** row, then **Approve**.
-6. Confirm the roster character exists with the right clan, age category, sect,
-   and `creation_xp` equal to the banked figure.
+6. Confirm the roster character exists with the right clan, age category, sect
+   (the one the player chose on the Clan step, not one worked out from the
+   clan), and `creation_xp` equal to the banked figure.
 
 ## What to try to break
 

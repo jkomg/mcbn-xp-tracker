@@ -497,6 +497,7 @@ describe("what counts, and what is exempt", () => {
 describe("Review & Submit", () => {
     const sheet = (over: Partial<Character>): Character => ({
         ...getBasicTestCharacter(),
+        sect: "Camarilla",
         predatorType: { ...getBasicTestCharacter().predatorType, name: "" as never, pickedMeritsAndFlaws: [] },
         ...over,
     })

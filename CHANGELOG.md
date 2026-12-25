@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- **Players choose their sect at character creation (#483).** The creator
+  never asked for one: approval worked it out from the clan, and that
+  disagreed with the creator's own clan headings (Brujah, Gangrel and
+  Nosferatu sat under Camarilla and were filed Anarch; Lasombra sat under
+  Anarch and was filed Camarilla; Ravnos, Salubri and Tzimisce were filed
+  Autarkis, and Hecata as the Hecata sect). The Clan step now has a required
+  sect choice from the roster's own list (Camarilla, Anarch, Hecata, Autarkis,
+  None), kept in `character.sect`, and approval saves it. The clan headings
+  now read "Usually found in the Camarilla", "Usually found among the Anarchs"
+  and "Usually independent / Thin-Blood"; the groupings themselves are
+  unchanged, since the repo holds no rule text to correct them from.
+  **Autarkis** may be chosen but needs staff approval: the player is told,
+  submit is not blocked, and the staff review page flags it. **None (NA)**,
+  labelled as in the bot's wizard, may be chosen too and is flagged on review
+  as "Unaligned — check with staff". Review & Submit blocks while the sect is
+  missing, and the server refuses a submission with none (`422 sect_missing`)
+  or one outside the roster list (`422 sect_invalid`). A non-staff save to a
+  submitted or revision-requested draft may not clear or corrupt a sect it
+  has, and a save that skips the check is bound to the status it was checked
+  against, as for Ingrained Discipline. Staff saves and approval are exempt,
+  and mortals are not asked. A draft with no sect (made before this, or edited
+  by hand) is not stranded: approval falls back to the old clan-derived value,
+  the review page says "derived from clan", and the audit entry records
+  `(derived)`; its player can keep saving, though a resubmission needs a sect.
+  That leniency is for a draft that was never asked: one stored as a Mortal,
+  or one that goes through Mortal, must carry a sect to become non-mortal
+  again, so a sect cannot be dropped by a round trip. The clan and age
+  normalisers also accept any JSON value, so a draft with a non-string clan no
+  longer breaks the review page. Approval still only fills the sect of a new
+  roster row, and a sheet import never touches it. No cult or faction field:
+  cult merits and loresheets are already flagged for staff (#485). No
+  migration: `sect` is an existing roster column, and the creator's field
+  already existed, so the schema version is unchanged.
+
 - **Staff can ban, cap or flag a merit or flaw at character creation (#485).**
   Loresheets could be banned but merits and flaws could not. CC Admin has a
   new Merit & Flaw Restrictions page next to the loresheet one with three

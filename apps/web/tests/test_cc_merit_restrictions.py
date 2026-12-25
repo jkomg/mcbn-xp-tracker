@@ -397,7 +397,7 @@ def _mf(name, level, kind='merit', **extra):
 
 
 def _sheet(**over):
-    return {'clan': 'Toreador', 'age_category': 'neonate', 'cc_xp_budget': 60,
+    return {'clan': 'Toreador', 'age_category': 'neonate', 'cc_xp_budget': 60, 'sect': 'Camarilla',
             'merits': [], 'flaws': [], 'backgrounds': [], **over}
 
 

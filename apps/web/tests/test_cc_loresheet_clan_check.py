@@ -147,6 +147,7 @@ def _draft(app, clan, merits=(), purchases=()):
     draft_id = res.get_json()['id']
     data = {
         'clan': clan,
+        'sect': 'Camarilla',
         'age_category': 'neonate',
         'cc_xp_budget': 200,
         'merits': list(merits),
