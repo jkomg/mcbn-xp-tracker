@@ -1,9 +1,3 @@
-# ── What a replay keeps decides where a purchase must be recorded ─────────────
-# ccPurchases.ts: buyOne puts an item in backgrounds only if its name is a
-# background (Banned From... of these), whatever the purchase's kind, so a
-# purchase must be recorded under that kind and have its entry in that list. A
-# raise gets no exemption: every purchase carries a detail equal to the entry's.
-
 """Merits and flaws that need a player-written detail (#482).
 
 Folkloric Bane, Grief Phobia and the rest in packages/rules/merit_flaw_details.json
@@ -486,10 +480,11 @@ def test_a_save_carrying_a_purchase_is_bound_to_the_status_it_was_loaded_in(shee
         assert stored['cc_xp_purchases'][0]['detail'] == 'Latin'
 
 
-# ── What a replay keeps decides what a raise may skip ─────────────────────────
+# ── What a replay keeps decides where a purchase must be recorded ─────────────
 # ccPurchases.ts: buyOne puts an item in backgrounds only if its name is a
-# background (Banned From... of these), whatever the purchase's kind; on an item
-# already in that list it keeps the entry's detail, else takes the purchase's.
+# background (Banned From... of these), whatever the purchase's kind, so a
+# purchase must be recorded under that kind and have its entry in that list. A
+# raise gets no exemption: every purchase carries a detail equal to the entry's.
 
 _REPRO = _sheet(merits=[], backgrounds=[_item('Object of Power', 'A sword', 'merit', 1)],
                 cc_xp_purchases=[_bought('Object of Power', '***', kind='background', frm=1)])
