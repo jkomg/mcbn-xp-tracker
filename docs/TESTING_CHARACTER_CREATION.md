@@ -223,7 +223,10 @@ Then approve and check the roster row:
   predicate still rejects a transition that happens after the comparison.
   `expected_status` is never stored in `character_data`.
   `POST /api/cc/characters` makes the same `400` `unencodable_text` check on the
-  name and sheet before it creates anything.
+  name and sheet before it creates anything. Staff's living-sheet editor
+  (`/roster/<name>/edit-sheet`) shows a stored lone surrogate as the escaped
+  text `\ud800`, not a replacement mark; staff must remove it before the save
+  is accepted.
 
 Try the conflict by hand, as the draft's owner, with a draft that is already
 `submitted`:

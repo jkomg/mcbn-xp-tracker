@@ -93,8 +93,11 @@ def test_helpers_find_the_text_wherever_it_hides():
 def test_review_page_opens(review_app, data):  # noqa: F811
     body = _review_page(review_app, data)
     assert '/request-revision' in body
-    if 'background name' in str(data):
-        assert 'Allies\ufffd' in body
+
+
+def test_review_page_shows_a_replacement_mark(review_app):  # noqa: F811
+    body = _review_page(review_app, _STORED['background name'])
+    assert 'Allies\ufffd' in body
 
 
 @pytest.mark.parametrize('data', _STORED.values(), ids=_STORED.keys())
@@ -241,7 +244,9 @@ def test_living_sheet_renders_a_stored_surrogate(page_app):
 
 def test_character_page_renders_a_stored_surrogate(page_app):
     _sheet_draft(page_app, _character(page_app), 'approved', _LEGACY)
-    assert _staff(page_app).get('/player/Emmet Brown').status_code == 200
+    res = _staff(page_app).get('/player/Emmet Brown')
+    assert res.status_code == 200
+    assert '\ufffd' in res.get_data(as_text=True)
 
 
 def test_rod_import_refuses_a_surrogate(page_app):
@@ -277,3 +282,25 @@ def test_staff_sheet_edit_refuses_a_surrogate(page_app):
     with page_app.app_context():
         assert db.session.get(CharacterDraft, old).character_data == '{"clan": "Old"}'
         assert CharacterDraft.query.count() == 1
+
+
+def test_sheet_editor_shows_the_stored_text_and_an_unedited_save_is_refused(page_app):
+    char_id = _character(page_app)
+    draft_id = _sheet_draft(page_app, char_id, 'approved', _LEGACY)
+    client = _staff(page_app)
+    page = client.get('/roster/Emmet Brown/edit-sheet').get_data(as_text=True)
+    assert '\ufffd' not in page
+    assert 'Looks\\ud800' in page  # the escape, as stored, not a replacement mark
+    import html
+    import re
+    textarea = html.unescape(re.search(r'<textarea[^>]*name="sheet_json"[^>]*>(.*?)</textarea>',
+                                       page, re.S).group(1))
+    with client:
+        res = client.post('/roster/Emmet Brown/edit-sheet', data={'sheet_json': textarea})
+        flashed = get_flashed_messages(with_categories=True)
+    assert res.status_code == 200
+    assert 'cannot be saved' in flashed[0][1]
+    with page_app.app_context():
+        stored = db.session.get(CharacterDraft, draft_id).character_data
+        assert stored == _LEGACY
+        assert '\ufffd' not in stored

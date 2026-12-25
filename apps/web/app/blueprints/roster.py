@@ -1149,14 +1149,18 @@ def edit_sheet(name):
     ).first()
 
     if request.method == 'GET':
-        sheet_data = scrub_unencodable_text(json.loads(draft.character_data)) if draft else {}
+        sheet_data = json.loads(draft.character_data) if draft else {}
+        # The textarea holds the stored JSON as it is: json.dumps escapes a lone
+        # surrogate as a literal \\ud800, which encodes fine, so an unedited save hits
+        # the POST refusal instead of silently storing U+FFFD (#555). Only the
+        # display-only specialties list is scrubbed.
         sheet_json = json.dumps(sheet_data, indent=2) if draft else ''
         return render_template(
             'roster/edit_sheet.html',
             char=char,
             draft=draft,
             sheet_json=sheet_json,
-            skill_specialties=sheet_data.get('skill_specialties', {}),
+            skill_specialties=scrub_unencodable_text(sheet_data.get('skill_specialties', {})),
         )
 
     action = request.form.get('action', 'save')

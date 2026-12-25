@@ -12,11 +12,13 @@
   writes no audit row. This covers the character name and every string and
   field name anywhere in the sheet. The same check guards the Realm of Darkness
   sheet import and staff's manual sheet edit. Text already stored this way no
-  longer crashes the review page, the staff drafts list that renders it, the
+  longer crashes the review page, the staff drafts list, the
   sheet-import review page, the player's character page or the living sheet:
   they show the bad character as a replacement mark, and the draft can still
   be sent back. Approving a draft or a sheet import that holds it refuses with
-  a message and leaves everything untouched. Nothing is silently rewritten.
+  a message and leaves everything untouched. Staff's sheet editor shows the
+  stored text as it is, with the bad character as a literal `\ud800`, so
+  saving without removing it is refused. Nothing is silently rewritten.
   No database change.
 
 - **A hand-edited draft with malformed `backgrounds` no longer breaks staff
