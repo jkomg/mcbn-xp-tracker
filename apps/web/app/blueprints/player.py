@@ -14,6 +14,7 @@ from app.auth import (
     require_login, require_character_owner, is_staff as check_is_staff,
     get_player_discord_id,
 )
+from app.cc_flaw_links import flaw_parent
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
 from app.models import AGE_CATEGORIES, SPEND_CATEGORIES
@@ -22,6 +23,7 @@ from app.game_calendar import get_calendar
 logger = logging.getLogger(__name__)
 
 bp = Blueprint('player', __name__)
+bp.add_app_template_filter(flaw_parent, 'flaw_parent')  # background a flaw modifies (#264)
 bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
 bp.add_app_template_filter(predator_pick_items, 'predator_picks')  # what the predator type let the player pick (#482)
 

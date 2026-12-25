@@ -122,7 +122,9 @@
                         <td>
                             <form method="POST" action="{{ url_for('coteries.approve_donation', slug=coterie.slug, bg_id=bg.id) }}" class="d-inline" id="approve-form-{{ bg.id }}">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <input type="text" name="flaw_notes" class="form-control form-control-sm d-inline" style="width:160px" placeholder="Flaw notes (optional)">
+                                <input type="text" name="flaw_notes" class="form-control form-control-sm d-inline" style="width:160px" placeholder="Flaw notes (optional)"
+                                       value="{{ donation_flaws.get(bg.id, '') }}"
+                                       {% if donation_flaws.get(bg.id) %}title="Pre-filled from the flaws linked to this background on the character sheet"{% endif %}>
                             </form>
                         </td>
                         <td class="text-end">

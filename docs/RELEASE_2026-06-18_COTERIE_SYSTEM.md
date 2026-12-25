@@ -30,6 +30,9 @@ Members can donate backgrounds to the coterie pool from the coterie view page. D
 
 1. Player submits a donation request — background shows as "Pending" with a cancel button.
 2. Staff approve or deny from the manage page (optional flaw notes on approval).
+   The notes box is pre-filled with the flaws the character's sheet links to that
+   background (#264); the player's pending request shows them as "Comes with".
+   Sheets without links (older drafts, Realm of Darkness imports) start empty.
 3. On approval: `donated_coterie_id` is set on the character's background row. The
    dots stay available — donating hands the background to the coterie as an asset
    its members spend over time via the coterie sheet's Blank control.

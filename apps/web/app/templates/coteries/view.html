@@ -406,6 +406,7 @@
                     <span>
                         <span class="sheet-trait-name">{{ bg.background_name }}</span>
                         <br><small class="text-muted">{{ bg.character_name }} · pending approval</small>
+                        {% if pending_donation_flaws.get(bg.id) %}<br><small class="text-muted" data-testid="donation-linked-flaws">Comes with: {{ pending_donation_flaws[bg.id] }}</small>{% endif %}
                     </span>
                     <div class="d-flex align-items-center gap-2">
                         <span class="dot-pips">{% for i in range(1,6) %}<span class="dot-pip {% if i <= bg.dots_total %}filled{% endif %}"></span>{% endfor %}</span>

@@ -10,6 +10,7 @@ from flask import (
 )
 
 from app.auth import require_staff, require_login, get_player_discord_id, is_staff
+from app.cc_flaw_links import donation_flaw_notes
 from app.coterie_donations import (PURCHASE_CATEGORY, blocking_reason,
                                    orphaned_backgrounds, purchase_price)
 from app.db import (
@@ -332,6 +333,7 @@ def view(slug: str):
         player_char=player_char,
         my_backgrounds=my_backgrounds,
         my_pending=my_pending,
+        pending_donation_flaws=donation_flaw_notes(my_pending),
         is_staff_user=is_staff(),
         is_forming=forming,
         budget=_creation_budget(coterie),
@@ -416,6 +418,9 @@ def manage(slug: str):
         coterie=coterie,
         available_chars=available_chars,
         pending_donations=pending_donations,
+        # Flaws linked to each background on the character's sheet (#264),
+        # pre-filling the flaw notes staff approve with.
+        donation_flaws=donation_flaw_notes(pending_donations),
     )
 
 

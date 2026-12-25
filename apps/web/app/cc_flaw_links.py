@@ -1,0 +1,85 @@
+"""Background flaws on a creator sheet, and the background each modifies (#264).
+
+The creator stamps ``background`` on a flaw when the draft is saved (see
+apps/character-app/src/data/backgroundFlawLinks.ts), e.g. Creepy -> Haven. The
+draft JSON is client-authored, so the link is only used while it is a string
+that, once cleaned, names a background the sheet still holds. Anything else is
+treated as unlinked: legacy sheets, Realm of Darkness imports (which carry no
+links) and flaws taken without the background all fall back to the staff
+member's flaw notes at donation approval.
+
+A donation does not move a flaw: the character keeps it, and the coterie's
+flaw entry only records it.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from .cc_background_stories import roster_backgrounds
+from .cc_merit_detail import clean_text_detail, with_detail
+from .db_service import _background_key
+
+
+def _held_backgrounds(char_data: dict) -> dict[str, str]:
+    """``{background_key: name}`` for every background the sheet holds."""
+    try:
+        held = roster_backgrounds(char_data)
+    except (TypeError, ValueError, AttributeError):
+        # An unreadable rating on the sheet: no link can be trusted.
+        return {}
+    return {_background_key(name): name for name, _dots in held if _background_key(name)}
+
+
+def linked_flaws(char_data: Any) -> dict[str, list[dict]]:
+    """Flaws linked to a held background, grouped by the background's key.
+
+    Each is ``{'name', 'level', 'label'}``; ``label`` is the name with its
+    cleaned detail, as sheets show it.
+    """
+    if not isinstance(char_data, dict):
+        return {}
+    flaws = char_data.get('flaws')
+    if not isinstance(flaws, list):
+        return {}
+    held = _held_backgrounds(char_data)
+    out: dict[str, list[dict]] = {}
+    for flaw in flaws:
+        if not isinstance(flaw, dict) or not isinstance(flaw.get('name'), str):
+            continue
+        key = _background_key(clean_text_detail(flaw.get('background')))
+        if key not in held:
+            continue
+        level = flaw.get('level')
+        out.setdefault(key, []).append({
+            'name': flaw['name'],
+            'level': level if isinstance(level, int) and not isinstance(level, bool) else 0,
+            'label': with_detail(flaw),
+        })
+    return out
+
+
+def flaw_parent(flaw: Any, char_data: Any) -> str:
+    """The held background a flaw is linked to, as the sheet names it, or ''."""
+    if not isinstance(flaw, dict) or not isinstance(char_data, dict):
+        return ''
+    held = _held_backgrounds(char_data)
+    return held.get(_background_key(clean_text_detail(flaw.get('background'))), '')
+
+
+def donation_flaw_notes(backgrounds: list) -> dict[int, str]:
+    """``{background row id: flaw note}`` for the rows that have one.
+
+    Loads each character's sheet once.
+    """
+    from .character_sheet import _load_approved_sheet_data
+
+    sheets: dict[str, Any] = {}
+    notes: dict[int, str] = {}
+    for bg in backgrounds:
+        name = bg.character_name.lower()
+        if name not in sheets:
+            sheets[name] = linked_flaws(_load_approved_sheet_data(bg.character_name))
+        flaws = sheets[name].get(_background_key(bg.background_name), [])
+        if flaws:
+            notes[bg.id] = ', '.join(f"{f['label']} ({f['level']})" for f in flaws)
+    return notes
