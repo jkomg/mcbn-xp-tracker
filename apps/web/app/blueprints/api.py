@@ -2516,9 +2516,17 @@ def list_coteries():
 @bp.route('/coteries/activate', methods=['POST'])
 @require_bot_scope('write')
 def activate_coterie():
-    """Bot: find a pending coterie by name, set its Discord channel, return data.
+    """Bot: bind a signed-off coterie to its Discord channel, return data.
 
     Body: { name: str, discord_channel_id: str }
+
+    Refuses (409, error_code ``not_signed_off``) a coterie whose formation is
+    still ``forming`` or ``submitted``: staff approve it on the site first
+    (``approve-formation`` sets creation_state and status together). Legacy
+    coteries (creation_state NULL) and approved ones (``active``) are
+    accepted. An approved coterie is already status 'active', so "already
+    active" is not a refusal; only an already-bound channel is
+    (``channel_already_bound``).
     """
     from app.db import Coterie, db
     data = request.get_json(silent=True) or {}
@@ -2533,8 +2541,22 @@ def activate_coterie():
     ).first()
     if not coterie:
         return jsonify({'error': f'No coterie found with name "{name}"'}), 404
-    if coterie.status == 'active':
-        return jsonify({'error': f'"{name}" is already active'}), 409
+    if coterie.creation_state in ('forming', 'submitted'):
+        return jsonify({
+            'error': (
+                f'{coterie.name} has not been signed off: approve its '
+                'formation on the site first'
+            ),
+            'error_code': 'not_signed_off',
+        }), 409
+    if coterie.discord_channel_id:
+        return jsonify({
+            'error': (
+                f'{coterie.name} is already active and bound to a Discord '
+                'channel'
+            ),
+            'error_code': 'channel_already_bound',
+        }), 409
 
     from datetime import datetime, timezone
     coterie.status = 'active'

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Bot coterie activation no longer skips staff sign-off (#395).**
+  `/api/coteries/activate`, behind `/lasombra coterie-create`, used to mark
+  any non-active coterie active, even one still forming or awaiting sign-off.
+  It now answers 409 (`error_code: not_signed_off`) for those and changes
+  nothing; the bot shows the message to staff. Approve the formation on the
+  site, then run the command to bind the channel and post the link. Legacy
+  coteries still work, and a coterie that already has a channel gets 409
+  `channel_already_bound`. The coterie page gains an "Atlas" link (map
+  placement waits on #546). The `coterie` and `lasombra.coterie-create`
+  commands stay disabled in Settings; the checklist for re-enabling them is in
+  `docs/RELEASE_2026-06-18_COTERIE_SYSTEM.md`. No database change.
+
 - **Atlas: a read-only map of domains, sewers and merits (#497).** New
   `/atlas/` page for logged-in players (logged-out visitors are sent to
   login, and `/atlas/data.json` answers 401). Layers toggle independently:

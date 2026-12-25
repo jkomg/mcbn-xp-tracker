@@ -1231,7 +1231,12 @@ Returns all active coteries with their members. Used by wiki sync and the bot.
 
 **Scope:** write | **Rate limit:** 30/min
 
-Finds a pending coterie by name, sets its Discord channel ID, and activates it. Called by the bot after provisioning a coterie channel.
+Binds a signed-off coterie to a Discord channel. Called by the bot's staff-only
+`/lasombra coterie-create`. It does **not** replace staff sign-off: a coterie
+created through the site formation flow must be approved on the site first
+(`approve-formation` sets `creation_state` and `status` to active). Legacy
+coteries (`creation_state` null) and approved ones are accepted; status is set
+to `active` and the channel is stored.
 
 **Body:**
 ```json
@@ -1258,7 +1263,20 @@ Finds a pending coterie by name, sets its Discord channel ID, and activates it. 
 ```
 
 **Response 404:** No coterie found with that name.
-**Response 409:** Coterie is already active.
+
+**Response 409:** Two distinct cases, told apart by `error_code`:
+
+```json
+{
+  "error": "The Dusk Compact has not been signed off: approve its formation on the site first",
+  "error_code": "not_signed_off"
+}
+```
+
+- `not_signed_off` — `creation_state` is `forming` or `submitted`. Nothing is
+  changed.
+- `channel_already_bound` — a Discord channel is already stored for the coterie
+  (an approved coterie with no channel yet is *not* refused).
 
 ---
 

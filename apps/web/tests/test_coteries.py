@@ -13,6 +13,7 @@ import os
 from flask import Blueprint, Flask
 from flask_wtf.csrf import CSRFProtect
 
+from app.blueprints import api as api_module
 from app.blueprints import coteries as coteries_module
 from app.db import (Coterie, CoterieAdvantage, CoterieInvitation, CoterieMember,
                     DbCharacter, db)
@@ -21,6 +22,7 @@ _TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates
 _STATIC_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'static')
 
 STAFF_ID = '900'
+BOT_TOKEN = 'bot-write-token'
 
 
 def _stub(name: str, routes: list[tuple[str, str]]) -> Blueprint:
@@ -57,9 +59,11 @@ def _app():
     app.config['SECRET_KEY'] = 'test'
     app.config['WTF_CSRF_ENABLED'] = False
     app.config['ALLOWED_DISCORD_IDS'] = {STAFF_ID}
+    app.config['WEB_APP_API_WRITE_TOKEN'] = BOT_TOKEN
     db.init_app(app)
     CSRFProtect().init_app(app)
     app.register_blueprint(coteries_module.bp, url_prefix='/coteries')
+    app.register_blueprint(api_module.bp, url_prefix='/api')
     for bp in _STUBS:
         app.register_blueprint(bp)
     with app.app_context():
@@ -807,3 +811,103 @@ def test_the_advantage_form_shows_the_shared_pool_not_a_personal_balance():
     assert 'Your free dots remaining' not in body
     # Kira's personal balance is 0, but she can still spend the pool's 2.
     assert '<strong>2</strong>' in body
+
+
+# ---------------------------------------------------------------------------
+# Bot activation must not skip staff sign-off (#395)
+# ---------------------------------------------------------------------------
+
+def _activate(app, name='The Midnight Accord', channel='555000111'):
+    return app.test_client().post(
+        '/api/coteries/activate',
+        json={'name': name, 'discord_channel_id': channel},
+        headers={'Authorization': f'Bearer {BOT_TOKEN}'},
+    )
+
+
+def _state(app, coterie_id):
+    with app.app_context():
+        c = db.session.get(Coterie, coterie_id)
+        return c.creation_state, c.status, c.discord_channel_id
+
+
+def test_bot_activation_is_refused_while_the_coterie_is_forming():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+
+    res = _activate(app)
+
+    assert res.status_code == 409
+    assert res.get_json()['error_code'] == 'not_signed_off'
+    assert 'has not been signed off' in res.get_json()['error']
+    assert 'The Midnight Accord' in res.get_json()['error']
+    assert _state(app, coterie_id) == ('forming', 'pending', None)
+
+
+def test_bot_activation_is_refused_while_the_coterie_awaits_sign_off():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    with app.app_context():
+        db.session.get(Coterie, coterie_id).creation_state = 'submitted'
+        db.session.commit()
+
+    res = _activate(app)
+
+    assert res.status_code == 409
+    assert res.get_json()['error_code'] == 'not_signed_off'
+    assert _state(app, coterie_id) == ('submitted', 'pending', None)
+
+
+def test_bot_binds_the_channel_after_staff_approve_on_the_site():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    with app.app_context():
+        db.session.get(Coterie, coterie_id).creation_state = 'submitted'
+        db.session.commit()
+    _client(app, STAFF_ID).post('/coteries/midnight-accord/approve-formation')
+    assert _state(app, coterie_id) == ('active', 'active', None)
+
+    res = _activate(app)
+
+    assert res.status_code == 200
+    assert res.get_json()['coterie']['slug'] == 'midnight-accord'
+    assert _state(app, coterie_id) == ('active', 'active', '555000111')
+
+
+def test_bot_refuses_to_rebind_an_approved_coterie_that_already_has_a_channel():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    with app.app_context():
+        c = db.session.get(Coterie, coterie_id)
+        c.creation_state, c.status = 'active', 'active'
+        db.session.commit()
+    assert _activate(app, channel='111').status_code == 200
+
+    res = _activate(app, channel='222')
+
+    assert res.status_code == 409
+    assert res.get_json()['error_code'] == 'channel_already_bound'
+    assert _state(app, coterie_id)[2] == '111'
+
+
+def test_bot_activates_a_legacy_staff_created_coterie():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    with app.app_context():
+        db.session.get(Coterie, coterie_id).creation_state = None
+        db.session.commit()
+
+    res = _activate(app)
+
+    assert res.status_code == 200
+    assert _state(app, coterie_id) == (None, 'active', '555000111')
+
+
+def test_coterie_page_links_to_the_atlas_for_members_and_staff():
+    app = _app()
+    _forming_coterie(app, [('Fiora', '111')])
+
+    for who in ('111', STAFF_ID):
+        res = _client(app, who).get('/coteries/midnight-accord')
+        assert res.status_code == 200
+        assert b'href="/atlas/"' in res.data
