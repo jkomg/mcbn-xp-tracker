@@ -2529,6 +2529,7 @@ def activate_coterie():
     (``channel_already_bound``).
     """
     from app.db import Coterie, db
+    from sqlalchemy import func
     data = request.get_json(silent=True) or {}
     name = (data.get('name') or '').strip()
     channel_id = (data.get('discord_channel_id') or '').strip()
@@ -2536,9 +2537,22 @@ def activate_coterie():
     if not name:
         return jsonify({'error': 'name is required'}), 400
 
-    coterie = Coterie.query.filter(
-        Coterie.name.ilike(name)
-    ).first()
+    # Names may differ only by case, so an exact match wins; a loose match is
+    # used only when it is the single candidate. Never bind a guess.
+    coterie = Coterie.query.filter(Coterie.name == name).first()
+    if not coterie:
+        loose = Coterie.query.filter(
+            func.lower(Coterie.name) == name.lower()
+        ).all()
+        if len(loose) > 1:
+            return jsonify({
+                'error': (
+                    f'More than one coterie matches "{name}". Use the exact '
+                    'name as shown on the site.'
+                ),
+                'error_code': 'ambiguous_name',
+            }), 409
+        coterie = loose[0] if loose else None
     if not coterie:
         return jsonify({'error': f'No coterie found with name "{name}"'}), 404
     if coterie.creation_state in ('forming', 'submitted'):
@@ -2564,6 +2578,18 @@ def activate_coterie():
         coterie.discord_channel_id = channel_id
     coterie.updated_at = datetime.now(timezone.utc)
     db.session.commit()
+    # Log-only (no Sheets mirror), like the other coterie audit entries. After
+    # the commit, because log_action commits on its own.
+    from app.db_service import DBService
+    DBService().log_action(
+        staff_user='bot:coterie-create',
+        action_type='coterie_activated',
+        target=coterie.name,
+        details=(
+            f'Activated via bot; Discord channel '
+            f'{channel_id or "(none given)"}.'
+        ),
+    )
 
     members = [
         {

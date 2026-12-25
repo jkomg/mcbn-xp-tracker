@@ -948,3 +948,103 @@ def test_staff_activate_route_still_works_for_a_legacy_coterie():
 
     assert res.status_code == 302
     assert _state(app, coterie_id) == (None, 'active', None)
+
+
+# ---------------------------------------------------------------------------
+# Name lookup and audit entries for activation
+# ---------------------------------------------------------------------------
+
+def _two_case_variants(app):
+    with app.app_context():
+        for name, slug in (('The Dusk Compact', 'dusk-upper'),
+                           ('the dusk compact', 'dusk-lower')):
+            db.session.add(Coterie(name=name, slug=slug, status='active',
+                                   creation_state='active'))
+        db.session.commit()
+
+
+def _channel_of(app, name):
+    with app.app_context():
+        return Coterie.query.filter_by(name=name).one().discord_channel_id
+
+
+def test_bot_exact_name_wins_over_a_case_variant():
+    app = _app()
+    _two_case_variants(app)
+
+    res = _activate(app, name='the dusk compact', channel='777')
+
+    assert res.status_code == 200
+    assert res.get_json()['coterie']['slug'] == 'dusk-lower'
+    assert _channel_of(app, 'the dusk compact') == '777'
+    assert _channel_of(app, 'The Dusk Compact') is None
+
+
+def test_bot_refuses_an_ambiguous_case_insensitive_name():
+    app = _app()
+    _two_case_variants(app)
+
+    res = _activate(app, name='THE DUSK COMPACT', channel='777')
+
+    assert res.status_code == 409
+    assert res.get_json()['error_code'] == 'ambiguous_name'
+    assert 'exact name' in res.get_json()['error']
+    assert _channel_of(app, 'the dusk compact') is None
+    assert _channel_of(app, 'The Dusk Compact') is None
+
+
+def test_bot_single_case_insensitive_match_still_binds():
+    app = _app()
+    _forming_coterie(app, [('Fiora', '111')])
+    with app.app_context():
+        c = Coterie.query.one()
+        c.creation_state = None
+        db.session.commit()
+
+    res = _activate(app, name='THE MIDNIGHT ACCORD')
+
+    assert res.status_code == 200
+    assert _channel_of(app, 'The Midnight Accord') == '555000111'
+
+
+def _audit(app):
+    from app.db import DbAuditLog
+    with app.app_context():
+        return [(r.action_type, r.target_character, r.staff_user)
+                for r in DbAuditLog.query.all()]
+
+
+def test_bot_channel_bind_writes_an_audit_entry():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    with app.app_context():
+        c = db.session.get(Coterie, coterie_id)
+        c.creation_state, c.status = 'active', 'active'
+        db.session.commit()
+
+    assert _audit(app) == []
+    assert _activate(app).status_code == 200
+
+    assert _audit(app) == [
+        ('coterie_activated', 'The Midnight Accord', 'bot:coterie-create')]
+
+
+def test_a_refused_bot_activation_writes_no_audit_entry():
+    app = _app()
+    _forming_coterie(app, [('Fiora', '111')])
+
+    assert _activate(app).status_code == 409
+    assert _audit(app) == []
+
+
+def test_staff_activate_route_writes_an_audit_entry():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    with app.app_context():
+        db.session.get(Coterie, coterie_id).creation_state = None
+        db.session.commit()
+
+    _staff_activate(app)
+
+    assert _audit(app) == [
+        ('coterie_activated', 'The Midnight Accord', 'Staff Tester')]

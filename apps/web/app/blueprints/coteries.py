@@ -515,6 +515,13 @@ def activate(slug: str):
     coterie.status = 'active'
     coterie.updated_at = datetime.now(timezone.utc)
     db.session.commit()
+    # After the commit: log_action commits on its own. Log-only, no mirror.
+    db_service.log_action(
+        staff_user=session.get('staff_user') or session.get('discord_name') or 'staff',
+        action_type='coterie_activated',
+        target=coterie.name,
+        details='Activated from the manage page.',
+    )
     flash(f'{coterie.name} is now active.', 'success')
     return redirect(url_for('coteries.manage', slug=slug))
 

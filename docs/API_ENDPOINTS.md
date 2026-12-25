@@ -1264,7 +1264,7 @@ to `active` and the channel is stored.
 
 **Response 404:** No coterie found with that name.
 
-**Response 409:** Two distinct cases, told apart by `error_code`:
+**Response 409:** Three distinct cases, told apart by `error_code`:
 
 ```json
 {
@@ -1275,6 +1275,9 @@ to `active` and the channel is stored.
 
 - `not_signed_off` — `creation_state` is `forming` or `submitted`. Nothing is
   changed.
+- `ambiguous_name` — the name matches several coteries that differ only by
+  case and none exactly. An exact (case-sensitive) match is used when there is
+  one.
 - `channel_already_bound` — a Discord channel is already stored for the coterie
   (an approved coterie with no channel yet is *not* refused). To move a
   coterie to another channel, enter the new channel ID on its manage page

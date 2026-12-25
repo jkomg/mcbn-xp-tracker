@@ -168,11 +168,16 @@ bot shows the server's message to staff.
 The flow is: players form and submit the coterie, staff **Approve Formation**
 on the site (this already sets `status` to `active`), then staff run
 `/lasombra coterie-create name:<coterie>` in the coterie's channel to bind that
-channel and post the sheet link. Legacy coteries (no `creation_state`) work as
-before. A coterie that already has a channel gets 409
-`channel_already_bound`; to rebind, enter the new channel ID on the manage
-page (the edit form overwrites the stored ID; it cannot clear it). The staff
-Activate route on the manage page applies the same sign-off rule.
+channel and post the sheet link. Legacy coteries (no `creation_state`) with no
+channel work as before. A coterie that already has a channel, legacy or
+approved, gets 409 `channel_already_bound`, including when the command is run
+again in the same channel; staff use the manage page's Activate button for a
+legacy coterie that is only pending, and to rebind enter the new channel ID on
+the manage page (the edit form overwrites the stored ID; it cannot clear it).
+A name that matches two coteries differing only by case gets 409
+`ambiguous_name`: use the exact name shown on the site. The staff Activate
+route applies the same sign-off rule, and both paths write a
+`coterie_activated` audit entry.
 
 The coterie page also links to the Atlas (`/atlas/`). Placing a coterie on the
 map waits on #546.
