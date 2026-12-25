@@ -188,6 +188,25 @@ describe("the sheet's flaw list", () => {
         expect(screen.getByTestId("flaw-background")).toHaveTextContent("on Haven")
     })
 
+    it("shows a flaw picked at the predator type under its background too", () => {
+        const base = getBasicTestCharacter()
+        const character: Character = {
+            ...sheet([], []),
+            predatorType: {
+                ...base.predatorType,
+                name: "Trapdoor",
+                pickedMeritsAndFlaws: [entry("Creepy", 1, "flaw", { background: "Haven" })]
+            }
+        }
+        render(
+            <MantineProvider>
+                <SheetMeritsAndFlaws options={options(character)} />
+            </MantineProvider>
+        )
+        expect(screen.getByText("Creepy")).toBeInTheDocument()
+        expect(screen.getByTestId("flaw-background")).toHaveTextContent("on Haven")
+    })
+
     it("shows nothing extra for an unlinked flaw or a link to a background the sheet lacks", () => {
         const character = sheet(
             [entry("Resources", 2, "merit")],

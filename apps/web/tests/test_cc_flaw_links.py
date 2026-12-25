@@ -7,7 +7,10 @@ a donated background comes with.
 
 import json
 import os
+import re
 import sys
+
+import pytest
 
 from flask import Blueprint, Flask
 from flask_wtf.csrf import CSRFProtect
@@ -302,3 +305,64 @@ def test_approved_sheet_pages_show_a_linked_flaw_under_its_background():
     for body in _approved_sheet_pages(data):
         assert body.count('data-testid="flaw-background"') == 1
         assert 'on Haven</small>' in body
+
+
+def test_approved_sheet_pages_show_a_linked_predator_pick_under_its_background():
+    from tests.test_cc_merit_detail import _approved_sheet_pages
+
+    data = {**_sheet([], backgrounds=[_bg('Haven', 1)]), 'clan': 'Toreador',
+            'predatorType': _picks(_flaw('Creepy', background='Haven'), _flaw('Haunted'),
+                                   _flaw('Known Corpse', background='Mask'),
+                                   {**_bg('Retainer', 1), 'background': 'Haven'})}
+    for body in _approved_sheet_pages(data):
+        picks = re.findall(r'data-testid="predator-pick">(.*?)</div>', body, flags=re.S)
+        assert len(picks) == 4
+        assert [('on Haven</small>' in p) for p in picks] == [True, False, False, False]
+
+
+# ── A hostile draft cannot break the donation pages ──────────────────────────
+
+_ODD_FLAWS = [
+    [{'name': [], 'background': 'Haven'}],
+    [{'name': {'x': 1}, 'background': 'Haven'}],
+    [{'name': None, 'background': 'Haven'}],
+    [{'name': '   ', 'background': 'Haven'}],
+    ['Creepy', 7, None, ['Creepy']],
+    'Creepy',
+    {'name': 'Creepy'},
+    None,
+]
+
+
+@pytest.mark.parametrize('flaws', _ODD_FLAWS, ids=range(len(_ODD_FLAWS)))
+@pytest.mark.parametrize('where', ['flaws', 'picks'])
+def test_odd_flaw_shapes_never_break_the_donation_pages(flaws, where):
+    sheet = _sheet([_flaw('Creepy', background='Haven')], backgrounds=[_bg('Haven', 2)])
+    if where == 'flaws':
+        sheet['flaws'] = flaws + sheet['flaws'] if isinstance(flaws, list) else flaws
+    else:
+        sheet['predatorType'] = {'pickedMeritsAndFlaws': flaws}
+    app = _app()
+    _setup(app, sheet, pending=('Haven',))
+    assert _client(app, STAFF_ID).get('/coteries/accord/manage').status_code == 200
+    assert _client(app, PLAYER_ID).get('/coteries/accord').status_code == 200
+    assert linked_flaws(sheet) is not None
+
+
+def test_a_valid_flaw_survives_its_malformed_neighbours():
+    sheet = _sheet([{'name': []}, None, _flaw('Creepy', background='Haven')], backgrounds=[_bg('Haven', 2)])
+    assert [f['name'] for f in linked_flaws(sheet)['haven']] == ['Creepy']
+
+
+@pytest.mark.parametrize('sheet_name', ['creepy', ' Creepy ', 'CREEPY', '\tcreepy\u00a0'])
+def test_a_pick_differing_only_in_case_or_spacing_is_listed_once(sheet_name):
+    sheet = _sheet([_flaw(sheet_name, 2, background='Haven')], backgrounds=[_bg('Haven', 2)])
+    sheet['predatorType'] = _picks(_flaw('Creepy', 1, background='Haven'))
+    out = linked_flaws(sheet)['haven']
+    assert len(out) == 1 and out[0]['name'] == sheet_name and out[0]['level'] == 2
+
+
+def test_inner_whitespace_and_case_are_ignored_when_matching_a_pick():
+    sheet = _sheet([_flaw('Known  Corpse', 1, background='Mask')], backgrounds=[_bg('Mask', 1)])
+    sheet['predatorType'] = _picks(_flaw('known corpse', 1, background='Mask'))
+    assert [f['name'] for f in linked_flaws(sheet)['mask']] == ['Known  Corpse']

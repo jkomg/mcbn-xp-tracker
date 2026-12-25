@@ -30,21 +30,32 @@ def _held_backgrounds(char_data: dict) -> dict[str, str]:
     return {_background_key(name): name for name, _dots in held if _background_key(name)}
 
 
-def _sheet_flaws(char_data: dict) -> list[Any]:
+def _name_key(name: str) -> str:
+    """A flaw name as compared for duplicates: case and runs of whitespace ignored."""
+    return ' '.join(name.casefold().split())
+
+
+def _named(item: Any) -> bool:
+    """A dict with a non-empty text name; anything else on a sheet is skipped."""
+    return isinstance(item, dict) and isinstance(item.get('name'), str) and bool(item['name'].strip())
+
+
+def _sheet_flaws(char_data: dict) -> list[dict]:
     """The sheet's flaws, then the flaws picked at the predator type (a Trapdoor's
     Creepy), which the creator keeps under ``predatorType``. A pick the sheet
     also holds under its own name is listed once, the sheet's entry kept, as the
-    sheet pages do."""
+    sheet pages do. The draft is client-authored, so entries without a text name
+    are skipped before any name is compared."""
     flaws = char_data.get('flaws')
-    flaws = list(flaws) if isinstance(flaws, list) else []
-    names = {f.get('name') for f in flaws if isinstance(f, dict)}
+    out = [f for f in flaws if _named(f)] if isinstance(flaws, list) else []
+    seen = {_name_key(f['name']) for f in out}
     predator = char_data.get('predatorType')
     picks = predator.get('pickedMeritsAndFlaws') if isinstance(predator, dict) else None
     for pick in picks if isinstance(picks, list) else []:
-        if isinstance(pick, dict) and pick.get('type') == 'flaw' and pick.get('name') not in names:
-            flaws.append(pick)
-            names.add(pick.get('name'))
-    return flaws
+        if _named(pick) and pick.get('type') == 'flaw' and _name_key(pick['name']) not in seen:
+            out.append(pick)
+            seen.add(_name_key(pick['name']))
+    return out
 
 
 def linked_flaws(char_data: Any) -> dict[str, list[dict]]:
