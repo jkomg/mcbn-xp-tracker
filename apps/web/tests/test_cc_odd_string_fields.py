@@ -6,6 +6,8 @@ page, approve (which may refuse, but not crash) and send the draft back.
 """
 import json
 
+from unittest.mock import patch
+
 import pytest
 
 from app import cc_xp
@@ -32,6 +34,12 @@ def _cases():
     for odd in _ODD:
         yield {**_DEFAULT_DATA, 'age_category': odd,
                'in_memoriam': {'use_standard': False, 'total_xp': 30}}, f'im age={odd!r}'
+    odd_im = [7, [], 'x', True, [7, 'x']] + [
+        {'use_standard': False, 'era_xp_spends': spends}
+        for spends in (7, 'x', {}, [7, None, 'x'], [{'pool': 'free', 'xp_cost': 'x'}])
+    ]
+    for odd in odd_im:
+        yield {**_DEFAULT_DATA, 'age_category': 'ancilla', 'in_memoriam': odd}, f'ancilla im={odd!r}'
     for odd in _ODD:
         yield {**_DEFAULT_DATA, 'backgrounds': [{'name': odd, 'level': 2}]}, f'bg name={odd!r}'
         yield {**_DEFAULT_DATA, 'predatorType': odd}, f'predatorType={odd!r}'
@@ -71,3 +79,11 @@ def test_staff_can_send_the_draft_back(data):
         f'/cc-admin/drafts/{draft_id}/request-revision', data={'revision_notes': 'x'})
     assert res.status_code in (200, 302)
     assert _status(app, draft_id) == 'revision_requested'
+
+
+@pytest.mark.parametrize('data', _DATA, ids=_IDS)
+def test_staff_can_open_the_drafts_list(data):
+    app = _app()
+    _seed_draft(app, character_data=json.dumps(data))
+    with patch('app.blueprints.cc_admin.render_template', return_value=''):
+        assert _staff_client(app).get('/cc-admin/drafts').status_code == 200

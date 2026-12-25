@@ -507,10 +507,12 @@ def draft_list():
         days_waiting = (now - d.submitted_at).days if d.submitted_at else 0
         urgent = d.status == 'submitted' and days_waiting >= 5
         warn = d.status == 'submitted' and days_waiting >= 3
+        in_memoriam = char_data.get('in_memoriam')
         is_im_ancilla = (
             char_data.get('age_category') == 'ancilla'
-            and char_data.get('in_memoriam')
-            and not char_data.get('in_memoriam', {}).get('use_standard', True)
+            and isinstance(in_memoriam, dict)
+            and bool(in_memoriam)
+            and not in_memoriam.get('use_standard', True)
         )
         rows.append({
             'draft': d,

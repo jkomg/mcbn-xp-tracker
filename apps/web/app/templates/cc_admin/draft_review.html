@@ -279,7 +279,8 @@
 
   {# ── Skill Specialties ── #}
   {% set specialties = char_data.get('skillSpecialties', []) %}
-  {% set is_im_ancilla = char_data.get('age_category') == 'ancilla' and char_data.get('in_memoriam') and not char_data.get('in_memoriam', {}).get('use_standard', True) %}
+  {% set _im = char_data.get('in_memoriam') %}
+  {% set is_im_ancilla = char_data.get('age_category') == 'ancilla' and _im is mapping and _im and not _im.get('use_standard', True) %}
   {% if specialties %}
   <div class="card mb-3{% if is_im_ancilla %} border-warning{% endif %}">
     <div class="card-header py-2 fw-semibold d-flex align-items-center gap-2">
@@ -465,8 +466,9 @@
   {% endif %}
 
   {# ── Era XP Spends (IM Ancilla) ── #}
-  {% set im = char_data.get('in_memoriam', {}) %}
-  {% set era_spends = im.get('era_xp_spends', []) if im else [] %}
+  {% set im = char_data.get('in_memoriam') %}
+  {% set _raw_spends = im.get('era_xp_spends') if im is mapping else none %}
+  {% set era_spends = (_raw_spends | select('mapping') | list) if (_raw_spends is sequence and _raw_spends is not string and _raw_spends is not mapping) else [] %}
   {% if era_spends %}
   <div class="card mb-3 border-info">
     <div class="card-header py-2 fw-semibold text-info">Era XP Spends</div>
@@ -484,9 +486,9 @@
               {% for s in pool_spends %}
               <tr>
                 <td>{{ s.get('label', '?') }}</td>
-                <td class="text-end">{{ s.get('xp_cost', 0) }}</td>
+                <td class="text-end">{{ s.get('xp_cost', 0) | int }}</td>
               </tr>
-              {% set ns.total = ns.total + s.get('xp_cost', 0) %}
+              {% set ns.total = ns.total + (s.get('xp_cost', 0) | int) %}
               {% endfor %}
               <tr class="table-secondary fw-semibold">
                 <td>Subtotal</td>
