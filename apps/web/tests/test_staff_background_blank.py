@@ -16,10 +16,6 @@ from app.db import DbAuditLog, DbCharacter, DbCharacterBackground, DbCharacterBa
 from tests.test_roster_blanks_view import _PLAYERS, _open_night, _staff
 from tests.test_roster_blanks_view import app as _blanks_app  # noqa: F401  (pytest fixture)
 
-# These tests pin the clock themselves: the release comes from the calendar at
-# the moment of blanking, whatever period staff have open (#431).
-pytestmark = pytest.mark.real_clock
-
 CT = ZoneInfo('America/Chicago')
 
 

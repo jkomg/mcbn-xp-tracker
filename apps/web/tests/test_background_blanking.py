@@ -52,7 +52,7 @@ def _seed_character_period():
     db.session.commit()
 
 
-def test_blank_and_release_cycle(app_ctx):
+def test_blank_and_release_cycle(app_ctx, blank_clock_follows_period):
     svc = DBService()
     _seed_character_period()
 
@@ -77,7 +77,7 @@ def test_blank_and_release_cycle(app_ctx):
     assert rows_after[0]['dots_available'] == 3
 
 
-def test_blank_consecutive_nights_keeps_each_lot_on_its_own_night(app_ctx):
+def test_blank_consecutive_nights_keeps_each_lot_on_its_own_night(app_ctx, blank_clock_follows_period):
     svc = DBService()
     _seed_character_period()
     svc.set_character_background('Aludra', 'Allies', 3, 'test')
@@ -141,7 +141,7 @@ def test_blank_background_api_enforces_owner(app_ctx):
         assert data['result']['dots_blanked_now'] == 1
 
 
-def test_release_due_backgrounds_api_returns_released(app_ctx):
+def test_release_due_backgrounds_api_returns_released(app_ctx, blank_clock_follows_period):
     svc = DBService()
     _seed_character_period()
     svc.set_character_background('Aludra', 'Contacts', 2, 'test')
@@ -207,7 +207,7 @@ def test_opening_the_period_early_does_not_return_the_dots(app_ctx, monkeypatch)
     assert svc.get_character_backgrounds('Aludra')[0]['dots_blanked'] == 3
 
 
-def test_the_dots_return_once_the_night_actually_starts(app_ctx, monkeypatch):
+def test_the_dots_return_once_the_night_actually_starts(app_ctx, monkeypatch, blank_clock_follows_period):
     svc = DBService()
     _seed_character_period()
     svc.set_character_background('Aludra', 'Mawla', 3, 'test')
@@ -253,7 +253,7 @@ def test_the_period_condition_still_applies(app_ctx, monkeypatch):
     assert svc.get_character_backgrounds('Aludra')[0]['dots_blanked'] == 2
 
 
-def test_stacking_never_pushes_a_held_blanks_release_out(app_ctx, monkeypatch):
+def test_stacking_never_pushes_a_held_blanks_release_out(app_ctx, monkeypatch, blank_clock_follows_period):
     """A held blank's release must not move later because the player blanked
     something else -- the Codex P1 on #434. With a lot per blank, the new dot
     gets its own night and the held one keeps its own.

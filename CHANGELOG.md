@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Blanking tests no longer have the clock moved under them (#550).** The
+  autouse fixture that moved the calendar clock to the blanked night is now the
+  opt-in `blank_clock_follows_period`, and the `real_clock` marker is gone. A
+  test that pins its own clock gets exactly that clock. Adds route tests for the
+  bot and coterie blanking routes (Night 7 opened early on April 4 2027 returns
+  with Night 7). Tests and docs only; no app change.
+
 - **Staff can blank a background from the Blanks dashboard (#431).** A form on
   Roster → Blanked Backgrounds (`/roster/blanks`) takes a character's
   background, a number of dots (no more than are free), a reason (messy

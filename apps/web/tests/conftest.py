@@ -7,11 +7,6 @@ from app.game_calendar import ServerCalendar, parse_rules
 from app.shared_contract import load_json
 
 
-def pytest_configure(config):
-    config.addinivalue_line(
-        'markers', 'real_clock: do not move the clock to the night a blank names (see conftest)')
-
-
 def _calendar(cutover):
     raw = dict(load_json('packages/rules/server_calendar.json'))
     raw['cutover'] = cutover
@@ -29,15 +24,14 @@ def _hand_written_calendar(monkeypatch):
     return cal
 
 
-@pytest.fixture(autouse=True)
-def _blank_is_taken_during_the_night_it_names(request, monkeypatch):
-    """Older blanking tests say "blank on Night N" by passing N to the service.
-    A blank's release now comes from the calendar at the moment of blanking
-    (#431), so while such a call runs the clock sits mid-way through Night N on
-    the calendar in force (a night the calendar lacks keeps the real clock).
-    Tests of the clock-based release itself mark `real_clock` and get no help."""
-    if request.node.get_closest_marker('real_clock'):
-        return
+@pytest.fixture()
+def blank_clock_follows_period(monkeypatch):
+    """Opt-in for older blanking tests that say "blank on Night N" by passing N
+    to the service. A blank's release comes from the calendar at the moment of
+    blanking (#431), so while such a call runs this moves the clock to mid-way
+    through Night N on the calendar in force (a night the calendar lacks keeps
+    the clock as it is). It overrides any clock the test pinned, so a test that
+    pins its own clock must not request it (#550)."""
     from app.db_service import DBService
     original = DBService.blank_character_background
 

@@ -49,7 +49,7 @@ def _bg():
 
 # ── Taking blanks ────────────────────────────────────────────────────────────
 
-def test_two_blanks_in_different_nights_keep_separate_nights(svc):
+def test_two_blanks_in_different_nights_keep_separate_nights(svc, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 4, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 1, 68, 'test')   # back on 69
     svc.blank_character_background('Aludra', 'Mawla', 2, 69, 'test')   # back on 73
@@ -60,7 +60,7 @@ def test_two_blanks_in_different_nights_keep_separate_nights(svc):
     assert (row['release_night_number'], row['blanked_at_night_number']) == (69, 68)
 
 
-def test_blanking_early_and_late_in_a_night_does_not_bring_the_late_dots_forward(svc):
+def test_blanking_early_and_late_in_a_night_does_not_bring_the_late_dots_forward(svc, blank_clock_follows_period):
     """The interim rule's other failure: one dot blanked early carried three more
     blanked just before the release back with it."""
     svc.set_character_background('Aludra', 'Mawla', 4, 'test')
@@ -72,7 +72,7 @@ def test_blanking_early_and_late_in_a_night_does_not_bring_the_late_dots_forward
     assert later['outstanding_lots'] == 2
 
 
-def test_two_blanks_in_the_same_night_are_two_lots(svc):
+def test_two_blanks_in_the_same_night_are_two_lots(svc, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 3, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 1, 68, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 1, 68, 'test')
@@ -80,7 +80,7 @@ def test_two_blanks_in_the_same_night_are_two_lots(svc):
     assert _lots(svc) == [(1, 69), (1, 69)]
 
 
-def test_over_blanking_counts_every_outstanding_lot(svc):
+def test_over_blanking_counts_every_outstanding_lot(svc, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 3, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 1, 68, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 1, 69, 'test')
@@ -90,7 +90,7 @@ def test_over_blanking_counts_every_outstanding_lot(svc):
     assert _lots(svc) == [(1, 69), (1, 73)], 'nothing was recorded'
 
 
-def test_released_lots_do_not_count_against_the_rating(svc, monkeypatch):
+def test_released_lots_do_not_count_against_the_rating(svc, monkeypatch, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 2, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 2, 68, 'test')
     _started(monkeypatch, {69})
@@ -184,7 +184,7 @@ def _lands_then_loses_the_response(monkeypatch, times=1):
     return calls
 
 
-def test_an_insert_that_landed_is_not_recorded_twice(svc, monkeypatch):
+def test_an_insert_that_landed_is_not_recorded_twice(svc, monkeypatch, blank_clock_follows_period):
     """Codex P1 on #443. With dots to spare, a blind retry would add a second lot."""
     svc.set_character_background('Aludra', 'Mawla', 4, 'test')
     calls = _lands_then_loses_the_response(monkeypatch)
@@ -196,7 +196,7 @@ def test_an_insert_that_landed_is_not_recorded_twice(svc, monkeypatch):
     assert _lots(svc) == [(1, 69)]
 
 
-def test_an_insert_that_landed_is_not_reported_as_refused(svc, monkeypatch):
+def test_an_insert_that_landed_is_not_reported_as_refused(svc, monkeypatch, blank_clock_follows_period):
     """The other half: the retry no longer fits, but the first attempt did."""
     svc.set_character_background('Aludra', 'Mawla', 1, 'test')
     _lands_then_loses_the_response(monkeypatch)
@@ -271,7 +271,7 @@ def test_the_derived_values_cannot_be_assigned(svc):
 
 # ── Release ──────────────────────────────────────────────────────────────────
 
-def test_only_the_due_lot_releases(svc, monkeypatch):
+def test_only_the_due_lot_releases(svc, monkeypatch, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 4, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 1, 68, 'test')   # 69
     svc.blank_character_background('Aludra', 'Mawla', 2, 69, 'test')   # 73
@@ -283,7 +283,7 @@ def test_only_the_due_lot_releases(svc, monkeypatch):
     assert _lots(svc) == [(2, 73)], 'the later lot keeps its night'
 
 
-def test_lots_due_the_same_night_release_as_one_entry(svc, monkeypatch):
+def test_lots_due_the_same_night_release_as_one_entry(svc, monkeypatch, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 4, 'test')
     svc.set_character_background('Aludra', 'Allies', 2, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 1, 68, 'test')
@@ -300,7 +300,7 @@ def test_lots_due_the_same_night_release_as_one_entry(svc, monkeypatch):
     assert svc.get_character_backgrounds('Aludra')[1]['dots_available'] == 4
 
 
-def test_one_lot_due_and_another_not_yet_started(svc, monkeypatch):
+def test_one_lot_due_and_another_not_yet_started(svc, monkeypatch, blank_clock_follows_period):
     """The calendar gate, per lot: both are at or before the open night, only one
     night has actually begun."""
     svc.set_character_background('Aludra', 'Mawla', 4, 'test')
@@ -314,7 +314,7 @@ def test_one_lot_due_and_another_not_yet_started(svc, monkeypatch):
     assert _lots(svc) == [(2, 73)]
 
 
-def test_a_lot_on_a_night_the_calendar_lacks_is_held(svc, monkeypatch):
+def test_a_lot_on_a_night_the_calendar_lacks_is_held(svc, monkeypatch, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 2, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 2, 77, 'test')   # no downtime after 77 → 78
     monkeypatch.setattr(db_service_module, 'night_has_started', lambda night, today=None: None)
@@ -324,7 +324,7 @@ def test_a_lot_on_a_night_the_calendar_lacks_is_held(svc, monkeypatch):
     assert [r['state'] for r in svc.get_outstanding_background_blanks()] == ['unknown']
 
 
-def test_released_lots_are_kept_with_a_timestamp(svc, monkeypatch):
+def test_released_lots_are_kept_with_a_timestamp(svc, monkeypatch, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 2, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 2, 68, 'test')
     _started(monkeypatch, {69})
@@ -353,7 +353,7 @@ def test_an_overlapping_poll_does_not_report_a_lot_twice(svc, monkeypatch):
     assert svc.release_due_background_blanks(69) == []
 
 
-def test_blanking_never_releases_a_due_lot_itself(svc, monkeypatch):
+def test_blanking_never_releases_a_due_lot_itself(svc, monkeypatch, blank_clock_follows_period):
     """Release happens in one place. The old take path auto-released a due blank
     and needed its own calendar gate; there is no second path to gate now."""
     svc.set_character_background('Aludra', 'Mawla', 3, 'test')
@@ -365,7 +365,7 @@ def test_blanking_never_releases_a_due_lot_itself(svc, monkeypatch):
     assert _lots(svc) == [(1, 69), (1, 73)]
 
 
-def test_the_staff_view_lists_each_lot(svc):
+def test_the_staff_view_lists_each_lot(svc, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 4, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 1, 68, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 2, 69, 'test')
@@ -378,7 +378,7 @@ def test_the_staff_view_lists_each_lot(svc):
 
 # ── Rating reductions ────────────────────────────────────────────────────────
 
-def test_lowering_below_what_is_blanked_trims_the_newest_lot_first(svc):
+def test_lowering_below_what_is_blanked_trims_the_newest_lot_first(svc, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 5, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 2, 68, 'test')   # 69
     svc.blank_character_background('Aludra', 'Mawla', 2, 69, 'test')   # 73
@@ -389,7 +389,7 @@ def test_lowering_below_what_is_blanked_trims_the_newest_lot_first(svc):
     assert _lots(svc) == [(2, 69), (1, 73)], 'the earliest promised return survives'
 
 
-def test_a_lot_trimmed_to_nothing_is_removed(svc):
+def test_a_lot_trimmed_to_nothing_is_removed(svc, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 5, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 2, 68, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 2, 69, 'test')
@@ -400,7 +400,7 @@ def test_a_lot_trimmed_to_nothing_is_removed(svc):
     assert DbCharacterBackgroundBlank.query.count() == 1
 
 
-def test_lowering_while_still_above_what_is_blanked_changes_no_lot(svc):
+def test_lowering_while_still_above_what_is_blanked_changes_no_lot(svc, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 5, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 2, 68, 'test')
 
@@ -410,7 +410,7 @@ def test_lowering_while_still_above_what_is_blanked_changes_no_lot(svc):
     assert _lots(svc) == [(2, 69)]
 
 
-def test_reducing_to_zero_deletes_the_background_and_every_lot(svc, monkeypatch):
+def test_reducing_to_zero_deletes_the_background_and_every_lot(svc, monkeypatch, blank_clock_follows_period):
     svc.set_character_background('Aludra', 'Mawla', 3, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 1, 68, 'test')
     _started(monkeypatch, {69})
@@ -426,7 +426,7 @@ def test_reducing_to_zero_deletes_the_background_and_every_lot(svc, monkeypatch)
 
 # ── Rename ───────────────────────────────────────────────────────────────────
 
-def test_renaming_the_character_keeps_its_lots(svc):
+def test_renaming_the_character_keeps_its_lots(svc, blank_clock_follows_period):
     """Lots hang off the background's id, so rename_character's list of
     name-keyed tables needs no new entry."""
     svc.set_character_background('Aludra', 'Mawla', 3, 'test')

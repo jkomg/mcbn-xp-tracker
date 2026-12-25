@@ -126,6 +126,13 @@ Things that bite people:
   and a new ruff release can enable new default rules that fail CI with no code
   change — this happened on 2026-07-23 (ruff 0.16.0, 207 new violations). CI
   pins the version; match it locally or you will chase phantom findings.
+- **Blanking tests and the clock**: a blank's release night comes from the
+  calendar at the moment of blanking, not from the period number a test passes.
+  Pin the clock yourself (`monkeypatch.setattr(game_calendar, '_now', ...)`)
+  and you get exactly that clock. Older tests that say "blank on Night N" opt in
+  to the `blank_clock_follows_period` fixture (`apps/web/tests/conftest.py`),
+  which moves the clock to the middle of Night N while the blank runs. It
+  overrides a pinned clock, so never request it from a test that pins its own.
 
 CI also runs `mypy`, but it is **informational and non-blocking**.
 
