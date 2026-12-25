@@ -406,3 +406,77 @@ def test_a_mask_in_merits_prefills_the_donation_notes():
     assert 'value="Known Corpse (1), Known Blankbody (1)"' in html
     assert 'Comes with: Known Corpse (1), Known Blankbody (1)' in \
         _client(app, PLAYER_ID).get('/coteries/accord').get_data(as_text=True)
+
+
+# ── A background a loresheet grants ──────────────────────────────────────────
+# These use the built loresheet catalogue (npm run catalog; CI requires it);
+# conftest otherwise points every test at a stand-in.
+
+import app.blueprints.cc_admin as cc_admin_module  # noqa: E402
+
+_BUILT_CATALOG = cc_admin_module._CATALOG_JSON
+
+_needs_catalog = pytest.mark.skipif(
+    not os.path.exists(_BUILT_CATALOG) and os.environ.get('REQUIRE_LORESHEET_CATALOG') != '1',
+    reason='needs the catalogue (npm run catalog in apps/character-app)')
+
+
+@pytest.fixture
+def built_catalog(monkeypatch):
+    assert os.path.exists(_BUILT_CATALOG), 'run npm run catalog in apps/character-app'
+    monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _BUILT_CATALOG)
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+    yield
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+
+def _bankers(**extra):
+    return {**_sheet([_flaw('Known Corpse', background='Mask')], backgrounds=[]),
+            'loresheet_purchases': [{'loresheet_id': 'bankers-of-dunsirn', 'dot': 1}],
+            'loresheet_choices': {}, **extra}
+
+
+@_needs_catalog
+def test_the_catalogue_grants_bankers_of_dunsirn_a_mask_staff_place_by_hand(built_catalog):
+    from app.cc_background_stories import loresheet_grants, roster_backgrounds
+    sheet = _bankers()
+    grants = [g for g in loresheet_grants(sheet) if g['name'] == 'Mask']
+    assert grants and grants[0]['by_hand'] is True and grants[0]['level'] == 2
+    assert roster_backgrounds(sheet) == [], 'the roster never takes it, which is why this matters'
+
+
+@_needs_catalog
+def test_a_mask_a_loresheet_grants_is_a_held_background(built_catalog):
+    sheet = _bankers()
+    assert [f['name'] for f in linked_flaws(sheet)['mask']] == ['Known Corpse']
+    assert flaw_parent(sheet['flaws'][0], sheet) == 'Mask'
+
+
+@_needs_catalog
+def test_a_loresheet_grant_that_is_not_a_link_parent_does_not_count(built_catalog):
+    # Descendant of Xaviar grants Status by hand; no flaw links to Status.
+    sheet = {**_sheet([_flaw('Stalkers', background='Status')], backgrounds=[]),
+             'loresheet_purchases': [{'loresheet_id': 'descendant-of-xaviar', 'dot': 1}],
+             'loresheet_choices': {}}
+    from app.cc_background_stories import loresheet_grants
+    assert any(g['name'] == 'Status' and g.get('by_hand') for g in loresheet_grants(sheet))
+    assert linked_flaws(sheet) == {}
+
+
+@_needs_catalog
+def test_no_loresheet_dot_means_no_loresheet_mask(built_catalog):
+    sheet = {**_bankers(), 'loresheet_purchases': []}
+    assert linked_flaws(sheet) == {}
+
+
+@_needs_catalog
+def test_a_loresheet_mask_reaches_the_sheet_pages_and_the_donation_notes(built_catalog):
+    from tests.test_cc_merit_detail import _approved_sheet_pages
+
+    data = {**_bankers(), 'clan': 'Hecata', 'predatorType': {'name': 'Alleycat'}}
+    for body in _approved_sheet_pages(data):
+        assert 'on Mask</small>' in body
+    # Staff place the Mask on the roster by hand; donating it then brings the flaw.
+    app = _app()
+    _setup(app, data, pending=('Mask',))
+    assert 'value="Known Corpse (1)"' in _client(app, STAFF_ID).get('/coteries/accord/manage').get_data(as_text=True)
+    assert 'Comes with: Known Corpse (1)' in _client(app, PLAYER_ID).get('/coteries/accord').get_data(as_text=True)

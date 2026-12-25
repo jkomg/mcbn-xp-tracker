@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .cc_background_stories import roster_backgrounds
+from .cc_background_stories import loresheet_grants, roster_backgrounds
 from .cc_merit_detail import clean_text_detail, with_detail
 from .db_service import _background_key
 
@@ -44,6 +44,20 @@ def _held_backgrounds(char_data: dict) -> dict[str, str]:
         parent = _LINK_PARENT_BY_KEY.get(_background_key(merit['name']))
         level = merit.get('level')
         if parent and isinstance(level, int) and not isinstance(level, bool) and level > 0:
+            out.setdefault(_background_key(parent), parent)
+    # Loresheet dots grant some of these (Bankers of Dunsirn's Mask), as grants
+    # staff place by hand, so roster_backgrounds() leaves them out. They are held
+    # all the same, scoped or not, as the creator counts them. Status and Domain
+    # are by-hand grants too but are not in LINK_PARENTS, so they never count.
+    try:
+        grants = loresheet_grants(char_data)
+    except (TypeError, ValueError, AttributeError):
+        grants = []
+    for grant in grants:
+        parent = _LINK_PARENT_BY_KEY.get(_background_key(grant.get('name', '')))
+        level = grant.get('level')
+        if (grant.get('kind') == 'background' and parent and isinstance(level, int)
+                and not isinstance(level, bool) and level > 0):
             out.setdefault(_background_key(parent), parent)
     return out
 
