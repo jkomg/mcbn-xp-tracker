@@ -182,7 +182,9 @@ def cc_create_draft():
     """Create a new character draft."""
     discord_id = _discord_id()
     body = request.get_json() or {}
-    char_data = body.get('character_data')
+    # The SPA's first autosave is this POST, so the coterie pick (#429) is cleaned
+    # here as on every later save.
+    char_data = sanitise_coterie_plan(body.get('character_data'))
     draft = CharacterDraft(
         player_discord_id=discord_id,
         character_name=body.get('character_name') or '',

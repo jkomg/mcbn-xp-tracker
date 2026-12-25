@@ -157,6 +157,50 @@ def test_a_staff_save_is_normalised_too():
     assert _stored(app, draft_id)[PICK] == {'mode': 'join', 'name': 'AB', 'note': ''}
 
 
+# ── The create path (the SPA's first autosave is a POST) ────────────────────
+
+def _post(app, data):
+    res = _real_player(app).post('/api/cc/characters', json={'character_name': 'Fiona', 'character_data': data})
+    assert res.status_code == 201
+    with app.app_context():
+        return json.loads(db.session.get(CharacterDraft, res.get_json()['id']).character_data)
+
+
+def test_a_create_keeps_the_three_fields_and_drops_anything_else():
+    stored = _post(_app(), {**_DEFAULT_DATA, PICK: {
+        'mode': 'join', 'name': 'Rose Court', 'note': 'hi', 'coterie_id': 'abc', 'id': 5}})
+    assert stored[PICK] == {'mode': 'join', 'name': 'Rose Court', 'note': 'hi'}
+
+
+def test_a_create_caps_the_name_and_the_note():
+    stored = _post(_app(), {**_DEFAULT_DATA, PICK: {'mode': 'form', 'name': 'n' * 500, 'note': 'm' * 5000}})
+    assert len(stored[PICK]['name']) == 80
+    assert len(stored[PICK]['note']) == cc_coterie_plan.NOTE_MAX
+
+
+def test_a_create_strips_control_characters():
+    stored = _post(_app(), {**_DEFAULT_DATA, PICK: {
+        'mode': 'join', 'name': 'Rose\x00 \x07Court\u202e\n', 'note': 'a\x1bb'}})
+    assert stored[PICK] == {'mode': 'join', 'name': 'Rose Court', 'note': 'ab'}
+
+
+@pytest.mark.parametrize('odd', [
+    {'mode': 'recruit', 'name': 'x'}, {'mode': 7, 'name': 'x'}, 'Rose Court', 7, ['join'], None, {},
+    {'mode': 'join'},
+])
+def test_a_create_drops_an_unknown_mode_or_a_non_dict_pick(odd):
+    stored = _post(_app(), {**_DEFAULT_DATA, 'clan': 'Brujah', PICK: odd})
+    assert PICK not in stored
+    assert stored['clan'] == 'Brujah'
+
+
+def test_a_create_without_a_pick_or_without_data_is_unchanged():
+    app = _app()
+    assert PICK not in _post(app, dict(_DEFAULT_DATA))
+    res = _real_player(app).post('/api/cc/characters', json={'character_name': 'x'})
+    assert res.status_code == 201
+
+
 # ── The staff review page ────────────────────────────────────────────────────
 
 def test_the_review_page_shows_a_join(review_app):  # noqa: F811

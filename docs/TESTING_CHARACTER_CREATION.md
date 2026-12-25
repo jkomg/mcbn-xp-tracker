@@ -132,7 +132,16 @@ These are the behaviors most recently changed. Each has an expected result.
 | Approve a draft whose name matches another player's or an unlinked roster character | refused with an error, draft stays submitted, that character untouched |
 | Take **Folkloric Bane** (or Grief Phobia, Object of Power, ...) and leave its box empty | Confirm on Freebies and **Submit for Review** stay disabled and name it. A direct submit is `422` `missing_merit_detail` (set 12 in the manual plan) |
 | Give a detail `**bold** @everyone <script>alert(1)</script>` | Reads as plain words on the review page, both Flask sheet pages, the character app, the PDF and the wiki block: no markup, no ping, no script |
-| On **Review & Submit**, pick *I plan to join a coterie* (or *form a new one*), name one, and submit | Submit is never blocked by it. Staff see a *Coterie plan* card on the review page; **Approve** adds no coterie member and moves no dots (Set 17 in the manual plan). `GET /api/cc/coteries` is login-gated and returns names only |
+
+### Optional coterie pick
+
+On **Review & Submit**, pick *I plan to join a coterie* (or *form a new one*),
+name one, and submit. Submit is never blocked by it. Staff see a *Coterie plan*
+card on the review page, and **Approve** adds no coterie member and moves no
+dots (Set 17 in the manual plan). `GET /api/cc/coteries` is login-gated and
+returns names only. Both the first autosave `POST` and later `PUT`s clean the
+pick on the server. Join or form with no name stores nothing, so it reads
+*No coterie for now* after a reload.
 
 ### Tampering checks
 

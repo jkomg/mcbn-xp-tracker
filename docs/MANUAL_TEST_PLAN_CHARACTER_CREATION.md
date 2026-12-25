@@ -494,15 +494,22 @@ in a dev database.
 
 On **Review & Submit** a player may say which coterie they plan to join, say
 they plan to form a new one (with a proposed name), or skip. It is a note for
-staff: stored in the draft as `coterie_plan` (`mode`, `name`, `note`) and shown on
-the staff review page. It never blocks a submit, and nothing acts on it: no
+staff: stored in the draft as `coterie_plan` (`mode`, `name`, `note`) and shown
+on the staff review page. It never blocks a submit, and nothing acts on it: no
 coterie membership, no dots, no background donation. Staff link the membership
-themselves. The list of coteries to join holds only active coteries with a public
-Chronicle Wiki page (the atlas rule), names only; a player may type any name.
+themselves. The list of coteries to join holds only active coteries with a
+public Chronicle Wiki page (the atlas rule), names only; a player may type any
+name. Choosing *join* or *form* and leaving the name empty stores nothing, so
+after a reload the section reads *No coterie for now* again.
 
-You need a staff account, a separate non-staff player account, one active coterie
-with a public wiki page, and one active coterie without. The tampering rows need a
-draft you can edit in a dev database.
+A player's saves (the first autosave `POST` and every later `PUT`) are cleaned
+on the server. Staff-only and import writers (the sheet editor, sheet imports,
+spend patches, approval) take no coterie pick from a player, and the review
+page normalises whatever is stored each time it reads it.
+
+You need a staff account, a separate non-staff player account, one active
+coterie with a public wiki page, and one active coterie without. The tampering
+rows need a draft you can edit in a dev database.
 
 | # | Step | Expected |
 |---|------|----------|
@@ -513,7 +520,7 @@ draft you can edit in a dev database.
 | 17.5 | As staff, open the submitted draft with a join, then one with a new coterie | A *Coterie plan* card says *Plans to join the coterie* or *Plans to form a new coterie*, with the name and note, and says approving does not add the player to a coterie. A *none* draft says the player chose not to name one; a draft with no pick shows nothing |
 | 17.6 | **Approve** the draft from 17.5 and open the coterie | The character is on the roster, but is **not** a coterie member, and the coterie's dots and backgrounds are unchanged. Staff add them through the coterie page |
 | 17.7 | Type `<script>alert(1)</script>` as the name and `<b>x</b>` as the note, submit, and open the review page | Both show as plain text; nothing runs or is bold |
-| 17.8 | As the player, `PUT` a draft with `coterie_plan` set to a string, a number, `{"mode":"recruit","name":"x"}`, a name of 500 characters, a name with control characters, and `{"mode":"join","name":"x","coterie_id":"<a real id>"}` | Every `PUT` is `200`. Odd shapes and unknown modes are dropped; a long name is cut to 80 characters (a note to 300); control characters are removed; `coterie_id` is never stored |
+| 17.8 | As the player, `PUT` a draft with `coterie_plan` set to a string, a number, `{"mode":"recruit","name":"x"}`, a name of 500 characters, a name with control characters, and `{"mode":"join","name":"x","coterie_id":"<a real id>"}` | Every `PUT` is `200`. Send the same values in the body of a new `POST /api/cc/characters` too: it is `201` and the stored draft is cleaned the same way. Odd shapes and unknown modes are dropped; a long name is cut to 80 characters (a note to 300); control characters are removed; `coterie_id` is never stored |
 | 17.9 | `GET /api/cc/coteries` signed out, then as a player | Signed out is a redirect to login. Signed in, a list of **names only** (`{"coteries": [...]}`): no ids, members, notes or links, and no disbanded coterie or one without a public page |
 | 17.10 | Edit a draft in a dev database so `coterie_plan` is a string or holds a number as its name, then open its review page, the creator, and submit | No page fails and submit works; the review page shows nothing for the bad pick |
 

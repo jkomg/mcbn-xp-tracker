@@ -14,8 +14,11 @@
   may also type a name. The server keeps only `mode`, `name` (80 characters)
   and `note` (300), strips control characters, drops a malformed pick instead
   of refusing the save, and ignores any client-sent coterie id. The review
-  page escapes it. No schema version bump, migration or contract change: the
-  field is optional and absent on every earlier draft.
+  page escapes it. Both the first autosave (create) and later saves are
+  cleaned; the other writers of a draft's data are staff or import paths that
+  take no pick from a player, and the review page normalises on read.
+  No schema version bump, migration or contract change: the field is optional
+  and absent on every earlier draft.
 
 - **Atlas: a read-only map of domains, sewers and merits (#497).** New
   `/atlas/` page for logged-in players (logged-out visitors are sent to
