@@ -1283,6 +1283,10 @@ to `active` and the channel is stored.
   coterie to another channel, enter the new channel ID on its manage page
   (the edit form overwrites the stored ID; it cannot clear it).
 
+**Response 500:** `error_code: "activation_failed"`. The activation and its
+`coterie_activated` audit entry are saved in one commit; if that commit fails
+it is rolled back, nothing is changed, and a retry is safe.
+
 ---
 
 ## GET /api/coteries/by-character/{discord_id}
