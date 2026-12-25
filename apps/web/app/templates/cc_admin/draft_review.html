@@ -342,7 +342,11 @@
   {% endif %}
 
   {# ── Backgrounds ── #}
-  {% set backgrounds = char_data.get('backgrounds', []) %}
+  {% set _raw_bgs = char_data.get('backgrounds') %}
+  {% set backgrounds = (_raw_bgs | select('mapping') | list) if (_raw_bgs is sequence and _raw_bgs is not string and _raw_bgs is not mapping) else [] %}
+  {% if backgrounds_problem %}
+  <div class="alert alert-danger" data-testid="backgrounds-problem">Approval is blocked: {{ backgrounds_problem }}. Send the draft back so the player can fix it.</div>
+  {% endif %}
   {% if backgrounds or predator_type_grants %}
   <div class="card mb-3">
     <div class="card-header py-2 fw-semibold">Backgrounds</div>

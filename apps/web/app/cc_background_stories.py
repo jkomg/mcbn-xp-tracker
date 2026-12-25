@@ -157,6 +157,48 @@ def _clean_name(raw: Any) -> str:
     return raw.strip() if isinstance(raw, str) else ''
 
 
+def sheet_backgrounds(char_data: Any) -> list[dict]:
+    """The draft's background entries that are objects; anything else is dropped.
+
+    For display and read-only checks that must survive a hand-edited draft
+    (#552). Approval does not use this: it refuses via backgrounds_problem().
+    """
+    raw = char_data.get('backgrounds') if isinstance(char_data, dict) else None
+    return [bg for bg in raw if isinstance(bg, dict)] if isinstance(raw, list) else []
+
+
+def backgrounds_problem(char_data: Any) -> str:
+    """Why the draft's ``backgrounds`` can't be put on the roster, or ''.
+
+    ``character_data`` is client-authored JSON. A missing or null list is fine
+    (no backgrounds); anything else must be a list of objects whose name is
+    text and whose level is a whole number. Approval refuses a damaged draft
+    rather than approve it with backgrounds quietly dropped (#552).
+    """
+    if not isinstance(char_data, dict):
+        return ''
+    raw = char_data.get('backgrounds')
+    if raw is None:
+        return ''
+    if not isinstance(raw, list):
+        return 'its backgrounds are not a list'
+    for i, bg in enumerate(raw, start=1):
+        if not isinstance(bg, dict):
+            return f'background entry {i} is not an object'
+        if bg.get('name') is not None and not isinstance(bg['name'], str):
+            return f'background entry {i} has a name that is not text'
+        level = bg.get('level')
+        if level is None or level == '':
+            continue
+        if isinstance(level, bool) or not isinstance(level, (int, str)):
+            return f'background entry {i} has a rating that is not a number'
+        try:
+            int(level)
+        except ValueError:
+            return f'background entry {i} has a rating that is not a number'
+    return ''
+
+
 def roster_backgrounds(char_data: Any) -> list[tuple[str, int]]:
     """(name, dots) for every background approval should put on the roster:
     the sheet's backgrounds plus backgrounds the predator type grants, at the
@@ -169,6 +211,9 @@ def roster_backgrounds(char_data: Any) -> list[tuple[str, int]]:
     """
     if not isinstance(char_data, dict):
         return []
+    problem = backgrounds_problem(char_data)
+    if problem:
+        raise ValueError(problem)
     dots: dict[str, int] = {}
 
     def add(name: str, level: int) -> None:
@@ -206,9 +251,7 @@ def background_overflow(char_data: Any) -> list[tuple[str, int]]:
     if not isinstance(char_data, dict):
         return []
     base = {}
-    for bg in char_data.get('backgrounds') or []:
-        if not isinstance(bg, dict):
-            continue
+    for bg in sheet_backgrounds(char_data):
         name = _clean_name(bg.get('name'))
         try:
             level = int(bg.get('level') or 0)
