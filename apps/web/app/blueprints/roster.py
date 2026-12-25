@@ -172,7 +172,7 @@ def blanks():
 @bp.route('/blanks/blank', methods=['POST'])
 @require_staff
 def blank_background():
-    """Staff blank dots of a character's background; they return at the next downtime.
+    """Staff blank dots of a character's background; they return on the first night after the next downtime.
 
     Goes through the same db_service call as the player and bot routes, so the
     lot, its release night and the rating bound come from one place.

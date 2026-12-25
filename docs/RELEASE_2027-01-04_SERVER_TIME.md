@@ -36,7 +36,11 @@ the first night after the first downtime. From the cutover on, new-game numbers
 count as themselves (Night 1–6 → 7, 7–12 → 13). The clock is the calendar's
 (Central, pinned in tests), not a flag. Blanks stored *before* this change keep
 their old release number (read as a new-game night, so they return later,
-never earlier); the archive step below removes them.
+never earlier). The archive step below removes such blanks only for
+characters who are no longer active. For an **active** character it refuses:
+it prints `NOT deleting`, deletes nothing with `--apply` and exits 1. Those
+blanks stay and return about a year late unless the owner acts: re-stamp them
+to release on Night 7, release them by hand, or accept the late return.
 
 ## Go-live runbook
 
@@ -152,7 +156,8 @@ Also:
   used to open at the server's UTC midnight, about 18 hours earlier).
 - Before the archive runs, old outstanding blanks show release dates in
   2029–2030 (their old night numbers, read as new-game nights). Later, never
-  earlier. The archive removes them.
+  earlier. The archive removes them for inactive characters only; active
+  characters' blanks need the owner's decision (see above).
 
 ## Bot behaviour from the cutover
 

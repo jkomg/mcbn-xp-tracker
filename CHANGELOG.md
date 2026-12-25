@@ -16,7 +16,8 @@
   (up to Night 77) now returns with Night 7 (April 5). The restart reuses
   numbers 1-77, and the generated schedule had read Night 77 as the new game's,
   which put the return in 2028. Blanks already stored keep their old release
-  number (see `docs/RELEASE_2027-01-04_SERVER_TIME.md`).
+  number; the archive script refuses active characters' blanks, so the owner
+  must decide on those (see `docs/RELEASE_2027-01-04_SERVER_TIME.md`).
 
 - **Bot coterie activation no longer skips staff sign-off (#395).**
   `/api/coteries/activate`, behind `/lasombra coterie-create`, used to mark
