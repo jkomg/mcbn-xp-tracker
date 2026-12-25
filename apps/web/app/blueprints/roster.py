@@ -1268,7 +1268,8 @@ def edit_skill_specialty(name):
 
     action = request.form.get('action', '').strip()
     skill = request.form.get('skill', '').strip()
-    specialty = request.form.get('specialty', '').strip()
+    raw_specialty = request.form.get('specialty', '')
+    specialty = raw_specialty.strip()
 
     if action not in ('add', 'remove') or not skill or not specialty:
         flash('Skill and specialty name are required.', 'danger')
@@ -1291,7 +1292,23 @@ def edit_skill_specialty(name):
         specialties.append(specialty)
         details = f'Staff added specialty "{specialty}" to {skill}'
     else:
-        match = next((s for s in specialties if (s or '').strip().lower() == specialty.lower()), None)
+        # Most specific first: the raw value as submitted, then the stripped
+        # value against stripped entries, then a case-insensitive match only when
+        # it is unambiguous (legacy data can hold "Jump" and "jump", or padded
+        # copies). Exact duplicates still remove one occurrence.
+        match = next((s for s in specialties if s == raw_specialty), None)
+        if match is None:
+            match = next((s for s in specialties if isinstance(s, str) and s.strip() == specialty), None)
+        if match is None:
+            loose = [s for s in specialties if (s or '').strip().lower() == specialty.lower()]
+            if len(loose) > 1:
+                flash(
+                    f'{skill} has several specialties matching "{specialty}" that differ only in case; '
+                    'type the exact spelling to remove one.',
+                    'danger',
+                )
+                return redirect(url_for('roster.edit_sheet', name=name))
+            match = loose[0] if loose else None
         if match is None:
             flash(f'{skill} has no "{specialty}" specialty to remove.', 'danger')
             return redirect(url_for('roster.edit_sheet', name=name))

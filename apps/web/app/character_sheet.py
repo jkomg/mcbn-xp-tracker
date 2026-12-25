@@ -12,6 +12,7 @@ import re
 from datetime import datetime, timezone
 
 from .cc_merit_detail import clean_detail
+from .cc_normalize import scrub_unencodable_text, unencodable_text_problem
 
 logger = logging.getLogger(__name__)
 
@@ -333,6 +334,19 @@ def find_trait_sheet_match(
     return {'exact': exact, 'close_matches': close_matches}
 
 
+def _spend_text_unencodable(spend, power_name: str) -> bool:
+    """True when the spend's trait or power name holds a lone surrogate.
+
+    The API refuses such text at ingress and form decoding cannot produce it, so
+    this is a backstop: writing it would put an unencodable string into the
+    living sheet (#557). Skipping the patch is the same outcome as no match.
+    """
+    problem = unencodable_text_problem([spend.trait_name, power_name])
+    if problem:
+        logger.warning('character_sheet patch skipped for %s: unencodable spend text', spend.character_name)
+    return bool(problem)
+
+
 def _do_patch(spend) -> bool:
     from app.db import db, WikiPage
     from sqlalchemy import func
@@ -351,6 +365,8 @@ def _do_patch(spend) -> bool:
     _merge_cc_specialties(data)
 
     power_name = (getattr(spend, 'power_name', '') or '').strip()
+    if _spend_text_unencodable(spend, power_name):
+        return False
     patched = _apply_patch(
         data, spend.spend_category, spend.trait_name, power_name, spend.new_dots,
         known_background=bool(getattr(spend, 'purchased_background_id', 0)),
@@ -551,6 +567,8 @@ def _do_reverse_patch(spend) -> bool:
     _merge_cc_specialties(data)
 
     power_name = (getattr(spend, 'power_name', '') or '').strip()
+    if _spend_text_unencodable(spend, power_name):
+        return False
     reverted = _apply_reverse_patch(
         data, spend.spend_category, spend.trait_name, power_name,
         spend.current_dots, spend.new_dots,
@@ -685,6 +703,9 @@ def _dots_str(n: int, max_dots: int = 5) -> str:
 
 
 def _generate_stats_markdown(data: dict) -> str:
+    # Display output only: a sheet stored before surrogates were refused (#555)
+    # must not poison the wiki body. The sheet itself is never rewritten.
+    data = scrub_unencodable_text(data)
     lines: list[str] = []
 
     bp = data.get('bloodPotency', 0)
