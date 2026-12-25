@@ -9,12 +9,13 @@
     the yellow warning, like the one on reversal, asks staff to check the sheet
     by hand. Bulk approve lists the affected spends in one warning.
   - The bot's `POST /api/wiki/page`, the plot export and plot-scene routes, and
-    the other bot routes that store free text (claims, boons, scene requests,
-    rumors, `#kindred-contact` threads and replies, and the roster create,
-    update and rename routes) now refuse a lone surrogate the same way
+    the bot routes that create claims, boons, scene requests, rumors and
+    `#kindred-contact` threads and replies, plus the roster create, update and
+    rename routes, now refuse a lone surrogate the same way
     `POST /api/spends` does: a 400 with the code `unencodable_text`, checked
     before anything is written. `docs/API_ENDPOINTS.md` lists it per route and
-    now documents `POST /api/rumors`.
+    now documents `POST /api/rumors`. The reject-action reasons and the
+    retirement Discord-failure note are not guarded yet.
   - Adding or removing a skill specialty no longer fails on a hand-edited sheet
     whose list holds a non-text entry such as `7` or `null`; such entries are
     skipped and left in place.
