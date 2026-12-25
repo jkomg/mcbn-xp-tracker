@@ -226,7 +226,9 @@ Then approve and check the roster row:
   name and sheet before it creates anything. Staff's living-sheet editor
   (`/roster/<name>/edit-sheet`) shows a stored lone surrogate as the escaped
   text `\ud800`, not a replacement mark; staff must remove it before the save
-  is accepted.
+  is accepted. In the editor's specialty list, such an entry shows a
+  replacement mark and the note "Has unsaveable text; fix it in the JSON box",
+  with no Remove button.
 
 Try the conflict by hand, as the draft's owner, with a draft that is already
 `submitted`:

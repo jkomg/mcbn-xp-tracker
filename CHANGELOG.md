@@ -18,7 +18,9 @@
   be sent back. Approving a draft or a sheet import that holds it refuses with
   a message and leaves everything untouched. Staff's sheet editor shows the
   stored text as it is, with the bad character as a literal `\ud800`, so
-  saving without removing it is refused. Nothing is silently rewritten.
+  saving without removing it is refused; a specialty holding such text has
+  no Remove button and is fixed in the JSON box. Nothing is silently
+  rewritten.
   No database change.
 
 - **A hand-edited draft with malformed `backgrounds` no longer breaks staff
