@@ -39,7 +39,7 @@ from app.db import (
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.models import Character, PlayPeriod, XPClaim, SpendRequest, LedgerEntry, AuditEntry
 from app import game_calendar
-from app.game_calendar import next_night_after_downtime, night_has_started, night_start_date
+from app.game_calendar import night_has_started, night_start_date
 
 
 logger = logging.getLogger(__name__)
@@ -1744,10 +1744,24 @@ class DBService:
         if dots <= 0:
             raise ValueError('Dots to blank must be at least 1.')
 
+        # The release comes from the calendar at this moment, not from the
+        # period number the caller passed: that is a staff flag (opened early,
+        # or left open) and, after a restart, may be the old game's number.
+        when = game_calendar._as_instant(None)
         release_night = (
-            next_night_after_downtime(current_night_number)
+            game_calendar.release_night_at(when, current_night_number)
             or current_night_number + 1
         )
+        calendar_night = game_calendar.server_calendar().latest_night(when)
+        cut = game_calendar.server_calendar().rules.cutover
+        before_restart = cut is not None and cut.restart and when < game_calendar.server_calendar().cutover_at
+        if not before_restart and (calendar_night is None
+                                   or calendar_night.night_number != current_night_number):
+            logger.warning(
+                'background_blank_night_mismatch bg=%s period_night=%s calendar_night=%s release=%s',
+                background_name, current_night_number,
+                calendar_night.night_number if calendar_night else None, release_night,
+            )
         row_id = row.id
         if not self._reserve_blank(row_id, dots, current_night_number, release_night, updated_by):
             db.session.rollback()
@@ -1818,6 +1832,49 @@ class DBService:
                 'donated': bg.donated_coterie_id is not None,
             })
         return result
+
+    def get_blankable_backgrounds(self) -> list[dict]:
+        """Backgrounds staff may blank by hand: active characters, free dots left.
+
+        A donated background is left out: its blanks go through the coterie
+        route, which also trims the coterie's share. Read-only.
+        """
+        rows = db.session.query(DbCharacterBackground, DbCharacter).join(
+            DbCharacter,
+            func.lower(DbCharacter.character_name) == func.lower(DbCharacterBackground.character_name),
+        ).filter(
+            DbCharacterBackground.donated_coterie_id.is_(None),
+            DbCharacter.active.is_(True),
+        ).order_by(
+            func.lower(DbCharacterBackground.character_name).asc(),
+            DbCharacterBackground.background_name.asc(),
+        ).all()
+        return [
+            {
+                'id': bg.id,
+                'character_name': bg.character_name,
+                'background_name': bg.background_name,
+                'dots_total': int(bg.dots_total or 0),
+                'dots_available': bg.dots_available,
+            }
+            for bg, _char in rows if bg.dots_available > 0
+        ]
+
+    def get_recent_audit_entries(self, action_type: str, limit: int = 10) -> list[AuditEntry]:
+        """The newest audit entries of one type, newest first. Read-only."""
+        rows = DbAuditLog.query.filter(
+            DbAuditLog.action_type == action_type,
+        ).order_by(DbAuditLog.id.desc()).limit(max(1, int(limit))).all()
+        return [
+            AuditEntry(
+                timestamp=r.timestamp or '',
+                staff_user=r.staff_user or '',
+                action_type=r.action_type or '',
+                target_character=r.target_character or '',
+                details=r.details or '',
+            )
+            for r in rows
+        ]
 
     def release_due_background_blanks(self, current_night_number: int) -> list[dict]:
         """Return every lot whose releasing night has begun.

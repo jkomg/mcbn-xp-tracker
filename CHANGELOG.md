@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Staff can blank a background from the Blanks dashboard (#431).** A form on
+  Roster → Blanked Backgrounds (`/roster/blanks`) takes a character's
+  background, a number of dots (no more than are free), a reason (messy
+  critical, bestial failure or other) and an optional note (200 characters).
+  It makes the same per-blank lot as the player and bot routes, which returns
+  at the next downtime (the first night after it). The reason and note are
+  written to the audit log (`staff_background_blank`, log-only for the Sheets
+  mirror) and the page lists the latest ones; there is no column for them on
+  the blank. Staff only; donated backgrounds still go through the coterie page.
+  No database change.
+  Release timing now comes from the calendar at the moment of blanking, for
+  every blanking route, not from whichever play period is open: a period
+  opened early or left open no longer moves the return, and a blank taken in
+  a downtime week returns with the night that ends it. A mismatch is logged.
+  Also: before the January 4 2027 cutover, a blank taken on any old night
+  (up to Night 77) now returns with Night 7 (April 5). The restart reuses
+  numbers 1-77, and the generated schedule had read Night 77 as the new game's,
+  which put the return in 2028. Blanks already stored keep their old release
+  number; the archive script refuses active characters' blanks, so the owner
+  must decide on those (see `docs/RELEASE_2027-01-04_SERVER_TIME.md`).
+
 - **Bot coterie activation no longer skips staff sign-off (#395).**
   `/api/coteries/activate`, behind `/lasombra coterie-create`, used to mark
   any non-active coterie active, even one still forming or awaiting sign-off.

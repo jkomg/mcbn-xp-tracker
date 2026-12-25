@@ -25,6 +25,33 @@ calendar (Nights 1–77) is set aside.
 A background blanked on a night returns at noon on the first night of the next
 story (Nights 1–6 → Night 7).
 
+### Blanks taken before go-live (#431)
+
+The restart reuses night numbers 1–77, so a blank taken on the old game's
+Night 76 or 77 (before Jan 4 at noon) cannot be told from the new game's Night
+76 or 77 by number alone, and the generated schedule would have put its return
+in 2028. Before the cutover, `next_night_after_downtime` therefore ignores the
+old number and answers the new game's first release night: **Night 7** (Apr 5),
+the first night after the first downtime. From the cutover on, new-game numbers
+count as themselves (Night 1–6 → 7, 7–12 → 13).
+
+The release night is worked out from the calendar at the moment of blanking
+(`release_night_at`), never from the open play period's number: a period opened
+a day early, or an old one left open, cannot move it. The night in effect is the
+one containing that moment, or the latest to have started when it falls in
+daytime or a downtime week; the dots return with the first night after the next
+downtime after it. So a blank taken during a downtime week returns with the
+night that ends that downtime (Apr 4 → Night 7). `blanked_at_night_number`
+still records the period's number, and when it disagrees with the calendar's
+night the server logs `background_blank_night_mismatch`. This applies to every
+caller of `blank_character_background` (player, bot, staff, coterie). Blanks stored *before* this change keep
+their old release number (read as a new-game night, so they return later,
+never earlier). The archive step below removes such blanks only for
+characters who are no longer active. For an **active** character it refuses:
+it prints `NOT deleting`, deletes nothing with `--apply` and exits 1. Those
+blanks stay and return about a year late unless the owner acts: re-stamp them
+to release on Night 7, release them by hand, or accept the late return.
+
 ## Go-live runbook
 
 All after merging PR #509. Step 4 (the bot) before **12 PM CT on Sunday,
@@ -139,7 +166,8 @@ Also:
   used to open at the server's UTC midnight, about 18 hours earlier).
 - Before the archive runs, old outstanding blanks show release dates in
   2029–2030 (their old night numbers, read as new-game nights). Later, never
-  earlier. The archive removes them.
+  earlier. The archive removes them for inactive characters only; active
+  characters' blanks need the owner's decision (see above).
 
 ## Bot behaviour from the cutover
 

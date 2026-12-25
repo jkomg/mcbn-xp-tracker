@@ -10,8 +10,50 @@
 </div>
 <p class="dp-subtitle">
   Dots come back when their releasing night opens on the game calendar, not when staff open that night's period.
-  This page is read-only.
+  Staff can blank a background by hand below (messy criticals, bestial failures); releasing is always automatic.
 </p>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <h5 class="card-title">Blank a background</h5>
+    {% if not blankable %}
+    <p class="text-muted mb-0">No tracked background has free dots to blank.</p>
+    {% else %}
+    <form method="post" action="{{ url_for('roster.blank_background') }}" class="row g-2 align-items-end" id="staff-blank-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="blank-background">Character and background</label>
+        <select class="form-select" id="blank-background" name="background_id" required>
+          <option value="">Choose…</option>
+          {% for bg in blankable %}
+          <option value="{{ bg.id }}">{{ bg.character_name }} — {{ bg.background_name }} ({{ bg.dots_available }} of {{ bg.dots_total }} free)</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-1">
+        <label class="form-label" for="blank-dots">Dots</label>
+        <input class="form-control" type="number" id="blank-dots" name="dots" min="1" max="5" value="1" required>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label" for="blank-reason">Reason</label>
+        <select class="form-select" id="blank-reason" name="reason" required>
+          {% for key, label in reasons.items() %}
+          <option value="{{ key }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="blank-note">Note (optional)</label>
+        <input class="form-control" type="text" id="blank-note" name="note" maxlength="{{ note_max }}">
+      </div>
+      <div class="col-12 col-md-1">
+        <button type="submit" class="btn btn-danger w-100">Blank</button>
+      </div>
+      <div class="col-12"><small class="text-muted">The dots return when the first night after the next downtime opens. The action is written to the audit log.</small></div>
+    </form>
+    {% endif %}
+  </div>
+</div>
 
 {% if due_count %}
 <div class="alert alert-warning" role="alert">
@@ -77,5 +119,14 @@
     </tbody>
   </table>
 </div>
+{% endif %}
+
+{% if staff_log %}
+<h5 class="mt-4">Recent staff blanks</h5>
+<ul class="list-unstyled small" id="staff-blank-log">
+  {% for entry in staff_log %}
+  <li>{{ entry.when }} · {{ entry.staff }} · <strong>{{ entry.target }}</strong>: {{ entry.details }}</li>
+  {% endfor %}
+</ul>
 {% endif %}
 {% endblock %}

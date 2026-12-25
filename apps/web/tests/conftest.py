@@ -1,8 +1,15 @@
+from datetime import timedelta
+
 import pytest
 
 from app import game_calendar
 from app.game_calendar import ServerCalendar, parse_rules
 from app.shared_contract import load_json
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        'markers', 'real_clock: do not move the clock to the night a blank names (see conftest)')
 
 
 def _calendar(cutover):
@@ -20,6 +27,31 @@ def _hand_written_calendar(monkeypatch):
     cal = _calendar(None)
     monkeypatch.setattr(game_calendar, 'server_calendar', lambda: cal)
     return cal
+
+
+@pytest.fixture(autouse=True)
+def _blank_is_taken_during_the_night_it_names(request, monkeypatch):
+    """Older blanking tests say "blank on Night N" by passing N to the service.
+    A blank's release now comes from the calendar at the moment of blanking
+    (#431), so while such a call runs the clock sits mid-way through Night N on
+    the calendar in force (a night the calendar lacks keeps the real clock).
+    Tests of the clock-based release itself mark `real_clock` and get no help."""
+    if request.node.get_closest_marker('real_clock'):
+        return
+    from app.db_service import DBService
+    original = DBService.blank_character_background
+
+    def wrapper(self, character_name, background_name, dots_to_blank, current_night_number, updated_by):
+        entry = game_calendar.server_calendar().night(current_night_number)
+        if entry is None:
+            return original(self, character_name, background_name, dots_to_blank,
+                            current_night_number, updated_by)
+        with monkeypatch.context() as m:
+            m.setattr(game_calendar, '_now', lambda: entry.start + timedelta(days=1))
+            return original(self, character_name, background_name, dots_to_blank,
+                            current_night_number, updated_by)
+
+    monkeypatch.setattr(DBService, 'blank_character_background', wrapper)
 
 
 @pytest.fixture()
