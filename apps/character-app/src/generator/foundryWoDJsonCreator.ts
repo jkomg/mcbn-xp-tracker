@@ -1,5 +1,6 @@
 // https://github.com/WoD5E-Developers/wod5e/issues/235#issuecomment-3372866896
 
+import { nameWithDetail } from "~/data/MeritFlawDetail"
 import { z } from "zod"
 import { AttributesKey } from "~/data/Attributes"
 import { DisciplineName } from "~/data/NameSchemas"
@@ -483,7 +484,7 @@ export const createWoD5EVttJson = (
     ]
     for (const merit of allMerits) {
         items.push({
-            name: merit.name,
+            name: nameWithDetail(merit),
             type: "feature",
             system: {
                 description: merit.summary || "",
@@ -502,7 +503,7 @@ export const createWoD5EVttJson = (
     ]
     for (const flaw of allFlaws) {
         items.push({
-            name: flaw.name,
+            name: nameWithDetail(flaw),
             type: "feature",
             system: {
                 description: flaw.summary || "",

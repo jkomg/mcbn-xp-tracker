@@ -33,6 +33,7 @@ import { Rituals } from "~/data/Rituals"
 import { SkillsKey } from "~/data/Skills"
 import clanDisciplines from "~rules/clan_disciplines.json"
 import xpCosts from "~rules/xp_costs.json"
+import { needsTextDetail } from "~/data/MeritFlawDetail"
 import { updateHealthAndWillpowerAndBloodPotencyAndHumanity, upcase } from "./utils"
 
 export type PurchaseKind = CcXpPurchase["kind"]
@@ -387,26 +388,45 @@ function buyOne(character: Character, p: CcXpPurchase): Bought | null {
             const dots = p.dots ?? 0
             if (!merit || dots < 1 || advantageProblem(character, merit, dots, { replay: true })) return null
             const key = isBackground(merit.name) ? "backgrounds" : "merits"
+            // What a merit that needs a detail was bought for stays with the purchase,
+            // so a replay puts it back on the rebuilt item (#482).
+            const boughtDetail = needsTextDetail(merit.name) && p.detail ? p.detail : undefined
             const item: MeritFlaw = {
                 name: merit.name,
                 level: advantageLevel(character, merit.name) + dots,
                 summary: merit.summary,
                 excludes: merit.excludes,
                 type: "merit",
+                ...(boughtDetail ? { detail: boughtDetail } : {}),
             }
             const list = character[key] ?? []
             const owned = list.some((m) => m.name === merit.name)
+            // A merit that needs a detail has one detail, on the sheet and on every
+            // purchase of it (the server checks they agree). A purchase that raises
+            // an item already held carries the held entry's, so nobody is asked twice.
+            const heldDetail = list.find((m) => m.name === merit.name)?.detail
+            const finalDetail =
+                needsTextDetail(merit.name) ? (owned && heldDetail ? heldDetail : boughtDetail) : undefined
             return {
                 character: {
                     ...character,
                     [key]: owned
-                        ? list.map((m) => (m.name === merit.name ? { ...m, level: item.level } : m))
+                        ? list.map((m) =>
+                              m.name === merit.name
+                                  ? {
+                                        ...m,
+                                        level: item.level,
+                                        ...(boughtDetail && !m.detail ? { detail: boughtDetail } : {}),
+                                    }
+                                  : m
+                          )
                         : [...list, item],
                 },
                 purchase: {
                     ...p,
                     kind: key === "backgrounds" ? "background" : "merit",
                     from: sheetLevel(character, merit.name),
+                    ...(finalDetail ? { detail: finalDetail } : {}),
                 },
                 cost: dots * xpCosts["Advantage (Merit/Background)"].flat_per_dot,
             }
@@ -506,6 +526,25 @@ export const addCcPurchase = (character: Character, purchase: CcXpPurchase): Cha
         ...withoutCcPurchases(character),
         cc_xp_purchases: [...(character.cc_xp_purchases ?? []), purchase],
     })
+
+/**
+ * Change what a purchased merit was bought for (a language, say) (#482). The
+ * answer is one: it goes on the sheet's entry and on every purchase of that
+ * item, so they never differ (the server refuses a submission where they do).
+ */
+export const setCcPurchaseDetail = (character: Character, index: number, detail: string): Character => {
+    const name = (character.cc_xp_purchases ?? [])[index]?.name
+    const base = withoutCcPurchases(character)
+    const withDetail = (list: MeritFlaw[]) => list.map((m) => (m.name === name ? { ...m, detail } : m))
+    return applyCcPurchases({
+        ...base,
+        merits: withDetail(base.merits ?? []),
+        backgrounds: withDetail(base.backgrounds ?? []),
+        cc_xp_purchases: (character.cc_xp_purchases ?? []).map((p) =>
+            p.name === name && (p.kind === "merit" || p.kind === "background") ? { ...p, detail } : p
+        ),
+    })
+}
 
 /** Undo one purchase, and any that only stood because of it. */
 export const removeCcPurchase = (character: Character, index: number): Character =>

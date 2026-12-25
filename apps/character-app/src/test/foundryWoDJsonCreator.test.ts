@@ -5,6 +5,7 @@ import { getBasicTestCharacter } from "./testUtils"
 import { disciplines } from "~/data/Disciplines"
 import { calculateDicePoolValues } from "~/character_sheet/components/DisciplinePowerCard"
 import { dicePoolWarning } from "~/generator/utils"
+import { disciplineDetailOptions } from "~/data/MeritFlawDetail"
 
 describe("createWoD5EVttJson", () => {
     it("should create a valid WoD5E VTT JSON for a basic character (happy path)", () => {
@@ -289,5 +290,34 @@ describe("createWoD5EVttJson", () => {
         expect(dicePoolWarning("Resolve + Alchemy")).toMatch(/Unable to parse: Alchemy\./)
         expect(dicePoolWarning("Wits + Shadowcraft", ["Shadowcraft"])).toBeNull()
         expect(dicePoolWarning("-")).toBeNull()
+    })
+})
+
+const mf = (name: string, type: "merit" | "flaw", detail?: string, level = 1) => ({
+    name, level, summary: "s", excludes: [], type, ...(detail !== undefined ? { detail } : {})
+})
+
+describe("createWoD5EVttJson: merit and flaw details (#482)", () => {
+    const features = (c: Character) =>
+        createWoD5EVttJson(c).json.items.filter((i: any) => i.type === "feature").map((i: any) => i.name)
+
+    it("exports the cleaned detail as Name (detail), predator picks included", () => {
+        const discipline = disciplineDetailOptions()[0]
+        const c = getBasicTestCharacter()
+        c.merits = [mf("Linguistics", "merit", "**Latin** @everyone"), mf("Ingrained Discipline", "flaw", discipline), mf("Beautiful", "merit", undefined, 2)]
+        c.flaws = [mf("Folkloric Bane", "flaw", "Silver"), mf("Ingrained Discipline", "flaw", discipline)]
+        c.predatorType.pickedMeritsAndFlaws = [mf("Folkloric Block", "flaw", "Running water")]
+        const names = features(c)
+        expect(names).toContain("Linguistics (Latin everyone)")
+        expect(names).toContain("Folkloric Bane (Silver)")
+        expect(names).toContain("Folkloric Block (Running water)")
+        expect(names).toContain(`Ingrained Discipline (${discipline})`)
+    })
+    it("leaves an item with no detail, or an unknown one on a plain merit, as its name", () => {
+        const c = getBasicTestCharacter()
+        c.merits = [mf("Beautiful", "merit", "ignored", 2), mf("Folkloric Bane", "merit")]
+        const names = features(c)
+        expect(names).toContain("Beautiful")
+        expect(names).toContain("Folkloric Bane")
     })
 })

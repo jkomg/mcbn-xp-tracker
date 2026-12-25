@@ -78,8 +78,8 @@ never a draft id). Before writing, the landing page reads that draft:
   creator autosaves without a condition, so for a draft already read as
   submitted this rule is the client's. (Since #475 that unconditioned save is
   still written only while the draft is editable, so one landing just after an
-  approval is `409`, and one holding Ingrained Discipline is bound to the status
-  the server read.)
+  approval is `409`, and one holding Ingrained Discipline, or a merit or flaw that
+  needs a detail (#482), is bound to the status the server read.)
 - `404`, or no stored id: a new draft (`POST`), still behind
   `require_character_creation`.
 - `403`, `401`, `5xx` or offline: an error is shown and the browser keeps

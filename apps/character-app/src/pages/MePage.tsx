@@ -2671,7 +2671,7 @@ const CharacterSummaryContent = ({
                                         <Paper key={idx} p="xs" withBorder radius="sm">
                                             <Group justify="space-between" mb={2}>
                                                 <Text fw={500} size="sm">
-                                                    {merit.name}
+                                                    {nameWithDetail(merit)}
                                                 </Text>
                                                 <Badge size="xs" color="green" variant="light">
                                                     {merit.level}

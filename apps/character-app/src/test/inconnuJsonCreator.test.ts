@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { createInconnuJson } from "~/generator/inconnuJsonCreator"
+import type { Character } from "~/data/Character"
 import { getBasicTestCharacter } from "./testUtils"
+import { disciplineDetailOptions } from "~/data/MeritFlawDetail"
 
 const inconnuIdentifierPattern = /^[A-Za-z_]{1,20}$/
 
@@ -262,5 +264,31 @@ describe("createInconnuJson", () => {
         expect(result.traits.find((trait) => trait.name === "Strength")).toBeDefined()
         expect(result.traits.some((trait) => trait.type === "discipline")).toBe(false)
         expect(result.traits.some((trait) => trait.type === "custom")).toBe(false)
+    })
+})
+
+const mf = (name: string, type: "merit" | "flaw", detail?: string, level = 1) => ({
+    name, level, summary: "s", excludes: [], type, ...(detail !== undefined ? { detail } : {})
+})
+
+describe("createInconnuJson: merit and flaw details (#482)", () => {
+    const trait = (c: Character, name: string) => createInconnuJson(c).traits.find((t) => t.name === name)
+
+    it("exports the cleaned detail as the trait's subtrait, predator picks included", () => {
+        const discipline = disciplineDetailOptions()[0]
+        const c = getBasicTestCharacter()
+        c.merits = [mf("Linguistics", "merit", "**Latin** @everyone")]
+        c.flaws = [mf("Folkloric Bane", "flaw", "Silver"), mf("Ingrained Discipline", "flaw", discipline)]
+        c.predatorType.pickedMeritsAndFlaws = [mf("Folkloric Block", "flaw", "Running water")]
+        expect(trait(c, "Linguistics")?.subtraits).toEqual(["Latin_Everyone"])
+        expect(trait(c, "Folkloric_Bane")?.subtraits).toEqual(["Silver"])
+        expect(trait(c, "Folkloric_Block")?.subtraits).toEqual(["Running_Water"])
+        expect(trait(c, "Ingrained_Discipline")?.subtraits).toHaveLength(1)
+    })
+    it("leaves an item with no detail with no subtraits", () => {
+        const c = getBasicTestCharacter()
+        c.merits = [mf("Beautiful", "merit", "ignored", 2), mf("Folkloric Bane", "merit")]
+        expect(trait(c, "Beautiful")?.subtraits).toEqual([])
+        expect(trait(c, "Folkloric_Bane")?.subtraits).toEqual([])
     })
 })

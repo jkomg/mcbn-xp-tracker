@@ -129,6 +129,8 @@ These are the behaviors most recently changed. Each has an expected result.
 | Request revision, then resubmit | status returns to `submitted`, staff notes still visible |
 | Approve a draft whose name matches the same player's roster character | links to it, no duplicate row, existing XP untouched |
 | Approve a draft whose name matches another player's or an unlinked roster character | refused with an error, draft stays submitted, that character untouched |
+| Take **Folkloric Bane** (or Grief Phobia, Object of Power, ...) and leave its box empty | Confirm on Freebies and **Submit for Review** stay disabled and name it. A direct submit is `422` `missing_merit_detail` (set 12 in the manual plan) |
+| Give a detail `**bold** @everyone <script>alert(1)</script>` | Reads as plain words on the review page, both Flask sheet pages, the character app, the PDF and the wiki block: no markup, no ping, no script |
 
 ### Tampering checks
 
@@ -182,9 +184,10 @@ Then approve and check the roster row:
   `UPDATE ... WHERE id = ... AND status IN (draft, submitted, revision_requested)`,
   so it works as it always has on an editable draft, and a save that lands just
   after an approval is `409` instead of overwriting it. A save whose
-  `character_data` holds Ingrained Discipline is instead bound to the status the
-  server read (`AND status = <that status>`), so it is `409` if a submit or
-  approval landed first. Staff can still edit a submitted draft this way.
+  `character_data` holds Ingrained Discipline, or a merit or flaw that needs a
+  detail (#482), is instead bound to the status the server read
+  (`AND status = <that status>`), so it is `409` if a submit or approval landed
+  first. Staff can still edit a submitted draft this way.
 - **With `expected_status`** (only the landing page's *Save and start new* sends
   it): the save is one `UPDATE ... WHERE id = ... AND status = <expected_status>`.
   If the row has that status the save is applied. If not (a submission landed

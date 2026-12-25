@@ -29,8 +29,10 @@ import logging
 
 from app.auth import require_staff
 from app.cc_merit_detail import (
+    detail_review_flags,
     ingrained_consent_discipline,
     ingrained_review_flags,
+    predator_pick_items,
     with_detail,
 )
 from app.cc_schema import (
@@ -440,6 +442,8 @@ def draft_review(draft_id):
         # Only while it awaits a decision: once approved, a waived limit is not news.
         # Exactly the statuses the Approve form shows for.
         ingrained_flags=ingrained_review_flags(char_data) if draft.status in _DECIDABLE_STATUSES else [],
+        detail_flags=detail_review_flags(char_data) if draft.status in _DECIDABLE_STATUSES else [],
+        predator_picks=predator_pick_items(char_data),
         decidable_statuses=_DECIDABLE_STATUSES,
         ingrained_consent=ingrained_consent_discipline(char_data),
         reviewed_fingerprint=review_fingerprint(draft),

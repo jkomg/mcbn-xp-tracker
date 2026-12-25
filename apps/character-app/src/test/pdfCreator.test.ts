@@ -205,6 +205,72 @@ describe("createPdf_nerdbert", () => {
         expect(text).not.toContain("Not a Discipline")
     })
 
+    describe("merits and flaws that need a detail (#482)", () => {
+        const meritText = async (character: ReturnType<typeof getBasicTestCharacter>) => {
+            const form = (await PDFDocument.load(await createPdf_nerdbert(character))).getForm()
+            return form
+                .getFields()
+                .filter((f) => /^Merit\d+$/.test(f.getName()))
+                .map((f) => (f as PDFTextField).getText() ?? "")
+                .join(" | ")
+        }
+
+        it("lists the bane beside a Folkloric Bane flaw", async () => {
+            const character = getBasicTestCharacter()
+            character.flaws = [
+                { name: "Folkloric Bane", level: 1, summary: "s", excludes: [], type: "flaw", detail: "Silver" }
+            ]
+            expect(await meritText(character)).toContain("Folkloric Bane (Silver): s")
+        })
+
+        it("lists the object beside an Object of Power merit", async () => {
+            const character = getBasicTestCharacter()
+            character.merits = [
+                { name: "Object of Power", level: 1, summary: "s", excludes: [], type: "merit", detail: "Lucky dice" }
+            ]
+            expect(await meritText(character)).toContain("Object of Power (Lucky dice): s")
+        })
+
+        it("lists the detail of a flaw picked at the predator type", async () => {
+            const character = getBasicTestCharacter()
+            character.predatorType = {
+                ...character.predatorType,
+                name: "Osiris",
+                pickedMeritsAndFlaws: [
+                    { name: "Folkloric Block", level: 1, summary: "s", excludes: [], type: "flaw", detail: "Running water" }
+                ]
+            }
+            expect(await meritText(character)).toContain("Folkloric Block (Running water): s")
+        })
+
+        it("cleans markup and mentions out of the detail rather than writing them on the sheet", async () => {
+            const character = getBasicTestCharacter()
+            character.flaws = [
+                {
+                    name: "Cursed Object",
+                    level: 1,
+                    summary: "s",
+                    excludes: [],
+                    type: "flaw",
+                    detail: "**ring** @everyone <@123>\nsecond line"
+                }
+            ]
+            const text = await meritText(character)
+            expect(text).toContain("Cursed Object (ring everyone 123 second line): s")
+            expect(text).not.toMatch(/[*@<>]/)
+        })
+
+        it("leaves the detail off a merit that does not take one", async () => {
+            const character = getBasicTestCharacter()
+            character.merits = [
+                { name: "Beautiful", level: 2, summary: "s", excludes: [], type: "merit", detail: "tall" }
+            ]
+            const text = await meritText(character)
+            expect(text).toContain("Beautiful: s")
+            expect(text).not.toContain("tall")
+        })
+    })
+
     it("lists a loresheet's Stunning in place of the Beautiful it upgrades", async () => {
         const meritNames = async (character: ReturnType<typeof getBasicTestCharacter>) => {
             const form = (await PDFDocument.load(await createPdf_nerdbert(character))).getForm()

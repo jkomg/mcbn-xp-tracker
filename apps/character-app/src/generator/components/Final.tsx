@@ -9,7 +9,7 @@ import { Character, InMemoriamEra } from "../../data/Character"
 import { getMissingStories } from "../../data/backgroundStories"
 import { characterLoresheetEffects } from "../../data/loresheetGrants"
 import { heldSpecialtyConflicts, loresheetGrantProblems } from "~/data/loresheetClashes"
-import { ingrainedDisciplineProblems } from "~/data/MeritFlawDetail"
+import { ingrainedDisciplineProblems, textDetailProblems } from "~/data/MeritFlawDetail"
 import { describeGrant } from "../../data/loresheetEffects"
 import { cc } from "../../utils/api"
 import { GeneratorStepId } from "../steps"
@@ -132,13 +132,17 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
     // Ingrained Discipline needs a Discipline it still qualifies for (#475). The server
     // refuses a submission with none chosen; the 3-dot and clan checks are the creator's.
     const ingrainedProblems = ingrainedDisciplineProblems(character)
+    // Folkloric Bane, Grief Phobia and the rest need their subject written in (#482).
+    // The server refuses a submission with one missing too.
+    const detailProblems = textDetailProblems(character)
     const submitBlocked =
         submitStatus === "submitting" ||
         missingStories.length > 0 ||
         loresheet.open.length > 0 ||
         forbiddenSpecialties.length > 0 ||
         grantProblems.length > 0 ||
-        ingrainedProblems.length > 0
+        ingrainedProblems.length > 0 ||
+        detailProblems.length > 0
 
     const handleSubmit = async () => {
         setSubmitStatus("submitting")
@@ -611,6 +615,19 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                                 title="Fix Ingrained Discipline"
                             >
                                 {ingrainedProblems.join(" ")} Change it on the Freebies step, then submit.
+                            </Alert>
+                        ) : null}
+
+                        {detailProblems.length > 0 ? (
+                            <Alert
+                                data-testid="final-merit-detail-problems"
+                                color="yellow"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Merits and flaws need a detail"
+                            >
+                                {detailProblems.join("; ")}. Fill them in on the Freebies step (or the
+                                Predator Type step for ones it gave you), then submit.
                             </Alert>
                         ) : null}
 

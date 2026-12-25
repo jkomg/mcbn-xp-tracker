@@ -1,3 +1,4 @@
+import { displayDetail } from "../data/MeritFlawDetail"
 import type { Character } from "../data/Character"
 import type { AttributesKey } from "../data/Attributes"
 import type { SkillsKey } from "../data/Skills"
@@ -346,19 +347,24 @@ export const createInconnuJson = (character: Character): InconnuCreationBody => 
         })
     }
 
+    type MeritFlawLike = { name?: unknown; level?: unknown; detail?: unknown }
     for (const meritFlaw of [
-        ...asArray<{ name?: unknown; level?: unknown }>(character.backgrounds ?? []),
-        ...asArray<{ name?: unknown; level?: unknown }>(character.merits),
-        ...asArray<{ name?: unknown; level?: unknown }>(character.flaws),
-        ...asArray<{ name?: unknown; level?: unknown }>(
-            character.predatorType?.pickedMeritsAndFlaws
-        )
+        ...asArray<MeritFlawLike>(character.backgrounds ?? []),
+        ...asArray<MeritFlawLike>(character.merits),
+        ...asArray<MeritFlawLike>(character.flaws),
+        ...asArray<MeritFlawLike>(character.predatorType?.pickedMeritsAndFlaws)
     ]) {
+        // The detail (Folkloric Bane's bane, say) is the trait's subtrait. Inconnu
+        // identifiers are letters and underscores, so it is cut down to those.
+        const detail = displayDetail({
+            name: typeof meritFlaw.name === "string" ? meritFlaw.name : undefined,
+            detail: typeof meritFlaw.detail === "string" ? meritFlaw.detail : undefined
+        })
         addTrait({
             name: toTraitIdentifier(String(meritFlaw.name ?? ""), "Trait"),
             rating: nonNegativeInt(meritFlaw.level),
             type: "custom",
-            subtraits: []
+            subtraits: detail ? [detail] : []
         })
     }
 

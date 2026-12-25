@@ -668,10 +668,12 @@ _VITALS_MAX_DOTS = 10
 
 
 def _detail_str(item: dict) -> str:
-    """' (Auspex)' for a merit or flaw saved with a known Discipline detail (#475), else ''.
+    """' (Auspex)' for a merit or flaw saved with a detail, else ''.
 
-    Only an allow-listed Discipline name gets through, so a client-authored
-    detail cannot inject markdown or the sheet's section markers.
+    The detail is a known Discipline name (#475) or, for the merits and flaws in
+    merit_flaw_details.json, free text with markdown, mention and marker
+    characters removed (#482), so a client-authored detail cannot inject either
+    markdown or the sheet's section markers.
     """
     detail = clean_detail(item)
     return f' ({detail})' if detail else ''

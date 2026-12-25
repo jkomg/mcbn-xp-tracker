@@ -128,6 +128,7 @@
 {% set _d = sheet_data.get('disciplines', []) %}
 {% set _m = sheet_data.get('merits', []) %}
 {% set _f = sheet_data.get('flaws', []) %}
+{% set _pp = sheet_data|predator_picks %}
 {% set _ls = sheet_data.get('loresheet_purchases', []) %}
 {% set _r = sheet_data.get('rituals', []) %}
 {% set _bp = sheet_data.get('bloodPotency', 0) %}
@@ -210,13 +211,13 @@
             </div>
             {% endif %}
             {# Merits, Loresheets & Flaws #}
-            {% if _m or _f or _ls %}
+            {% if _m or _f or _ls or _pp %}
             <div class="col-md-4">
                 {% if _m %}
                 <div class="sheet-group-label">Merits &amp; Backgrounds</div>
                 {% for m in _m %}
                 <div class="sheet-trait-row">
-                    <span class="sheet-trait-name">{{ m.get('name','?') }}</span>
+                    <span class="sheet-trait-name">{{ m|with_detail }}</span>
                     <span class="dot-pips">{% set lv=m.get('level',0) %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
                 </div>
                 {% endfor %}
@@ -236,6 +237,15 @@
                 <div class="sheet-trait-row">
                     <span class="sheet-trait-name">{{ f|with_detail }}</span>
                     <span class="dot-pips">{% set lv=f.get('level',0) %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
+                </div>
+                {% endfor %}
+                {% endif %}
+                {% if _pp %}
+                <div class="sheet-group-label mt-2">Predator Type Picks</div>
+                {% for p in _pp %}
+                <div class="sheet-trait-row" data-testid="predator-pick">
+                    <span class="sheet-trait-name">{{ p.label }}</span>
+                    <span class="dot-pips">{% set lv=p.level or 0 %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
                 </div>
                 {% endfor %}
                 {% endif %}

@@ -111,6 +111,10 @@ export const ccXpPurchaseSchema = z.object({
   // Merits and backgrounds: dots bought, and the rating they were added to.
   dots: z.number().min(1).int().optional(),
   from: z.number().min(0).int().optional(),
+  // A merit that needs a detail (Linguistics: which language), written when it is
+  // bought. Kept here because the sheet's item is rebuilt from the purchase on
+  // every replay (#482).
+  detail: z.string().optional(),
 });
 
 export type CcXpPurchase = z.infer<typeof ccXpPurchaseSchema>;

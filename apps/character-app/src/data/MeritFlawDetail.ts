@@ -1,15 +1,128 @@
 import { disciplines } from "./Disciplines"
 import { Character } from "./Character"
 import { clans } from "./Clans"
+import detailRules from "~rules/merit_flaw_details.json"
 
 /**
- * Merits and flaws that name a Discipline (#475). The choice is stored on the
- * saved entry as `detail`, so it stays on the sheet for later purchases. A
- * general detail field for every merit that needs one is #482.
+ * The `detail` a merit or flaw carries on the saved entry, so it stays on the
+ * sheet for later purchases. Two kinds:
+ *  - Ingrained Discipline names a Discipline (#475), picked from a list.
+ *  - The merits and flaws in packages/rules/merit_flaw_details.json (Folkloric
+ *    Bane, Grief Phobia, ...) mean nothing without a short player-written
+ *    subject (#482). The web app reads the same file and refuses a submission
+ *    while one is empty.
  */
 const DISCIPLINE_DETAIL_NAMES = new Set(["Ingrained Discipline"])
 
 export const needsDisciplineDetail = (name: string): boolean => DISCIPLINE_DETAIL_NAMES.has(name)
+
+// ─── Free-text details (#482) ────────────────────────────────────────────────
+
+/** The longest detail the creator accepts, and the server. */
+export const DETAIL_MAX_LENGTH: number = detailRules.max_length
+
+const TEXT_DETAIL_PROMPTS = new Map<string, string>(detailRules.items.map((i) => [i.name, i.prompt]))
+const STRIP_CHARACTERS = new Set(detailRules.strip_characters.split(""))
+// Control, line and invisible characters; mirrors cc_merit_detail._CONTROL_OR_SPACE.
+// oxlint-disable-next-line no-control-regex
+const CONTROL_OR_SPACE = /[\s\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+/g
+
+/**
+ * Length is counted in code points, as Python's len() does on the server, so an
+ * emoji is one character on both sides and a cap never splits a surrogate pair.
+ */
+export const detailLength = (text: string): number => Array.from(text).length
+
+/** The first DETAIL_MAX_LENGTH code points of a string; the text boxes cap what is typed with it. */
+export const capDetail = (text: string): string => Array.from(text).slice(0, DETAIL_MAX_LENGTH).join("")
+
+/** Names of the merits and flaws that need a free-text detail. */
+export const textDetailNames = (): string[] => [...TEXT_DETAIL_PROMPTS.keys()]
+
+/** Whether the creator keeps this item under the sheet's backgrounds, not merits. */
+export const textDetailInBackgrounds = (name: string): boolean =>
+    (detailRules.items as { name: string; background?: boolean }[]).some((i) => i.name === name && !!i.background)
+
+export const needsTextDetail = (name: string): boolean => TEXT_DETAIL_PROMPTS.has(name)
+
+/** The question to ask for a merit or flaw that needs a free-text detail. */
+export const textDetailPrompt = (name: string): string => TEXT_DETAIL_PROMPTS.get(name) ?? ""
+
+/**
+ * A free-text detail as it is shown and exported: markup, mention and marker
+ * characters and control/line characters become spaces, whitespace runs one
+ * space, ends trimmed, capped at DETAIL_MAX_LENGTH. The web app does the same
+ * (cc_merit_detail.clean_text_detail), so every surface shows the same text.
+ */
+export const cleanTextDetail = (raw: unknown): string => {
+    if (typeof raw !== "string") return ""
+    const spaced = [...raw].map((c) => (STRIP_CHARACTERS.has(c) ? " " : c)).join("")
+    return capDetail(spaced.replace(CONTROL_OR_SPACE, " ").trim()).trimEnd()
+}
+
+type DetailLists = Partial<Pick<Character, "backgrounds" | "merits" | "flaws" | "cc_xp_purchases">> & {
+    predatorType?: Pick<Character["predatorType"], "pickedMeritsAndFlaws">
+}
+
+/**
+ * Every entry on the sheet that needs a free-text detail: the sheet's own
+ * merits, flaws and backgrounds, and what the player picked at the predator
+ * type (a Folkloric Bane from Osiris). What a predator type grants outright
+ * names its own subject and needs none.
+ */
+const textDetailItems = (character: DetailLists) =>
+    [
+        ...(character.backgrounds ?? []),
+        ...(character.merits ?? []),
+        ...(character.flaws ?? []),
+        ...(character.predatorType?.pickedMeritsAndFlaws ?? [])
+    ].filter((item) => needsTextDetail(item.name))
+
+const detailProblem = (name: string, raw: unknown): string | null => {
+    if (typeof raw !== "string" || !cleanTextDetail(raw)) {
+        return `${name} needs an answer to "${textDetailPrompt(name)}"`
+    }
+    if (detailLength(raw.trim()) > DETAIL_MAX_LENGTH) {
+        return `${name} has a detail over ${DETAIL_MAX_LENGTH} characters`
+    }
+    return null
+}
+
+/**
+ * One line per entry whose detail is missing, blank or too long; empty when
+ * fine. Mirrors cc_merit_detail.detail_problems: a merit bought with Starting
+ * XP is rebuilt from its purchase's own detail, so the purchase must carry a
+ * valid one and the sheet's entry must say the same once cleaned. That holds for
+ * every purchase of the item, a raise of one already held included (it carries a
+ * copy of the held detail), and the purchase must be recorded under the kind
+ * that matches the list replay keeps the item in, with an entry there. Then
+ * whichever purchase or entry a replay uses, the detail is valid.
+ */
+export const textDetailProblems = (character: DetailLists): string[] => {
+    const problems: string[] = []
+    const add = (problem: string | null) => {
+        if (problem && !problems.includes(problem)) problems.push(problem)
+    }
+    for (const item of textDetailItems(character)) add(detailProblem(item.name, item.detail))
+    for (const purchase of character.cc_xp_purchases ?? []) {
+        if (!["merit", "background"].includes(purchase.kind) || !needsTextDetail(purchase.name)) continue
+        const key = textDetailInBackgrounds(purchase.name) ? "backgrounds" : "merits"
+        const kind = key === "backgrounds" ? "background" : "merit"
+        const entry = (character[key] ?? []).find((m) => m.name === purchase.name)
+        if (purchase.kind !== kind) {
+            add(`${purchase.name} was bought with Starting XP under the wrong kind (${kind} expected)`)
+        } else if (!entry) {
+            add(`${purchase.name} was bought with Starting XP but is not on the sheet`)
+        } else {
+            const own = detailProblem(purchase.name, purchase.detail)
+            add(own)
+            if (!own && cleanTextDetail(purchase.detail) !== cleanTextDetail(entry.detail)) {
+                add(`${purchase.name} has a different detail on the sheet and in its Starting XP purchase`)
+            }
+        }
+    }
+    return problems
+}
 
 const titleCase = (key: string): string =>
   key.replace(/(^|[ -])([a-z])/g, (_m, sep: string, c: string) => sep + c.toUpperCase())
@@ -21,13 +134,16 @@ export const disciplineDetailOptions = (): string[] =>
     .map(titleCase)
 
 /**
- * The detail to show for a saved merit or flaw: only a known Discipline name
- * (the list a test ties to packages/rules/discipline_names.json), else "". A
- * saved sheet is client-authored, so nothing else is displayed; the web app
- * applies the same allow-list.
+ * The detail to show for a saved merit or flaw: cleaned free text for one on the
+ * detail list, or a known Discipline name (the list a test ties to
+ * packages/rules/discipline_names.json); else "". A saved sheet is
+ * client-authored, so nothing else is displayed; the web app applies the same
+ * rules.
  */
-export const displayDetail = (item: { detail?: string }): string =>
-  item.detail && disciplineDetailOptions().includes(item.detail) ? item.detail : ""
+export const displayDetail = (item: { name?: string; detail?: string }): string => {
+  if (item.name && needsTextDetail(item.name)) return cleanTextDetail(item.detail)
+  return item.detail && disciplineDetailOptions().includes(item.detail) ? item.detail : ""
+}
 
 /** "Name (Detail)" for display, or just the name. */
 export const nameWithDetail = (item: { name: string; detail?: string }): string => {

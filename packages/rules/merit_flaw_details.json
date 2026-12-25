@@ -1,0 +1,92 @@
+{
+  "_comment": "Merits and flaws that mean nothing without a player-written detail (#482), each with the prompt the creator shows. The creator (apps/character-app/src/data/MeritFlawDetail.ts) and the web app (apps/web/app/cc_merit_detail.py) both read this file: a submission is refused while one on this list has no detail. `max_length` bounds the detail, counted in code points on both sides; `strip_characters` are removed from it wherever it is shown or exported, so a client-authored detail cannot inject markdown, Discord mentions or the wiki sheet's section markers. Names must match the merit/flaw catalogue exactly (a character-app test checks that); `background: true` marks items the creator keeps under backgrounds rather than merits (another test checks the flag); a third test pins the full list. Ingrained Discipline is not here: it has its own Discipline picker (#475). Discipline Affinity and Clan Curse (pick from a fixed list) are left out for a picker. Inherited Bane and Baneful Blood are also a choice of clan, and are free text only until a clan picker exists.",
+  "max_length": 120,
+  "strip_characters": "\\`*_~|[]<>#@",
+  "items": [
+    {
+      "name": "Grief Phobia",
+      "prompt": "What is the phobic stimulus?"
+    },
+    {
+      "name": "Folkloric Bane",
+      "prompt": "What is the bane?"
+    },
+    {
+      "name": "Folkloric Block",
+      "prompt": "What is the block?"
+    },
+    {
+      "name": "Remarkable Feature",
+      "prompt": "What is the feature?"
+    },
+    {
+      "name": "Object of Power",
+      "prompt": "What is the object?"
+    },
+    {
+      "name": "Cursed Object",
+      "prompt": "What is the cursed object?"
+    },
+    {
+      "name": "Prey Exclusion",
+      "prompt": "Which prey can't you feed on?"
+    },
+    {
+      "name": "Prey Exclusion (another scene)",
+      "prompt": "Which prey can't you feed on?"
+    },
+    {
+      "name": "Outdated Preference",
+      "prompt": "What is your preferred vessel?"
+    },
+    {
+      "name": "Addiction",
+      "prompt": "What is the drug?"
+    },
+    {
+      "name": "Hopeless Addiction",
+      "prompt": "What is the drug?"
+    },
+    {
+      "name": "High-functioning addict",
+      "prompt": "Which drug, and which category of pool?"
+    },
+    {
+      "name": "Knowledge Hungry",
+      "prompt": "What is the subject?"
+    },
+    {
+      "name": "Soothed Beast",
+      "prompt": "Which Storyteller character? (staff will confirm or create them)"
+    },
+    {
+      "name": "False Love",
+      "prompt": "Which Storyteller character? (staff will confirm or create them)"
+    },
+    {
+      "name": "Custodian of History",
+      "prompt": "Which subject?"
+    },
+    {
+      "name": "Bull-Slayer",
+      "prompt": "Who or what is the target?"
+    },
+    {
+      "name": "Linguistics",
+      "prompt": "Which language?"
+    },
+    {
+      "name": "Banned From...",
+      "prompt": "Which city?",
+      "background": true
+    },
+    {
+      "name": "Inherited Bane",
+      "prompt": "Which other clan's bane?"
+    },
+    {
+      "name": "Baneful Blood",
+      "prompt": "Which domitor's clan? (Lasombra, Malkavian, Ministry, Nosferatu, Ravnos, Salubri or Toreador)"
+    }
+  ]
+}

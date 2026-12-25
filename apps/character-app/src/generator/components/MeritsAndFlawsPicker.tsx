@@ -25,7 +25,12 @@ import {
     eligibleIngrainedDisciplines,
     ingrainedNoneEligibleMessage,
     ingrainedDisciplineProblems,
-    needsDisciplineDetail
+    needsDisciplineDetail,
+    capDetail,
+    cleanTextDetail,
+    needsTextDetail,
+    textDetailProblems,
+    textDetailPrompt
 } from "../../data/MeritFlawDetail"
 import {
     advancedMeritsAndFlaws,
@@ -324,6 +329,42 @@ export const MeritOrFlawCard = memo(
                         size="xs"
                         mt={6}
                         comboboxProps={{ withinPortal: true }}
+                    />
+                ) : null}
+                {alreadyPickedItem && needsTextDetail(meritOrFlaw.name) ? (
+                    <TextInput
+                        data-testid={`merit-flaw-detail-${meritOrFlaw.name
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]+/g, "-")}`}
+                        aria-label={`${meritOrFlaw.name}: ${textDetailPrompt(meritOrFlaw.name)}`}
+                        placeholder={textDetailPrompt(meritOrFlaw.name)}
+                        value={alreadyPickedItem.detail ?? ""}
+                        error={
+                            cleanTextDetail(alreadyPickedItem.detail)
+                                ? undefined
+                                : "Required: answer this to continue"
+                        }
+                        onChange={(e) => {
+                            const value = capDetail(e.currentTarget.value)
+                            setPickedMeritsAndFlaws((prev) =>
+                                prev.map((m) =>
+                                    m.name === meritOrFlaw.name ? { ...m, detail: value } : m
+                                )
+                            )
+                        }}
+                        onBlur={(e) => {
+                            // Trimmed once the player leaves the field, not while typing.
+                            const value = e.currentTarget.value.trim()
+                            setPickedMeritsAndFlaws((prev) =>
+                                prev.map((m) =>
+                                    m.name === meritOrFlaw.name && m.detail !== value
+                                        ? { ...m, detail: value }
+                                        : m
+                                )
+                            )
+                        }}
+                        size="xs"
+                        mt={6}
                     />
                 ) : null}
             </Box>
@@ -637,10 +678,19 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
         flaws: pickedMeritsAndFlaws.filter((m) => m.type === "flaw")
     })
 
+    // Folkloric Bane, Grief Phobia and the rest mean nothing without their
+    // subject, so each needs one before Confirm (#482). The server refuses a
+    // submission without them too. Predator-type picks have theirs on that step.
+    const detailProblems = textDetailProblems({
+        merits: pickedMeritsAndFlaws.filter((m) => m.type === "merit"),
+        flaws: pickedMeritsAndFlaws.filter((m) => m.type === "flaw")
+    })
+
     const isConfirmDisabled =
         (isThinBlood && remainingThinbloodMeritPoints < 0) ||
         (hasMandatoryFlaws && remainingFlaws > 0) ||
-        ingrainedProblems.length > 0
+        ingrainedProblems.length > 0 ||
+        detailProblems.length > 0
 
     const withPicks = (): Character => {
         const bgNames = getKnownBackgroundNames()
@@ -1241,6 +1291,11 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
                 ) : null}
                 {ingrainedProblems.map((problem) => (
                     <Text key={problem} c={theme.colors.red[5]} ta="center" data-testid="ingrained-problem">
+                        {problem}
+                    </Text>
+                ))}
+                {detailProblems.map((problem) => (
+                    <Text key={problem} c={theme.colors.red[5]} ta="center" data-testid="merit-detail-problem">
                         {problem}
                     </Text>
                 ))}
