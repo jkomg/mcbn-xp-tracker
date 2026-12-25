@@ -45,6 +45,7 @@ def _app():
         '/sheet-imports': 'sheet_import_list',
     }))
     app.register_blueprint(_stub_bp('coteries', '/coteries', {'/': 'index'}))
+    app.register_blueprint(_stub_bp('atlas', '/atlas', {'/': 'index'}))
     app.register_blueprint(_stub_bp('settings', '/settings', {'/': 'index'}))
     app.register_blueprint(_stub_bp('local_status', '/local/status', {'/': 'status_page'}))
     app.register_blueprint(reports_bp)

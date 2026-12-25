@@ -1,0 +1,40 @@
+/* Atlas layout: panel beside the map on desktop, map first then panel on phones. */
+.atlas { display: flex; flex-direction: column; gap: 1rem; }
+.atlas-map-wrap { order: 1; }
+.atlas-panel { order: 2; min-width: 0; }
+#atlas-map {
+  height: 60vh; min-height: 320px; width: 100%;
+  background: #1b1d22; border: 1px solid var(--border, #333); border-radius: 6px;
+}
+.atlas-detail { border-left: 3px solid var(--accent, #b3202a); padding: .25rem .75rem; }
+.atlas-detail h3 { font-size: 1.05rem; margin-bottom: .25rem; }
+.atlas-detail .atlas-desc { white-space: pre-line; margin: .5rem 0 0; }
+.atlas-layer-row { display: flex; align-items: flex-start; gap: .5rem; margin-bottom: .4rem; }
+.atlas-layer-row label { cursor: pointer; }
+.atlas-swatch {
+  display: inline-block; width: 1.1rem; height: .7rem; border-radius: 2px;
+  margin-right: .35rem; vertical-align: middle; border: 1px solid rgba(255,255,255,.35);
+}
+.atlas-swatch.is-line { height: .25rem; }
+.atlas-swatch.is-point { width: .7rem; border-radius: 50%; }
+.atlas-swatch.is-list { background: transparent; border-style: dashed; }
+.atlas-group { margin-bottom: .75rem; }
+.atlas-group h4 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted, #999); margin: 0 0 .25rem; }
+.atlas-list { list-style: none; padding: 0; margin: 0; max-height: 40vh; overflow-y: auto; }
+.atlas-list button {
+  width: 100%; text-align: left; background: none; border: 0; color: inherit;
+  padding: .35rem .25rem; border-radius: 4px; min-height: 2.25rem;
+}
+.atlas-list button:hover, .atlas-list button:focus-visible, .atlas-list button[aria-current="true"] {
+  background: rgba(255,255,255,.08);
+}
+.atlas-list .atlas-sub { display: block; font-size: .8rem; color: var(--text-muted, #999); }
+.atlas-list li.coterie-item { padding: .35rem .25rem; }
+
+@media (min-width: 992px) {
+  .atlas { flex-direction: row; align-items: flex-start; }
+  .atlas-panel { order: 1; flex: 0 0 22rem; }
+  .atlas-map-wrap { order: 2; flex: 1 1 auto; min-width: 0; }
+  #atlas-map { height: calc(100vh - 9rem); }
+  .atlas-list { max-height: 35vh; }
+}

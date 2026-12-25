@@ -44,6 +44,7 @@ _STUBS = [
     _stub('roster', [('/roster/', 'list_characters'), ('/roster/blanks', 'blanks')]),
     _stub('settings', [('/settings/', 'index')]),
     _stub('wiki', [('/wiki/', 'index')]),
+    _stub('atlas', [('/atlas/', 'index')]),
     _stub('local_status', [('/local/status', 'status_page')]),
 ]
 
