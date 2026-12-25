@@ -353,6 +353,31 @@ class ServerCalendar:
             return cut.first_night + self.rules.sessions_per_story - (cut.session_in_story - 1)
         return None
 
+    def release_night_at(self, when: datetime, fallback_night: int | None = None) -> int | None:
+        """The night blanked dots return on, for a blank taken at `when` (#431).
+
+        Judged by the calendar at that moment, never by which play period staff
+        have open: periods are flags, opened early or left open, and the old
+        game's numbers repeat the new game's. The night in effect is the one
+        that contains `when`, or the most recent to have started if `when` is in
+        daytime or a downtime week; the dots return with the first night after
+        the next downtime after it. A blank taken during a downtime therefore
+        returns with the night that ends it.
+
+        Before a restart's cutover the new game's first downtime is the next
+        one. With no night begun yet and no restart (the hand-written calendar
+        has not reached `when`), `fallback_night` is used as the night in effect.
+        """
+        cut = self.rules.cutover
+        if cut is not None and cut.restart and when < self.cutover_at:
+            return cut.first_night + self.rules.sessions_per_story - (cut.session_in_story - 1)
+        latest = self.latest_night(when)
+        if latest is not None:
+            return self.next_night_after_downtime(latest.night_number)
+        if fallback_night is not None:
+            return self.next_night_after_downtime(fallback_night)
+        return None
+
     def current(self, now: datetime) -> Entry | None:
         """The entry whose window [start, until) holds `now`."""
         for entry in self.entries(now + timedelta(days=1)):
@@ -458,6 +483,14 @@ def next_night_after_downtime(
     night whatever the old number was.
     """
     return server_calendar().next_night_after_downtime(current_night_number, _as_instant(when))
+
+
+def release_night_at(
+    when: datetime | date | None = None, fallback_night: int | None = None,
+) -> int | None:
+    """The night a blank taken at `when` (default now) returns on; see
+    ServerCalendar.release_night_at."""
+    return server_calendar().release_night_at(_as_instant(when), fallback_night)
 
 
 def night_start(night_number: int) -> datetime | None:

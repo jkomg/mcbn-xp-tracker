@@ -16,6 +16,10 @@ from app.db import DbAuditLog, DbCharacter, DbCharacterBackground, DbCharacterBa
 from tests.test_roster_blanks_view import _PLAYERS, _open_night, _staff
 from tests.test_roster_blanks_view import app as _blanks_app  # noqa: F401  (pytest fixture)
 
+# These tests pin the clock themselves: the release comes from the calendar at
+# the moment of blanking, whatever period staff have open (#431).
+pytestmark = pytest.mark.real_clock
+
 CT = ZoneInfo('America/Chicago')
 
 
@@ -184,23 +188,69 @@ def test_the_form_post_needs_a_csrf_token(app):
     assert ok.status_code == 302 and len(_lots()) == 1
 
 
-def test_a_blank_taken_before_january_4_returns_with_night_7(app, shipped_calendar, monkeypatch):
-    """The restart reuses numbers 1-77; the old Night 77 must not read as the new one."""
-    monkeypatch.setattr(game_calendar, '_now', lambda: datetime(2026, 12, 30, 15, tzinfo=CT))
-    bg_id = _setup(app, night=77)
-    client = _staff_client(app)
-
-    client.post('/roster/blanks/blank', data=_form(bg_id, 1, 'messy_critical'))
-
-    [lot] = _lots()
-    assert (lot.blanked_at_night_number, lot.release_night_number) == (77, 7)
-    body = client.get('/roster/blanks').get_data(as_text=True)
-    assert 'opens 4/5/2027' in body and 'Not yet due' in body
+@pytest.fixture()
+def warnings_logged(monkeypatch):
+    """What db_service logs at WARNING (read off the logger, not caplog: another
+    test's logging setup can stop records reaching the root handler)."""
+    import importlib
+    module = importlib.import_module('app.db_service')
+    seen = []
+    monkeypatch.setattr(module.logger, 'warning', lambda msg, *a, **k: seen.append(msg % a if a else msg))
+    return seen
 
 
-def test_after_the_cutover_the_new_numbers_count_as_themselves(app, shipped_calendar, monkeypatch):
-    monkeypatch.setattr(game_calendar, '_now', lambda: datetime(2027, 1, 20, 15, tzinfo=CT))
-    bg_id = _setup(app, night=2)
+def _at(monkeypatch, *when):
+    monkeypatch.setattr(game_calendar, '_now', lambda: datetime(*when, tzinfo=CT))
+
+
+def _staff_release(app, night):
+    bg_id = _setup(app, night=night)
     _staff_client(app).post('/roster/blanks/blank', data=_form(bg_id))
     [lot] = _lots()
-    assert (lot.blanked_at_night_number, lot.release_night_number) == (2, 7)
+    return lot.blanked_at_night_number, lot.release_night_number
+
+
+def test_a_blank_taken_before_january_4_returns_with_night_7(app, shipped_calendar, monkeypatch):
+    """The restart reuses numbers 1-77; the old Night 77 must not read as the new one."""
+    _at(monkeypatch, 2026, 12, 30, 15)
+    assert _staff_release(app, 77) == (77, 7)
+
+
+def test_a_stale_night_77_left_open_at_noon_on_january_4_returns_with_night_7(
+        app, shipped_calendar, monkeypatch, warnings_logged):
+    _at(monkeypatch, 2027, 1, 4, 12)
+    assert _staff_release(app, 77) == (77, 7)
+    assert any('background_blank_night_mismatch' in m for m in warnings_logged)     # the disagreement is logged
+
+
+def test_a_night_opened_early_does_not_pull_the_release_forward(app, shipped_calendar, monkeypatch):
+    """April 4 is the downtime's last day; staff opened Night 7 a day early."""
+    _at(monkeypatch, 2027, 4, 4, 15)
+    assert _staff_release(app, 7) == (7, 7)
+
+
+def test_the_normal_case_agrees_with_the_calendar_and_logs_nothing(
+        app, shipped_calendar, monkeypatch, warnings_logged):
+    _at(monkeypatch, 2027, 1, 20, 15)
+    assert _staff_release(app, 2) == (2, 7)
+    assert not any('background_blank_night_mismatch' in m for m in warnings_logged)
+
+
+def test_a_blank_during_a_downtime_week_returns_with_the_night_that_ends_it(
+        app, shipped_calendar, monkeypatch):
+    """Night 12 closes the second story; July 1 is in its downtime (Jun 28 - Jul 5)."""
+    _at(monkeypatch, 2027, 7, 1, 15)
+    assert _staff_release(app, 12) == (12, 13)
+
+
+def test_the_player_route_gets_the_same_release(app, shipped_calendar, monkeypatch):
+    _at(monkeypatch, 2027, 4, 4, 15)
+    _setup(app, night=7)
+    player = app.test_client()
+    with player.session_transaction() as sess:
+        sess['discord_id'] = _PLAYERS['Aludra']
+        sess['discord_name'] = 'aludra'
+    res = player.post('/player/Aludra/backgrounds/blank', data={'background_name': 'Allies', 'dots': 1})
+    assert res.status_code == 302
+    [lot] = _lots()
+    assert (lot.blanked_at_night_number, lot.release_night_number) == (7, 7)

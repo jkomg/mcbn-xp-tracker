@@ -90,3 +90,17 @@ def test_module_function_reads_the_clock_when_not_told(cal, monkeypatch):
     assert game_calendar.next_night_after_downtime(77) == 7
     monkeypatch.setattr(game_calendar, '_now', lambda: ct(2027, 1, 20, 15))
     assert game_calendar.next_night_after_downtime(77) == 79   # a new-game number now
+
+
+@pytest.mark.parametrize('when,expected', [
+    (ct(2026, 12, 30, 9), 7),          # the old game
+    (ct(2027, 1, 4, 11, 59), 7),       # a minute before Night 1
+    (ct(2027, 1, 4, 12), 7),           # Night 1 opens
+    (ct(2027, 1, 17, 12), 7),          # daytime after Night 1
+    (ct(2027, 3, 28, 13), 7),          # Night 6 daytime
+    (ct(2027, 4, 4, 23), 7),           # downtime: the night that ends it
+    (ct(2027, 4, 5, 11, 59), 7),
+    (ct(2027, 4, 5, 12), 13),          # Night 7 opens: next story's downtime
+])
+def test_release_night_comes_from_the_moment_of_blanking(cal, when, expected):
+    assert cal.release_night_at(when, fallback_night=999) == expected

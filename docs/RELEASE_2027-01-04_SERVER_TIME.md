@@ -33,8 +33,18 @@ Night 76 or 77 (before Jan 4 at noon) cannot be told from the new game's Night
 in 2028. Before the cutover, `next_night_after_downtime` therefore ignores the
 old number and answers the new game's first release night: **Night 7** (Apr 5),
 the first night after the first downtime. From the cutover on, new-game numbers
-count as themselves (Night 1–6 → 7, 7–12 → 13). The clock is the calendar's
-(Central, pinned in tests), not a flag. Blanks stored *before* this change keep
+count as themselves (Night 1–6 → 7, 7–12 → 13).
+
+The release night is worked out from the calendar at the moment of blanking
+(`release_night_at`), never from the open play period's number: a period opened
+a day early, or an old one left open, cannot move it. The night in effect is the
+one containing that moment, or the latest to have started when it falls in
+daytime or a downtime week; the dots return with the first night after the next
+downtime after it. So a blank taken during a downtime week returns with the
+night that ends that downtime (Apr 4 → Night 7). `blanked_at_night_number`
+still records the period's number, and when it disagrees with the calendar's
+night the server logs `background_blank_night_mismatch`. This applies to every
+caller of `blank_character_background` (player, bot, staff, coterie). Blanks stored *before* this change keep
 their old release number (read as a new-game night, so they return later,
 never earlier). The archive step below removes such blanks only for
 characters who are no longer active. For an **active** character it refuses:

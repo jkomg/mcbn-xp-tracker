@@ -39,7 +39,7 @@ from app.db import (
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.models import Character, PlayPeriod, XPClaim, SpendRequest, LedgerEntry, AuditEntry
 from app import game_calendar
-from app.game_calendar import next_night_after_downtime, night_has_started, night_start_date
+from app.game_calendar import night_has_started, night_start_date
 
 
 logger = logging.getLogger(__name__)
@@ -1744,10 +1744,24 @@ class DBService:
         if dots <= 0:
             raise ValueError('Dots to blank must be at least 1.')
 
+        # The release comes from the calendar at this moment, not from the
+        # period number the caller passed: that is a staff flag (opened early,
+        # or left open) and, after a restart, may be the old game's number.
+        when = game_calendar._as_instant(None)
         release_night = (
-            next_night_after_downtime(current_night_number)
+            game_calendar.release_night_at(when, current_night_number)
             or current_night_number + 1
         )
+        calendar_night = game_calendar.server_calendar().latest_night(when)
+        cut = game_calendar.server_calendar().rules.cutover
+        before_restart = cut is not None and cut.restart and when < game_calendar.server_calendar().cutover_at
+        if not before_restart and (calendar_night is None
+                                   or calendar_night.night_number != current_night_number):
+            logger.warning(
+                'background_blank_night_mismatch bg=%s period_night=%s calendar_night=%s release=%s',
+                background_name, current_night_number,
+                calendar_night.night_number if calendar_night else None, release_night,
+            )
         row_id = row.id
         if not self._reserve_blank(row_id, dots, current_night_number, release_night, updated_by):
             db.session.rollback()

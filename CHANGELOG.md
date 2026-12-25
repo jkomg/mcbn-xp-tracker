@@ -12,6 +12,10 @@
   mirror) and the page lists the latest ones; there is no column for them on
   the blank. Staff only; donated backgrounds still go through the coterie page.
   No database change.
+  Release timing now comes from the calendar at the moment of blanking, for
+  every blanking route, not from whichever play period is open: a period
+  opened early or left open no longer moves the return, and a blank taken in
+  a downtime week returns with the night that ends it. A mismatch is logged.
   Also: before the January 4 2027 cutover, a blank taken on any old night
   (up to Night 77) now returns with Night 7 (April 5). The restart reuses
   numbers 1-77, and the generated schedule had read Night 77 as the new game's,
