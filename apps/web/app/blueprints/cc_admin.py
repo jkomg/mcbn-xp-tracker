@@ -48,6 +48,7 @@ from app.cc_schema import (
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
     background_overflow,
+    backgrounds_problem,
     loresheet_catalog_unavailable,
     loresheet_grants,
     loresheet_open_choices,
@@ -564,6 +565,7 @@ def draft_review(draft_id):
         loresheet_catalog_unavailable=loresheet_catalog_unavailable(char_data),
         loresheet_rulings=loresheet_ruling_check(char_data, catalog, catalog_problem),
         background_overflow=background_overflow(char_data),
+        backgrounds_problem=backgrounds_problem(char_data),
         sect_note=sect_rules.review_note(char_data, _review_clan(char_data)),
         coterie_plan=cc_coterie_plan.review_pick(char_data),
         # Approval only files a sect for a new roster entry; a linked one keeps its own.
@@ -666,6 +668,14 @@ def draft_approve(draft_id):
     if loresheet_catalog_unavailable(_safe_char_data(draft)):
         flash(f'{LORESHEET_CATALOG_UNAVAILABLE} Approval aborted; redeploy so the '
               'catalogue is rebuilt, then approve again.', 'danger')
+        return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+
+    # A damaged backgrounds list is refused up front, before anything is staged:
+    # approving it would drop backgrounds (#552).
+    bg_problem = backgrounds_problem(_safe_char_data(draft))
+    if bg_problem:
+        flash(f'Approval aborted: {bg_problem}. Send the draft back so the player can fix it.',
+              'danger')
         return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
 
     # Ingrained Discipline needs the Storyteller's explicit consent (#475).
@@ -822,8 +832,17 @@ def draft_request_revision(draft_id):
     if draft is None:
         abort(404)
     notes = (request.form.get('revision_notes') or '').strip()
+    actor = session.get('staff_user') or session.get('discord_name') or 'unknown'
     draft.status = 'revision_requested'
     draft.revision_notes = notes
+    # Audited in the same commit as the status change (AGENTS.md). Log-only, like
+    # cc_draft_approve: no Sheets-mirror row carries draft statuses.
+    db_service.stage_audit_row(
+        staff_user=actor,
+        action_type='cc_draft_request_revision',
+        target=draft.character_name or '',
+        details=f'Requested revision of character creation draft {draft.id}',
+    )
     db.session.commit()
     flash(f'Revision requested for "{draft.character_name or draft.id}".', 'info')
     return redirect(url_for('cc_admin.draft_list'))

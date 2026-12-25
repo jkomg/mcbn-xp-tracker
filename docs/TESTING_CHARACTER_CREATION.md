@@ -127,7 +127,7 @@ These are the behaviors most recently changed. Each has an expected result.
 | Take a Toreador-only loresheet dot on Freebies and on Starting XP, then change clan to Brujah | Both are removed, with notices naming each one and the Advantage Points and Starting XP freed. Loresheets open to every clan stay |
 | Pick the clan you already have again | Nothing is removed and no notice appears |
 | Create a ghoul | roster age category stays **Ghoul**, not Ancilla |
-| Request revision, then resubmit | status returns to `submitted`, staff notes still visible |
+| Request revision, then resubmit | status returns to `submitted`, staff notes still visible; send-back writes one `cc_draft_request_revision` audit row (same commit as the status change) |
 | Approve a draft whose name matches the same player's roster character | links to it, no duplicate row, existing XP untouched |
 | Approve a draft whose name matches another player's or an unlinked roster character | refused with an error, draft stays submitted, that character untouched |
 | Take **Folkloric Bane** (or Grief Phobia, Object of Power, ...) and leave its box empty | Confirm on Freebies and **Submit for Review** stay disabled and name it. A direct submit is `422` `missing_merit_detail` (set 12 in the manual plan) |

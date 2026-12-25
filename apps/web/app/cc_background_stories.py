@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from .cc_loresheet_effects import effects_unavailable, loresheet_effects
+from .db_service import _background_key
 from .shared_contract import load_json
 
 _STORIES = load_json('packages/rules/background_stories.json')
@@ -157,6 +158,79 @@ def _clean_name(raw: Any) -> str:
     return raw.strip() if isinstance(raw, str) else ''
 
 
+_MAX_ENTRY_LEVEL = 100  # far past the five a background can hold; just a sanity bound
+
+
+def _entry_level(bg: dict) -> int:
+    """A background entry's rating as an int; 0 when absent, null or ''.
+
+    Raises ValueError for anything unreadable: a bool, list or object, any
+    float, a non-numeric string ('3.0', '1e2'), or a number absurdly out of range
+    (which would otherwise raise OverflowError or build a huge int).
+    """
+    raw = bg.get('level')
+    if raw is None or raw == '':
+        return 0
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        raise ValueError('level is not a number')
+    if isinstance(raw, str) and len(raw) > 20:
+        raise ValueError('level is out of range')
+    if isinstance(raw, float):
+        # No float is accepted, whole or not: truncating 0.5 or 2.5 would lose
+        # dots, and the creator only ever writes integers. A whole float such
+        # as 2.0 is refused too because _pick_levels() reads only true ints, so
+        # not every path would treat it as 2.
+        raise ValueError('level is not a whole number')
+    try:
+        level = int(raw)  # int, or a string such as ' 3 '; '3.0' and '1e2' fail
+    except ValueError as exc:
+        raise ValueError('level is not a number') from exc
+    if abs(level) > _MAX_ENTRY_LEVEL:
+        raise ValueError('level is out of range')
+    return level
+
+
+def sheet_backgrounds(char_data: Any) -> list[dict]:
+    """The draft's background entries that are objects; anything else is dropped.
+
+    For display and read-only checks that must survive a hand-edited draft
+    (#552). Approval does not use this: it refuses via backgrounds_problem().
+    """
+    raw = char_data.get('backgrounds') if isinstance(char_data, dict) else None
+    return [bg for bg in raw if isinstance(bg, dict)] if isinstance(raw, list) else []
+
+
+def backgrounds_problem(char_data: Any) -> str:
+    """Why the draft's ``backgrounds`` can't be put on the roster, or ''.
+
+    ``character_data`` is client-authored JSON. A missing or null list is fine
+    (no backgrounds); anything else must be a list of objects whose name is
+    text and whose level is a whole number. Approval refuses a damaged draft
+    rather than approve it with backgrounds quietly dropped (#552).
+    """
+    if not isinstance(char_data, dict):
+        return ''
+    raw = char_data.get('backgrounds')
+    if raw is None:
+        return ''
+    if not isinstance(raw, list):
+        return 'its backgrounds are not a list'
+    for i, bg in enumerate(raw, start=1):
+        if not isinstance(bg, dict):
+            return f'background entry {i} is not an object'
+        if 'name' in bg and not isinstance(bg['name'], str):
+            return f'background entry {i} has a name that is not text'
+        try:
+            level = _entry_level(bg)
+        except ValueError:
+            return f'background entry {i} has a rating that is not a sensible whole number'
+        # An entry that would put dots on the roster must name its background.
+        # One at 0 dots (or with no rating) writes nothing and is ignored.
+        if level > 0 and not _background_key(_clean_name(bg.get('name'))):
+            return f'background entry {i} has a rating but no usable name'
+    return ''
+
+
 def roster_backgrounds(char_data: Any) -> list[tuple[str, int]]:
     """(name, dots) for every background approval should put on the roster:
     the sheet's backgrounds plus backgrounds the predator type grants, at the
@@ -169,33 +243,59 @@ def roster_backgrounds(char_data: Any) -> list[tuple[str, int]]:
     """
     if not isinstance(char_data, dict):
         return []
-    dots: dict[str, int] = {}
+    problem = backgrounds_problem(char_data)
+    if problem:
+        raise ValueError(problem)
+    held = _held_by_key(char_data)
+    # Loresheet backgrounds are extra dots (the Wolves are not the Allies you
+    # bought), so they add to the rating, up to the maximum.
+    return [(name, min(MAX_BACKGROUND_DOTS, total))
+            for name, total in _with_loresheet_backgrounds(held, char_data).values()]
+
+
+def _held_by_key(char_data: dict) -> dict[str, tuple[str, int]]:
+    """``{background_key: (name, dots)}`` from the sheet's backgrounds and the
+    backgrounds the predator type grants, before loresheet dots.
+
+    Names are combined by the same key the roster stores them under
+    (db_service._background_key), so 'Allies' 3 and ' allies ' 1 are one
+    background at 3, shown under the spelling that held the higher rating (the
+    first on a tie). Entries are assumed valid (backgrounds_problem() is '');
+    unreadable ones are skipped.
+    """
+    held: dict[str, tuple[str, int]] = {}
 
     def add(name: str, level: int) -> None:
-        if name and level > 0:
-            dots[name] = max(dots.get(name, 0), level)
+        key = _background_key(name)
+        if key and level > 0 and level > held.get(key, ('', 0))[1]:
+            held[key] = (name, level)
 
-    for bg in char_data.get('backgrounds') or []:
-        add(_clean_name(bg.get('name')), int(bg.get('level') or 0))
+    for bg in sheet_backgrounds(char_data):
+        try:
+            level = _entry_level(bg)
+        except ValueError:
+            continue
+        add(_clean_name(bg.get('name')), level)
     for grant in predator_type_grants(char_data):
         if grant.get('background') is True:
             add(grant['name'].strip(), grant['level'])
-    # Loresheet backgrounds are extra dots (the Wolves are not the Allies you
-    # bought), so they add to the rating, up to the maximum.
-    for name, total in _with_loresheet_backgrounds(dots, char_data).items():
-        dots[name] = min(MAX_BACKGROUND_DOTS, total)
-    return list(dots.items())
+    return held
 
 
-def _with_loresheet_backgrounds(dots: dict[str, int], char_data: Any) -> dict[str, int]:
-    """``dots`` plus loresheet background grants, uncapped."""
-    totals = dict(dots)
+def _with_loresheet_backgrounds(
+    held: dict[str, tuple[str, int]], char_data: Any,
+) -> dict[str, tuple[str, int]]:
+    """``held`` plus loresheet background grants, uncapped, by background key."""
+    totals = dict(held)
     for grant in loresheet_grants(char_data):
         # Scoped backgrounds, Status and Domain are placed by hand: the review
         # page marks them (cc_loresheet_effects.BY_HAND_BACKGROUNDS).
         if grant['kind'] == 'background' and not grant.get('by_hand'):
             name = grant['name'].strip()
-            totals[name] = totals.get(name, 0) + grant['level']
+            key = _background_key(name)
+            if key:
+                held_name, dots = totals.get(key, (name, 0))
+                totals[key] = (held_name, dots + grant['level'])
     return totals
 
 
@@ -205,23 +305,8 @@ def background_overflow(char_data: Any) -> list[tuple[str, int]]:
     review shows these so the extra dots can be placed elsewhere."""
     if not isinstance(char_data, dict):
         return []
-    base = {}
-    for bg in char_data.get('backgrounds') or []:
-        if not isinstance(bg, dict):
-            continue
-        name = _clean_name(bg.get('name'))
-        try:
-            level = int(bg.get('level') or 0)
-        except (TypeError, ValueError):
-            continue
-        if name and level > 0:
-            base[name] = max(base.get(name, 0), level)
-    for grant in predator_type_grants(char_data):
-        if grant.get('background') is True:
-            name = grant['name'].strip()
-            base[name] = max(base.get(name, 0), grant['level'])
-    return [(name, total) for name, total in _with_loresheet_backgrounds(base, char_data).items()
-            if total > MAX_BACKGROUND_DOTS]
+    totals = _with_loresheet_backgrounds(_held_by_key(char_data), char_data)
+    return [(name, total) for name, total in totals.values() if total > MAX_BACKGROUND_DOTS]
 
 
 def roster_story_records(char_data: Any) -> list[dict[str, Any]]:
