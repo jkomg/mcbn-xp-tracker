@@ -43,10 +43,12 @@ import {
 } from "../../data/MeritsAndFlaws"
 import {
     MYSTIC_NO_OBLIVION_REASON,
+    MYSTIC_OF_THE_VOID,
     isMysticOfTheVoid,
     mysticLevelProblem,
     mysticPowerCount,
     mysticProblems,
+    withFinalMysticLevel,
     oblivionDots
 } from "../../data/MysticOfTheVoid"
 import { PredatorTypes } from "../../data/PredatorType"
@@ -137,6 +139,8 @@ export type MeritOrFlawCardProps = {
     clan: Character["clan"]
     // The Disciplines the character holds on the full sheet, for Mystic of the Void (#481).
     disciplines?: Character["disciplines"]
+    // The merit's rating once Starting XP has raised it, if it has (#481).
+    mysticFinalLevel?: number
     setPickedMeritsAndFlaws: Dispatch<SetStateAction<MeritFlaw[]>>
     setRemainingMerits: Dispatch<SetStateAction<number>>
     setRemainingFlaws: Dispatch<SetStateAction<number>>
@@ -157,6 +161,7 @@ export const MeritOrFlawCard = memo(
         ingrainedOptions,
         clan,
         disciplines: knownDisciplines = [],
+        mysticFinalLevel,
         setPickedMeritsAndFlaws,
         setRemainingMerits,
         setRemainingFlaws,
@@ -379,7 +384,7 @@ export const MeritOrFlawCard = memo(
                 {alreadyPickedItem && isMystic ? (
                     <MysticPowerPicker
                         character={mysticSheet}
-                        entry={alreadyPickedItem}
+                        entry={{ ...alreadyPickedItem, level: Math.max(alreadyPickedItem.level, mysticFinalLevel ?? 0) }}
                         onChange={(powers) =>
                             setPickedMeritsAndFlaws((prev) =>
                                 prev.map((m) => (m.name === meritOrFlaw.name ? { ...m, powers } : m))
@@ -726,6 +731,9 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
         [fullCharacter.clan, fullCharacter.disciplines, pickedMeritsAndFlaws]
     )
 
+    // The rating Starting XP left the merit at; this step shows the one before it (#481).
+    const mysticFinalLevel = fullCharacter.merits.find((m) => m.name === MYSTIC_OF_THE_VOID)?.level
+
     const cardProps: Omit<MeritOrFlawCardProps, "meritOrFlaw" | "type"> = {
         pickedByName,
         exclusionMap,
@@ -737,6 +745,7 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
         ingrainedOptions,
         clan: character.clan,
         disciplines: fullCharacter.disciplines,
+        mysticFinalLevel,
         setPickedMeritsAndFlaws,
         setRemainingMerits,
         setRemainingFlaws,
@@ -786,7 +795,10 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
     const mysticIssues = mysticProblems({
         clan: fullCharacter.clan,
         disciplines: fullCharacter.disciplines,
-        merits: pickedMeritsAndFlaws.filter((m) => m.type === "merit")
+        merits: withFinalMysticLevel(
+            pickedMeritsAndFlaws.filter((m) => m.type === "merit"),
+            mysticFinalLevel
+        )
     })
 
     const isConfirmDisabled =

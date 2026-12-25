@@ -48,6 +48,9 @@
   save, since replay would bring the merit back. When a pick is replaced, a
   Ceremony bought on the old one is kept if the character still qualifies for
   it (through a power bought later in the list) and dropped if not.
+  Reopening Freebies after Starting XP raised a one-dot merit to two judges and
+  picks it at two dots, so its three powers are not reported as a wrong count
+  and survive an unrelated Freebies edit and the replay.
   No migration.
 
 - **Players choose their sect at character creation (#483).** The creator

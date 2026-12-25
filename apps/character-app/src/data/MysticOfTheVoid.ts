@@ -138,3 +138,17 @@ export const mysticKnownPowers = (character: MysticSheet): string[] => {
     }
     return out
 }
+
+/**
+ * The merits as the whole sheet will hold them, for judging the merit from an
+ * earlier step. Freebies sees the rating before Starting XP raised it, but the
+ * powers are one choice kept for the final rating (setCcPurchasePowers), so a
+ * one-dot Freebies entry raised to two dots with XP is judged, and picked, at two.
+ */
+export const withFinalMysticLevel = <T extends { name: string; level: number }>(
+    merits: T[],
+    finalLevel: number | undefined
+): T[] =>
+    finalLevel === undefined
+        ? merits
+        : merits.map((m) => (isMysticOfTheVoid(m.name) ? { ...m, level: Math.max(m.level, finalLevel) } : m))

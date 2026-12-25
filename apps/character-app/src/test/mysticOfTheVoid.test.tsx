@@ -21,12 +21,14 @@ import {
 import {
     addCcPurchase,
     advantageProblem,
+    earlierStepView,
     ceremonyProblem,
     removeCcPurchase,
     revalidateCcPurchases,
     setCcPurchasePowers
 } from "~/generator/ccPurchases"
 import Final from "~/generator/components/Final"
+import MeritsAndFlawsPicker from "~/generator/components/MeritsAndFlawsPicker"
 import { MeritOrFlawCard } from "~/generator/components/MeritsAndFlawsPicker"
 import MysticPowerPicker from "~/generator/components/MysticPowerPicker"
 import StartingXpPurchases from "~/generator/components/StartingXpPurchases"
@@ -532,6 +534,78 @@ describe("replacing a pick under a Ceremony bought on it", () => {
         const c = [mysticBuy(["Ashes to Ashes"]), gift()].reduce((x, p) => addCcPurchase(x, p), sheet("Hecata", ["Shadow Cloak"]))
         expect(names(c)).toContain("The Gift of False Life")
         expect(names(setCcPurchasePowers(c, ["The Binding Fetter"]))).not.toContain("The Gift of False Life")
+    })
+})
+
+describe("reopening Freebies after Starting XP raised the merit", () => {
+    const flaws: MeritFlaw[] = [
+        { name: "Folkloric Bane", level: 1, type: "flaw", summary: "s", excludes: [], detail: "Silver" },
+        { name: "Folkloric Block", level: 1, type: "flaw", summary: "s", excludes: [], detail: "Running water" }
+    ]
+    const THREE_POWERS = ["Ashes to Ashes", "The Binding Fetter", "Fatal Prediction"]
+    // One dot at Freebies, raised to two with Starting XP, three powers chosen.
+    const raised = (powers: string[] = THREE_POWERS, clan: Character["clan"] = "Hecata"): Character => {
+        const base = sheet(clan, THREE, mystic(1, []), { flaws })
+        const bought = addCcPurchase(base, { kind: "merit", name: MYSTIC_OF_THE_VOID, dots: 1 })
+        return setCcPurchasePowers(bought, powers)
+    }
+    let saved: Character | undefined
+    const open = (full: Character) => {
+        const { view, save } = earlierStepView("merits", full)
+        saved = undefined
+        render(
+            <MantineProvider>
+                <MeritsAndFlawsPicker
+                    character={view}
+                    fullCharacter={full}
+                    setCharacter={(c) => (saved = save(c))}
+                    nextStep={() => {}}
+                />
+            </MantineProvider>
+        )
+        return view
+    }
+    const confirm = () => screen.getByTestId("merits-confirm-button")
+
+    it("starts from the state the report describes", () => {
+        const full = raised()
+        expect(full.merits[0]).toMatchObject({ level: 2, powers: THREE_POWERS })
+        const view = earlierStepView("merits", full).view
+        expect(view.merits[0]).toMatchObject({ level: 1, powers: THREE_POWERS })
+    })
+
+    it("keeps Confirm enabled, and the powers survive an unrelated edit and the replay", () => {
+        open(raised())
+        expect(screen.queryByTestId("mystic-problem")).toBeNull()
+        expect(confirm()).not.toBeDisabled()
+        fireEvent.click(screen.getByTestId("merit-resources-level-1-button"))
+        expect(confirm()).not.toBeDisabled()
+        fireEvent.click(confirm())
+        expect(saved).toBeDefined()
+        const mystic_ = saved!.merits.find((m) => m.name === MYSTIC_OF_THE_VOID)
+        expect(mystic_).toMatchObject({ level: 2, powers: THREE_POWERS })
+        expect(saved!.cc_xp_purchases?.find((p) => p.name === MYSTIC_OF_THE_VOID)?.powers).toEqual(THREE_POWERS)
+        expect(mysticProblems(saved!)).toEqual([])
+        expect(saved!.backgrounds.some((b) => b.name === "Resources")).toBe(true)
+    })
+
+    it("still catches a true count mismatch: too few for the raised rating", () => {
+        open(raised(["Ashes to Ashes", "The Binding Fetter"]))
+        expect(screen.getByTestId("mystic-problem")).toHaveTextContent("needs exactly 3 Oblivion powers chosen (you have 2)")
+        expect(confirm()).toBeDisabled()
+    })
+
+    it("still catches a true count mismatch: three powers at one dot with no raise", () => {
+        const view = sheet("Hecata", THREE, mystic(1, THREE_POWERS), { flaws })
+        open(view)
+        expect(screen.getByTestId("mystic-problem")).toHaveTextContent("needs exactly 1 Oblivion power chosen (you have 3)")
+        expect(confirm()).toBeDisabled()
+    })
+
+    it("still catches a raise another clan may not take (the raise is dropped, three powers are too many)", () => {
+        open(raised(THREE_POWERS, "Brujah"))
+        expect(screen.getByTestId("mystic-problem")).toHaveTextContent("needs exactly 1 Oblivion power chosen (you have 3)")
+        expect(confirm()).toBeDisabled()
     })
 })
 
