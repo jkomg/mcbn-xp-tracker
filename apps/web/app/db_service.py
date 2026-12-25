@@ -401,6 +401,13 @@ class DBService:
             'player_spend_submitted', 'player_link_character',
             'coterie_background_blank', 'coterie_background_undonated',
             'coterie_member_removed', 'cc_draft_approve', 'sheet_import_approve',
+            # Bot entries that target a character (not bot_staff_sync or the wiki
+            # page entries, which target a roster or a slug).
+            'bot_character_status', 'bot_boon_create', 'bot_boon_repay',
+            'bot_scene_request_create', 'bot_scene_request_claimed',
+            'bot_scene_request_rejected', 'bot_rumor_create',
+            'bot_rumor_approved', 'bot_rumor_rejected',
+            'bot_contact_thread_create', 'bot_contact_reply',
         }
         DbAuditLog.query.filter(
             func.lower(DbAuditLog.target_character) == old_name.lower(),

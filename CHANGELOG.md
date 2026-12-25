@@ -37,14 +37,20 @@
     a retirement job was queued or donated backgrounds were orphaned or
     reclaimed, in the same commit as the change. A repeat of the current status
     that moves nothing writes no entry. Also newly audited, log-only: staff
-    sync (`POST /api/staff/sync`, one summary entry), boon create and repay,
+    sync (`POST /api/staff/sync`, one summary entry, and none when nothing
+    changed), `POST /api/wiki/page` (one entry per page created or whose content
+    changed, naming the slug, source, changed fields and previous owner but
+    never the body; a repeat upsert now writes nothing at all, so it no longer
+    overwrites a person's `updated_by` or `updated_at`), boon create and repay,
     scene-request create, claim and reject, rumor create, approve and reject,
     and `#kindred-contact` thread create and reply (metadata only, never the
-    message text). Not audited, on purpose: bot-log, heartbeat, wiki-sync-ack and
-    the activity and member-event counters (telemetry); the retirement
-    discord-complete and discord-failed calls and the queue, cubby and posted
-    message records (bookkeeping); reminder preferences; rumor expiry; and the
-    bulk `POST /api/wiki/page` mirror. No Sheets mirror for any of these.
+    message text). Entries about a character target that character (scene
+    request decisions the requester's character, with the SPC in the details),
+    and follow a character rename. Not audited, on purpose: bot-log, heartbeat,
+    wiki-sync-ack and the activity and member-event counters (telemetry); the
+    retirement discord-complete and discord-failed calls and the queue, cubby and
+    posted message records (bookkeeping); reminder preferences; and rumor
+    expiry. No Sheets mirror for any of these.
   - `docs/API_ENDPOINTS.md` now documents `POST /api/rumors` in full (body,
     201 example, the `discovery` and `kind` values) and the other rumor routes,
     the three batch routes above, and each new 400 or scrub.

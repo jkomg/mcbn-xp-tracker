@@ -1604,7 +1604,6 @@ def upsert_wiki_page():
     """Create or update a wiki page (used by the Discord→Wiki sync script)."""
     from datetime import datetime, timezone
     from app.db import db, WikiPage
-    # Audit: exempt, bulk Discord-to-wiki mirror (hundreds of pages a run); each WikiPage carries source and updated_by.
     data, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -1636,22 +1635,51 @@ def upsert_wiki_page():
                 'slug': slug,
                 'error': 'wiki page is sync-locked',
             }), 423
-        p.title = title
-        if 'body_markdown' in data:
-            p.body_markdown = _resolve_body(data['body_markdown'], slug)
-        if 'category' in data:
-            p.category = data['category']
-        if 'cover_image_url' in data:
-            p.cover_image_url = _resolve_cover(data['cover_image_url'], slug)
+        previous_by, previous_source = p.updated_by or '', p.source or ''
+        changed = []
+        if p.title != title:
+            changed.append('title')
+        new_body = _resolve_body(data['body_markdown'], slug) if 'body_markdown' in data else p.body_markdown
+        if new_body != p.body_markdown:
+            changed.append('body')
+        new_category = data['category'] if 'category' in data else p.category
+        if new_category != p.category:
+            changed.append('category')
+        new_cover = _resolve_cover(data['cover_image_url'], slug) if 'cover_image_url' in data else p.cover_image_url
+        if new_cover != p.cover_image_url:
+            changed.append('cover')
+        new_status = p.status
         if 'published' in data:
             # Bot sync sends published bool; map to status only when page is
             # in a sync-managed state (draft/active). Upcoming/archived are
             # staff-managed and should not be overridden by the bot.
             if p.status in ('draft', 'active'):
-                p.status = 'active' if data['published'] else 'draft'
-        p.source = data.get('source', p.source)
+                new_status = 'active' if data['published'] else 'draft'
+        if new_status != p.status:
+            changed.append('status')
+        new_source = data.get('source', p.source)
+        if new_source != p.source:
+            changed.append('source')
+        if not changed:
+            # A repeat of what is stored writes nothing: no audit entry, and a
+            # human's updated_by and updated_at are not overwritten by a no-op sync.
+            return jsonify({'status': 'updated', 'slug': slug})
+        p.title = title
+        p.body_markdown = new_body
+        p.category = new_category
+        p.cover_image_url = new_cover
+        p.status = new_status
+        p.source = new_source
         p.updated_by = data.get('updated_by', 'api-sync')
         p.updated_at = datetime.now(timezone.utc)
+        # Audited in the same commit, light on purpose (a sync run touches many
+        # pages): slug, source, which fields changed and who last owned the page,
+        # never the body text. Log-only, no Sheets mirror: wiki pages are not mirrored.
+        _stage_bot_audit(
+            p.updated_by, 'bot_wiki_page_update', slug,
+            f'updated {slug} (source {p.source or "-"}); changed: {", ".join(changed)}; '
+            f'previously updated_by {previous_by or "-"}, source {previous_source or "-"}',
+        )
         db.session.commit()
         return jsonify({'status': 'updated', 'slug': slug})
 
@@ -1666,6 +1694,10 @@ def upsert_wiki_page():
         updated_by=data.get('updated_by', 'api-sync'),
     )
     db.session.add(p)
+    _stage_bot_audit(
+        p.updated_by, 'bot_wiki_page_create', slug,
+        f'created {slug} (source {p.source or "-"})',
+    )
     db.session.commit()
     return jsonify({'status': 'created', 'slug': slug}), 201
 
@@ -2588,6 +2620,7 @@ def staff_sync():
     valid_actions = {'upsert', 'remove'}
 
     upserted_ids: set[str] = set()
+    upsert_changes = 0
     removed_ops = 0
     dropped_by_full_sync = 0
 
@@ -2608,21 +2641,24 @@ def staff_sync():
             member_key = f'STAFF_MEMBER_{discord_id}'
             name_key = f'STAFF_NAME_{discord_id}'
             row = AppSetting.query.get(member_key)
+            name_row = AppSetting.query.get(name_key)
+            if not row or row.value != role or not name_row or name_row.value != display_name:
+                upsert_changes += 1
             if row:
                 row.value = role
             else:
                 db.session.add(AppSetting(key=member_key, value=role))
-            name_row = AppSetting.query.get(name_key)
             if name_row:
                 name_row.value = display_name
             else:
                 db.session.add(AppSetting(key=name_key, value=display_name))
             upserted_ids.add(discord_id)
         else:  # remove
-            removed_ops += 1
             member_key = f'STAFF_MEMBER_{discord_id}'
             name_key = f'STAFF_NAME_{discord_id}'
             row = AppSetting.query.get(member_key)
+            if row or AppSetting.query.get(name_key):
+                removed_ops += 1
             if row:
                 db.session.delete(row)
             name_row = AppSetting.query.get(name_key)
@@ -2643,11 +2679,11 @@ def staff_sync():
                 if name_row:
                     db.session.delete(name_row)
 
-    if upserted_ids or removed_ops or dropped_by_full_sync:
+    if upsert_changes or removed_ops or dropped_by_full_sync:
         # Staff membership grants access, so it is audited; log-only (no Sheets mirror).
         _stage_bot_audit(
             'staff-sync', 'bot_staff_sync', 'staff roster',
-            f'{len(upserted_ids)} upserted, {removed_ops} removed'
+            f'{upsert_changes} upserted or changed, {removed_ops} removed'
             + (f', {dropped_by_full_sync} dropped by full sync' if full_sync else ''),
         )
     db.session.commit()
@@ -3190,9 +3226,13 @@ def _scene_request_action(request_id: int, build_updates):
             'request': _scene_request_to_dict(scene_request, requester),
         }), 409
 
+    # Targets the requesting player's character, like the create entry; the SPC
+    # goes in the details.
+    requester_character = DbCharacter.query.get(scene_request.requester_character_id)
     _stage_bot_audit(
         requester_discord_name or effective_discord_id, f'bot_scene_request_{updates["status"]}',
-        scene_request.spc_name, f'scene request #{request_id} {updates["status"]}',
+        requester_character.character_name if requester_character else '',
+        f'scene request #{request_id} {updates["status"]} (SPC {scene_request.spc_name})',
     )
     db.session.commit()
     db.session.refresh(scene_request)

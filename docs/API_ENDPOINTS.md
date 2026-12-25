@@ -63,7 +63,11 @@ Same fields as above but in the JSON body.
   `POST /api/wiki-sync-ack`, `POST /api/retirement-automation/{id}/discord-failed`,
   and the display names on `POST /api/discord-activity/record`,
   `POST /api/discord-member-events/record` and `POST /api/staff/sync`.
-- **Audit log.** Successful staff-visible writes (character status, staff sync, boons, scene requests, rumors, contact threads) add a log-only audit entry in the same commit; refused, no-op and 409 requests add none. Telemetry and bookkeeping routes do not.
+- **Audit log.** Successful writes to character status, staff sync, wiki
+  pages, boons, scene requests, rumors and contact threads add a log-only audit
+  entry in the same commit. Refused, no-op and 409 requests add none, and a wiki
+  page entry never holds the page text. Telemetry and bookkeeping routes do not
+  audit.
 - On replay-protected routes, a refused request still uses up its nonce; send a fresh one when retrying. Routes marked replay-exempt (for example `PUT /api/character/{name}/status`) have no nonce to spend.
 
 ---
@@ -897,6 +901,8 @@ Optional fields:
   "error": "wiki page is sync-locked"
 }
 ```
+
+An upsert that matches what is stored changes nothing: no audit entry, and `updated_by` and `updated_at` are left alone. A page that is created, or whose title, body, category, cover, status or source changes, gets one log-only audit entry (`bot_wiki_page_create` or `bot_wiki_page_update`) in the same commit. It names the slug, source, changed fields and previous `updated_by`, never the body text.
 
 **Response 400:** `slug` or `title` missing. A lone UTF-16 surrogate in any field (for example `body_markdown: "bad\ud800"`) also returns 400 with `code: "unencodable_text"`, checked before the page is looked up or written, so nothing is stored.
 

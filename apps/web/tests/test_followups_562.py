@@ -7,7 +7,7 @@ import pytest
 
 from app.db import (
     AppLogEntry, AppSetting, Coterie, DbAuditLog, DbBoon, DbCharacter, DiscordDisplayName,
-    RetirementAutomationJob, Rumor, SceneRequest, WikiSyncEvent, db,
+    RetirementAutomationJob, Rumor, SceneRequest, WikiPage, WikiSyncEvent, db,
 )
 from tests.test_plot_scenes_api import ROLE_A, STAFF, app_ctx  # noqa: F401
 
@@ -431,3 +431,93 @@ def test_contact_thread_and_reply_audit_metadata_only(app_ctx):  # noqa: F811
     rows = _audit()
     assert [r.action_type for r in rows] == ['bot_contact_thread_create', 'bot_contact_reply']
     assert not any('secret' in (r.details or '') for r in rows)
+
+
+# --- 6. round 3: rename, targets, staff-sync no-ops, wiki page audit -----------
+
+def test_rename_follows_the_new_bot_audit_entries(app_ctx):  # noqa: F811
+    db.session.add(DbCharacter(character_name='Alice', status='active', active=True))
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        assert _send(client, '/api/character/Alice/status', {'status': 'retired'}, method='put').status_code == 200
+        assert _send(client, '/api/roster/character/Alice/rename', {'new_name': 'Alicia'}).status_code == 200
+    status = DbAuditLog.query.filter_by(action_type='bot_character_status').one()
+    assert status.target_character == 'Alicia'
+
+
+def test_every_character_targeting_bot_entry_is_in_the_rename_list():
+    import inspect
+    from app.db_service import DBService
+    source = inspect.getsource(DBService.rename_character)
+    for action in ('bot_character_status', 'bot_boon_create', 'bot_boon_repay',
+                   'bot_scene_request_create', 'bot_scene_request_claimed',
+                   'bot_scene_request_rejected', 'bot_rumor_create', 'bot_rumor_approved',
+                   'bot_rumor_rejected', 'bot_contact_thread_create', 'bot_contact_reply'):
+        assert f"'{action}'" in source
+    assert "'bot_staff_sync'" not in source
+
+
+def test_scene_request_decisions_target_the_requesters_character_with_the_spc_in_details(app_ctx):  # noqa: F811
+    rid = _seed_scene_request()
+    with app_ctx.test_client() as client:
+        assert _send(client, f'/api/scene-requests/{rid}/reject-action',
+                     {'requesterDiscordId': STAFF, 'reason': 'no'}).status_code == 200
+    row = _audit()[0]
+    assert row.action_type == 'bot_scene_request_rejected'
+    assert row.target_character == 'Alice' and 'SPC Prince' in row.details
+
+
+def test_rumor_decisions_target_the_requester_character(app_ctx):  # noqa: F811
+    rid = _seed_rumor()
+    with app_ctx.test_client() as client:
+        assert _send(client, f'/api/rumors/{rid}/approve-action', {'requesterDiscordId': STAFF}).status_code == 200
+    assert _audit()[0].target_character == 'Alice'
+
+
+def test_staff_sync_no_ops_write_no_audit_entry(app_ctx):  # noqa: F811
+    op = {'action': 'upsert', 'discord_id': _PLAYER, 'display_name': 'Sam', 'role': 'storyteller'}
+    with app_ctx.test_client() as client:
+        assert _send(client, '/api/staff/sync', {'operations': [op]}).status_code == 200
+        assert DbAuditLog.query.count() == 1
+        assert _send(client, '/api/staff/sync', {'operations': [op]}).status_code == 200  # identical
+        assert _send(client, '/api/staff/sync',
+                     {'operations': [{'action': 'remove', 'discord_id': _OTHER}]}).status_code == 200  # absent
+        assert DbAuditLog.query.count() == 1
+        changed = {**op, 'role': 'moderator'}
+        assert _send(client, '/api/staff/sync', {'operations': [changed]}).status_code == 200
+        assert _send(client, '/api/staff/sync',
+                     {'operations': [{'action': 'remove', 'discord_id': _PLAYER}]}).status_code == 200
+    assert DbAuditLog.query.count() == 3
+
+
+_PAGE = {'slug': 'lore', 'title': 'Lore', 'body_markdown': 'SECRET-BODY-TEXT', 'category': 'c', 'source': 'discord'}
+
+
+def test_wiki_page_create_update_and_no_op_audit(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        assert _send(client, '/api/wiki/page', _PAGE).status_code == 201
+        assert [r.action_type for r in _audit()] == ['bot_wiki_page_create']
+        # identical upsert: nothing written, nothing audited, updated_by untouched
+        page = WikiPage.query.filter_by(slug='lore').one()
+        page.updated_by = 'a human'
+        db.session.commit()
+        assert _send(client, '/api/wiki/page', _PAGE).status_code == 200
+        assert DbAuditLog.query.count() == 1
+        assert WikiPage.query.filter_by(slug='lore').one().updated_by == 'a human'
+        # a real change: audited once, naming the change and the previous owner
+        res = _send(client, '/api/wiki/page', {**_PAGE, 'body_markdown': 'NEW-BODY-TEXT'})
+        assert res.status_code == 200
+    rows = _audit()
+    assert [r.action_type for r in rows] == ['bot_wiki_page_create', 'bot_wiki_page_update']
+    update = rows[1]
+    assert update.target_character == 'lore'
+    assert 'changed: body' in update.details and 'previously updated_by a human' in update.details
+    assert WikiPage.query.filter_by(slug='lore').one().body_markdown == 'NEW-BODY-TEXT'
+    assert not any('BODY-TEXT' in (r.details or '') for r in rows)
+
+
+def test_refused_wiki_page_writes_no_audit_entry(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        _refused(_send(client, '/api/wiki/page', {**_PAGE, 'body_markdown': _BAD}))
+        assert _send(client, '/api/wiki/page', {'slug': 'x'}).status_code == 400
+    assert DbAuditLog.query.count() == 0
