@@ -170,7 +170,9 @@ on the site (this already sets `status` to `active`), then staff run
 `/lasombra coterie-create name:<coterie>` in the coterie's channel to bind that
 channel and post the sheet link. Legacy coteries (no `creation_state`) work as
 before. A coterie that already has a channel gets 409
-`channel_already_bound`; clear it on the manage page first to rebind.
+`channel_already_bound`; to rebind, enter the new channel ID on the manage
+page (the edit form overwrites the stored ID; it cannot clear it). The staff
+Activate route on the manage page applies the same sign-off rule.
 
 The coterie page also links to the Atlas (`/atlas/`). Placing a coterie on the
 map waits on #546.
@@ -184,8 +186,8 @@ config. Staff should check first:
    409 `not_signed_off` for a forming coterie; try it on dev).
 2. Every coterie that is `forming` or `submitted` is either signed off or
    intended to stay out of Discord for now.
-3. Legacy coteries you expect to bind have no channel set, or the old channel
-   is cleared on the manage page.
+3. Legacy coteries you expect to bind have no channel set; if one is already
+   bound to the wrong channel, enter the right ID on the manage page.
 4. The deployed bot image includes the command change, and
    `BOT_TESTER_IDS` lists exactly the staff who may run it.
 5. Re-enable `coterie` (players' `/coterie status`) and

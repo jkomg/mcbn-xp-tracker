@@ -9,10 +9,12 @@
   nothing; the bot shows the message to staff. Approve the formation on the
   site, then run the command to bind the channel and post the link. Legacy
   coteries still work, and a coterie that already has a channel gets 409
-  `channel_already_bound`. The coterie page gains an "Atlas" link (map
-  placement waits on #546). The `coterie` and `lasombra.coterie-create`
-  commands stay disabled in Settings; the checklist for re-enabling them is in
-  `docs/RELEASE_2026-06-18_COTERIE_SYSTEM.md`. No database change.
+  `channel_already_bound` (rebind by entering the new ID on the manage page).
+  The staff Activate button's route refuses the same states. The coterie page
+  gains an "Atlas" link (map placement waits on #546). The `coterie` and
+  `lasombra.coterie-create` commands stay disabled in Settings; the checklist
+  for re-enabling them is in `docs/RELEASE_2026-06-18_COTERIE_SYSTEM.md`.
+  No database change.
 
 - **Atlas: a read-only map of domains, sewers and merits (#497).** New
   `/atlas/` page for logged-in players (logged-out visitors are sent to

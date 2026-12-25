@@ -887,6 +887,7 @@ def test_bot_refuses_to_rebind_an_approved_coterie_that_already_has_a_channel():
 
     assert res.status_code == 409
     assert res.get_json()['error_code'] == 'channel_already_bound'
+    assert 'manage page' in res.get_json()['error']
     assert _state(app, coterie_id)[2] == '111'
 
 
@@ -911,3 +912,39 @@ def test_coterie_page_links_to_the_atlas_for_members_and_staff():
         res = _client(app, who).get('/coteries/midnight-accord')
         assert res.status_code == 200
         assert b'href="/atlas/"' in res.data
+
+
+def _staff_activate(app):
+    """Returns (response, flashed messages)."""
+    client = _client(app, STAFF_ID)
+    res = client.post('/coteries/midnight-accord/activate')
+    with client.session_transaction() as sess:
+        return res, [m for _, m in sess.get('_flashes', [])]
+
+
+def test_staff_activate_route_refuses_forming_and_submitted_coteries():
+    for state in ('forming', 'submitted'):
+        app = _app()
+        coterie_id = _forming_coterie(app, [('Fiora', '111')])
+        with app.app_context():
+            db.session.get(Coterie, coterie_id).creation_state = state
+            db.session.commit()
+
+        res, flashed = _staff_activate(app)
+
+        assert res.status_code == 302
+        assert _state(app, coterie_id) == (state, 'pending', None)
+        assert any('has not been signed off' in m for m in flashed)
+
+
+def test_staff_activate_route_still_works_for_a_legacy_coterie():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    with app.app_context():
+        db.session.get(Coterie, coterie_id).creation_state = None
+        db.session.commit()
+
+    res, _ = _staff_activate(app)
+
+    assert res.status_code == 302
+    assert _state(app, coterie_id) == (None, 'active', None)

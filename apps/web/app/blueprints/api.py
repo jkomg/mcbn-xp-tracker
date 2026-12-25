@@ -2552,8 +2552,8 @@ def activate_coterie():
     if coterie.discord_channel_id:
         return jsonify({
             'error': (
-                f'{coterie.name} is already active and bound to a Discord '
-                'channel'
+                f'{coterie.name} is already bound to a Discord channel. To '
+                'move it, enter the new channel ID on the coterie manage page'
             ),
             'error_code': 'channel_already_bound',
         }), 409

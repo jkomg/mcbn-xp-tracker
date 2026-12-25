@@ -1276,7 +1276,9 @@ to `active` and the channel is stored.
 - `not_signed_off` — `creation_state` is `forming` or `submitted`. Nothing is
   changed.
 - `channel_already_bound` — a Discord channel is already stored for the coterie
-  (an approved coterie with no channel yet is *not* refused).
+  (an approved coterie with no channel yet is *not* refused). To move a
+  coterie to another channel, enter the new channel ID on its manage page
+  (the edit form overwrites the stored ID; it cannot clear it).
 
 ---
 

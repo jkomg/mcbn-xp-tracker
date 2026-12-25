@@ -505,6 +505,13 @@ def remove_member(slug: str, member_id: int):
 @require_staff
 def activate(slug: str):
     coterie = _get_coterie_or_404(slug)
+    if coterie.creation_state in ('forming', 'submitted'):
+        flash(
+            f'{coterie.name} has not been signed off: approve its '
+            'formation first.',
+            'warning',
+        )
+        return redirect(url_for('coteries.manage', slug=slug))
     coterie.status = 'active'
     coterie.updated_at = datetime.now(timezone.utc)
     db.session.commit()
