@@ -14,7 +14,7 @@ import { describeGrant } from "../../data/loresheetEffects"
 import { flaggedChoices, meritRestrictionProblems } from "~/data/meritRestrictions"
 import { useMeritRestrictions } from "~/hooks/useMeritRestrictions"
 import { cc } from "../../utils/api"
-import { AUTARKIS_NOTE, sectNeedsStaffApproval, sectProblem } from "../../data/Sects"
+import { AUTARKIS_NOTE, UNALIGNED_NOTE, sectIsUnaligned, sectNeedsStaffApproval, sectProblem } from "../../data/Sects"
 import { GeneratorStepId } from "../steps"
 import { staleTradeOpenChoice } from "../ccPurchases"
 
@@ -694,6 +694,18 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                                 title="Sect: Autarkis"
                             >
                                 {AUTARKIS_NOTE}
+                            </Alert>
+                        ) : null}
+
+                        {sectIsUnaligned(character.sect) ? (
+                            <Alert
+                                data-testid="final-sect-unaligned"
+                                color="blue"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Sect: None (NA)"
+                            >
+                                {UNALIGNED_NOTE}
                             </Alert>
                         ) : null}
 

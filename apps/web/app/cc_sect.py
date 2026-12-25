@@ -39,6 +39,10 @@ CLAN_SECT: dict[str, str] = {
 # Sects a player may pick that staff must agree to.
 NEEDS_STAFF_APPROVAL: frozenset[str] = frozenset({'Autarkis'})
 
+# Allowed, but staff see it flagged on review: "None" (NA) leaves the character
+# aligned with nobody, which is worth a word with the player.
+UNALIGNED = 'NA'
+
 SECT_MISSING = 'sect_missing'
 SECT_INVALID = 'sect_invalid'
 
@@ -79,16 +83,28 @@ def sect_save_problem(incoming: Any, stored: Any) -> tuple[str, str] | None:
     """The check for a non-staff save to a draft already in review.
 
     A sect that is present must stay a recognised one, and a draft that has one
-    cannot lose it. A draft already in review with none (submitted before the
-    creator asked) is not locked out of saving: submit is where a missing sect is
-    refused, and approval falls back to the clan for it.
+    cannot lose it. A draft already in review that never had one (submitted before
+    the creator asked) is not locked out of saving: submit is where a missing sect
+    is refused, and approval falls back to the clan for it. "Never had one" is
+    judged on the draft as stored, before this save, and a stored mortal does not
+    count: one becoming non-mortal must carry a sect.
     """
     problem = sect_submit_problem(incoming)
     if problem is None:
         return None
-    if problem[0] == SECT_MISSING and not chosen_sect(stored):
+    if problem[0] == SECT_MISSING and _never_had_a_sect(stored):
         return None
     return problem
+
+
+def _never_had_a_sect(stored: Any) -> bool:
+    """A draft as stored (before this save) that predates the sect choice.
+
+    Only a non-mortal sheet with no sect counts. A stored mortal was never asked,
+    so one becoming non-mortal must pick a sect; otherwise a sect could be dropped
+    by a round trip through Mortal and the save after it would pass as legacy.
+    """
+    return isinstance(stored, dict) and not _is_mortal(stored) and not chosen_sect(stored)
 
 
 def resolve_sect(char_data: Any, clan: str) -> tuple[str, str]:
@@ -103,7 +119,7 @@ def resolve_sect(char_data: Any, clan: str) -> tuple[str, str]:
     chosen = chosen_sect(data)
     if chosen in SECTS:
         return chosen, 'chosen'
-    derived = CLAN_SECT.get((clan or '').lower(), '')
+    derived = CLAN_SECT.get(clan.lower(), '') if isinstance(clan, str) else ''
     return derived, ('derived' if derived else 'none')
 
 
@@ -118,4 +134,5 @@ def review_note(char_data: Any, clan: str) -> dict[str, Any]:
         'stored': stored,
         'asked': not (isinstance(char_data, dict) and _is_mortal(char_data)),
         'needs_staff_approval': source == 'chosen' and sect in NEEDS_STAFF_APPROVAL,
+        'unaligned': source == 'chosen' and sect == UNALIGNED,
     }

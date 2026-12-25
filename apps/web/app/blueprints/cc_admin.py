@@ -114,7 +114,7 @@ def normalize_cc_clan(raw: str) -> str:
     unknown clan is better stored empty (and visibly wrong to staff) than
     stored as a value no filter or validator will ever match.
     """
-    value = (raw or '').strip()
+    value = raw.strip() if isinstance(raw, str) else ''
     if not value:
         return ''
     lowered = value.lower()
@@ -131,7 +131,7 @@ def normalize_cc_age_category(raw: str) -> str:
     outside AGE_CATEGORIES for anything the two lists disagreed on. Falls back
     to 'Neonate', matching the previous default for a missing value.
     """
-    value = (raw or '').strip()
+    value = raw.strip() if isinstance(raw, str) else ''
     if not value:
         return 'Neonate'
     return _AGE_CATEGORIES_BY_LOWER.get(value.lower(), 'Neonate')
@@ -597,11 +597,11 @@ def draft_review(draft_id):
         loresheet_catalog_unavailable=loresheet_catalog_unavailable(char_data),
         loresheet_rulings=loresheet_ruling_check(char_data, catalog, catalog_problem),
         background_overflow=background_overflow(char_data),
-        # Only while it awaits a decision: once approved, a waived limit is not news.
-        # Exactly the statuses the Approve form shows for.
         sect_note=sect_rules.review_note(char_data, _review_clan(char_data)),
         # Approval only files a sect for a new roster entry; a linked one keeps its own.
         sect_roster_kept=_find_roster_row(draft, draft.character_name or '') is not None,
+        # Only while it awaits a decision: once approved, a waived limit is not news.
+        # Exactly the statuses the Approve form shows for.
         ingrained_flags=ingrained_review_flags(char_data) if draft.status in _DECIDABLE_STATUSES else [],
         detail_flags=detail_review_flags(char_data) if draft.status in _DECIDABLE_STATUSES else [],
         # Flagged and rule-breaking merits and flaws (#485). Flags are news only while

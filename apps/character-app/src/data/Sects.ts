@@ -13,7 +13,7 @@ export const sects: SectOption[] = [
     { value: "Anarch", label: "Anarch" },
     { value: "Hecata", label: "Hecata" },
     { value: "Autarkis", label: "Autarkis" },
-    { value: "NA", label: "None (unaligned)" },
+    { value: "NA", label: "None (NA)" },
 ]
 
 const sectValues = new Set(sects.map((s) => s.value))
@@ -23,6 +23,10 @@ export const sectNeedsStaffApproval = (sect: string | undefined): boolean => sec
 
 export const AUTARKIS_NOTE =
     "Autarkis needs staff approval. You can submit with it, and staff decide at review."
+
+export const UNALIGNED_NOTE = "None (NA) leaves your character with no sect. Staff will check that with you."
+
+export const sectIsUnaligned = (sect: string | undefined): boolean => sect === "NA"
 
 /** Mortals are not asked: they have no clan, and the roster files them with no sect. */
 export const sectIsAsked = (character: Character): boolean => character.age_category !== "mortal"

@@ -7,7 +7,7 @@ import { trackEvent } from "../../utils/analytics"
 import { ClanName, clanNameSchema } from "~/data/NameSchemas"
 import { Character, getEmptyCharacter } from "../../data/Character"
 import { clans } from "../../data/Clans"
-import { AUTARKIS_NOTE, sectIsAsked, sectNeedsStaffApproval, sects } from "../../data/Sects"
+import { AUTARKIS_NOTE, UNALIGNED_NOTE, sectIsAsked, sectIsUnaligned, sectNeedsStaffApproval, sects } from "../../data/Sects"
 import { globals } from "../../globals"
 import { ClanChange, clanChange, describeLoresheetPurchase } from "../clanMerits"
 import { notDefault } from "../utils"
@@ -298,6 +298,15 @@ const SectChooser = ({
                     style={{ color: rgba(RAW_GOLD, 0.9), marginTop: 8 }}
                 >
                     {AUTARKIS_NOTE}
+                </Text>
+            )}
+            {sectIsUnaligned(sect) && (
+                <Text
+                    size="sm"
+                    data-testid="sect-unaligned-note"
+                    style={{ color: rgba(RAW_GOLD, 0.9), marginTop: 8 }}
+                >
+                    {UNALIGNED_NOTE}
                 </Text>
             )}
         </Box>

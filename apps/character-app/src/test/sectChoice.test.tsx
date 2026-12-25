@@ -3,7 +3,7 @@ import { Notifications, notifications } from "@mantine/notifications"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { Character, getEmptyCharacter } from "~/data/Character"
-import { AUTARKIS_NOTE, sectIsAsked, sectNeedsStaffApproval, sectProblem, sects } from "~/data/Sects"
+import { AUTARKIS_NOTE, UNALIGNED_NOTE, sectIsAsked, sectNeedsStaffApproval, sectProblem, sects } from "~/data/Sects"
 import ClanPicker from "~/generator/components/ClanPicker"
 import Final from "~/generator/components/Final"
 import { getBasicTestCharacter } from "./testUtils"
@@ -136,6 +136,13 @@ describe("the Clan step", () => {
         expect(screen.queryByTestId("sect-autarkis-note")).toBeNull()
     })
 
+    it("labels None as the bot's wizard does, and says staff will check it", () => {
+        expect(sects.find((s) => s.value === "NA")?.label).toBe("None (NA)")
+        renderPicker(neonate({ sect: "NA" }))
+        expect(screen.getByTestId("sect-unaligned-note")).toHaveTextContent(UNALIGNED_NOTE)
+        expect(screen.queryByTestId("sect-autarkis-note")).toBeNull()
+    })
+
     it("does not ask a mortal", () => {
         renderPicker(neonate({ age_category: "mortal" }))
         expect(screen.queryByTestId("sect-chooser")).toBeNull()
@@ -181,6 +188,13 @@ describe("Review & Submit", () => {
     it("lets Autarkis through, with the note that staff decide", () => {
         renderFinal(sheet({ sect: "Autarkis" }))
         expect(screen.getByTestId("final-sect-needs-approval")).toHaveTextContent(AUTARKIS_NOTE)
+        expect(screen.getByTestId("final-submit-button")).not.toBeDisabled()
+    })
+
+    it("lets None through, with the note that staff will check it", () => {
+        renderFinal(sheet({ sect: "NA" }))
+        expect(screen.getByTestId("final-sect-unaligned")).toHaveTextContent(UNALIGNED_NOTE)
+        expect(screen.queryByTestId("final-sect-needs-approval")).toBeNull()
         expect(screen.getByTestId("final-submit-button")).not.toBeDisabled()
     })
 

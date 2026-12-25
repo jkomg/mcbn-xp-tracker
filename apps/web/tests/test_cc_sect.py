@@ -207,6 +207,123 @@ def test_a_name_only_save_is_not_bound():
     assert res.status_code == 200
 
 
+# ── A round trip through Mortal must not launder a missing sect ──────────────
+
+def _through_the_routes(app, data, status='submitted'):
+    """A draft made, submitted and (for revision_requested) sent back by the real routes."""
+    player = _real_player(app)
+    res = player.post('/api/cc/characters', json={'character_name': 'Fiona Vale', 'character_data': data})
+    assert res.status_code == 201
+    draft_id = res.get_json()['id']
+    if status != 'draft':
+        assert player.post(f'/api/cc/characters/{draft_id}/submit').status_code == 200
+    if status == 'revision_requested':
+        res = _staff_client(app).post(f'/cc-admin/drafts/{draft_id}/request-revision',
+                                      data={'revision_notes': 'again'})
+        assert res.status_code in (200, 302)
+    assert _status(app, draft_id) == status
+    return draft_id, player
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_a_round_trip_through_mortal_cannot_clear_a_submitted_sect(status):
+    app = _app()
+    draft_id, player = _through_the_routes(app, _DEFAULT_DATA, status)
+    mortal = {**NO_SECT, 'age_category': 'mortal'}
+    assert _put(player, draft_id, mortal).status_code == 200
+    back = {**NO_SECT, 'age_category': 'neonate'}
+    res = _put(player, draft_id, back)
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'sect_missing'
+    assert _stored(app, draft_id)['age_category'] == 'mortal'
+    # With a sect the same move is fine.
+    assert _put(player, draft_id, {**back, 'sect': 'Anarch'}).status_code == 200
+    assert _stored(app, draft_id)['sect'] == 'Anarch'
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+@pytest.mark.parametrize('age', ['neonate', 'fledgling', 'ghoul', 'ancilla'])
+def test_a_stored_mortal_that_never_had_a_sect_must_pick_one_to_stop_being_mortal(status, age):
+    app = _app()
+    draft_id, player = _through_the_routes(app, {'age_category': 'mortal', 'cc_xp_budget': 0}, status)
+    res = _put(player, draft_id, {**NO_SECT, 'age_category': age})
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'sect_missing'
+    assert _stored(app, draft_id)['age_category'] == 'mortal'
+    assert _put(player, draft_id, {**NO_SECT, 'age_category': age, 'sect': 'Hecata'}).status_code == 200
+
+
+def test_a_stored_mortal_may_still_edit_as_a_mortal():
+    app = _app()
+    draft_id, player = _through_the_routes(app, {'age_category': 'mortal', 'cc_xp_budget': 0})
+    assert _put(player, draft_id, {'age_category': 'mortal', 'cc_xp_budget': 0, 'sire': 'x'}).status_code == 200
+
+
+def test_a_legacy_draft_that_goes_through_mortal_must_pick_a_sect_coming_back():
+    app = _app()
+    draft_id = _seed_draft(app, status='submitted', character_data=json.dumps(NO_SECT))
+    player = _real_player(app)
+    assert _put(player, draft_id, {**NO_SECT, 'age_category': 'mortal'}).status_code == 200
+    res = _put(player, draft_id, NO_SECT)
+    assert res.status_code == 422
+    assert res.get_json()['code'] == 'sect_missing'
+
+
+def test_a_staff_save_may_still_round_trip():
+    app = _app()
+    draft_id, _ = _through_the_routes(app, _DEFAULT_DATA)
+    staff = _staff_client(app)
+    assert _put(staff, draft_id, {**NO_SECT, 'age_category': 'mortal'}).status_code == 200
+    assert _put(staff, draft_id, NO_SECT).status_code == 200
+
+
+# ── Odd shapes in fields the sect code reads ─────────────────────────────────
+
+_ODD = [7, 0, 1.5, True, [], ['Brujah'], {}, {'a': 1}, None]
+
+
+@pytest.mark.parametrize('odd', _ODD)
+def test_a_non_string_clan_does_not_break_review_or_approval(odd, review_app):  # noqa: F811
+    body = _review_page(review_app, {**_DEFAULT_DATA, 'clan': odd})
+    assert 'data-testid="sect-value"' in body
+    app = _app()
+    assert _approve(app, {**_DEFAULT_DATA, 'clan': odd}) == 'Camarilla'
+    with app.app_context():
+        assert DbCharacter.query.filter_by(character_name='Fiona Vale').one().clan == ''
+
+
+@pytest.mark.parametrize('odd', _ODD)
+def test_a_non_string_sect_does_not_break_review(odd, review_app):  # noqa: F811
+    body = _review_page(review_app, {**NO_SECT, 'sect': odd})
+    assert 'data-testid="sect-value"' in body
+
+
+@pytest.mark.parametrize('odd', _ODD)
+def test_the_sect_rules_take_any_json_value_in_the_fields_they_read(odd):
+    # cc_xp reads age_category itself and is not covered here; these are this module's reads.
+    for data in ({**_DEFAULT_DATA, 'age_category': odd}, {**_DEFAULT_DATA, 'sect': odd}, {'clan': odd}):
+        cc_sect.sect_submit_problem(data)
+        cc_sect.sect_save_problem(data, data)
+        cc_sect.resolve_sect(data, odd)
+        cc_sect.review_note(data, odd)
+
+
+@pytest.mark.parametrize('odd', _ODD)
+def test_a_draft_with_an_odd_clan_can_be_sent_back(odd):
+    app = _app()
+    draft_id = _seed_draft(app, status='submitted', character_data=json.dumps({**_DEFAULT_DATA, 'clan': odd}))
+    res = _staff_client(app).post(f'/cc-admin/drafts/{draft_id}/request-revision', data={'revision_notes': 'x'})
+    assert res.status_code in (200, 302)
+    assert _status(app, draft_id) == 'revision_requested'
+
+
+def test_the_sheet_normalisers_take_any_json_value():
+    from app.blueprints.cc_admin import normalize_cc_age_category, normalize_cc_clan
+    for odd in _ODD:
+        assert normalize_cc_clan(odd) == ''
+        assert normalize_cc_age_category(odd) == 'Neonate'
+
+
 # ── Approval ─────────────────────────────────────────────────────────────────
 
 def _approve(app, data, name='Fiona Vale'):
@@ -318,6 +435,26 @@ def test_review_page_flags_autarkis_as_needing_staff_approval(review_app):  # no
     assert 'data-testid="sect-needs-approval"' in body
     assert 'Needs staff approval' in body
     assert 'needs staff approval</span>' in body
+
+
+def test_review_page_flags_none_as_unaligned(review_app):  # noqa: F811
+    body = _review_page(review_app, {**_DEFAULT_DATA, 'sect': 'NA'})
+    assert 'data-testid="sect-unaligned"' in body
+    assert 'Unaligned &mdash; check with staff' in body or 'Unaligned — check with staff' in body
+    assert 'unaligned &mdash; check with staff</span>' in body or 'unaligned — check with staff</span>' in body
+    # Autarkis keeps its own wording, and None does not borrow it.
+    assert 'data-testid="sect-needs-approval"' not in body
+
+
+def test_review_page_does_not_flag_none_once_decided_or_a_derived_none(review_app):  # noqa: F811
+    assert 'data-testid="sect-unaligned"' not in _review_page(
+        review_app, {**_DEFAULT_DATA, 'sect': 'NA'}, status='approved')
+    assert 'data-testid="sect-unaligned"' not in _review_page(review_app, {**NO_SECT, 'clan': 'Not A Clan'})
+
+
+def test_autarkis_is_not_called_unaligned(review_app):  # noqa: F811
+    body = _review_page(review_app, {**_DEFAULT_DATA, 'sect': 'Autarkis'})
+    assert 'data-testid="sect-unaligned"' not in body
 
 
 def test_review_page_does_not_flag_autarkis_once_decided(review_app):  # noqa: F811

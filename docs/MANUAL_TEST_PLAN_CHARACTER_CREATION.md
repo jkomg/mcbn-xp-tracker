@@ -33,7 +33,7 @@ as described in
 
 Each set is independent. Sets 1–3 are the core paths; 4–7 are where the recent
 bugs lived and where new ones are most likely. Set 9 covers the landing page's
-*Save and start new*.
+*Save and start new*, and Set 15 the sect choice.
 
 `npm run e2e:live` automates much of Sets 2–7 against a real deployment; see
 [its README](../apps/character-app/e2e-live/README.md) for what it does and does
@@ -421,16 +421,21 @@ and a staff account plus a separate non-staff player account.
 
 ## Set 15 — Sect choice (#483)
 
-The player chooses a sect on the **Clan** step (Camarilla, Anarch, Hecata,
-Autarkis, or None), the same list the roster and the bot use. Approval saves that
-choice. It used to work the sect out from the clan, which disagreed with the
-creator's own clan headings (a Brujah was filed Anarch, a Lasombra Camarilla). The
-clan headings now say where each clan is *usually found*; they decide nothing.
-**Autarkis** may be chosen but needs staff approval: the player is told, submit is
-not blocked, and the staff review page flags it. A draft with no sect (made before
-this) falls back to the old clan-derived value, and the review page says so.
-Mortals are not asked. A neonate; the tampering rows need a draft you can edit in a
-dev database, and a staff account plus a separate non-staff player account.
+The player chooses a sect on the **Clan** step: Camarilla, Anarch, Hecata,
+Autarkis or None (NA), the same list the roster and the bot use. Approval saves
+that choice. It used to work the sect out from the clan, which disagreed with
+the creator's own clan headings (a Brujah was filed Anarch, a Lasombra
+Camarilla). The headings now say where each clan is *usually found*; they
+decide nothing.
+
+Two choices are allowed but flagged. **Autarkis** needs staff approval: the
+player is told, submit is not blocked, and the staff review page flags it.
+**None (NA)** is flagged on review as *Unaligned — check with staff*. A draft
+with no sect (made before this) falls back to the old clan-derived value, and
+the review page says so. Mortals are not asked.
+
+You need a neonate, a staff account and a separate non-staff player account. The
+tampering rows need a draft you can edit in a dev database.
 
 | # | Step | Expected |
 |---|------|----------|
@@ -446,6 +451,9 @@ dev database, and a staff account plus a separate non-staff player account.
 | 15.10 | Legacy: as staff, open a *submitted* draft with no sect at all (remove it in a dev database) | A grey *No sect was chosen* box says approval will save the clan-derived sect, and the sect shows with a *derived from clan* badge. Its player can still save it; resubmitting after a revision request needs a sect. **Approve** saves the derived one and the audit entry says `(derived)` |
 | 15.11 | Approve a draft linked to an existing roster character whose sect is different | The roster character keeps its sect (approval only fills in a new roster row) |
 | 15.12 | As staff, approve a **sheet import** (Realm of Darkness upload) for an existing character | No sect is asked for, and the roster character's sect is unchanged |
+| 15.13 | As staff, open a submitted draft whose sect is **None (NA)** | A yellow *Unaligned — check with staff* box and a matching badge on the sect. Autarkis' *needs staff approval* wording does not appear. Approval is not blocked; the box is gone once the draft is decided. In the creator, choosing None shows a note that staff will check it, and the button reads *None (NA)*, as in the bot's wizard |
+| 15.14 | As the player, on a *submitted* draft with a sect: `PUT` it as `age_category: "mortal"` with no sect (accepted), then `PUT` it back to `neonate` with no sect. Repeat on a *revision requested* draft, and on a submitted **mortal** draft that never had a sect | The move back to a non-mortal age with no sect is refused with `422` `sect_missing` and the stored draft is unchanged; with a sect it saves. Going non-mortal always needs a sect, whatever the draft held before. A staff `PUT` is exempt |
+| 15.15 | Edit a draft in a dev database so its clan is a number, a list or `null` (`"clan": 7`), then open its review page, **Request revision**, and **Approve** it | The page renders, the draft can be sent back, and approval files the character with a blank clan rather than failing |
 
 ## Recording results
 

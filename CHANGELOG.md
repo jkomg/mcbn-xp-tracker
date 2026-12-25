@@ -14,19 +14,25 @@
   and "Usually independent / Thin-Blood"; the groupings themselves are
   unchanged, since the repo holds no rule text to correct them from.
   **Autarkis** may be chosen but needs staff approval: the player is told,
-  submit is not blocked, and the staff review page flags it. Review & Submit
-  blocks while the sect is missing, and the server refuses a submission with
-  none (`422 sect_missing`) or one outside the roster list (`422
-  sect_invalid`). A non-staff save to a submitted or revision-requested draft
-  may not clear or corrupt a sect it has, and a save that skips the check is
-  bound to the status it was checked against, as for Ingrained Discipline.
-  Staff saves and approval are exempt, and mortals are not asked. A draft with
-  no sect (made before this, or edited by hand) is not stranded: approval
-  falls back to the old clan-derived value, the review page says "derived from
-  clan", and the audit entry records `(derived)`; its player can keep saving,
-  though a resubmission needs a sect. Approval still only fills the sect of a
-  new roster row, and a sheet import never touches it. No cult or faction
-  field: cult merits and loresheets are already flagged for staff (#485). No
+  submit is not blocked, and the staff review page flags it. **None (NA)**,
+  labelled as in the bot's wizard, may be chosen too and is flagged on review
+  as "Unaligned — check with staff". Review & Submit blocks while the sect is
+  missing, and the server refuses a submission with none (`422 sect_missing`)
+  or one outside the roster list (`422 sect_invalid`). A non-staff save to a
+  submitted or revision-requested draft may not clear or corrupt a sect it
+  has, and a save that skips the check is bound to the status it was checked
+  against, as for Ingrained Discipline. Staff saves and approval are exempt,
+  and mortals are not asked. A draft with no sect (made before this, or edited
+  by hand) is not stranded: approval falls back to the old clan-derived value,
+  the review page says "derived from clan", and the audit entry records
+  `(derived)`; its player can keep saving, though a resubmission needs a sect.
+  That leniency is for a draft that was never asked: one stored as a Mortal,
+  or one that goes through Mortal, must carry a sect to become non-mortal
+  again, so a sect cannot be dropped by a round trip. The clan and age
+  normalisers also accept any JSON value, so a draft with a non-string clan no
+  longer breaks the review page. Approval still only fills the sect of a new
+  roster row, and a sheet import never touches it. No cult or faction field:
+  cult merits and loresheets are already flagged for staff (#485). No
   migration: `sect` is an existing roster column, and the creator's field
   already existed, so the schema version is unchanged.
 

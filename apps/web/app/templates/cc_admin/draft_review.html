@@ -105,6 +105,13 @@
     before approving.{% if sect_roster_kept %} The roster character this draft is linked to keeps its own sect.{% else %} Approving saves {{ sect_note.sect }} on the roster.{% endif %}
   </div>
   {% endif %}
+  {% if draft.status in decidable_statuses and sect_note.unaligned %}
+  <div class="alert alert-warning py-2 small" data-testid="sect-unaligned">
+    <strong>Unaligned &mdash; check with staff.</strong>
+    The player chose None (NA), so the character is aligned with no sect.
+    Check that is intended before approving.{% if sect_roster_kept %} The roster character this draft is linked to keeps its own sect.{% else %} Approving saves NA on the roster.{% endif %}
+  </div>
+  {% endif %}
   {% if draft.status in decidable_statuses and sect_note.asked and sect_note.source != 'chosen' %}
   <div class="alert alert-secondary py-2 small" data-testid="sect-derived">
     <strong>No sect was chosen{% if sect_note.stored_invalid %} that we recognise ("{{ sect_note.stored }}"){% endif %}.</strong>
@@ -160,6 +167,7 @@
             {{ sect_note.sect or '—' }}
             {% if sect_note.source == 'derived' %}<span class="badge bg-secondary">derived from clan</span>{% endif %}
             {% if sect_note.needs_staff_approval %}<span class="badge bg-warning text-dark">needs staff approval</span>{% endif %}
+            {% if sect_note.unaligned %}<span class="badge bg-warning text-dark">unaligned &mdash; check with staff</span>{% endif %}
           </div>
         </div>
         <div class="col-sm-4">
