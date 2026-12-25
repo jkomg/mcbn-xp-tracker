@@ -635,17 +635,34 @@ describe("a merit bought with Starting XP", () => {
             const c = oop({ backgrounds: [{ ...sword("A sword"), level: 1 }] }, { kind: "background", detail: "***" })
             expect(textDetailProblems(c)).not.toEqual([])
         })
-        it("a genuine raise of a merit held in merits asks nothing", () => {
-            expect(textDetailProblems(oop({ merits: [sword("A sword")] }, {}))).toEqual([])
+        it("a genuine raise carrying the held detail is fine", () => {
+            expect(textDetailProblems(oop({ merits: [sword("A sword")] }, { detail: "A sword" }))).toEqual([])
         })
-        it("a raise is not exempt when replay would not keep the entry", () => {
-            expect(textDetailProblems(oop({ backgrounds: [sword("A sword")] }, {}))).not.toEqual([])
-            expect(textDetailProblems(oop({ merits: [sword("A sword")] }, { kind: "background" }))).not.toEqual([])
-            expect(textDetailProblems(oop({ merits: [sword()] }, {}))).not.toEqual([])
+        it("a raise with no detail, a bad one or a different one is refused: no exemption for `from`", () => {
+            for (const detail of [undefined, "***", "", "A shield"]) {
+                expect(textDetailProblems(oop({ merits: [sword("A sword")] }, { detail }))).not.toEqual([])
+            }
         })
-        it.each([-1, 0, 1.5, "1", true, undefined])("from %s is not a raise", (from) => {
-            const mk = (detail?: string) => oop({ merits: [sword("A sword")] }, { from, ...(detail ? { detail } : {}) })
-            expect(textDetailProblems(mk())).not.toEqual([])
+        it("a raise is refused when replay would not keep the entry", () => {
+            const d = { detail: "A sword" }
+            expect(textDetailProblems(oop({ backgrounds: [sword("A sword")] }, d))).not.toEqual([])
+            expect(textDetailProblems(oop({ merits: [sword("A sword")] }, { ...d, kind: "background" }))).not.toEqual([])
+            expect(textDetailProblems(oop({ merits: [sword()] }, d))).not.toEqual([])
+        })
+        it("the reviewer's two-purchase repro is refused", () => {
+            const c: Character = {
+                ...neonate(),
+                merits: [sword("A sword")],
+                cc_xp_purchases: [
+                    { kind: "merit", name: "Object of Power", dots: 1, from: 1, detail: "***" },
+                    { kind: "merit", name: "Object of Power", dots: 1, from: 0, detail: "A sword" }
+                ] as CcXpPurchase[]
+            }
+            expect(textDetailProblems(c)).not.toEqual([])
+        })
+        it.each([-1, 0, 1, 1.5, "1", true, undefined])("from %s changes nothing: the purchase is checked", (from) => {
+            const mk = (detail: string) => oop({ merits: [sword("A sword")] }, { from, detail })
+            expect(textDetailProblems(mk("***"))).not.toEqual([])
             expect(textDetailProblems(mk("A sword"))).toEqual([])
         })
         it("Banned From... is a background: kept there, bought as one", () => {
@@ -662,13 +679,57 @@ describe("a merit bought with Starting XP", () => {
                 expect(textDetailInBackgrounds(item.name), item.name).toBe(known.has(item.name))
             }
         })
-        it("raising an item the sheet already held asks nothing of the purchase", () => {
-            const c: Character = {
-                ...neonate(),
-                merits: [{ ...held("Latin"), level: 2 } as MeritFlaw],
-                cc_xp_purchases: [{ kind: "merit", name: "Linguistics", dots: 1, from: 1 } as CcXpPurchase]
-            }
+    })
+
+    describe("one detail, on the sheet and on every purchase of the item", () => {
+        const oopBuy = (dots: number, detail?: string): CcXpPurchase => ({
+            kind: "merit", name: "Object of Power", dots, ...(detail ? { detail } : {})
+        })
+        const entry = (c: Character) => c.merits.find((m) => m.name === "Object of Power")
+        const details = (c: Character) => (c.cc_xp_purchases ?? []).map((p) => p.detail)
+        const heldAtFreebies = (): Character => ({
+            ...neonate(),
+            merits: [{ name: "Object of Power", level: 1, summary: "s", excludes: [], type: "merit", detail: "A sword" }]
+        })
+
+        it("a raise of a Freebies-held item copies the held detail and asks nothing", () => {
+            const c = addCcPurchase(heldAtFreebies(), oopBuy(1))
+            expect(entry(c)?.level).toBe(2)
+            expect(details(c)).toEqual(["A sword"])
             expect(textDetailProblems(c)).toEqual([])
+        })
+        it("a later raise copies the first purchase's detail", () => {
+            const c = addCcPurchase(addCcPurchase(neonate(), oopBuy(1, "A sword")), oopBuy(1))
+            expect(entry(c)?.level).toBe(2)
+            expect(details(c)).toEqual(["A sword", "A sword"])
+            expect(textDetailProblems(c)).toEqual([])
+        })
+        it("editing the detail syncs the entry and every purchase, through a revalidation too", () => {
+            const bought = addCcPurchase(addCcPurchase(neonate(), oopBuy(1, "A sword")), oopBuy(1))
+            const edited = setCcPurchaseDetail(bought, 0, "A shield")
+            for (const c of [edited, revalidateCcPurchases(edited)]) {
+                expect(entry(c)?.detail).toBe("A shield")
+                expect(details(c)).toEqual(["A shield", "A shield"])
+                expect(textDetailProblems(c)).toEqual([])
+            }
+        })
+        it("editing a raise's detail changes the Freebies-held entry as well", () => {
+            const raised = addCcPurchase(heldAtFreebies(), oopBuy(1))
+            const edited = setCcPurchaseDetail(raised, 0, "A shield")
+            for (const c of [edited, revalidateCcPurchases(edited)]) {
+                expect(entry(c)?.detail).toBe("A shield")
+                expect(details(c)).toEqual(["A shield"])
+                expect(textDetailProblems(c)).toEqual([])
+            }
+        })
+        it("changing the detail at Freebies and saving keeps every purchase in step", () => {
+            const raised = addCcPurchase(heldAtFreebies(), oopBuy(1))
+            const { view, save } = earlierStepView("merits", raised)
+            const changed = { ...view, merits: view.merits.map((m) => ({ ...m, detail: "A shield" })) }
+            const saved = save(changed)
+            expect(entry(saved)?.detail).toBe("A shield")
+            expect(details(saved)).toEqual(["A shield"])
+            expect(textDetailProblems(saved)).toEqual([])
         })
     })
 

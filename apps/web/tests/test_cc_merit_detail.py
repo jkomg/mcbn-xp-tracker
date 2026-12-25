@@ -368,19 +368,45 @@ def test_submit_accepts_a_matching_pair_even_if_cleaned_differently():
         assert res.status_code == 200, res.get_json()
 
 
-def test_submit_accepts_a_purchase_that_only_raises_what_freebies_already_gave():
-    # Object of Power bought at Freebies 1, raised to 2 here: the purchase asks nothing.
+def test_submit_accepts_a_raise_that_carries_a_copy_of_the_held_detail():
+    # Object of Power taken at Freebies with "A sword", raised here: the creator copies
+    # the held detail onto the purchase (ccPurchases.ts buyOne), so it agrees.
     sheet = _sheet(merits=[_item('Object of Power', 'A sword', 'merit', 2)],
-                   cc_xp_purchases=[_bought('Object of Power', None, dots=1, frm=1)])
+                   cc_xp_purchases=[_bought('Object of Power', 'A sword', dots=1, frm=1)])
     res, _a, _i = _submit(sheet)
     assert res.status_code == 200, res.get_json()
 
 
-def test_a_raise_still_has_its_sheet_entry_checked():
-    sheet = _sheet(merits=[_item('Object of Power', None, 'merit', 2)],
-                   cc_xp_purchases=[_bought('Object of Power', None, dots=1, frm=1)])
-    res, _a, _i = _submit(sheet)
-    assert res.status_code == 422
+@pytest.mark.parametrize('purchase_detail', [None, '***', '', 'A shield'], ids=['none', 'bad', 'empty', 'mismatch'])
+def test_a_raise_is_held_to_the_same_rule_as_any_purchase(purchase_detail):
+    # No exemption for `from` above 0: a replay may rebuild the item from this purchase.
+    sheet = _sheet(merits=[_item('Object of Power', 'A sword', 'merit', 2)],
+                   cc_xp_purchases=[_bought('Object of Power', purchase_detail, dots=1, frm=1)])
+    assert _submit(sheet)[0].status_code == 422
+
+
+_ORDER_REPRO = _sheet(merits=[_item('Object of Power', 'A sword', 'merit', 2)],
+                      cc_xp_purchases=[_bought('Object of Power', '***', dots=1, frm=1),
+                                       _bought('Object of Power', 'A sword', dots=1, frm=0)])
+
+
+def test_the_reviewers_two_purchase_repro_is_refused_on_submit():
+    assert _submit(_ORDER_REPRO)[0].status_code == 422
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_the_reviewers_two_purchase_repro_is_refused_on_a_players_put(status):
+    app = _app()
+    draft_id = _seed_draft(app, status=status, character_data=json.dumps(_with_purchase('Latin', _bought())))
+    res = _put(_real_player(app), draft_id, _ORDER_REPRO)
+    assert res.status_code == 422 and res.get_json()['code'] == 'missing_merit_detail'
+
+
+def test_two_purchases_that_agree_with_the_entry_are_accepted():
+    ok = _sheet(merits=[_item('Object of Power', 'A sword', 'merit', 3)],
+                cc_xp_purchases=[_bought('Object of Power', 'A sword', dots=1, frm=1),
+                                 _bought('Object of Power', ' **A sword** ', dots=1, frm=2)])
+    assert _submit(ok)[0].status_code == 200
 
 
 def test_a_purchase_not_on_the_list_asks_nothing():
@@ -478,44 +504,39 @@ def test_the_reported_repro_is_refused_on_a_players_put(status):
     assert res.status_code == 422 and res.get_json()['code'] == 'missing_merit_detail'
 
 
-def _raise(frm, entry_in='merits', kind='merit', purchase_detail=None, entry_detail='A sword'):
+def _raise(frm=1, entry_in='merits', kind='merit', purchase_detail='A sword', entry_detail='A sword'):
     entry = [_item('Object of Power', entry_detail, 'merit', 2)]
     return _sheet(**{'merits': [], 'backgrounds': [], entry_in: entry},
                   cc_xp_purchases=[_bought('Object of Power', purchase_detail, dots=1, frm=frm, kind=kind)])
 
 
-def test_a_genuine_raise_of_a_merit_held_in_merits_is_accepted_on_submit_and_put():
-    res, _a, _i = _submit(_raise(1))
+def test_a_genuine_raise_carrying_the_held_detail_is_accepted_on_submit_and_put():
+    res, _a, _i = _submit(_raise())
     assert res.status_code == 200, res.get_json()
     app = _app()
-    draft_id = _seed_draft(app, character_data=json.dumps(_raise(1)))
-    assert _put(_real_player(app), draft_id, _raise(1)).status_code == 200
+    draft_id = _seed_draft(app, character_data=json.dumps(_raise()))
+    assert _put(_real_player(app), draft_id, _raise()).status_code == 200
 
 
 @pytest.mark.parametrize('sheet', [
-    pytest.param(_raise(1, entry_in='backgrounds'), id='entry-in-the-wrong-list'),
-    pytest.param(_raise(1, kind='background'), id='purchase-kind-wrong'),
-    pytest.param(_raise(1, entry_in='backgrounds', kind='background'), id='both-wrong'),
-    pytest.param(_raise(1, entry_detail=None), id='entry-has-no-detail-so-replay-takes-the-purchases'),
+    pytest.param(_raise(entry_in='backgrounds'), id='entry-in-the-wrong-list'),
+    pytest.param(_raise(kind='background'), id='purchase-kind-wrong'),
+    pytest.param(_raise(entry_in='backgrounds', kind='background'), id='both-wrong'),
+    pytest.param(_raise(entry_detail=None), id='entry-has-no-detail'),
+    pytest.param(_raise(purchase_detail=None), id='purchase-has-none'),
 ])
-def test_a_raise_is_not_exempt_unless_replay_keeps_the_entry(sheet):
+def test_a_purchase_the_replay_would_not_keep_is_refused(sheet):
     assert _submit(sheet)[0].status_code == 422
 
 
-def test_an_entry_without_a_detail_is_matched_against_the_purchase_it_will_be_replaced_by():
-    # Replay fills the missing detail from the purchase; both need to be valid and agree.
-    assert _submit(_raise(1, entry_detail=None, purchase_detail='A sword'))[0].status_code == 422  # sheet still has none
-    assert _submit(_raise(1, purchase_detail='***'))[0].status_code == 200  # replay keeps the entry's own
-
-
-@pytest.mark.parametrize('frm', [-1, 0, 1.5, '1', True, None, [1]])
-def test_a_from_that_is_not_a_whole_number_above_zero_is_not_a_raise(frm):
-    sheet = _raise(frm)
-    sheet['cc_xp_purchases'][0]['from'] = frm
-    assert _submit(sheet)[0].status_code == 422
-    sheet = _raise(frm, purchase_detail='A sword')
-    sheet['cc_xp_purchases'][0]['from'] = frm
-    assert _submit(sheet)[0].status_code == 200
+@pytest.mark.parametrize('frm', [-1, 0, 1, 1.5, '1', True, None, [1]])
+def test_whatever_from_says_the_purchase_is_checked(frm):
+    bad = _raise(purchase_detail='***')
+    bad['cc_xp_purchases'][0]['from'] = frm
+    assert _submit(bad)[0].status_code == 422
+    good = _raise()
+    good['cc_xp_purchases'][0]['from'] = frm
+    assert _submit(good)[0].status_code == 200
 
 
 def test_banned_from_is_a_background_and_is_kept_there():

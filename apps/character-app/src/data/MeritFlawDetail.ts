@@ -92,10 +92,11 @@ const detailProblem = (name: string, raw: unknown): string | null => {
  * One line per entry whose detail is missing, blank or too long; empty when
  * fine. Mirrors cc_merit_detail.detail_problems: a merit bought with Starting
  * XP is rebuilt from its purchase's own detail, so the purchase must carry a
- * valid one and the sheet's entry must say the same once cleaned. Only a purchase
- * that raises (`from` a whole number above 0) an entry already in the list replay
- * uses for it, which holds a detail replay keeps, asks nothing. The purchase must
- * also be recorded under the kind that list matches.
+ * valid one and the sheet's entry must say the same once cleaned. That holds for
+ * every purchase of the item, a raise of one already held included (it carries a
+ * copy of the held detail), and the purchase must be recorded under the kind
+ * that matches the list replay keeps the item in, with an entry there. Then
+ * whichever purchase or entry a replay uses, the detail is valid.
  */
 export const textDetailProblems = (character: DetailLists): string[] => {
     const problems: string[] = []
@@ -112,8 +113,6 @@ export const textDetailProblems = (character: DetailLists): string[] => {
             add(`${purchase.name} was bought with Starting XP under the wrong kind (${kind} expected)`)
         } else if (!entry) {
             add(`${purchase.name} was bought with Starting XP but is not on the sheet`)
-        } else if (Number.isInteger(purchase.from) && (purchase.from as number) > 0 && entry.detail) {
-            continue
         } else {
             const own = detailProblem(purchase.name, purchase.detail)
             add(own)

@@ -14,6 +14,8 @@ Shared rule artifacts used by both `apps/web` and `apps/bot`.
   asks, plus the length limit and the characters stripped from a detail wherever
   it is shown (#482). Read by the creator (`MeritFlawDetail.ts`) and by
   `apps/web/app/cc_merit_detail.py`, which refuses a submission with one missing.
+  An item may carry `background: true` when the creator keeps it under the sheet's
+  backgrounds rather than merits (a Starting XP purchase of it is rebuilt there).
 - `influence_spheres.json`: the influence spheres for Allies, Contacts and Influence,
   each with what one to five dots can do.
 - `server_calendar.json`: Server Time (#501).

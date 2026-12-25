@@ -106,12 +106,6 @@ def _sheet_entry(char_data: dict, name: str) -> dict | None:
     return None
 
 
-def _raises_held_item(purchase: dict) -> bool:
-    """``from`` is a whole number above 0 (a bool, float or string is not)."""
-    raised = purchase.get('from')
-    return isinstance(raised, int) and not isinstance(raised, bool) and raised > 0
-
-
 def holds_detail_items(char_data: Any) -> bool:
     """Whether the sheet holds anything the detail check applies to, a Starting
     XP purchase of one included."""
@@ -142,14 +136,14 @@ def detail_problems(char_data: Any) -> list[str]:
     for item in _detail_items(char_data):
         check(item['name'], item.get('detail'))
 
-    # What the creator replays (ccPurchases.ts): withoutCcPurchases unwinds a
-    # purchase in the list named by its kind, then buyOne rebuilds it in the list
-    # for its name (_sheet_list). On an item already there it keeps that entry's
-    # detail if it has one and only otherwise takes the purchase's; a new item
-    # always takes the purchase's. So a purchase must be recorded under the kind
-    # that matches its list, and is exempt only when it raises an entry in that
-    # list that holds a detail; anything else needs a detail of its own that
-    # matches the entry's once cleaned.
+    # What the creator replays (ccPurchases.ts): withoutCcPurchases unwinds the
+    # purchases in the list named by their kind and buyOne rebuilds each in the
+    # list for its name (_sheet_list), from whichever detail is to hand, in an
+    # order the server cannot rely on. So every purchase of one of these, a raise
+    # of an item already held included (the creator copies the held detail onto
+    # it), must be recorded under the kind that matches its list, have an entry
+    # there, and carry a valid detail equal to the entry's once cleaned. Then
+    # every replay path ends with the same valid detail.
     for purchase in _detail_purchases(char_data):
         name = purchase['name']
         kind = 'background' if _sheet_list(name) == 'backgrounds' else 'merit'
@@ -158,8 +152,6 @@ def detail_problems(char_data: Any) -> list[str]:
             add(f'{name} was bought with Starting XP under the wrong kind ({kind} expected)')
         elif entry is None:
             add(f'{name} was bought with Starting XP but is not on the sheet')
-        elif _raises_held_item(purchase) and isinstance(entry.get('detail'), str) and entry['detail']:
-            continue
         elif check(name, purchase.get('detail')) \
                 and clean_text_detail(purchase.get('detail')) != clean_text_detail(entry.get('detail')):
             add(f'{name} has a different detail on the sheet and in its Starting XP purchase')

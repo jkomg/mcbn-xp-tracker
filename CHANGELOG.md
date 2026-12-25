@@ -42,16 +42,15 @@
   predator type, with its answer. Length is counted in code points on both
   sides, so an emoji is one character.
   The server also checks the detail a Starting XP purchase carries, since the
-  creator rebuilds the sheet's entry from it: a purchase of one of these that
-  raises nothing the sheet already held needs a valid detail of its own and a
-  matching entry on the sheet (compared after cleaning), or the submit is a `422`
-  `missing_merit_detail`; the same applies to a player's save of a draft in
-  review, and a save carrying such a purchase is bound to its loaded status.
-  Only a raise of an entry the creator's replay keeps asks nothing of the
-  purchase: `from` a whole number above 0, the purchase recorded under the kind
-  that matches its list (Banned From... is a background, the rest are merits;
-  `background: true` in the rules file), the entry in that list and holding a
-  detail. Anything else must carry a valid, matching detail. The sheet no
+  creator rebuilds the sheet's entry from it: every purchase of one of these,
+  whatever its `from`, must be recorded under the kind that matches its list
+  (Banned From... is a background, the rest are merits; `background: true` in the
+  rules file), have an entry in that list, and carry a valid detail equal to the
+  entry's once cleaned, or the submit is a `422` `missing_merit_detail`. The same
+  applies to a player's save of a draft in review, and a save carrying such a
+  purchase is bound to its loaded status. Players see no difference: a purchase
+  that raises an item already held gets a copy of its detail, and editing the
+  detail changes the sheet and every purchase of that item together. The sheet no
   longer lists a predator pick twice when it holds it as a background.
 - **Trade Among Equals now asks which Discipline it applies to (#480).** The Low
   Clan 4-dot loresheet used to price the first eligible Low Clan Discipline bought
