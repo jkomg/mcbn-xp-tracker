@@ -16,6 +16,11 @@ Shared rule artifacts used by both `apps/web` and `apps/bot`.
   `apps/web/app/cc_merit_detail.py`, which refuses a submission with one missing.
   An item may carry `background: true` when the creator keeps it under the sheet's
   backgrounds rather than merits (a Starting XP purchase of it is rebuilt there).
+- `merit_restrictions.json`: the default ban/cap/flag restrictions on merits and
+  flaws at character creation (#485): Object of Power capped at 2 dots, every
+  item in the catalogue's Cult category flagged for staff. Read by the creator
+  (`meritRestrictions.ts`) and by `apps/web/app/cc_merit_restrictions.py`. Staff
+  override or lift a default in CC Admin; no database row is needed for it to apply.
 - `influence_spheres.json`: the influence spheres for Allies, Contacts and Influence,
   each with what one to five dots can do.
 - `server_calendar.json`: Server Time (#501).

@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+- **Staff can ban, cap or flag a merit or flaw at character creation (#485).**
+  Loresheets could be banned but merits and flaws could not. CC Admin has a
+  new Merit & Flaw Restrictions page next to the loresheet one with three
+  kinds. A *ban* hides the item in the creator (with staff's reason) and the
+  server refuses a submission holding it (`422 merit_banned`). A *cap* limits
+  the dots a player may choose (`422 merit_over_cap`). A *flag* allows it but
+  highlights it for staff on the draft review page. *Allow* lifts a default.
+  An item has one restriction, with an optional reason shown to players, and a
+  cap must be a whole number from 1 to the item's own top rating. Changes are
+  audit-logged. Defaults apply with nothing stored, from
+  `packages/rules/merit_restrictions.json`: **Object of Power is capped at 2
+  dots** (Cursed Object stays as printed) and **every item in the Cult
+  category is flagged**, its 15 merits and 7 flaws; staff override or lift
+  any of them. False Love and Soothed Beast stay allowed, with the player
+  naming the Storyteller character (#482). A ban or cap bounds what the
+  player chooses: Freebies, Starting XP purchases and predator-type picks. What
+  a predator type or loresheet dot grants outright is exempt, and the review
+  page still flags it. The creator limits ratings and hides picks on Freebies,
+  Starting XP and the predator-type modal, and Review & Submit blocks what is
+  left. A player's later save to a submitted or revision-requested draft is
+  checked the same way, and a save that breaks a rule is bound to the status
+  it was checked against, as for Ingrained Discipline. Whoever submits is held
+  to it, a staff member's own character included, like the other submit checks;
+  staff saves in the staff draft editor and staff approval are exempt, and the
+  review page never blocks. It lists what a submit would be refused for, for
+  older drafts. Loresheet grants are worked out by the server, never read from
+  the draft. A submitted draft already holding Object of Power at 3 dots must be
+  lowered before its player's next save; staff can still approve it. No
+  migration: the rules are rows in `cc_restrictions`, the kind in
+  `component_type` (`merit_ban`, `merit_flag`, `merit_allow`, `merit_cap:2`).
+  The staff form reads a new `merit-flaw-catalog.json` that the creator's
+  build writes beside the loresheet catalogue (`npm run catalog`).
+
 - **Background flaws are linked to the background they modify (#264).** A flaw
   like Creepy or Haunted belongs to a Haven, but the sheet only listed flaws in
   one flat list, so a donated background could not bring its flaws along and

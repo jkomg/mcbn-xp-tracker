@@ -403,9 +403,10 @@ def test_the_reviewers_two_purchase_repro_is_refused_on_a_players_put(status):
 
 
 def test_two_purchases_that_agree_with_the_entry_are_accepted():
-    ok = _sheet(merits=[_item('Object of Power', 'A sword', 'merit', 3)],
-                cc_xp_purchases=[_bought('Object of Power', 'A sword', dots=1, frm=1),
-                                 _bought('Object of Power', ' **A sword** ', dots=1, frm=2)])
+    # Not Object of Power: it is capped at 2 dots (#485), and this is about details.
+    ok = _sheet(merits=[_item('Remarkable Feature', 'A sword', 'merit', 3)],
+                cc_xp_purchases=[_bought('Remarkable Feature', 'A sword', dots=1, frm=1),
+                                 _bought('Remarkable Feature', ' **A sword** ', dots=1, frm=2)])
     assert _submit(ok)[0].status_code == 200
 
 
@@ -506,9 +507,11 @@ def test_the_reported_repro_is_refused_on_a_players_put(status):
 
 
 def _raise(frm=1, entry_in='merits', kind='merit', purchase_detail='A sword', entry_detail='A sword'):
-    entry = [_item('Object of Power', entry_detail, 'merit', 2)]
+    # Remarkable Feature, not Object of Power: that one is capped (#485), and on a capped
+    # item a malformed `from` reads as an unreadable rating, which these tests are not about.
+    entry = [_item('Remarkable Feature', entry_detail, 'merit', 2)]
     return _sheet(**{'merits': [], 'backgrounds': [], entry_in: entry},
-                  cc_xp_purchases=[_bought('Object of Power', purchase_detail, dots=1, frm=frm, kind=kind)])
+                  cc_xp_purchases=[_bought('Remarkable Feature', purchase_detail, dots=1, frm=frm, kind=kind)])
 
 
 def test_a_genuine_raise_carrying_the_held_detail_is_accepted_on_submit_and_put():

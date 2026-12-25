@@ -323,6 +323,72 @@ test("blocks the Freebies step until the flaw budget is spent", async ({ page })
     await expect(meritsConfirm).toBeEnabled()
 })
 
+test("applies staff's merit and flaw restrictions on Freebies", async ({ page }) => {
+    // #485: the server's rules reach the picker through /api/cc/restrictions. Object of
+    // Power is capped at 2 by default; here staff also ban Creepy and flag Fixer.
+    const capture: SubmitCapture = { submitted: false, draftBody: null }
+    await stubCharacterCreatorApi(page, capture)
+    // Registered after the stub's own, so this answer wins.
+    await page.route("**/api/cc/restrictions", (route) =>
+        route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+                loresheets: [],
+                merits: {
+                    "Object of Power": { kind: "cap", cap: 2, reason: "House rule" },
+                    Creepy: { kind: "ban", reason: "Not this chronicle" },
+                    Fixer: { kind: "flag", reason: "Cult merit" },
+                },
+            }),
+        })
+    )
+
+    await page.goto("/create")
+    await page.getByTestId("age-category-neonate-card").click()
+    await page.getByTestId("clan-brujah-card").click()
+    await pickAttributes(page, ["Strength", "Manipulation", "Dexterity", "Charisma", "Wits"])
+    await page.getByTestId("skill-distribution-balanced-button").click()
+    await pickSkills(page, [
+        "Athletics", "Brawl", "Intimidation", "Awareness", "Insight",
+        "Drive", "Firearms", "Melee", "Stealth", "Persuasion",
+        "Streetwise", "Subterfuge", "Investigation", "Occult", "Technology",
+    ])
+    await page.getByTestId("skill-specialty-confirm-button").click()
+    await page.getByTestId("predator-type-sandman-card").click()
+    await page.getByTestId("predator-type-confirm-button").click()
+    await page.getByTestId("basic-full-name-input").fill(CHARACTER_NAME)
+    await page.getByTestId("basics-confirm-button").click()
+    await takePower(page, "POTENCE", "Lethal Body")
+    await takePower(page, "POTENCE", "Prowess")
+    await takePower(page, "CELERITY", "Cat's Grace")
+    await takePower(page, "AUSPEX", "Heightened Senses")
+    await page.getByTestId("disciplines-confirm-button").click()
+    await page.getByTestId("touchstones-confirm-button").click()
+
+    // Banned: not selectable, with the reason beside it.
+    const creepy = page.getByTestId("flaw-creepy-level-1-button")
+    await creepy.scrollIntoViewIfNeeded()
+    await expect(creepy).toBeDisabled()
+    await expect(page.getByTestId("merit-restriction-ban-creepy")).toContainText("Not this chronicle")
+
+    // Object of Power and Fixer are on the Merits & Flaws tab; Creepy was a background flaw.
+    await page.getByRole("tab", { name: "Merits & Flaws" }).click()
+
+    // Capped: the third dot is out of reach, the first two are not.
+    const power = (level: number) => page.getByTestId(`merit-object-of-power-level-${level}-button`)
+    await power(1).scrollIntoViewIfNeeded()
+    await expect(power(2)).toBeEnabled()
+    await expect(power(3)).toBeDisabled()
+    await expect(page.getByTestId("merit-restriction-cap-object-of-power")).toContainText("Limited to 2 dots")
+
+    // Flagged: still takeable, with a note.
+    const fixer = page.getByTestId("merit-fixer-level-2-button")
+    await fixer.scrollIntoViewIfNeeded()
+    await expect(fixer).toBeEnabled()
+    await expect(page.getByTestId("merit-restriction-flag-fixer")).toContainText("Staff will review")
+})
+
 test("reopened steps keep earlier picks, and one power can be swapped", async ({ page }) => {
     const capture: SubmitCapture = { submitted: false, draftBody: null }
     await stubCharacterCreatorApi(page, capture)

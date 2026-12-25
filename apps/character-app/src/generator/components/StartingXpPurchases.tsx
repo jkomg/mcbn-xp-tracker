@@ -11,6 +11,8 @@ import {
     needsTextDetail,
     textDetailPrompt,
 } from "~/data/MeritFlawDetail"
+import { capFor, isBanned, isFlagged, restrictionBlock, restrictionNote } from "~/data/meritRestrictions"
+import { useMeritRestrictions } from "~/hooks/useMeritRestrictions"
 import { RAW_RED, rgba } from "~/theme/colors"
 import xpCosts from "~rules/xp_costs.json"
 import {
@@ -127,6 +129,8 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
     const [search, setSearch] = useState("")
     // What the player has written for a merit that needs a detail, before buying it (#482).
     const [details, setDetails] = useState<Record<string, string>>({})
+    // Staff bans, caps and flags on merits and flaws (#485).
+    const restrictions = useMeritRestrictions()
 
     const buy = (purchase: CcXpPurchase) => onChange(addCcPurchase(character, purchase))
 
@@ -383,19 +387,40 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                 .filter((m) => m.name.toLowerCase().includes(search.trim().toLowerCase()))
                 .map((m) => {
                     const level = advantageLevel(character, m.name)
-                    const choices = m.cost.filter((c) => c > level)
-                    if (choices.length === 0) return null
+                    const next = m.cost.find((c) => c > level)
+                    if (next === undefined) return null
+                    // A banned item can't be bought; a capped one only up to its cap (#485).
+                    const cap = capFor(restrictions, m.name)
+                    const banned = isBanned(restrictions, m.name)
+                    const choices = banned ? [] : m.cost.filter((c) => c > level && (cap === null || c <= cap))
+                    if (choices.length === 0) {
+                        // Say why nothing can be bought instead of hiding the item.
+                        return (
+                            <ItemRow
+                                key={m.name}
+                                title={level ? `${m.name} (have ${level})` : m.name}
+                                detail={m.summary}
+                                problem={restrictionBlock(restrictions, m.name, next)}
+                            >
+                                {null}
+                            </ItemRow>
+                        )
+                    }
                     // Not yet on the sheet: ask what it is for before it can be bought.
                     const askDetail = needsTextDetail(m.name) && level === 0
                     const typed = cleanTextDetail(details[m.name])
                     const problem =
                         advantageProblem(character, m, choices[0] - level) ??
                         (askDetail && !typed ? `Answer "${textDetailPrompt(m.name)}" to buy it` : null)
+                    // Not blocking: a cap says how far it goes, a flag that staff will look.
+                    const note = cap !== null || isFlagged(restrictions, m.name)
+                        ? restrictionNote(restrictions, m.name)
+                        : null
                     return (
                         <ItemRow
                             key={m.name}
                             title={level ? `${m.name} (have ${level})` : m.name}
-                            detail={m.summary}
+                            detail={note ? `${m.summary} — ${note}` : m.summary}
                             problem={problem}
                         >
                             {askDetail ? (

@@ -1,7 +1,7 @@
 """Character Creator admin routes.
 
 Provides:
-  GET  /api/cc/restrictions               — public; used by SPA to filter banned components
+  GET  /api/cc/restrictions               — public; used by SPA to filter banned loresheets and limit merits/flaws
   GET  /cc-admin/drafts                   — staff UI: list submitted drafts
   GET  /cc-admin/drafts/<id>              — staff UI: review a single draft
   POST /cc-admin/drafts/<id>/approve      — staff: approve a draft
@@ -10,6 +10,9 @@ Provides:
   GET  /cc-admin/sheet-imports/<id>       — staff UI: review a sheet import vs. current sheet
   POST /cc-admin/sheet-imports/<id>/approve — staff: approve a sheet import
   POST /cc-admin/sheet-imports/<id>/deny  — staff: deny a sheet import
+  GET  /cc-admin/merit-restrictions       — staff UI: merit/flaw bans, caps and flags (#485)
+  POST /cc-admin/merit-restrictions/set   — staff: set an item's restriction
+  POST /cc-admin/merit-restrictions/reset — staff: drop an item's staff rows (a default returns)
   GET  /cc-admin/loresheets               — staff UI: view/manage loresheet bans
   POST /cc-admin/loresheets/<id>/ban      — staff: ban a loresheet
   POST /cc-admin/loresheets/<id>/unban    — staff: lift a loresheet ban
@@ -52,6 +55,7 @@ from app.cc_background_stories import (
     roster_backgrounds,
     roster_story_records,
 )
+from app import cc_merit_restrictions as merit_rules
 from app.cc_loresheets import loresheet_clan_check, loresheet_ruling_check, read_catalog
 from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows, trade_among_equals_pick
 from app.db import CharacterDraft, CcRestriction, DbCharacter, DbCharacterBackground, db
@@ -181,6 +185,22 @@ def _read_loresheet_catalog():
     return read_catalog(_CATALOG_JSON)
 
 
+_MERIT_CATALOG_JSON = os.path.normpath(
+    os.path.join(os.path.dirname(__file__), '..', 'static', 'character-app', 'merit-flaw-catalog.json')
+)
+
+
+@lru_cache(maxsize=1)
+def _read_merit_catalog():
+    """merit-flaw-catalog.json as ``(entries, problem)``; cached like the loresheet one."""
+    return merit_rules.read_merit_catalog(_MERIT_CATALOG_JSON)
+
+
+def _merit_catalog():
+    """``(entries, problem)`` of the creator's merits and flaws, for the restriction form."""
+    return _read_merit_catalog()
+
+
 def _load_loresheet_catalog():
     """Catalogue entries (generated at SPA build time) with a source label.
 
@@ -258,10 +278,155 @@ def cc_restrictions():
     """Return all active component bans, grouped by type.
 
     Response shape:
-      { "loresheets": ["minneapolis", "the-nictuku", ...] }
+      { "loresheets": ["minneapolis", "the-nictuku", ...],
+        "merits": { "Object of Power": {"kind": "cap", "cap": 2, "reason": "..."},
+                    "Gardener": {"kind": "flag", "reason": "..."}, ... } }
+
+    ``merits`` is what is in force for merits and flaws: the defaults in
+    packages/rules/merit_restrictions.json with staff's rows over them (#485).
     """
     rows = CcRestriction.query.filter_by(component_type=COMPONENT_TYPE_LORESHEET).all()
-    return jsonify({'loresheets': [r.component_id for r in rows]})
+    return jsonify({'loresheets': [r.component_id for r in rows],
+                    'merits': merit_rules.public_payload()})
+
+
+# ---------------------------------------------------------------------------
+# Staff admin UI — merit and flaw restrictions (#485)
+# ---------------------------------------------------------------------------
+
+def _merit_restriction_actor():
+    return session.get('staff_user') or session.get('discord_name') or 'unknown'
+
+
+@bp.route('/cc-admin/merit-restrictions')
+@require_staff
+def merit_restriction_list():
+    """Staff view: every merit and flaw with the restriction in force, and the form to change one."""
+    catalog, catalog_problem = _merit_catalog()
+    staff, unreadable = merit_rules.parse_rows(merit_rules.staff_rows())
+    effective = {**merit_rules.DEFAULTS, **staff}
+
+    rows = []
+    for k, rule in sorted(effective.items(), key=lambda kv: kv[1]['name'].casefold()):
+        default = merit_rules.DEFAULTS.get(k)
+        rows.append({
+            **rule,
+            'lifted': rule['kind'] == merit_rules.KIND_ALLOW,
+            'overrides_default': rule['source'] == 'staff' and default is not None,
+            'default': default,
+        })
+
+    groups: dict[str, list] = {}
+    for entry in catalog:
+        groups.setdefault(entry.get('category') or 'Other', []).append(entry)
+
+    return render_template(
+        'cc_admin/merit_restrictions.html',
+        rows=rows,
+        groups=groups,
+        catalog_problem=catalog_problem,
+        unreadable=unreadable,
+        kinds=merit_rules.KINDS,
+        in_force=sum(1 for r in rows if not r['lifted']),
+    )
+
+
+def _audit_merit_restriction(action, name, details):
+    db_service.log_action(
+        staff_user=_merit_restriction_actor(),
+        action_type=action,
+        target=name,
+        details=details,
+    )
+
+
+def _describe_rule(kind, cap):
+    return f'cap {cap}' if kind == merit_rules.KIND_CAP else kind
+
+
+@bp.route('/cc-admin/merit-restrictions/set', methods=['POST'])
+@require_staff
+def merit_restriction_set():
+    """Set a merit or flaw's restriction: ban, cap (with dots), flag, or allow (lifts a default).
+
+    One kind per item: the item's other staff rows are replaced, so a name never
+    holds two rules at once.
+    """
+    catalog, catalog_problem = _merit_catalog()
+    if catalog_problem:
+        flash(f'{catalog_problem} Nothing was changed.', 'danger')
+        return redirect(url_for('cc_admin.merit_restriction_list'))
+    clean, error = merit_rules.validate_rule_form(
+        request.form.get('name'), request.form.get('kind'), request.form.get('cap'), catalog)
+    if error:
+        flash(f'{error} Nothing was changed.', 'danger')
+        return redirect(url_for('cc_admin.merit_restriction_list'))
+
+    reason = (request.form.get('reason') or '').strip()[:500]
+    name, kind, cap = clean['name'], clean['kind'], clean['cap']
+    key = merit_rules.key(name)
+    previous = [r for r in merit_rules.staff_rows() if merit_rules.key(r.component_id) == key]
+    # Rewrite in place when a row exists (its type carries the kind), else add one.
+    row = previous[0] if previous else None
+    for extra in previous[1:]:
+        db.session.delete(extra)
+    new_type = merit_rules.component_type(kind, cap)
+    if row is None:
+        row = CcRestriction(component_id=name)
+        db.session.add(row)
+    row.component_type = new_type
+    row.component_id = name
+    row.reason = reason
+    row.updated_by = _merit_restriction_actor()
+    row.updated_at = datetime.now(timezone.utc)
+    db.session.commit()
+
+    _audit_merit_restriction(
+        'cc_merit_restriction_set', name,
+        f'Merit/flaw restriction set: {_describe_rule(kind, cap)}' + (f'; reason: {reason}' if reason else ''))
+    flash(f'{name}: {_describe_rule(kind, cap)} saved.', 'success')
+    return redirect(url_for('cc_admin.merit_restriction_list'))
+
+
+@bp.route('/cc-admin/merit-restrictions/reset', methods=['POST'])
+@require_staff
+def merit_restriction_reset():
+    """Drop an item's staff rows. A default for it applies again; with none, it is unrestricted.
+
+    Works on a name that is no longer in the catalogue, so a stale row can always go.
+    """
+    name = (request.form.get('name') or '').strip()
+    key = merit_rules.key(name)
+    rows = [r for r in merit_rules.staff_rows() if key and merit_rules.key(r.component_id) == key]
+    if not rows:
+        flash('There is no staff restriction to remove for that item.', 'warning')
+        return redirect(url_for('cc_admin.merit_restriction_list'))
+    removed = ', '.join(r.component_type for r in rows)
+    for row in rows:
+        db.session.delete(row)
+    db.session.commit()
+    _audit_merit_restriction('cc_merit_restriction_removed', rows[0].component_id,
+                             f'Merit/flaw restriction removed ({removed})')
+    flash(f'{rows[0].component_id}: staff restriction removed.', 'success')
+    return redirect(url_for('cc_admin.merit_restriction_list'))
+
+
+@bp.route('/cc-admin/merit-restrictions/unreadable/<int:row_id>/delete', methods=['POST'])
+@require_staff
+def merit_restriction_delete_unreadable(row_id):
+    """Remove a merit-restriction row whose type this app cannot read (a malformed cap)."""
+    row = db.session.get(CcRestriction, row_id)
+    if row is None or not (row.component_type or '').startswith('merit_') \
+            or merit_rules.parse_component_type(row.component_type) is not None:
+        flash('That row is not an unreadable merit restriction.', 'warning')
+        return redirect(url_for('cc_admin.merit_restriction_list'))
+    detail = f'{row.component_type} on {row.component_id}'
+    db.session.delete(row)
+    db.session.commit()
+    _audit_merit_restriction('cc_merit_restriction_removed', row.component_id,
+                             f'Unreadable merit/flaw restriction row removed ({detail})')
+    flash('Unreadable row removed.', 'success')
+    return redirect(url_for('cc_admin.merit_restriction_list'))
 
 
 # ---------------------------------------------------------------------------
@@ -443,6 +608,10 @@ def draft_review(draft_id):
         # Exactly the statuses the Approve form shows for.
         ingrained_flags=ingrained_review_flags(char_data) if draft.status in _DECIDABLE_STATUSES else [],
         detail_flags=detail_review_flags(char_data) if draft.status in _DECIDABLE_STATUSES else [],
+        # Flagged and rule-breaking merits and flaws (#485). Flags are news only while
+        # the draft awaits a decision, like the warnings above.
+        merit_notes=(merit_rules.review_notes(char_data) if draft.status in _DECIDABLE_STATUSES
+                     else {'flags': [], 'violations': []}),
         predator_picks=predator_pick_items(char_data),
         decidable_statuses=_DECIDABLE_STATUSES,
         ingrained_consent=ingrained_consent_discipline(char_data),

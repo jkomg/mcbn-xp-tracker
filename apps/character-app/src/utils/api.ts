@@ -154,7 +154,11 @@ export const cc = {
         apiRequest<EligibilityResult>("/cc/eligibility"),
 
     getRestrictions: () =>
-        apiRequest<{ loresheets: string[] }>("/cc/restrictions"),
+        apiRequest<{
+            loresheets: string[]
+            // Merit and flaw rules in force (#485), keyed by name. Absent on an older server.
+            merits?: Record<string, { kind: "ban" | "cap" | "flag"; cap?: number; reason: string }>
+        }>("/cc/restrictions"),
 }
 
 const notImplemented = (name: string): Promise<never> =>

@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% import "cc_admin/_shell.html" as ccshell %}
+
+{% block title %}CC Admin — Merit &amp; Flaw Restrictions{% endblock %}
+
+{% block content %}
+{% call ccshell.shell('merit-restrictions') %}
+<div style="max-width:1020px;">
+  <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:4px;flex-wrap:wrap;gap:8px;">
+    <h3 class="settings-pane-title">Merit &amp; Flaw Restrictions</h3>
+    <div class="ccadmin-header-pills">
+      <span class="ccadmin-count-pill ccadmin-count-pill--red" data-testid="merit-restrictions-count">{{ in_force }} in force</span>
+    </div>
+  </div>
+  <p class="settings-pane-subtitle">
+    Decide which merits and flaws players may take at character creation.
+    <strong>Ban</strong> hides it in the creator and the server refuses a submission holding it.
+    <strong>Cap</strong> limits the dots a player can choose (Freebies, Starting XP, predator-type picks); what a predator type or loresheet dot grants outright is exempt.
+    <strong>Flag</strong> allows it but highlights it on the draft review page.
+    <strong>Allow</strong> lifts a default. Submitting is held to these for everyone; staff saves and approval are exempt.
+  </p>
+
+  {% if catalog_problem %}
+  <div class="alert alert-warning py-2 small" data-testid="merit-catalog-problem">
+    {{ catalog_problem }} The restrictions below still apply, but none can be added or changed until the build includes the catalogue.
+  </div>
+  {% endif %}
+
+  {% if unreadable %}
+  <div class="alert alert-danger py-2 small" data-testid="merit-unreadable-rows">
+    <strong>{{ unreadable|length }} row{{ '' if unreadable|length == 1 else 's' }} could not be read and {{ 'is' if unreadable|length == 1 else 'are' }} ignored</strong>
+    (the restriction type is malformed, so nothing is enforced for {{ 'it' if unreadable|length == 1 else 'them' }}). Remove and set again:
+    <ul class="mb-0 mt-1">
+      {% for row in unreadable %}
+      <li>
+        <code>{{ row.component_type }}</code> on <strong>{{ row.component_id }}</strong>
+        <form method="POST" action="{{ url_for('cc_admin.merit_restriction_delete_unreadable', row_id=row.id) }}" class="d-inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-sm btn-outline-danger py-0">Remove</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <div class="settings-card" style="padding:14px 16px;margin-bottom:18px;">
+    <form method="POST" action="{{ url_for('cc_admin.merit_restriction_set') }}" id="meritRestrictionForm" data-testid="merit-restriction-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="row g-2 align-items-end">
+        <div class="col-md-4">
+          <label for="mrName" class="form-label small text-muted mb-1">Merit or flaw</label>
+          <select id="mrName" name="name" class="form-select form-select-sm" required {{ 'disabled' if catalog_problem }}>
+            <option value="">Choose…</option>
+            {% for category, entries in groups.items() %}
+            <optgroup label="{{ category }}">
+              {% for e in entries %}
+              <option value="{{ e.name }}" data-max="{{ e.max }}">{{ e.name }} ({{ e.kind }}, up to {{ e.max }})</option>
+              {% endfor %}
+            </optgroup>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label for="mrKind" class="form-label small text-muted mb-1">Restriction</label>
+          <select id="mrKind" name="kind" class="form-select form-select-sm" required>
+            {% for k in kinds %}<option value="{{ k }}">{{ k }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-md-2" id="mrCapWrap" style="display:none;">
+          <label for="mrCap" class="form-label small text-muted mb-1">Max dots <span id="mrCapHint"></span></label>
+          <input type="number" id="mrCap" name="cap" class="form-control form-control-sm" min="1" max="5" step="1">
+        </div>
+        <div class="col">
+          <label for="mrReason" class="form-label small text-muted mb-1">Reason <span class="text-secondary">(shown to players)</span></label>
+          <input type="text" id="mrReason" name="reason" maxlength="500" class="form-control form-control-sm" placeholder="e.g. Not approved for this chronicle">
+        </div>
+        <div class="col-auto">
+          <button type="submit" class="btn btn-sm btn-danger" {{ 'disabled' if catalog_problem }}>Save</button>
+        </div>
+      </div>
+      <div class="form-text">An item has one restriction: saving replaces any staff setting it already has, and replaces its default.</div>
+    </form>
+  </div>
+
+  <div class="settings-card">
+    {% for r in rows %}
+    <div class="ccadmin-row ccadmin-ls-row" data-testid="merit-restriction-row" data-name="{{ r.name }}" data-kind="{{ r.kind }}">
+      <div class="ccadmin-ls-name">{{ r.name }}</div>
+      <div style="min-width:150px;">
+        {% if r.kind == 'ban' %}<span class="badge bg-danger">Banned</span>
+        {% elif r.kind == 'cap' %}<span class="badge bg-warning text-dark">Capped at {{ r.cap }}</span>
+        {% elif r.kind == 'flag' %}<span class="badge bg-info text-dark">Flagged</span>
+        {% else %}<span class="badge bg-secondary">Default lifted</span>{% endif %}
+        <span class="badge bg-dark border border-secondary">{{ 'Default' if r.source == 'default' else 'Staff' }}</span>
+      </div>
+      <div class="ccadmin-ls-reason">
+        {{ r.reason or '—' }}
+        {% if r.source == 'staff' %}&middot; by {{ r.row.updated_by }}{% endif %}
+        {% if r.overrides_default %}
+          <span class="text-muted small">(default: {{ r.default.kind }}{% if r.default.kind == 'cap' %} {{ r.default.cap }}{% endif %})</span>
+        {% endif %}
+      </div>
+      {% if r.source == 'staff' %}
+      <form method="POST" action="{{ url_for('cc_admin.merit_restriction_reset') }}" class="d-inline mb-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="name" value="{{ r.name }}">
+        <button type="submit" class="ccadmin-unban-btn">{{ 'Reset to default' if r.overrides_default else 'Remove' }}</button>
+      </form>
+      {% else %}
+      <form method="POST" action="{{ url_for('cc_admin.merit_restriction_set') }}" class="d-inline mb-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="name" value="{{ r.name }}">
+        <input type="hidden" name="kind" value="allow">
+        <input type="hidden" name="reason" value="Default lifted by staff">
+        <button type="submit" class="ccadmin-unban-btn" {{ 'disabled' if catalog_problem }}>Lift default</button>
+      </form>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="ccadmin-row"><div class="ccadmin-ls-name text-muted">No restrictions set.</div></div>
+    {% endfor %}
+  </div>
+</div>
+{% endcall %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const name = document.getElementById('mrName');
+    const kind = document.getElementById('mrKind');
+    const wrap = document.getElementById('mrCapWrap');
+    const cap = document.getElementById('mrCap');
+    const hint = document.getElementById('mrCapHint');
+    function sync() {
+      const opt = name.options[name.selectedIndex];
+      const max = (opt && opt.dataset.max) || '5';
+      const isCap = kind.value === 'cap';
+      wrap.style.display = isCap ? '' : 'none';
+      cap.required = isCap;
+      cap.max = max;
+      hint.textContent = '(1 to ' + max + ')';
+      if (!isCap) cap.value = '';
+    }
+    name.addEventListener('change', sync);
+    kind.addEventListener('change', sync);
+    sync();
+  })();
+</script>
+{% endblock %}

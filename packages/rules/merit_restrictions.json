@@ -1,0 +1,39 @@
+{
+  "_comment": "Default restrictions on merits and flaws at character creation (#485), applied when staff have set nothing for an item. Staff override or lift any of them in CC Admin > Merit & Flaw Restrictions; a staff row for an item replaces its default entirely, and 'allow' lifts one. Kinds: 'ban' (not selectable, refused at submit), 'cap' (at most `cap` dots chosen at creation, refused at submit), 'flag' (allowed, shown to staff on the review page). A cap and a ban bound what the player CHOOSES (Freebies, Starting XP, predator-type picks); what a predator type or loresheet dot grants outright is exempt, and flags show for granted items too. Names must match the merit/flaw catalogue exactly (a character-app test checks that, and that every item in the catalogue's Cult category is flagged). Read by the creator (apps/character-app/src/data/meritRestrictions.ts) and by apps/web/app/cc_merit_restrictions.py.",
+  "defaults": [
+    {
+      "names": ["Object of Power"],
+      "kind": "cap",
+      "cap": 2,
+      "reason": "House rule for this chronicle."
+    },
+    {
+      "names": [
+        "Apocryphal Texts",
+        "Inspired Artist",
+        "Traveling Preacher",
+        "Gardener",
+        "Dark Mother's Song",
+        "Fire Resistant",
+        "Fixer",
+        "Go to Ground",
+        "Vigilant",
+        "Gematria",
+        "Insidious Whispers",
+        "Bargainer",
+        "Bull-Slayer",
+        "Archangel's Grace",
+        "Mystic of the Void",
+        "Excommunicated",
+        "Faithless",
+        "Schism",
+        "False Alarms",
+        "Empty",
+        "Failed Initiate",
+        "Yearning"
+      ],
+      "kind": "flag",
+      "reason": "Cult merit or flaw: staff confirm the cult and its faction with the player."
+    }
+  ]
+}

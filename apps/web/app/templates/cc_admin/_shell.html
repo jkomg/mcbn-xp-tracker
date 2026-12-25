@@ -1,5 +1,5 @@
 {# Shared two-pane shell for the Character Creation admin area (Drafts / Sheet
-   Imports / Loresheet Restrictions) — mirrors the Settings redesign shell.
+   Imports / Loresheet and Merit & Flaw Restrictions) — mirrors the Settings redesign shell.
    Usage:
      {% import "cc_admin/_shell.html" as ccshell %}
      {% call ccshell.shell('drafts') %}...page content...{% endcall %} #}
@@ -25,6 +25,11 @@
         <span class="ccadmin-nav-icon">&#128196;</span>
         <span>Sheet Imports</span>
         <span class="ccadmin-nav-badge">New</span>
+      </a>
+      <a href="{{ url_for('cc_admin.merit_restriction_list') }}"
+         class="settings-nav-link {{ 'is-active' if active == 'merit-restrictions' }}">
+        <span class="ccadmin-nav-icon">&#128683;</span>
+        <span>Merit &amp; Flaw Restrictions</span>
       </a>
       <a href="{{ url_for('cc_admin.loresheet_list') }}"
          class="settings-nav-link {{ 'is-active' if active == 'loresheets' }}">
