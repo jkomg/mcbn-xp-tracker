@@ -2,27 +2,27 @@
 
 ## Unreleased
 
-- **Background flaws are linked to the background they modify (#264).** A
-  flaw like Creepy or Haunted belongs to a Haven, but the sheet only listed
-  flaws in one flat list, so a donated background could not bring its flaws
-  along and players typed them into the staff notes by hand. The creator now
-  stamps a `background` on each such flaw whenever a draft is saved: the flaws
-  in the catalogue's Haven, Mask and Fame categories link to that background
-  while the sheet holds it (a background a predator type or loresheet grants
-  counts), and drop the link if it goes. That covers flaws picked at the
-  predator type too, such as a Trapdoor's Creepy, whose other fields are kept.
-  Flaws that exclude their category's background (No Haven, Destitute, Disliked
-  and Despised) and flaws in broader categories (Enemy, Adversary) never link.
-  Only the catalogue links a flaw: a link added any other way is removed on the
-  next save (a hand-set link on a flaw the catalogue has no parent for is not
-  kept). The playable sheet and both Flask sheet pages show a linked flaw as
-  "on Haven", predator picks included. On the coterie page a pending donation says what it "comes
-  with", and the staff Flaw Notes box on the manage page is pre-filled with
-  those flaws (still editable, and left empty for older sheets and Realm of
-  Darkness imports, which carry no links). The server trusts the link only
-  while it is text naming a background the sheet holds, cleaned like other free
-  text; a pick the sheet also holds is listed once, whatever its
-  case or spacing; malformed flaw entries are skipped, never an error. Donating still does not
+- **Background flaws are linked to the background they modify (#264).** A flaw
+  like Creepy or Haunted belongs to a Haven, but the sheet only listed flaws in
+  one flat list, so a donated background could not bring its flaws along and
+  players typed them into the staff notes by hand. The creator now stamps a
+  `background` on each such flaw whenever a draft is saved: the flaws in the
+  catalogue's Haven, Mask and Fame categories link to that background while the
+  sheet holds it (a background a predator type or loresheet grants counts), and
+  drop the link if it goes. That covers flaws picked at the predator type too,
+  such as a Trapdoor's Creepy, whose other fields are kept. Flaws that exclude
+  their category's background (No Haven, Destitute, Disliked and Despised) and
+  flaws in broader categories (Enemy, Adversary) never link. Only the catalogue
+  links a flaw: a link added any other way is removed on the next save (a
+  hand-set link on a flaw the catalogue has no parent for is not kept). The
+  playable sheet and both Flask sheet pages show a linked flaw as "on Haven",
+  predator picks included. On the coterie page a pending donation says what it
+  "comes with", and the staff Flaw Notes box on the manage page is pre-filled
+  with those flaws (still editable, and left empty for older sheets and Realm of
+  Darkness imports, which carry no links). The server trusts the link only while
+  it is text naming a background the sheet holds, cleaned like other free text;
+  a pick the sheet also holds is listed once, whatever its case or spacing;
+  malformed flaw entries are skipped, never an error. Donating still does not
   move a flaw off the character's sheet. No migration.
 
 - **Merits and flaws that need a detail now ask for one (#482).** Folkloric
