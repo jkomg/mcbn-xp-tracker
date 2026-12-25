@@ -366,3 +366,43 @@ def test_inner_whitespace_and_case_are_ignored_when_matching_a_pick():
     sheet = _sheet([_flaw('Known  Corpse', 1, background='Mask')], backgrounds=[_bg('Mask', 1)])
     sheet['predatorType'] = _picks(_flaw('known corpse', 1, background='Mask'))
     assert [f['name'] for f in linked_flaws(sheet)['mask']] == ['Known  Corpse']
+
+
+# ── Mask, which the creator keeps under merits ───────────────────────────────
+
+def _mask_sheet(level=2, flaws=None):
+    """What the picker saves: Mask in merits, not backgrounds."""
+    return {**_sheet(flaws if flaws is not None else [_flaw('Known Corpse', background='Mask')], backgrounds=[]),
+            'merits': [{**_bg('Mask', level)}]}
+
+
+def test_a_mask_in_merits_is_a_held_background():
+    assert [f['name'] for f in linked_flaws(_mask_sheet())['mask']] == ['Known Corpse']
+    assert flaw_parent(_flaw('Known Corpse', background='Mask'), _mask_sheet()) == 'Mask'
+
+
+def test_a_mask_in_merits_needs_dots_and_other_merits_never_count():
+    assert linked_flaws(_mask_sheet(level=0)) == {}
+    sheet = {**_mask_sheet(), 'merits': [_bg('Herd', 2)]}
+    assert linked_flaws(sheet) == {}
+    herd = {**_mask_sheet(flaws=[_flaw('Stalkers', background='Herd')]), 'merits': [_bg('Herd', 2)]}
+    assert linked_flaws(herd) == {}, 'only the link table\'s parents count when stored in merits'
+    odd = {**_mask_sheet(), 'merits': [None, 'Mask', {'name': ['Mask'], 'level': 2}, {**_bg('Mask', True)}]}
+    assert linked_flaws(odd) == {}
+
+
+def test_link_parents_match_the_creators():
+    from app.cc_flaw_links import LINK_PARENTS
+    assert LINK_PARENTS == ('Fame', 'Haven', 'Mask')
+
+
+def test_a_mask_in_merits_prefills_the_donation_notes():
+    app = _app()
+    ids = _setup(app, _mask_sheet(flaws=[_flaw('Known Corpse', background='Mask'),
+                                         _flaw('Known Blankbody', background='Mask')]),
+                 pending=('Mask',))
+    assert set(ids) == {'Mask'}
+    html = _client(app, STAFF_ID).get('/coteries/accord/manage').get_data(as_text=True)
+    assert 'value="Known Corpse (1), Known Blankbody (1)"' in html
+    assert 'Comes with: Known Corpse (1), Known Blankbody (1)' in \
+        _client(app, PLAYER_ID).get('/coteries/accord').get_data(as_text=True)

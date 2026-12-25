@@ -5,11 +5,13 @@ import type { Character, MeritFlaw } from "~/data/Character"
 import {
     flawParentBackground,
     heldBackgroundNames,
+    linkParentNames,
     linkBackgroundFlaws,
     withBackgroundFlawLinks
 } from "~/data/backgroundFlawLinks"
 import SheetMeritsAndFlaws from "~/character_sheet/sections/MeritsAndFlaws"
 import type { SheetOptions } from "~/character_sheet/CharacterSheet"
+import { getKnownBackgroundNames } from "~/data/MeritsAndFlaws"
 import { getBasicTestCharacter } from "./testUtils"
 
 // Issue #264. A flaw like Creepy modifies one background (Haven); the draft
@@ -140,6 +142,31 @@ describe("linking flaws on a sheet", () => {
             }
         }
         expect("background" in linkBackgroundFlaws(character).predatorType.pickedMeritsAndFlaws[0]).toBe(false)
+    })
+
+    it("links Known Corpse and Known Blankbody to a Mask the picker keeps in merits", () => {
+        // MeritsAndFlawsPicker.withPicks() files a pick under backgrounds only when
+        // getKnownBackgroundNames() lists it, and Mask's category is not one.
+        expect(getKnownBackgroundNames().has("Mask")).toBe(false)
+        const character: Character = {
+            ...sheet([], [entry("Known Corpse", 1, "flaw"), entry("Known Blankbody", 1, "flaw")]),
+            merits: [entry("Mask", 2, "merit"), entry("Beautiful", 1, "merit")]
+        }
+        expect(linkBackgroundFlaws(character).flaws.map((f) => f.background)).toEqual(["Mask", "Mask"])
+    })
+
+    it("counts only the link table's parents when they sit in merits, and only with dots", () => {
+        const character: Character = {
+            ...sheet([], [entry("Known Corpse", 1, "flaw", { background: "Mask" })]),
+            merits: [entry("Mask", 0, "merit"), entry("Herd", 2, "merit")]
+        }
+        expect(heldBackgroundNames(character).has("Mask")).toBe(false)
+        expect(heldBackgroundNames(character).has("Herd")).toBe(false)
+        expect(heldBackgroundNames({ ...character, merits: [entry(" mask ", 1, "merit")] }).has("Mask")).toBe(true)
+    })
+
+    it("links the same parents the server accepts (cc_flaw_links.LINK_PARENTS)", () => {
+        expect(linkParentNames()).toEqual(["Fame", "Haven", "Mask"])
     })
 
     it("counts a background a predator type grants as held", () => {

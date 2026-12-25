@@ -20,6 +20,12 @@ from .cc_merit_detail import clean_text_detail, with_detail
 from .db_service import _background_key
 
 
+# The backgrounds the creator links flaws to (backgroundFlawLinks.ts keeps this
+# list in step; a test there compares them).
+LINK_PARENTS = ('Fame', 'Haven', 'Mask')
+_LINK_PARENT_BY_KEY = {_background_key(name): name for name in LINK_PARENTS}
+
+
 def _held_backgrounds(char_data: dict) -> dict[str, str]:
     """``{background_key: name}`` for every background the sheet holds."""
     try:
@@ -27,7 +33,19 @@ def _held_backgrounds(char_data: dict) -> dict[str, str]:
     except (TypeError, ValueError, AttributeError):
         # An unreadable rating on the sheet: no link can be trusted.
         return {}
-    return {_background_key(name): name for name, _dots in held if _background_key(name)}
+    out = {_background_key(name): name for name, _dots in held if _background_key(name)}
+    # The creator keeps Mask under ``merits``, which roster_backgrounds() does not
+    # read. A parent named in LINK_PARENTS counts wherever the sheet stores it;
+    # no other merit does.
+    merits = char_data.get('merits')
+    for merit in merits if isinstance(merits, list) else []:
+        if not _named(merit):
+            continue
+        parent = _LINK_PARENT_BY_KEY.get(_background_key(merit['name']))
+        level = merit.get('level')
+        if parent and isinstance(level, int) and not isinstance(level, bool) and level > 0:
+            out.setdefault(_background_key(parent), parent)
+    return out
 
 
 def _name_key(name: str) -> str:

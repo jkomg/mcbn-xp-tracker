@@ -8,8 +8,9 @@
   players typed them into the staff notes by hand. The creator now stamps a
   `background` on each such flaw whenever a draft is saved: the flaws in the
   catalogue's Haven, Mask and Fame categories link to that background while the
-  sheet holds it (a background a predator type or loresheet grants counts), and
-  drop the link if it goes. That covers flaws picked at the predator type too,
+  sheet holds it (a background a predator type or loresheet grants counts, and
+  so does a Mask, which the creator saves with the merits), and drop the link
+  if it goes. That covers flaws picked at the predator type too,
   such as a Trapdoor's Creepy, whose other fields are kept. Flaws that exclude
   their category's background (No Haven, Destitute, Disliked and Despised) and
   flaws in broader categories (Enemy, Adversary) never link. Only the catalogue

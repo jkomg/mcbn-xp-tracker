@@ -47,6 +47,14 @@ const buildParents = (): Map<string, string> => {
 
 const PARENTS = buildParents()
 
+/** A name as compared: case and runs of whitespace ignored (cc_flaw_links.py does the same). */
+const nameKey = (name: string): string => name.toLowerCase().split(/\s+/).filter(Boolean).join(" ")
+
+const PARENT_BY_KEY = new Map<string, string>([...new Set(PARENTS.values())].map((name) => [nameKey(name), name]))
+
+/** The backgrounds flaws link to. apps/web/app/cc_flaw_links.py lists the same names. */
+export const linkParentNames = (): string[] => [...PARENT_BY_KEY.values()].sort()
+
 /** The background the catalogue ties a flaw to, if any. */
 export const flawParentBackground = (flawName: string): string | undefined => PARENTS.get(flawName)
 
@@ -58,6 +66,13 @@ export const heldBackgroundNames = (character: Character): Set<string> => {
         loresheetGrantLists(character).backgrounds,
     ]) {
         for (const background of list) if (background.level > 0) names.add(background.name)
+    }
+    // The picker keeps some backgrounds in `merits`, not `backgrounds` (Mask: its
+    // category is not one getKnownBackgroundNames() lists). A parent in the link
+    // table counts wherever it is stored; no other merit does.
+    for (const merit of character.merits ?? []) {
+        const parent = PARENT_BY_KEY.get(nameKey(merit.name))
+        if (parent !== undefined && merit.level > 0) names.add(parent)
     }
     return names
 }
