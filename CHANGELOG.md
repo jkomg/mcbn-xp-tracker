@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A hand-edited draft with an odd `age_category` no longer breaks staff
+  review (#542).** `age_category: 7` (or `true`) crashed the review page and
+  anything else that prices the draft, which also hid the Send back button.
+  Pricing now reads the age through a shared normaliser
+  (`app/cc_normalize.py`) that treats non-strings as blank, so a blank or
+  unrecognised age still earns no creation budget. A non-string background
+  name (review page, roster backgrounds) and a non-string, non-object
+  predator type (review page) are fixed the same way, as is a non-object
+  `in_memoriam` (7, a list, a string) on the review page and the drafts list,
+  and malformed Era XP spend entries. No database change.
+
 - **Staff can blank a background from the Blanks dashboard (#431).** A form on
   Roster → Blanked Backgrounds (`/roster/blanks`) takes a character's
   background, a number of dots (no more than are free), a reason (messy
