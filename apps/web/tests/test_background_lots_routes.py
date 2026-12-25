@@ -109,7 +109,7 @@ def test_sheet_with_nothing_blanked_shows_no_release():
     assert _release_cell(body).startswith('—')
 
 
-def test_sheet_with_one_lot_shows_its_night():
+def test_sheet_with_one_lot_shows_its_night(blank_clock_follows_period):
     app = _app()
     client = _player(app)
     _blank(client, 1)
@@ -119,7 +119,7 @@ def test_sheet_with_one_lot_shows_its_night():
     assert '1 on Night 69' in _release_cell(body)
 
 
-def test_sheet_with_two_lots_shows_both_nights():
+def test_sheet_with_two_lots_shows_both_nights(blank_clock_follows_period):
     app = _app()
     client = _player(app)
     _blank(client, 1)
@@ -134,14 +134,14 @@ def test_sheet_with_two_lots_shows_both_nights():
 
 # ── A player's own blank and re-rate ────────────────────────────────────────
 
-def test_blank_flash_names_this_lots_night():
+def test_blank_flash_names_this_lots_night(blank_clock_follows_period):
     app = _app()
     message = _blank(_player(app), 2)
     assert 'Blanked 2 dot(s) of Mawla; they return on Night 69.' in message
     assert 'in all' not in message, 'nothing else is out'
 
 
-def test_blank_flash_mentions_other_lots_without_implying_this_is_the_only_one():
+def test_blank_flash_mentions_other_lots_without_implying_this_is_the_only_one(blank_clock_follows_period):
     app = _app()
     client = _player(app)
     _blank(client, 1)
@@ -186,7 +186,7 @@ def _approve_draft(app, backgrounds):
     return draft_id
 
 
-def test_approval_lowering_a_rating_trims_the_newest_lot_and_is_audited():
+def test_approval_lowering_a_rating_trims_the_newest_lot_and_is_audited(blank_clock_follows_period):
     app = _app()
     client = _player(app)
     _blank(client, 2)                 # back on 69

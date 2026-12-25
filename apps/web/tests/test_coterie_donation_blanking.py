@@ -118,7 +118,7 @@ def test_approving_a_donation_leaves_the_dots_spendable():
     assert row.dots_available == 3, 'the coterie has all three to spend'
 
 
-def test_the_coterie_can_blank_a_donated_background():
+def test_the_coterie_can_blank_a_donated_background(blank_clock_follows_period):
     """The regression. This is the whole point of blank_donated_background."""
     app = _app()
     bg_id = _setup(app)
@@ -187,7 +187,7 @@ def _lots(app, bg_id):
                     character_background_id=bg_id).order_by(DbCharacterBackgroundBlank.id)]
 
 
-def test_a_coterie_blank_is_its_own_lot_and_is_audited():
+def test_a_coterie_blank_is_its_own_lot_and_is_audited(blank_clock_follows_period):
     app = _app()
     bg_id = _setup(app)
     _client(app, STAFF_ID).post(f'/coteries/accord/donate/{bg_id}/approve')
@@ -203,7 +203,7 @@ def test_a_coterie_blank_is_its_own_lot_and_is_audited():
     ]
 
 
-def test_the_coterie_sheet_lists_each_pending_release():
+def test_the_coterie_sheet_lists_each_pending_release(blank_clock_follows_period):
     app = _app()
     bg_id = _setup(app)
     _client(app, STAFF_ID).post(f'/coteries/accord/donate/{bg_id}/approve')
@@ -254,7 +254,7 @@ def test_removing_the_donor_discards_the_lots_and_is_audited():
         assert CoterieMember.query.count() == 0
 
 
-def test_undonating_leaves_released_history_alone():
+def test_undonating_leaves_released_history_alone(blank_clock_follows_period):
     """Only outstanding lots are discarded; a lot that already came back is
     history, not a blank."""
     import importlib

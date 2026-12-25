@@ -52,7 +52,7 @@ def _seed_character_period():
     db.session.commit()
 
 
-def test_blank_and_release_cycle(app_ctx):
+def test_blank_and_release_cycle(app_ctx, blank_clock_follows_period):
     svc = DBService()
     _seed_character_period()
 
@@ -77,7 +77,7 @@ def test_blank_and_release_cycle(app_ctx):
     assert rows_after[0]['dots_available'] == 3
 
 
-def test_blank_consecutive_nights_keeps_each_lot_on_its_own_night(app_ctx):
+def test_blank_consecutive_nights_keeps_each_lot_on_its_own_night(app_ctx, blank_clock_follows_period):
     svc = DBService()
     _seed_character_period()
     svc.set_character_background('Aludra', 'Allies', 3, 'test')
@@ -94,6 +94,8 @@ def test_blank_consecutive_nights_keeps_each_lot_on_its_own_night(app_ctx):
     assert second['next_release_night_number'] == 69
     assert second['dots_blanked_total'] == 2
     assert second['dots_available'] == 1
+    lots = svc.get_character_backgrounds('Aludra')[0]['blanks']
+    assert [lot['release_night_number'] for lot in lots] == [69, 73], 'the held lot is still due, and held'
 
     # The worker then returns only the Night 69 lot.
     released = svc.release_due_background_blanks(69)
@@ -141,7 +143,7 @@ def test_blank_background_api_enforces_owner(app_ctx):
         assert data['result']['dots_blanked_now'] == 1
 
 
-def test_release_due_backgrounds_api_returns_released(app_ctx):
+def test_release_due_backgrounds_api_returns_released(app_ctx, blank_clock_follows_period):
     svc = DBService()
     _seed_character_period()
     svc.set_character_background('Aludra', 'Contacts', 2, 'test')
@@ -188,11 +190,17 @@ def _hold_release(monkeypatch, answer):
     # the module of the same name, so import_module is needed to reach it.
     import importlib
     db_service_module = importlib.import_module('app.db_service')
-    monkeypatch.setattr(db_service_module, 'night_has_started',
-                        lambda night_number, today=None: answer)
+    calls = []
+
+    def gate(night_number, today=None):
+        calls.append(night_number)
+        return answer
+
+    monkeypatch.setattr(db_service_module, 'night_has_started', gate)
+    return calls
 
 
-def test_opening_the_period_early_does_not_return_the_dots(app_ctx, monkeypatch):
+def test_opening_the_period_early_does_not_return_the_dots(app_ctx, monkeypatch, blank_clock_follows_period):
     """The 2026-09-04 report: Night 69's period was open, Night 69 had not
     started, and 3 dots came back four days early."""
     svc = DBService()
@@ -200,21 +208,23 @@ def test_opening_the_period_early_does_not_return_the_dots(app_ctx, monkeypatch)
     svc.set_character_background('Aludra', 'Mawla', 3, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 3, 68, 'test')
 
-    _hold_release(monkeypatch, False)
+    gate_calls = _hold_release(monkeypatch, False)
     released = svc.release_due_background_blanks(69)
 
+    assert gate_calls == [69], 'the lot was due by number, so the calendar gate decided'
     assert released == []
     assert svc.get_character_backgrounds('Aludra')[0]['dots_blanked'] == 3
 
 
-def test_the_dots_return_once_the_night_actually_starts(app_ctx, monkeypatch):
+def test_the_dots_return_once_the_night_actually_starts(app_ctx, monkeypatch, blank_clock_follows_period):
     svc = DBService()
     _seed_character_period()
     svc.set_character_background('Aludra', 'Mawla', 3, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 3, 68, 'test')
 
-    _hold_release(monkeypatch, False)
+    held_calls = _hold_release(monkeypatch, False)
     assert svc.release_due_background_blanks(69) == []
+    assert held_calls == [69]
 
     _hold_release(monkeypatch, True)
     released = svc.release_due_background_blanks(69)
@@ -224,7 +234,7 @@ def test_the_dots_return_once_the_night_actually_starts(app_ctx, monkeypatch):
     assert svc.get_character_backgrounds('Aludra')[0]['dots_available'] == 3
 
 
-def test_a_night_the_calendar_does_not_know_is_held_not_released(app_ctx, monkeypatch):
+def test_a_night_the_calendar_does_not_know_is_held_not_released(app_ctx, monkeypatch, blank_clock_follows_period):
     """Holding is recoverable — staff can see it and the calendar can be
     extended. Releasing on an unknown date is not."""
     svc = DBService()
@@ -232,14 +242,15 @@ def test_a_night_the_calendar_does_not_know_is_held_not_released(app_ctx, monkey
     svc.set_character_background('Aludra', 'Mawla', 2, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 2, 68, 'test')
 
-    _hold_release(monkeypatch, None)
+    gate_calls = _hold_release(monkeypatch, None)
     released = svc.release_due_background_blanks(69)
 
+    assert gate_calls == [69], 'the calendar gate was reached and answered "unknown"'
     assert released == []
     assert svc.get_character_backgrounds('Aludra')[0]['dots_blanked'] == 2
 
 
-def test_the_period_condition_still_applies(app_ctx, monkeypatch):
+def test_the_period_condition_still_applies(app_ctx, monkeypatch, blank_clock_follows_period):
     """Both conditions are kept, so the gate can only ever delay a release. A
     blank not yet due by night number stays blanked even if the calendar would
     allow it."""
@@ -248,12 +259,14 @@ def test_the_period_condition_still_applies(app_ctx, monkeypatch):
     svc.set_character_background('Aludra', 'Mawla', 2, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 2, 68, 'test')
 
-    _hold_release(monkeypatch, True)
+    gate_calls = _hold_release(monkeypatch, True)
+    assert svc.get_character_backgrounds('Aludra')[0]['release_night_number'] == 69
     assert svc.release_due_background_blanks(68) == []
+    assert gate_calls == [], 'the period condition excluded the lot before the calendar was asked'
     assert svc.get_character_backgrounds('Aludra')[0]['dots_blanked'] == 2
 
 
-def test_stacking_never_pushes_a_held_blanks_release_out(app_ctx, monkeypatch):
+def test_stacking_never_pushes_a_held_blanks_release_out(app_ctx, monkeypatch, blank_clock_follows_period):
     """A held blank's release must not move later because the player blanked
     something else -- the Codex P1 on #434. With a lot per blank, the new dot
     gets its own night and the held one keeps its own.
@@ -277,7 +290,7 @@ def test_stacking_never_pushes_a_held_blanks_release_out(app_ctx, monkeypatch):
     assert [(lot['dots'], lot['release_night_number']) for lot in lots] == [(1, 69), (1, 73)]
 
 
-def test_taking_a_new_blank_does_not_release_a_held_one_early(app_ctx, monkeypatch):
+def test_taking_a_new_blank_does_not_release_a_held_one_early(app_ctx, monkeypatch, blank_clock_follows_period):
     """The second release path. blank_character_background auto-releases an
     older due blank before stacking a new one, and used the same flag-based
     comparison — so blanking again during an early-opened period returned the

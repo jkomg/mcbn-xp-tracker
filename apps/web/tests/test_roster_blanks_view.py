@@ -129,7 +129,7 @@ def _rows(body: str) -> dict[str, str]:
     }
 
 
-def test_each_row_is_marked_by_calendar_state(app):
+def test_each_row_is_marked_by_calendar_state(app, blank_clock_follows_period):
     _blank(app, 'Aludra', 'Allies', 3, 2, 68)   # returns Night 69, already open → due
     _blank(app, 'Bastet', 'Mawla', 2, 1, 69)    # returns Night 73, not yet open → pending
     _blank(app, 'Corvin', 'Haven', 1, 1, 77)    # no downtime after 77 on the calendar → unknown
@@ -148,7 +148,7 @@ def test_each_row_is_marked_by_calendar_state(app):
     assert 'opens 9/8/2026' in body
 
 
-def test_due_and_unknown_rows_raise_a_banner(app):
+def test_due_and_unknown_rows_raise_a_banner(app, blank_clock_follows_period):
     _blank(app, 'Aludra', 'Allies', 3, 2, 68)
     _blank(app, 'Corvin', 'Haven', 1, 1, 77)
 
@@ -160,7 +160,7 @@ def test_due_and_unknown_rows_raise_a_banner(app):
     assert "doesn&#39;t list" in body or "doesn't list" in body
 
 
-def test_released_blanks_drop_off_the_view(app):
+def test_released_blanks_drop_off_the_view(app, blank_clock_follows_period):
     _blank(app, 'Aludra', 'Allies', 3, 2, 68)
     _open_night(69)
     # What the bot's release worker calls every two minutes.
