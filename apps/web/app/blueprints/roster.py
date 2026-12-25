@@ -11,6 +11,7 @@ from flask import (
 )
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
+from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
 )
@@ -1130,6 +1131,22 @@ def export_xp_csv(name):
     )
 
 
+def _specialty_rows(skill_specialties):
+    """(skill, specialty, removable) rows for the editor's specialty list.
+
+    Text is scrubbed for display. ``removable`` is False when the stored skill or
+    specialty cannot be encoded: a Remove form would carry the scrubbed text.
+    """
+    rows = []
+    for skill, specs in (skill_specialties.items() if isinstance(skill_specialties, dict) else ()):
+        for spec in (specs if isinstance(specs, list) else ()):
+            rows.append((
+                scrub_unencodable_text(skill), scrub_unencodable_text(spec),
+                not unencodable_text_problem([skill, spec]),
+            ))
+    return rows
+
+
 @bp.route('/<name>/edit-sheet', methods=['GET', 'POST'])
 @require_staff
 def edit_sheet(name):
@@ -1149,13 +1166,19 @@ def edit_sheet(name):
 
     if request.method == 'GET':
         sheet_data = json.loads(draft.character_data) if draft else {}
+        # The textarea holds the stored JSON as it is: json.dumps escapes a lone
+        # surrogate as a literal \ud800, which encodes fine, so an unedited save hits
+        # the POST refusal instead of silently storing U+FFFD (#555). Only the
+        # display-only specialties list is scrubbed, and an entry whose stored text
+        # is unencodable gets no Remove form: its hidden inputs would post the
+        # scrubbed text, which could match a different entry.
         sheet_json = json.dumps(sheet_data, indent=2) if draft else ''
         return render_template(
             'roster/edit_sheet.html',
             char=char,
             draft=draft,
             sheet_json=sheet_json,
-            skill_specialties=sheet_data.get('skill_specialties', {}),
+            specialty_rows=_specialty_rows(sheet_data.get('skill_specialties')),
         )
 
     action = request.form.get('action', 'save')
@@ -1183,6 +1206,11 @@ def edit_sheet(name):
         new_data = json.loads(json_text)
     except json.JSONDecodeError as exc:
         flash(f'Invalid JSON: {exc}', 'danger')
+        return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json=json_text)
+
+    bad_text = unencodable_text_problem(new_data)
+    if bad_text:
+        flash(UNENCODABLE_TEXT_MESSAGE.format(where=bad_text), 'danger')
         return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json=json_text)
 
     staff = get_staff_user()

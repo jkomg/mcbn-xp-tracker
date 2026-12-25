@@ -194,7 +194,7 @@ manual. Budget is **era-derived**, not the flat 35.
 
 The server no longer trusts the draft's budget. Edit `character_data` via
 `PUT /api/cc/characters/<draft_id>` (see TESTING_CHARACTER_CREATION.md), then
-approve. Each of those saves writes a `cc_draft_save` audit row.
+approve. Each of those saves writes a `cc_draft_save` audit row, except a refused one (7.10), which writes none.
 
 | # | Tamper | Expected |
 |---|--------|----------|
@@ -207,6 +207,7 @@ approve. Each of those saves writes a `cc_draft_save` audit row.
 | 7.7 | A draft written before the current schema | Review screen warns "older character-creator format" and lists what it missed |
 | 7.8 | On a Brujah, add `"Descendant of Helena: Skin-Deep"` to `merits`, or `{"loresheet_id": "descendant-of-helena", "dot": 1}` to `loresheet_purchases` | Review warns that it is not open to Brujah (Toreador only); approval still works. A `loresheet_id` that does not exist is listed as *could not be checked*, not passed |
 | 7.9 | Set `backgrounds` to `7`, `"x"` or `{}`, or an entry to `{"name": null, "level": 2}`, `[7]`, `{"name": "Allies", "level": "abc"}` or `{"name": "Allies", "level": 2.5}` | The review page opens with a red *Approval is blocked* notice and the Send back form. Approve refuses with a message, the draft stays as it was and nothing reaches the roster. Send back works and writes a `cc_draft_request_revision` audit row. Separately, two entries `Allies` 3 and `allies` 1 approve as one Allies at 3 |
+| 7.10 | `PUT` a draft, then `POST` a new one, with a lone surrogate in the body: `"Allies\ud800"` as a background name, in `character_name`, in a nested story field, or as a dict key (send the raw JSON, e.g. with `curl --data`) | `400` with code `unencodable_text` and a message naming the path (for a key, the field name). Nothing is stored (the draft is as it was; no new draft) and no `cc_draft_save` or `cc_draft_create` row is written. A draft already stored this way (dev database) still opens on the review page, the drafts list and the living sheet with a replacement mark, can be sent back, and **Approve** refuses; a sheet import holding one cannot be approved; in the staff sheet editor the textarea shows the escaped `\ud800` (an unedited save is refused) and such a specialty has no Remove button |
 
 ---
 

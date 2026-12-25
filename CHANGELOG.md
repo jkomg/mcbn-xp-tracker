@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **A lone surrogate in a draft no longer breaks staff review (#555).** A
+  draft saved through the creator API could hold a string such as
+  `"Allies\ud800"` (an unpaired UTF-16 surrogate, often from a bad paste).
+  Python accepts it, but the page that renders it could not encode it, so the
+  staff review page returned a 500. Saving a draft (create and every later
+  save, including a staff edit) now refuses such text with a 400 and the code
+  `unencodable_text`, naming where it is, and stores nothing. A refused save
+  writes no audit row. This covers the character name and every string and
+  field name anywhere in the sheet. The same check guards the Realm of Darkness
+  sheet import and staff's manual sheet edit. Text already stored this way no
+  longer crashes the review page, the staff drafts list, the
+  sheet-import review page, the player's character page or the living sheet:
+  they show the bad character as a replacement mark, and the draft can still
+  be sent back. Approving a draft or a sheet import that holds it refuses with
+  a message and leaves everything untouched. Staff's sheet editor shows the
+  stored text as it is, with the bad character as a literal `\ud800`, so
+  saving without removing it is refused; a specialty holding such text has
+  no Remove button and is fixed in the JSON box. Nothing is silently
+  rewritten.
+  No database change.
+
 - **A hand-edited draft with malformed `backgrounds` no longer breaks staff
   review or approval (#552).** `backgrounds: 7` (or `"x"`, `{}`) and entries
   such as `[7]` or `[null]` crashed the review page, and an infinite `level`

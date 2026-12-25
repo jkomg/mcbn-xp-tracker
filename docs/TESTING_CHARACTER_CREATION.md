@@ -215,12 +215,20 @@ Then approve and check the roster row:
   one of `draft`, `submitted`, `revision_requested`, `approved`, is `400`
   (`invalid_expected_status`). Order of checks: `404` unknown draft, `403` not
   yours (and you are not staff), `422` status not editable (an approved draft),
+  `400` `unencodable_text` (a lone surrogate anywhere in the name or sheet),
   `400` invalid condition, `409` condition differs from the loaded status,
   `422` closed creation path, then the write. The initial status comparison
   ensures these checks describe the state named in the condition: a caller
   cannot name a future `approved` or `submitted` status to bypass them. The SQL
   predicate still rejects a transition that happens after the comparison.
   `expected_status` is never stored in `character_data`.
+  `POST /api/cc/characters` makes the same `400` `unencodable_text` check on the
+  name and sheet before it creates anything. Staff's living-sheet editor
+  (`/roster/<name>/edit-sheet`) shows a stored lone surrogate as the escaped
+  text `\ud800`, not a replacement mark; staff must remove it before the save
+  is accepted. In the editor's specialty list, such an entry shows a
+  replacement mark and the note "Has unsaveable text; fix it in the JSON box",
+  with no Remove button.
 
 Try the conflict by hand, as the draft's owner, with a draft that is already
 `submitted`:

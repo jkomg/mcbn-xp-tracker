@@ -15,6 +15,7 @@ from app.auth import (
     get_player_discord_id,
 )
 from app.cc_flaw_links import flaw_parent
+from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
 from app.models import AGE_CATEGORIES, SPEND_CATEGORIES
@@ -1053,6 +1054,9 @@ def _normalize_sheet_data(data: dict) -> dict:
     templates have one format to handle.
     """
     from app.character_sheet import _merge_cc_specialties
+    # Display copy: a lone surrogate stored before saves refused them (#555) would
+    # 500 every page that renders the sheet. Never written back.
+    data = scrub_unencodable_text(data)
     _merge_cc_specialties(data)
 
     if not data.get('convictions'):
@@ -1211,6 +1215,11 @@ def import_sheet(name):
         rod_data = json.loads(json_text)
     except json.JSONDecodeError:
         flash('Invalid JSON — please copy the exact output from the /sheet export command.', 'danger')
+        return render_template('player/import_sheet.html', char=char)
+
+    bad_text = unencodable_text_problem(rod_data)
+    if bad_text:
+        flash(UNENCODABLE_TEXT_MESSAGE.format(where=bad_text), 'danger')
         return render_template('player/import_sheet.html', char=char)
 
     if not isinstance(rod_data, dict) or 'attributes' not in rod_data:

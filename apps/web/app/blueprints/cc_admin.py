@@ -61,7 +61,13 @@ from app import cc_merit_restrictions as merit_rules
 from app import cc_coterie_plan
 from app import cc_sect as sect_rules
 from app.cc_loresheets import loresheet_clan_check, loresheet_ruling_check, read_catalog
-from app.cc_normalize import normalize_cc_age_category, normalize_cc_clan  # noqa: F401  (re-exported)
+from app.cc_normalize import (  # noqa: F401  (normalize_* re-exported)
+    UNENCODABLE_TEXT_MESSAGE,
+    normalize_cc_age_category,
+    normalize_cc_clan,
+    scrub_unencodable_text,
+    unencodable_text_problem,
+)
 from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows, trade_among_equals_pick
 from app.db import CharacterDraft, CcRestriction, DbCharacter, DbCharacterBackground, db
 from app import db_service, sheets_sync
@@ -91,7 +97,21 @@ def _safe_char_data(draft) -> dict:
             getattr(draft, 'id', '?'), getattr(draft, 'character_name', '?'),
         )
         return {}
-    return parsed if isinstance(parsed, dict) else {}
+    # A lone surrogate stored before saves refused them (#555) would 500 every
+    # page that renders it. Pages see a replacement character; approve checks the
+    # stored text itself (_stored_text_problem) and refuses, so this copy is never
+    # written back.
+    return scrub_unencodable_text(parsed) if isinstance(parsed, dict) else {}
+
+
+def _stored_text_problem(draft) -> str:
+    """Where a draft holds text that cannot be encoded as UTF-8 (#555), or ''."""
+    raw = getattr(draft, 'character_data', None)
+    try:
+        parsed = json.loads(raw) if raw else None
+    except (json.JSONDecodeError, TypeError, ValueError):
+        parsed = None
+    return unencodable_text_problem({'character_name': draft.character_name, 'character_data': parsed})
 
 # The creator and the roster spell two clans differently: the SPA's
 # clanNameSchema has "Ministry" and "Thin-blood", while models.CLANS has
@@ -664,6 +684,14 @@ def draft_approve(draft_id):
               'approval aborted.', 'danger')
         return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
 
+    # Text that cannot be encoded would reach the roster and 500 its pages. Refused
+    # before anything is staged; the draft stays as it was (#555).
+    text_problem = _stored_text_problem(draft)
+    if text_problem:
+        flash('Approval aborted: ' + UNENCODABLE_TEXT_MESSAGE.format(where=text_problem)
+              + ' Send the draft back so the player can fix it.', 'danger')
+        return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+
     # Loresheet backgrounds on the roster come from the catalogue (#479).
     if loresheet_catalog_unavailable(_safe_char_data(draft)):
         flash(f'{LORESHEET_CATALOG_UNAVAILABLE} Approval aborted; redeploy so the '
@@ -954,6 +982,13 @@ def sheet_import_approve(draft_id):
     # reviewed, and Ingrained Discipline needs the Storyteller's explicit consent.
     if _review_is_stale(draft):
         flash(_STALE_REVIEW, 'danger')
+        return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
+    # Text that cannot be encoded would go live and 500 the living sheet (#555).
+    # Refused before anything is written; the import stays pending.
+    text_problem = _stored_text_problem(draft)
+    if text_problem:
+        flash('Approval aborted: ' + UNENCODABLE_TEXT_MESSAGE.format(where=text_problem)
+              + ' Deny the import so the player can submit a corrected one.', 'danger')
         return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
     consent_to, refusal = _ingrained_consent_check(_safe_char_data(draft))
     if refusal:
