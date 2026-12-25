@@ -52,6 +52,9 @@
   that raises an item already held gets a copy of its detail, and editing the
   detail changes the sheet and every purchase of that item together. The sheet no
   longer lists a predator pick twice when it holds it as a background.
+  The Foundry and Inconnu JSON exports carry the detail too: Foundry as the
+  feature's name ("Folkloric Bane (Silver)"), Inconnu as the trait's subtrait
+  (letters and underscores only, as Inconnu allows).
 - **Trade Among Equals now asks which Discipline it applies to (#480).** The Low
   Clan 4-dot loresheet used to price the first eligible Low Clan Discipline bought
   with Starting XP in-clan without saying so, and recorded nothing if none was

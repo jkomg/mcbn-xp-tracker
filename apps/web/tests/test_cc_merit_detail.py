@@ -1,3 +1,9 @@
+# ── What a replay keeps decides where a purchase must be recorded ─────────────
+# ccPurchases.ts: buyOne puts an item in backgrounds only if its name is a
+# background (Banned From... of these), whatever the purchase's kind, so a
+# purchase must be recorded under that kind and have its entry in that list. A
+# raise gets no exemption: every purchase carries a detail equal to the entry's.
+
 """Merits and flaws that need a player-written detail (#482).
 
 Folkloric Bane, Grief Phobia and the rest in packages/rules/merit_flaw_details.json
