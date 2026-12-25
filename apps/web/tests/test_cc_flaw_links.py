@@ -97,6 +97,40 @@ def test_a_background_the_predator_type_grants_counts_as_held():
     assert 'haven' in linked_flaws(sheet)
 
 
+def _picks(*picks):
+    return {'name': 'Trapdoor', 'pickedMeritsAndFlaws': list(picks)}
+
+
+def test_a_flaw_picked_at_the_predator_type_is_collected_with_its_detail():
+    sheet = _sheet([], backgrounds=[_bg('Haven', 2)])
+    sheet['predatorType'] = _picks(_flaw('Creepy', background='Haven'), _bg('Retainer', 1))
+    out = linked_flaws(sheet)
+    assert out['haven'] == [{'name': 'Creepy', 'level': 1, 'label': 'Creepy'}]
+    assert flaw_parent(sheet['predatorType']['pickedMeritsAndFlaws'][0], sheet) == 'Haven'
+
+
+def test_a_pick_the_sheet_also_holds_is_listed_once_with_the_sheets_entry():
+    sheet = _sheet([_flaw('Creepy', 2, background='Haven')], backgrounds=[_bg('Haven', 2)])
+    sheet['predatorType'] = _picks(_flaw('Creepy', 1, background='Haven'), _flaw('Haunted', background='Haven'))
+    out = linked_flaws(sheet)
+    assert [(f['name'], f['level']) for f in out['haven']] == [('Creepy', 2), ('Haunted', 1)]
+
+
+def test_a_predator_pick_with_a_link_to_a_background_not_held_is_ignored():
+    sheet = _sheet([], backgrounds=[_bg('Resources', 2)])
+    sheet['predatorType'] = _picks(_flaw('Creepy', background='Haven'))
+    assert linked_flaws(sheet) == {}
+    sheet['predatorType'] = 'Trapdoor'
+    assert linked_flaws(sheet) == {}
+
+
+def test_a_background_a_loresheet_grants_counts_as_held(monkeypatch):
+    # roster_backgrounds adds what loresheet dots grant; stand in for one.
+    import app.cc_flaw_links as module
+    monkeypatch.setattr(module, 'roster_backgrounds', lambda data: [('Haven', 2)])
+    assert 'haven' in linked_flaws(_sheet([_flaw('Creepy', background='Haven')], backgrounds=[]))
+
+
 def test_flaw_parent_names_the_background_as_the_sheet_spells_it():
     sheet = _sheet([_flaw('Creepy', background='haven')], backgrounds=[_bg('Haven', 2)])
     assert flaw_parent(sheet['flaws'][0], sheet) == 'Haven'
@@ -167,6 +201,26 @@ def _setup(app, sheet, pending=('Haven', 'Resources')):
 _LINKED = _sheet([_flaw('Creepy', background='Haven'), _flaw('Haunted', background='Haven'),
                   _flaw('Enemy')],
                  backgrounds=[_bg('Haven', 2), _bg('Resources', 2)])
+
+
+_TRAPDOOR = {**_sheet([_flaw('Enemy')], backgrounds=[]),
+             'predatorType': _picks(_flaw('Creepy', background='Haven')),
+             'predator_type_grants': [{'name': 'Haven', 'level': 1, 'type': 'merit', 'background': True}]}
+
+
+def test_a_predator_picked_flaw_reaches_both_donation_pages():
+    app = _app()
+    _setup(app, _TRAPDOOR, pending=('Haven',))
+    assert 'value="Creepy (1)"' in _client(app, STAFF_ID).get('/coteries/accord/manage').get_data(as_text=True)
+    assert 'Comes with: Creepy (1)' in _client(app, PLAYER_ID).get('/coteries/accord').get_data(as_text=True)
+
+
+def test_a_predator_pick_also_on_the_sheet_is_prefilled_once():
+    app = _app()
+    sheet = {**_TRAPDOOR, 'flaws': [_flaw('Creepy', background='Haven')]}
+    _setup(app, sheet, pending=('Haven',))
+    html = _client(app, STAFF_ID).get('/coteries/accord/manage').get_data(as_text=True)
+    assert 'value="Creepy (1)"' in html and 'Creepy (1), Creepy' not in html
 
 
 def test_the_staff_approval_form_is_prefilled_with_the_linked_flaws():

@@ -63,12 +63,13 @@ describe("which background the catalogue ties a flaw to", () => {
         ["Compromised", "Haven"],
         ["Temperamental", "Haven"],
         ["Known Corpse", "Mask"],
+        ["Known Blankbody", "Mask"],
         ["Banned From...", "Fame"]
     ])("%s belongs to %s", (flaw, background) => {
         expect(flawParentBackground(flaw)).toBe(background)
     })
 
-    it.each(["No Haven", "Destitute", "Enemy", "Adversary", "Bondslave", "Not a flaw"])(
+    it.each(["No Haven", "Destitute", "Disliked", "Despised", "Enemy", "Adversary", "Bondslave", "Not a flaw"])(
         "%s belongs to no background",
         (flaw) => {
             expect(flawParentBackground(flaw)).toBeUndefined()
@@ -93,7 +94,7 @@ describe("linking flaws on a sheet", () => {
         expect("background" in result.flaws[0]).toBe(false)
     })
 
-    it("follows the background when the flaw is re-linked after a rename of nothing but the list", () => {
+    it("re-links Creepy from Mask to Haven, and links Known Corpse to Mask, from the catalogue alone", () => {
         const character = sheet(
             [entry("Haven", 1, "merit"), entry("Mask", 1, "merit")],
             [entry("Creepy", 1, "flaw", { background: "Mask" }), entry("Known Corpse", 1, "flaw")]
@@ -102,11 +103,43 @@ describe("linking flaws on a sheet", () => {
         expect(flaws.map((f) => f.background)).toEqual(["Haven", "Mask"])
     })
 
-    it("keeps a link set by hand on a flaw the catalogue has no parent for, while it is held", () => {
+    it("drops a link set by hand: only the catalogue links a flaw", () => {
         const held = sheet([entry("Herd", 2, "merit")], [entry("Stalkers", 1, "flaw", { background: "Herd" })])
-        expect(linkBackgroundFlaws(held).flaws[0].background).toBe("Herd")
-        const gone = sheet([], [entry("Stalkers", 1, "flaw", { background: "Herd" })])
-        expect(linkBackgroundFlaws(gone).flaws[0].background).toBeUndefined()
+        expect("background" in linkBackgroundFlaws(held).flaws[0]).toBe(false)
+    })
+
+    it("never links Disliked or Despised, even to an Influence the sheet holds", () => {
+        const character = sheet(
+            [entry("Influence", 2, "merit")],
+            [entry("Disliked", 1, "flaw", { background: "Influence" }), entry("Despised", 2, "flaw")]
+        )
+        expect(linkBackgroundFlaws(character).flaws.map((f) => f.background)).toEqual([undefined, undefined])
+    })
+
+    it("links a flaw picked at the predator type (Trapdoor's Creepy) to the Haven it grants", () => {
+        const base = getBasicTestCharacter()
+        const pick = entry("Creepy", 1, "flaw", { detail: "kept", summary: "People are wary" })
+        const character: Character = {
+            ...sheet([], []),
+            predatorType: { ...base.predatorType, name: "Trapdoor", pickedMeritsAndFlaws: [entry("Retainer", 1, "merit"), pick] }
+        }
+        const picks = linkBackgroundFlaws(character).predatorType.pickedMeritsAndFlaws
+        expect(picks[1]).toEqual({ ...pick, background: "Haven" })
+        expect(picks[0]).toBe(character.predatorType.pickedMeritsAndFlaws[0])
+        expect(withBackgroundFlawLinks(character).predatorType.pickedMeritsAndFlaws[1].background).toBe("Haven")
+    })
+
+    it("clears a predator pick's link when the background is not held", () => {
+        const base = getBasicTestCharacter()
+        const character: Character = {
+            ...sheet([], []),
+            predatorType: {
+                ...base.predatorType,
+                name: "Alleycat",
+                pickedMeritsAndFlaws: [entry("Creepy", 1, "flaw", { background: "Haven" })]
+            }
+        }
+        expect("background" in linkBackgroundFlaws(character).predatorType.pickedMeritsAndFlaws[0]).toBe(false)
     })
 
     it("counts a background a predator type grants as held", () => {

@@ -2,11 +2,13 @@
  * Which background a flaw modifies (#264).
  *
  * The catalogue groups flaws by category, and a few categories are named for one
- * background: Haven (Haunted, Creepy, Compromised), Mask (Known Corpse), Fame,
- * Influence and so on. A flaw in such a category belongs to that background,
- * unless it excludes it (No Haven and Destitute stand for having none). Every
- * draft save stamps that link onto the flaw as `background`, and only while the
- * sheet holds the background; a flaw taken without one stays unlinked.
+ * background: Haven (Haunted, Creepy, Compromised), Mask (Known Corpse, Known
+ * Blankbody) and Fame (Banned From...). A flaw in such a category belongs to
+ * that background, unless it excludes it (No Haven, Destitute, Disliked and
+ * Despised stand for having none). Every draft save stamps that link onto the
+ * flaw as `background`, and only while the sheet holds the background; a flaw
+ * taken without one stays unlinked. Flaws picked at the predator type are
+ * linked too.
  *
  * The web app reads the link back for coterie donations
  * (apps/web/app/cc_flaw_links.py) and treats it as untrusted: it is shown only
@@ -60,24 +62,47 @@ export const heldBackgroundNames = (character: Character): Set<string> => {
     return names
 }
 
-/** One flaw with its link set to the catalogue's parent while the sheet holds it, else cleared. */
+/**
+ * One flaw with its link set to the catalogue's parent while the sheet holds
+ * it, else cleared. Only the catalogue links a flaw: a link set any other way
+ * is dropped, so it can never name something the creator did not choose.
+ * Every other field, a #482 `detail` included, is kept.
+ */
 const linked = (flaw: MeritFlaw, held: Set<string>): MeritFlaw => {
     const parent = flawParentBackground(flaw.name)
-    // A flaw the catalogue has no parent for keeps a link someone set by hand,
-    // as long as it still names a held background.
-    const wanted = parent ?? flaw.background
-    if (wanted !== undefined && held.has(wanted)) return flaw.background === wanted ? flaw : { ...flaw, background: wanted }
+    if (parent !== undefined && held.has(parent)) {
+        return flaw.background === parent ? flaw : { ...flaw, background: parent }
+    }
     if (flaw.background === undefined) return flaw
     const { background: _dropped, ...rest } = flaw
     return rest
 }
 
-/** The character with `background` set on each flaw that belongs to a held background. */
+const linkAll = (items: MeritFlaw[], held: Set<string>): MeritFlaw[] => {
+    const next = items.map((item) => (item.type === "flaw" ? linked(item, held) : item))
+    return next.every((item, i) => item === items[i]) ? items : next
+}
+
+/**
+ * The character with `background` set on each flaw that belongs to a held
+ * background: the sheet's flaws and the flaws picked at the predator type
+ * (a Trapdoor's Creepy), which are kept under `predatorType`, not `flaws`.
+ */
 export const linkBackgroundFlaws = (character: Character): Character => {
-    if (!Array.isArray(character.flaws) || character.flaws.length === 0) return character
+    const picks = character.predatorType?.pickedMeritsAndFlaws
+    const hasPicks = Array.isArray(picks) && picks.some((pick) => pick.type === "flaw")
+    if (!Array.isArray(character.flaws) || (character.flaws.length === 0 && !hasPicks)) return character
     const held = heldBackgroundNames(character)
-    const flaws = character.flaws.map((flaw) => linked(flaw, held))
-    return flaws.every((flaw, i) => flaw === character.flaws[i]) ? character : { ...character, flaws }
+    const flaws = linkAll(character.flaws, held)
+    const pickedMeritsAndFlaws = hasPicks ? linkAll(picks, held) : picks
+    if (flaws === character.flaws && pickedMeritsAndFlaws === picks) return character
+    return {
+        ...character,
+        flaws,
+        ...(pickedMeritsAndFlaws !== picks
+            ? { predatorType: { ...character.predatorType, pickedMeritsAndFlaws } }
+            : {})
+    }
 }
 
 /** Draft payload for the server: the sheet with its background flaws linked. */

@@ -366,8 +366,10 @@ can edit in a dev database for the tampering rows.
 A flaw such as Creepy modifies one background (Haven). The creator stamps a
 `background` field on the flaw whenever the draft is saved, and the coterie
 donation shows what a donated background comes with. Links come from the
-catalogue's categories: Haven, Mask, Fame and Influence flaws link to that
-background; Enemy, Adversary and the like never do. A neonate; use a draft you
+catalogue's categories: Haven, Mask and Fame flaws link to that background;
+flaws that exclude it (No Haven, Destitute, Disliked, Despised) and flaws in
+broader categories (Enemy, Adversary) never do. Only the catalogue links a
+flaw: a link added any other way is removed on the next save. A neonate; use a draft you
 can edit in a dev database for the tampering rows.
 
 | # | Step | Expected |
@@ -375,8 +377,9 @@ can edit in a dev database for the tampering rows.
 | 13.1 | On **Freebies**, take **Haven** (2 dots) and the flaws **Creepy** and **Haunted** | Both are accepted as before. In the saved draft JSON (`/api/cc/characters/<id>`), each flaw carries `"background": "Haven"` |
 | 13.2 | Take **Enemy** and **Adversary** | Neither carries a `background` |
 | 13.3 | Take **Creepy** with no Haven, then add **Haven** with Starting XP | Creepy has no link until Haven is on the sheet, then gains `"background": "Haven"` on the next save. Removing Haven again removes the link |
-| 13.4 | Choose a predator type that grants a background (Sandman: Resources) and take **Compromised** with Haven; separately take **Destitute** | Compromised links to Haven. **Destitute** (and **No Haven**) never link: they stand for having none |
-| 13.5 | Approve the draft, then open the character app's playable sheet, **/player/<name>** and **/player/<name>/sheet** | Under Flaws, **Creepy** and **Haunted** read *on Haven*; Enemy shows nothing extra |
+| 13.4 | Choose predator type **Trapdoor** (it grants Haven •) and, in its second group, pick **Creepy**; with no Haven bought | After Confirm, the saved draft's `predatorType.pickedMeritsAndFlaws` Creepy entry carries `"background": "Haven"` and keeps its other fields. Switch to a predator type with no Haven: the link is gone. A Haven from a loresheet dot counts the same |
+| 13.4a | Take **Known Corpse** and **Known Blankbody** with and without **Mask**; take **Disliked** and **Despised** with **Influence** held (they exclude it, so the picker refuses) and without | Known Corpse and Known Blankbody link to Mask only while Mask is on the sheet. Disliked and Despised never carry a `background` |
+| 13.5 | Approve the draft (with Trapdoor's Creepy and a bought Haven flaw both present), then open the character app's playable sheet, **/player/<name>** and **/player/<name>/sheet** | Under Flaws, **Creepy** and **Haunted** read *on Haven*; Enemy shows nothing extra |
 | 13.6 | In a dev database, edit the approved draft so Creepy's `background` is `Mask`, `["Haven"]`, `7` or `<b>Haven</b>` | No page shows a link for it; nothing errors, and the flaw is still listed |
 | 13.7 | In a coterie you belong to, request to donate **Haven** | Your pending request on the coterie page reads *Comes with: Creepy (1), Haunted (1)*. Resources, with no linked flaws, shows no such line |
 | 13.8 | As staff, open **Manage** for that coterie | The pending Haven row's **Flaw Notes** box is pre-filled with `Creepy (1), Haunted (1)` and stays editable; Resources' box is empty |

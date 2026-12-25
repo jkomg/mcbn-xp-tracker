@@ -30,6 +30,23 @@ def _held_backgrounds(char_data: dict) -> dict[str, str]:
     return {_background_key(name): name for name, _dots in held if _background_key(name)}
 
 
+def _sheet_flaws(char_data: dict) -> list[Any]:
+    """The sheet's flaws, then the flaws picked at the predator type (a Trapdoor's
+    Creepy), which the creator keeps under ``predatorType``. A pick the sheet
+    also holds under its own name is listed once, the sheet's entry kept, as the
+    sheet pages do."""
+    flaws = char_data.get('flaws')
+    flaws = list(flaws) if isinstance(flaws, list) else []
+    names = {f.get('name') for f in flaws if isinstance(f, dict)}
+    predator = char_data.get('predatorType')
+    picks = predator.get('pickedMeritsAndFlaws') if isinstance(predator, dict) else None
+    for pick in picks if isinstance(picks, list) else []:
+        if isinstance(pick, dict) and pick.get('type') == 'flaw' and pick.get('name') not in names:
+            flaws.append(pick)
+            names.add(pick.get('name'))
+    return flaws
+
+
 def linked_flaws(char_data: Any) -> dict[str, list[dict]]:
     """Flaws linked to a held background, grouped by the background's key.
 
@@ -38,12 +55,9 @@ def linked_flaws(char_data: Any) -> dict[str, list[dict]]:
     """
     if not isinstance(char_data, dict):
         return {}
-    flaws = char_data.get('flaws')
-    if not isinstance(flaws, list):
-        return {}
     held = _held_backgrounds(char_data)
     out: dict[str, list[dict]] = {}
-    for flaw in flaws:
+    for flaw in _sheet_flaws(char_data):
         if not isinstance(flaw, dict) or not isinstance(flaw.get('name'), str):
             continue
         key = _background_key(clean_text_detail(flaw.get('background')))
