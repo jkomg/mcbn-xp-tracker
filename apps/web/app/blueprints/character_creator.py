@@ -19,13 +19,13 @@ from app.cc_access import (
     require_character_creation_or_staff,
     require_character_creation_page,
 )
-from app.cc_merit_restrictions import holds_restriction_problems, restriction_submit_problem
 from app.cc_merit_detail import (
     detail_submit_problem,
     holds_detail_items,
     ingrained_consent_discipline,
     ingrained_submit_problem,
 )
+from app.cc_merit_restrictions import holds_restriction_problems, restriction_submit_problem
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
     loresheet_catalog_unavailable,
@@ -279,9 +279,9 @@ def cc_update_draft(draft_id):
 
     # The write only lands if the status is still the one validated above (the
     # existing 409 otherwise). A save holding Ingrained Discipline, a merit or
-    # flaw that needs a detail (#482), or one staff ban or cap (#485), must be bound to it: the player check above
-    # ran for that status, and a submit landing in between must not leave an
-    # unchecked sheet submitted (#475). The same holds
+    # flaw that needs a detail (#482), or one that staff ban or cap (#485), must
+    # be bound to it: the player check above ran for that status, and a submit
+    # landing in between must not leave an unchecked sheet submitted (#475). The same holds
     # for a save with an open loresheet choice (#480): a plain-draft autosave skips
     # that check, so a submit landing first must not leave it submitted. Any other
     # unconditioned save keeps tolerating a move between the editable statuses
@@ -490,6 +490,8 @@ def cc_submit_draft(draft_id):
 
     # Merits and flaws staff have banned, or capped below what the sheet holds (#485);
     # the creator hides or limits the same, so this catches an edited or stale draft.
+    # Anyone submitting is held to it, a staff member's own character included, like
+    # the checks above; only staff *saves* (above) are exempt.
     restricted = restriction_submit_problem(char_data)
     if restricted:
         return _restricted_response(restricted)

@@ -369,6 +369,47 @@ describe("what a predator type lets the player pick", () => {
         expect(restrictSelectables(osiris, rules({ Fame: { kind: "flag" } })).selectables).toEqual(osiris)
     })
 
+    it("takes an exclusive option out when the group's whole total is over its cap", () => {
+        const extortionist = PredatorTypes.Extortionist.selectableMeritsAndFlaws
+        const group = extortionist.find((g) => g.exclusive)!
+        expect(group.options.map((o) => o.name)).toEqual(["Enemy", "Enemy"])
+        expect(group.totalPoints).toBe(2)
+        const out = restrictSelectables(extortionist, rules({ Enemy: { kind: "cap", cap: 1, reason: "Too many" } }))
+        expect(out.selectables.some((g) => g.exclusive)).toBe(false)
+        expect(out.removed).toEqual([
+            { name: "Enemy", reason: "limited to 1 dot at character creation, and this choice is 2. Too many" },
+        ])
+        // At the group's total the options stay.
+        const fine = restrictSelectables(extortionist, rules({ Enemy: { kind: "cap", cap: 2 } }))
+        expect(fine.selectables.find((g) => g.exclusive)!.options).toHaveLength(2)
+    })
+
+    it("offers no Police/Victim radio in the modal when Enemy is capped at 1, and says why", () => {
+        render(
+            withRules(
+                rules({ Enemy: { kind: "cap", cap: 1 } }),
+                <PredatorTypeModal
+                    modalOpened
+                    closeModal={() => {}}
+                    character={{
+                        ...getBasicTestCharacter(),
+                        predatorType: { ...getBasicTestCharacter().predatorType, name: "Extortionist", pickedMeritsAndFlaws: [] },
+                    }}
+                    pickedPredatorType="Extortionist"
+                    setCharacter={() => {}}
+                    nextStep={() => {}}
+                    specialty="intimidation_Coercion"
+                    setSpecialty={() => {}}
+                    discipline="dominate"
+                    setDiscipline={() => {}}
+                />
+            )
+        )
+        expect(screen.queryByText("Police")).toBeNull()
+        expect(screen.queryByText("Victim")).toBeNull()
+        expect(screen.getByTestId("predator-restricted-picks")).toHaveTextContent("Enemy (limited to 1 dot")
+    })
+
     it("hides a banned option in the modal and lists it as unavailable", () => {
         render(
             withRules(

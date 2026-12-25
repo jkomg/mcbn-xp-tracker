@@ -33,8 +33,14 @@ rows, the strictest wins (ban, then the lowest cap, then flag, then allow).
 backgrounds, merits and flaws (Freebies and Starting XP purchases both end up
 there), the predator type's picks, and Starting XP purchases themselves. What a
 predator type or a loresheet dot grants outright is the rules' doing, not a
-choice, so it is exempt; a flag still shows for it. Staff are never held to any of
-this, and neither approval nor the review page blocks on it.
+choice, so it is exempt; a flag still shows for it. Loresheet grants are worked out
+by the server from the dots held (cc_background_stories.loresheet_grants), never
+read from the draft's own ``loresheet_grants``. Nothing is exempted by a grants
+list in any case: ban and cap look only at what the player chose, so a forged
+list cannot lift either. (The predator type's grants are still the creator's own
+list, as everywhere else; they only decide whether a flag shows.) A player's
+submit is held to all of it, staff or not; staff *saves* (the staff draft editor)
+and staff approval are exempt, and the review page never blocks.
 """
 from __future__ import annotations
 
@@ -175,6 +181,9 @@ def public_payload(rules: dict[str, dict] | None = None) -> dict[str, dict]:
 
 # ── What a sheet holds ───────────────────────────────────────────────────────
 
+_WHOLE = re.compile(r'[0-9]{1,6}')
+
+
 def _level(value: Any) -> int | None:
     """A rating as a whole number, or None if it is not one."""
     if isinstance(value, bool):
@@ -183,8 +192,11 @@ def _level(value: Any) -> int | None:
         return value
     if isinstance(value, float) and value.is_integer():
         return int(value)
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value.strip())
+    if isinstance(value, str) and _WHOLE.match(value.strip()):
+        try:
+            return int(value.strip())
+        except ValueError:  # pragma: no cover - the pattern admits only ASCII digits
+            return None
     return None
 
 
@@ -216,10 +228,11 @@ def _granted(char_data: Any) -> list[tuple[str, int | None]]:
     for g in grants if isinstance(grants, list) else []:
         if isinstance(g, dict) and isinstance(g.get('name'), str):
             out.append((g['name'], _level(g.get('level'))))
-    grants = char_data.get('loresheet_grants')
-    for g in grants if isinstance(grants, list) else []:
-        if isinstance(g, dict) and g.get('kind') in ('background', 'merit', 'flaw') \
-                and isinstance(g.get('name'), str):
+    # Worked out here from the dots held, never read from the draft: the browser
+    # writes its own ``loresheet_grants`` and a forged one must change nothing.
+    from .cc_background_stories import loresheet_grants
+    for g in loresheet_grants(char_data):
+        if g.get('kind') in ('background', 'merit', 'flaw') and isinstance(g.get('name'), str):
             out.append((g['name'], _level(g.get('level'))))
     return out
 
@@ -272,8 +285,9 @@ def restriction_submit_problem(char_data: Any) -> tuple[str, str, list[str]] | N
     """The reason a player's submission is refused over banned or over-cap items, or None.
 
     ``(code, message, problems)``; the code is ``merit_banned`` if anything is banned,
-    else ``merit_over_cap``. Binds a player's submit and their later saves to a draft
-    in review; staff editing a sheet are not held to it.
+    else ``merit_over_cap``. Binds anyone submitting (a staff member submitting their own
+    character included, as with the other submit checks) and a player's later saves to
+    a draft in review; staff *saves* are not held to it.
     """
     bans, over = restriction_problems(char_data)
     if not bans and not over:

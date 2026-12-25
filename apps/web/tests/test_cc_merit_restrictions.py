@@ -21,6 +21,7 @@ import app.blueprints.cc_admin as cc_admin_module
 from app import cc_merit_restrictions as rules
 from app.blueprints.cc_admin import bp as cc_admin_bp
 from app.blueprints.character_creator import bp as character_creator_bp
+from app.cc_background_stories import loresheet_grants
 from app.db import CcRestriction, CharacterDraft, DbAuditLog, db
 from app.db_service import DBService
 from app.shared_contract import load_json
@@ -33,6 +34,7 @@ _CATALOG = [
     {'name': 'Object of Power', 'kind': 'merit', 'category': 'Mythic', 'max': 3},
     {'name': 'Cursed Object', 'kind': 'flaw', 'category': 'Mythic', 'max': 1},
     {'name': 'Beautiful', 'kind': 'merit', 'category': 'Looks', 'max': 2},
+    {'name': 'Stunning', 'kind': 'merit', 'category': 'Looks', 'max': 4},
     {'name': 'Gardener', 'kind': 'merit', 'category': 'Cult', 'max': 5},
     {'name': 'Empty', 'kind': 'flaw', 'category': 'Cult', 'max': 1},
     {'name': 'Contacts', 'kind': 'merit', 'category': 'Kindred', 'max': 3},
@@ -512,6 +514,60 @@ def test_what_a_predator_type_or_loresheet_grants_outright_is_exempt(app):
     assert res.status_code == 200, res.get_json()
 
 
+def _staff_owner(app, discord_id='111'):
+    """A staff session that also owns the draft (a staff member's own character)."""
+    client = _staff(app)
+    with client.session_transaction() as sess:
+        sess['discord_id'] = discord_id
+    return client
+
+
+def test_a_staff_member_submitting_their_own_character_is_held_to_the_rules(app):
+    """Submit applies to anyone submitting, like the Ingrained and detail checks; only staff
+    saves and approval are exempt (the next tests)."""
+    draft_id, res = _submit(app, _sheet(merits=[OOP(3)]), client=_staff_owner(app))
+    assert res.status_code == 422 and res.get_json()['code'] == 'merit_over_cap'
+    assert _status(app, draft_id) == 'draft'
+    within, ok = _submit(app, _sheet(merits=[OOP(2)]), client=_staff_owner(app))
+    assert ok.status_code == 200 and _status(app, within) == 'submitted'
+
+
+def test_staff_save_and_approval_are_exempt_while_staff_submit_is_not(app):
+    from tests.approve_helpers import approve_post
+    over = _sheet(merits=[OOP(3)])
+    draft_id = _draft(app, _sheet(merits=[OOP(2)]), status='submitted')
+    assert _put(_staff_owner(app), draft_id, over).status_code == 200
+    assert approve_post(_staff(app), f'/cc-admin/drafts/{draft_id}/approve').status_code == 302
+    assert _status(app, draft_id) == 'approved'
+
+
+@pytest.mark.parametrize('level', ['²', '³', '٣', '３', '²3', '1²'])
+def test_a_non_ascii_digit_is_an_unreadable_rating_not_a_crash(app, level):
+    """str.isdigit() is true for these but int() raises: an unrestricted item must not 500."""
+    plain = _sheet(merits=[{'name': 'Beautiful', 'level': level}])
+    draft_id, res = _submit(app, plain)
+    assert res.status_code == 200, res.get_data(as_text=True)
+    capped = _sheet(merits=[{'name': 'Object of Power', 'level': level, 'detail': 'x'}])
+    _, res = _submit(app, capped)
+    assert res.status_code == 422 and res.get_json()['code'] == 'merit_over_cap'
+    assert 'cannot be read' in ' '.join(res.get_json()['problems'])
+
+
+@pytest.mark.parametrize('status', ['draft', 'submitted'])
+def test_a_non_ascii_digit_does_not_crash_a_save(app, status):
+    draft_id = _draft(app, _sheet(), status=status)
+    res = _put(_real_player(app), draft_id, _sheet(merits=[{'name': 'Beautiful', 'level': '²'}]))
+    assert res.status_code == 200, res.get_data(as_text=True)
+
+
+def test_a_non_ascii_digit_in_a_purchase_is_unreadable_too(app):
+    sheet = _sheet(cc_xp_purchases=[{'kind': 'merit', 'name': 'Object of Power', 'dots': '²', 'from': 0,
+                                     'detail': 'Lucky dice'}],
+                   merits=[OOP(1)])
+    _, res = _submit(app, sheet)
+    assert res.status_code == 422 and res.get_json()['code'] == 'merit_over_cap'
+
+
 @pytest.mark.parametrize('name', ['object of power', 'OBJECT OF POWER', '  Object of Power ', 'Object   of Power'])
 def test_names_are_matched_loosely_so_spacing_and_case_do_not_slip_past(app, name):
     _, res = _submit(app, _sheet(merits=[_mf(name, 3)]))
@@ -611,6 +667,54 @@ def test_the_review_page_flags_cult_items_with_their_reason(app):
 def test_the_review_page_flags_a_granted_item_too_and_says_it_is_granted(app):
     body = _review(app, _sheet(predator_type_grants=[{'name': 'Fixer', 'level': 2, 'type': 'merit', 'background': False}]))
     assert 'merit-restriction-flags' in body and 'Fixer' in body and 'granted' in body
+
+
+_BUILT_CATALOG = cc_admin_module._CATALOG_JSON
+_ANGEL_DOT_2 = {'loresheet_purchases': [{'loresheet_id': 'child-of-the-angel-michael', 'dot': 2}]}
+
+
+@pytest.fixture
+def real_loresheets(monkeypatch):
+    """The built loresheet catalogue (npm run catalog), in place of conftest's stand-in."""
+    if not os.path.exists(_BUILT_CATALOG):
+        if os.environ.get('REQUIRE_LORESHEET_CATALOG') == '1':
+            pytest.fail(f'no catalogue at {_BUILT_CATALOG}: run npm run catalog')
+        pytest.skip('needs the catalogue (npm run catalog in apps/character-app)')
+    monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _BUILT_CATALOG)
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+    yield
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+
+
+def test_a_loresheet_grant_is_flagged_from_the_dots_held_with_no_grants_array(app, real_loresheets):
+    """Child of the Angel Michael dot 2 grants Stunning 4; the server works that out itself."""
+    _set(_staff(app), 'Stunning', 'flag', reason='Cult look')
+    body = _review(app, _sheet(**_ANGEL_DOT_2))
+    assert 'merit-restriction-flags' in body
+    assert 'Stunning' in body and '4 dots' in body and 'granted' in body and 'Cult look' in body
+
+
+def test_a_forged_loresheet_grants_array_flags_and_exempts_nothing(app, real_loresheets):
+    _set(_staff(app), 'Stunning', 'flag')
+    forged = [{'kind': 'merit', 'name': 'Stunning', 'level': 4, 'loresheet': 'x', 'dot': 2, 'dot_name': 'd'}]
+    assert 'merit-restriction' not in _review(app, _sheet(loresheet_grants=forged))
+    # ...and listing a banned or over-cap item there does not excuse choosing it.
+    _set(_staff(app), 'Beautiful', 'ban')
+    sheet = _sheet(merits=[_mf('Beautiful', 1), OOP(3)],
+                   loresheet_grants=[{'kind': 'merit', 'name': 'Beautiful', 'level': 1},
+                                     {'kind': 'merit', 'name': 'Object of Power', 'level': 3}])
+    _, res = _submit(app, sheet)
+    assert res.status_code == 422 and res.get_json()['code'] == 'merit_banned'
+    assert len(res.get_json()['problems']) == 2
+
+
+def test_a_banned_item_a_loresheet_dot_grants_is_not_refused(app, real_loresheets):
+    """Grants are the rules' doing: ban Stunning and the dot that gives it still submits."""
+    _set(_staff(app), 'Stunning', 'ban')
+    sheet = _sheet(**_ANGEL_DOT_2)
+    assert [g['name'] for g in loresheet_grants(sheet) if g['kind'] == 'merit'] == ['Stunning']
+    _, res = _submit(app, sheet)
+    assert res.status_code == 200, res.get_json()
 
 
 def test_the_review_page_shows_what_a_players_submit_would_be_refused_for(app):

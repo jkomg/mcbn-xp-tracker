@@ -23,9 +23,13 @@
   Starting XP and the predator-type modal, and Review & Submit blocks what is
   left. A player's later save to a submitted or revision-requested draft is
   checked the same way, and a save that breaks a rule is bound to the status
-  it was checked against, as for Ingrained Discipline. Staff are never held
-  to it, and neither approval nor the review page blocks on it; the review
-  page lists what a submit would be refused for, for older drafts. No
+  it was checked against, as for Ingrained Discipline. Whoever submits is held
+  to it, a staff member's own character included, like the other submit checks;
+  staff saves in the staff draft editor and staff approval are exempt, and the
+  review page never blocks. It lists what a submit would be refused for, for
+  older drafts. Loresheet grants are worked out by the server, never read from
+  the draft. A submitted draft already holding Object of Power at 3 dots must be
+  lowered before its player's next save; staff can still approve it. No
   migration: the rules are rows in `cc_restrictions`, the kind in
   `component_type` (`merit_ban`, `merit_flag`, `merit_allow`, `merit_cap:2`).
   The staff form reads a new `merit-flaw-catalog.json` that the creator's

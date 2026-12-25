@@ -395,7 +395,9 @@ Restrictions**, like loresheet bans. Defaults apply with nothing stored
 (`packages/rules/merit_restrictions.json`): **Object of Power** is capped at 2 dots
 and every item in the **Cult** category is flagged. A ban and a cap bound what the
 player *chooses* (Freebies, Starting XP, predator-type picks); what a predator
-type or loresheet dot grants outright is exempt. Staff are never held to them.
+type or loresheet dot grants outright is exempt. Whoever submits is held to them (a
+staff member's own character too); staff saves in the draft editor and staff approval
+are exempt.
 A neonate; use a draft you can edit in a dev database for the tampering rows,
 and a staff account plus a separate non-staff player account.
 
@@ -414,6 +416,8 @@ and a staff account plus a separate non-staff player account.
 | 14.11 | Staff: open a draft submitted before a ban or cap that holds a now-restricted item | A red *holds merits or flaws that are not allowed at character creation* box lists each; approval is still allowed |
 | 14.12 | Staff: **Reset to default** on Object of Power after changing it; **Lift default** on it | Reset brings the 2-dot cap back. Lift (an *allow* row) removes the cap: the creator offers all three dots. Reset again to restore |
 | 14.13 | As a non-staff player, open `/cc-admin/merit-restrictions` and `POST` its `/set` and `/reset` routes | Redirected to log in; nothing changes |
+| 14.14 | Cap **Enemy** at 1, then choose the **Extortionist** predator type | The Police/Victim Enemy choice (2 dots) is not offered; the note *Not available at character creation: Enemy (limited to 1 dot…)* says why, and the player is not stuck. Staff approval of a draft holding Enemy 2 still works |
+| 14.15 | As staff, submit your own draft holding Object of Power at 3 dots | `422 merit_over_cap`: submit applies to everyone. A staff `PUT` of the same sheet to a submitted draft saves |
 
 ## Recording results
 

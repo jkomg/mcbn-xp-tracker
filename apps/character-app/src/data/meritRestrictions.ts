@@ -164,20 +164,33 @@ export const flaggedChoices = (character: ChosenInput, rules: MeritRestrictions)
 /**
  * A predator type's pickable merits and flaws with staff's rules applied: a banned
  * option is taken out (and a group left empty with it), a capped one's top level is
- * lowered to its cap. `removed` says what was taken out and why, for a note.
+ * lowered to its cap. An exclusive option (a radio choice) always takes the group's
+ * whole total as its rating, so one whose total is over its cap is taken out too.
+ * `removed` says what was taken out and why, for a note.
  */
 export const restrictSelectables = (
     selectables: SelectableMeritsAndFlaws[],
     rules: MeritRestrictions
 ): { selectables: SelectableMeritsAndFlaws[]; removed: { name: string; reason: string }[] } => {
     const removed: { name: string; reason: string }[] = []
+    const take = (name: string, reason: string) => {
+        if (!removed.some((r) => r.name === name && r.reason === reason)) removed.push({ name, reason })
+    }
     const kept = selectables.flatMap((group) => {
         const options = group.options.flatMap((option) => {
             if (isBanned(rules, option.name)) {
-                removed.push({ name: option.name, reason: restrictionFor(rules, option.name)?.reason || DEFAULT_BAN_REASON })
+                take(option.name, restrictionFor(rules, option.name)?.reason || DEFAULT_BAN_REASON)
                 return []
             }
             const cap = capFor(rules, option.name)
+            if (group.exclusive && cap !== null && cap < group.totalPoints) {
+                const reason = restrictionFor(rules, option.name)?.reason
+                take(
+                    option.name,
+                    `limited to ${cap} dot${cap === 1 ? "" : "s"} at character creation, and this choice is ${group.totalPoints}${reason ? `. ${reason}` : ""}`
+                )
+                return []
+            }
             return [cap === null ? option : { ...option, maxLevel: Math.min(option.maxLevel, cap) }]
         })
         return options.length > 0 ? [{ ...group, options }] : []
