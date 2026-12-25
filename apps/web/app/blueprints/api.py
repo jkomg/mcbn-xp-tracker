@@ -170,6 +170,27 @@ def require_replay_protection(f):
     return decorated
 
 
+def _unencodable_text_refusal(payload, subject):
+    """400 response when ``payload`` holds a lone UTF-16 surrogate, else None.
+
+    JSON decoding accepts ``"\\ud800"`` but the string cannot be encoded, so
+    persisting it fails in SQL (or later when a page renders it). Call this
+    before any write. ``subject`` names the thing being refused in the message,
+    e.g. 'The spend request' (#557, #560).
+    """
+    where = unencodable_text_problem(payload)
+    if not where:
+        return None
+    return jsonify({
+        'error': (
+            f'{subject} contains text that cannot be saved (an unpaired '
+            f'surrogate character, often from a bad paste) at: {where}. '
+            'Remove or retype it.'
+        ),
+        'code': 'unencodable_text',
+    }), 400
+
+
 def _require_db():
     if db_service is None:
         return jsonify({'error': 'Database backend is not configured'}), 503
@@ -1073,6 +1094,9 @@ def submit_claim():
         return backend
 
     payload = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(payload, 'The claim')
+    if refused:
+        return refused
     requester_discord_id, requester_discord_name, effective_discord_id, effective_name, test_mode, error = _requester_from_payload(payload)
     if error:
         return error
@@ -1143,19 +1167,11 @@ def submit_spend():
         return backend
 
     payload = request.get_json(silent=True) or {}
-    # JSON decoding accepts a lone surrogate ("\ud800"). Spend trait and power
-    # names are later written into the living sheet and the wiki stats, so refuse
-    # it here, before anything is stored (#557).
-    bad_text = unencodable_text_problem(payload)
-    if bad_text:
-        return jsonify({
-            'error': (
-                'The spend request contains text that cannot be saved (an unpaired '
-                f'surrogate character, often from a bad paste) at: {bad_text}. '
-                'Remove or retype it.'
-            ),
-            'code': 'unencodable_text',
-        }), 400
+    # Spend trait and power names are later written into the living sheet and the
+    # wiki stats, so refuse a lone surrogate here, before anything is stored (#557).
+    refused = _unencodable_text_refusal(payload, 'The spend request')
+    if refused:
+        return refused
     requester_discord_id, requester_discord_name, effective_discord_id, effective_name, test_mode, error = _requester_from_payload(payload)
     if error:
         return error
@@ -1533,6 +1549,9 @@ def upsert_wiki_page():
     from datetime import datetime, timezone
     from app.db import db, WikiPage
     data = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(data, 'The wiki page')
+    if refused:
+        return refused
     slug = (data.get('slug') or '').strip()
     title = (data.get('title') or '').strip()
     if not slug or not title:
@@ -1781,6 +1800,9 @@ def update_character_api(name):
         return jsonify({'error': 'Character not found'}), 404
 
     data = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(data, 'The character update')
+    if refused:
+        return refused
     updates = {}
     for field in ('clan', 'age_category', 'sect', 'consent_level'):
         if field in data:
@@ -1821,6 +1843,9 @@ def rename_character_api(name):
         return jsonify({'error': 'Character not found'}), 404
 
     data = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(data, 'The rename')
+    if refused:
+        return refused
     new_name = (data.get('new_name') or '').strip()
     if not new_name:
         return jsonify({'error': 'new_name is required'}), 400
@@ -1862,6 +1887,9 @@ def create_character():
     from app.models import Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_LEVELS
 
     data = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(data, 'The character')
+    if refused:
+        return refused
     character_name = (data.get('character_name') or '').strip()
     if not character_name:
         return jsonify({'error': 'character_name is required'}), 400
@@ -2720,6 +2748,9 @@ def create_boon():
         return backend
 
     payload = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(payload, 'The boon')
+    if refused:
+        return refused
     _, _, effective_discord_id, _, _, error = _requester_from_payload(payload)
     if error:
         return error
@@ -2884,6 +2915,9 @@ def create_scene_request():
         return backend
 
     payload = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(payload, 'The scene request')
+    if refused:
+        return refused
     _, _, effective_discord_id, _, _, error = _requester_from_payload(payload)
     if error:
         return error
@@ -3115,6 +3149,9 @@ def start_plot_scene():
         return backend
 
     payload = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(payload, 'The plot scene')
+    if refused:
+        return refused
     requester_discord_id, requester_discord_name, error = _plot_staff_requester(payload)
     if error:
         return error
@@ -3215,6 +3252,9 @@ def end_plot_scene():
         return backend
 
     payload = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(payload, 'The plot scene')
+    if refused:
+        return refused
     requester_discord_id, requester_discord_name, error = _plot_staff_requester(payload)
     if error:
         return error
@@ -3382,6 +3422,9 @@ def export_plot_to_wiki(role_id: str):
         return jsonify({'error': 'role_id must be a Discord snowflake'}), 400
 
     payload = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(payload, 'The plot export')
+    if refused:
+        return refused
     requester_discord_id, requester_discord_name, error = _plot_staff_requester(payload)
     if error:
         return error
@@ -3500,6 +3543,9 @@ def create_rumor():
         return backend
 
     payload = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(payload, 'The rumor')
+    if refused:
+        return refused
     _, _, effective_discord_id, _, _, error = _requester_from_payload(payload)
     if error:
         return error
@@ -3737,6 +3783,9 @@ def create_contact_thread():
         return backend
 
     payload = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(payload, 'The message')
+    if refused:
+        return refused
     _, _, effective_discord_id, _, _, error = _requester_from_payload(payload)
     if error:
         return error
@@ -3844,6 +3893,9 @@ def reply_to_contact_thread(thread_id: int):
         return backend
 
     payload = request.get_json(silent=True) or {}
+    refused = _unencodable_text_refusal(payload, 'The message')
+    if refused:
+        return refused
     _, _, effective_discord_id, _, _, error = _requester_from_payload(payload)
     if error:
         return error
