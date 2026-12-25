@@ -125,3 +125,35 @@ def test_form_decoding_cannot_deliver_a_surrogate(page_app):  # noqa: F811
                                        content_type='application/x-www-form-urlencoded'):
         value = request.form['power_name']
     value.encode('utf-8')  # replaced, never a lone surrogate
+
+
+@pytest.mark.parametrize('entries, asked, left', [
+    ([' Jump ', ' jump '], ' Jump ', [' jump ']),
+    ([' Jump ', ' jump '], 'Jump', [' jump ']),
+    ([' Jump ', ' Jump '], ' Jump ', [' Jump ']),
+    ([' Jump '], ' Jump ', []),
+    (['Jump', 'Jump'], 'Jump', ['Jump']),
+])
+def test_remove_handles_padded_entries(page_app, entries, asked, left):  # noqa: F811
+    draft_id = _seed(page_app, entries)
+    assert _remove(_staff(page_app), asked).status_code == 302
+    assert _specialties(page_app, draft_id) == left
+
+
+def test_api_spend_error_names_the_spend_request():
+    fake = FakeSheets()
+    with _app(fake).test_client() as client:
+        res = client.post('/api/spends', headers=_auth(), data=_api_spend(powerName='Bad\ud800'),
+                          content_type='application/json')
+    assert res.get_json()['error'].startswith('The spend request contains text')
+
+
+def test_reverse_patch_backstop_skips_unencodable_spend_text(page_app):  # noqa: F811
+    from app.character_sheet import reverse_character_sheet_patch
+    raw = json.dumps({'skill_specialties': {'athletics': ['Jump\ud800', 'Climb']}})
+    draft_id = _sheet_draft(page_app, _character(page_app), 'approved', raw)
+    spend = SimpleNamespace(character_name='Emmet Brown', spend_category='Skill Specialty',
+                            trait_name='Athletics', power_name='Jump\ud800', new_dots=1, current_dots=0)
+    with page_app.app_context():
+        assert reverse_character_sheet_patch(spend) is False
+        assert json.loads(db.session.get(CharacterDraft, draft_id).character_data) == json.loads(raw)

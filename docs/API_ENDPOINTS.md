@@ -784,7 +784,7 @@ Submits an XP spend request on behalf of a player character.
 
 `xpCost` is calculated from category + dot transition using shared XP rules.
 
-**Response 400:** Validation error (character not found, inactive, invalid category/dots, etc.)
+**Response 400:** Validation error (character not found, inactive, invalid category/dots, etc.) A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"`, and nothing is stored.
 
 ---
 

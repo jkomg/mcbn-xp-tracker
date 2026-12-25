@@ -19,7 +19,7 @@ from flask import Blueprint, current_app, jsonify, request
 from app import db_service, sheets_sync, limiter
 from app.game_calendar import calendar_state
 from app.auth import is_allowed_discord_user
-from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, unencodable_text_problem
+from app.cc_normalize import unencodable_text_problem
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.retirement_automation import (
     enqueue_retirement_job,
@@ -1149,7 +1149,11 @@ def submit_spend():
     bad_text = unencodable_text_problem(payload)
     if bad_text:
         return jsonify({
-            'error': UNENCODABLE_TEXT_MESSAGE.format(where=bad_text),
+            'error': (
+                'The spend request contains text that cannot be saved (an unpaired '
+                f'surrogate character, often from a bad paste) at: {bad_text}. '
+                'Remove or retype it.'
+            ),
             'code': 'unencodable_text',
         }), 400
     requester_discord_id, requester_discord_name, effective_discord_id, effective_name, test_mode, error = _requester_from_payload(payload)
