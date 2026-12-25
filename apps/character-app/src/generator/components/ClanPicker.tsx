@@ -7,6 +7,7 @@ import { trackEvent } from "../../utils/analytics"
 import { ClanName, clanNameSchema } from "~/data/NameSchemas"
 import { Character, getEmptyCharacter } from "../../data/Character"
 import { clans } from "../../data/Clans"
+import { AUTARKIS_NOTE, sectIsAsked, sectNeedsStaffApproval, sects } from "../../data/Sects"
 import { globals } from "../../globals"
 import { ClanChange, clanChange, describeLoresheetPurchase } from "../clanMerits"
 import { notDefault } from "../utils"
@@ -73,7 +74,20 @@ const ClanPicker = ({ character, setCharacter, nextStep }: ClanPickerProps) => {
         }
 
         trackEvent({ action: "clan clicked", category: "clans", label: clan })
+        if (sectIsAsked(character) && !character.sect) {
+            notifications.show({
+                title: "Choose your sect",
+                message: "Your sect is still to choose. Pick it at the top of the Clan step before you submit.",
+                autoClose: 7000,
+                color: "yellow"
+            })
+        }
         nextStep()
+    }
+
+    const handleSectClick = (sect: string) => {
+        setCharacter({ ...character, sect })
+        trackEvent({ action: "sect clicked", category: "sects", label: sect })
     }
 
     const createClanRow = (clan: ClanName) => {
@@ -202,19 +216,91 @@ const ClanPicker = ({ character, setCharacter, nextStep }: ClanPickerProps) => {
                         }
                     />
 
+                    <SectChooser
+                        sect={character.sect ?? ""}
+                        onChoose={handleSectClick}
+                        asked={sectIsAsked(character)}
+                    />
+
                     <Stack gap={0} mb={globals.isPhoneScreen ? 12 : 18}>
-                        <CategoryHeading label="Camarilla" />
+                        <CategoryHeading label="Usually found in the Camarilla" />
                         {clanList(["Banu Haqim", "Brujah", "Gangrel", "Malkavian", "Nosferatu", "Toreador", "Tremere", "Ventrue"])}
 
-                        <CategoryHeading label="Anarch" />
+                        <CategoryHeading label="Usually found among the Anarchs" />
                         {clanList(["Caitiff", "Hecata", "Lasombra", "Ministry", "Ravnos", "Salubri", "Tzimisce"])}
 
-                        <CategoryHeading label="Independent / Thin-Blood" />
+                        <CategoryHeading label="Usually independent / Thin-Blood" />
                         {clanList(["Thin-blood"])}
                     </Stack>
                 </div>
             </ScrollArea>
         </div>
+    )
+}
+
+const SectChooser = ({
+    sect,
+    onChoose,
+    asked
+}: {
+    sect: string
+    onChoose: (sect: string) => void
+    asked: boolean
+}) => {
+    if (!asked) return null
+    return (
+        <Box mb={globals.isPhoneScreen ? 12 : 18} data-testid="sect-chooser">
+            <Text
+                style={{
+                    fontFamily: "Cinzel, Georgia, serif",
+                    fontSize: "0.96rem",
+                    fontWeight: 600,
+                    letterSpacing: "0.12em",
+                    textTransform: "uppercase",
+                    color: rgba(RAW_RED, 1)
+                }}
+            >
+                Your sect (required)
+            </Text>
+            <Text size="sm" style={{ color: "rgba(200,185,170,0.7)", margin: "4px 0 8px" }}>
+                You choose your sect. The headings below only say where each clan is usually found.
+            </Text>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {sects.map((option) => {
+                    const selected = sect === option.value
+                    return (
+                        <button
+                            key={option.value}
+                            type="button"
+                            data-testid={`sect-${option.value.toLowerCase()}-card`}
+                            aria-pressed={selected}
+                            onClick={() => onChoose(option.value)}
+                            style={{
+                                cursor: "pointer",
+                                padding: "6px 14px",
+                                borderRadius: 4,
+                                fontFamily: "Cinzel, Georgia, serif",
+                                letterSpacing: "0.04em",
+                                color: selected ? rgba(RAW_RED, 1) : rgba(RAW_GREY, 0.92),
+                                background: selected ? rgba(RAW_RED, 0.1) : "transparent",
+                                border: `1px solid ${selected ? rgba(RAW_RED, 0.85) : "rgba(255,255,255,0.15)"}`
+                            }}
+                        >
+                            {option.label}
+                        </button>
+                    )
+                })}
+            </div>
+            {sectNeedsStaffApproval(sect) && (
+                <Text
+                    size="sm"
+                    data-testid="sect-autarkis-note"
+                    style={{ color: rgba(RAW_GOLD, 0.9), marginTop: 8 }}
+                >
+                    {AUTARKIS_NOTE}
+                </Text>
+            )}
+        </Box>
     )
 }
 

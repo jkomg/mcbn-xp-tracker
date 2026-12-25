@@ -40,9 +40,9 @@ def login():
     return 'login', 200
 
 
-STANDARD = {'age_category': 'ancilla', 'in_memoriam': {'use_standard': True}}
-CLOSED_PATH = {'age_category': 'ancilla', 'in_memoriam': {'use_standard': False}}
-BASE_DATA = {'clan': 'Toreador', 'age_category': 'neonate', 'cc_xp_budget': 60}
+STANDARD = {'age_category': 'ancilla', 'in_memoriam': {'use_standard': True}, 'sect': 'Camarilla'}
+CLOSED_PATH = {'age_category': 'ancilla', 'in_memoriam': {'use_standard': False}, 'sect': 'Camarilla'}
+BASE_DATA = {'clan': 'Toreador', 'age_category': 'neonate', 'cc_xp_budget': 60, 'sect': 'Camarilla'}
 PUT_AUDIT = 'cc_draft_save'
 
 

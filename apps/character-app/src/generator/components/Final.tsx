@@ -14,6 +14,7 @@ import { describeGrant } from "../../data/loresheetEffects"
 import { flaggedChoices, meritRestrictionProblems } from "~/data/meritRestrictions"
 import { useMeritRestrictions } from "~/hooks/useMeritRestrictions"
 import { cc } from "../../utils/api"
+import { AUTARKIS_NOTE, sectNeedsStaffApproval, sectProblem } from "../../data/Sects"
 import { GeneratorStepId } from "../steps"
 import { staleTradeOpenChoice } from "../ccPurchases"
 
@@ -142,6 +143,8 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
     // one is allowed; the note just says staff will look.
     const restrictions = useMeritRestrictions()
     const restrictionProblems = meritRestrictionProblems(character, restrictions)
+    // The sect is the player's choice (#483). The server refuses a submission with none.
+    const missingSect = sectProblem(character)
     const flagged = flaggedChoices(character, restrictions)
     const submitBlocked =
         submitStatus === "submitting" ||
@@ -151,7 +154,8 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
         grantProblems.length > 0 ||
         ingrainedProblems.length > 0 ||
         detailProblems.length > 0 ||
-        restrictionProblems.length > 0
+        restrictionProblems.length > 0 ||
+        missingSect !== undefined
 
     const handleSubmit = async () => {
         setSubmitStatus("submitting")
@@ -650,6 +654,46 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                             >
                                 {restrictionProblems.join(" ")} Change them on the Freebies, Starting XP
                                 or Predator Type step, then submit.
+                            </Alert>
+                        ) : null}
+
+                        {missingSect ? (
+                            <Alert
+                                data-testid="final-sect-problem"
+                                color="yellow"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Choose your sect"
+                            >
+                                {missingSect}{" "}
+                                <button
+                                    type="button"
+                                    data-testid="final-go-to-clan"
+                                    onClick={() => setSelectedStep("clan")}
+                                    style={{
+                                        background: "none",
+                                        border: "none",
+                                        padding: 0,
+                                        color: C_GOLD,
+                                        textDecoration: "underline",
+                                        cursor: "pointer",
+                                        font: "inherit",
+                                    }}
+                                >
+                                    Go to Clan
+                                </button>
+                            </Alert>
+                        ) : null}
+
+                        {sectNeedsStaffApproval(character.sect) ? (
+                            <Alert
+                                data-testid="final-sect-needs-approval"
+                                color="blue"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Sect: Autarkis"
+                            >
+                                {AUTARKIS_NOTE}
                             </Alert>
                         ) : null}
 

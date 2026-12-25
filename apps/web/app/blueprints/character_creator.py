@@ -26,6 +26,7 @@ from app.cc_merit_detail import (
     ingrained_submit_problem,
 )
 from app.cc_merit_restrictions import holds_restriction_problems, restriction_submit_problem
+from app.cc_sect import holds_sect_problem, sect_save_problem, sect_submit_problem
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
     loresheet_catalog_unavailable,
@@ -268,6 +269,12 @@ def cc_update_draft(draft_id):
         restricted = restriction_submit_problem(body['character_data'])
         if restricted:
             return _restricted_response(restricted)
+        # The sect (#483): a later save must not clear it or put an unrecognised one
+        # there. A draft that never had one (submitted before the creator asked) is
+        # not locked out. Same message as submit.
+        sect_problem = sect_save_problem(body['character_data'], _draft_character_data(draft))
+        if sect_problem:
+            return _sect_response(sect_problem)
         # Open loresheet choices (a pick that is missing, malformed, or no longer
         # qualifies, such as Trade Among Equals) are refused at submit; a later
         # save must not reopen them, or the draft is priced on a Discipline
@@ -279,8 +286,9 @@ def cc_update_draft(draft_id):
 
     # The write only lands if the status is still the one validated above (the
     # existing 409 otherwise). A save holding Ingrained Discipline, a merit or
-    # flaw that needs a detail (#482), or one that staff ban or cap (#485), must
-    # be bound to it: the player check above ran for that status, and a submit
+    # flaw that needs a detail (#482), one that staff ban or cap (#485), or no
+    # recognised sect (#483), must be bound to it: the player check above ran
+    # for that status, and a submit
     # landing in between must not leave an unchecked sheet submitted (#475). The same holds
     # for a save with an open loresheet choice (#480): a plain-draft autosave skips
     # that check, so a submit landing first must not leave it submitted. Any other
@@ -291,6 +299,7 @@ def cc_update_draft(draft_id):
         ingrained_consent_discipline(incoming) is not None
         or holds_detail_items(incoming)
         or holds_restriction_problems(incoming)
+        or (isinstance(body, dict) and 'character_data' in body and holds_sect_problem(incoming))
         or (isinstance(incoming, dict) and bool(loresheet_open_choices(incoming))))
     conflict = _save_draft_if_status(
         draft_id,
@@ -315,6 +324,12 @@ def _restricted_response(problem):
     """The 422 for banned or over-cap merits and flaws, shared by submit and by saves to a draft in review (#485)."""
     code, message, problems = problem
     return jsonify({'error': message, 'code': code, 'problems': problems}), 422
+
+
+def _sect_response(problem):
+    """The 422 for a missing or unrecognised sect, shared by submit and by saves to a draft in review (#483)."""
+    code, message = problem
+    return jsonify({'error': message, 'code': code}), 422
 
 
 def _open_choices_response(open_choices):
@@ -495,6 +510,11 @@ def cc_submit_draft(draft_id):
     restricted = restriction_submit_problem(char_data)
     if restricted:
         return _restricted_response(restricted)
+
+    # The player's sect (#483). Autarkis is allowed here: staff decide at review.
+    sect_problem = sect_submit_problem(char_data)
+    if sect_problem:
+        return _sect_response(sect_problem)
 
     draft.status = 'submitted'
     draft.submitted_at = datetime.now(timezone.utc)

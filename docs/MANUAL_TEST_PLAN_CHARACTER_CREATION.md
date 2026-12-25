@@ -109,7 +109,7 @@ The most common path. Budget is **15 XP**.
 | 3.3 | Check the banked figure | Equals unspent budget, capped at **5** |
 | 3.4 | If unspent exceeds 5 | A warning says the excess is forfeit |
 | 3.5 | **Approve** | Roster character created |
-| 3.6 | Open the roster character | Clan, age category, and sect are correct |
+| 3.6 | Open the roster character | Clan and age category are correct, and the sect is the one the player chose (Set 15), not one worked out from the clan |
 | 3.7 | Check its XP | `creation_xp` equals the banked figure from 3.3 |
 | 3.8 | Approve a draft whose name matches the same player's roster character | Links to it — no duplicate row, existing XP untouched |
 | 3.8a | Approve a draft whose name matches another player's or an unlinked roster character | Refused with an error — draft stays submitted, that character untouched |
@@ -418,6 +418,34 @@ and a staff account plus a separate non-staff player account.
 | 14.13 | As a non-staff player, open `/cc-admin/merit-restrictions` and `POST` its `/set` and `/reset` routes | Redirected to log in; nothing changes |
 | 14.14 | Cap **Enemy** at 1, then choose the **Extortionist** predator type | The Police/Victim Enemy choice (2 dots) is not offered; the note *Not available at character creation: Enemy (limited to 1 dot…)* says why, and the player is not stuck. Staff approval of a draft holding Enemy 2 still works |
 | 14.15 | As staff, submit your own draft holding Object of Power at 3 dots | `422 merit_over_cap`: submit applies to everyone. A staff `PUT` of the same sheet to a submitted draft saves |
+
+## Set 15 — Sect choice (#483)
+
+The player chooses a sect on the **Clan** step (Camarilla, Anarch, Hecata,
+Autarkis, or None), the same list the roster and the bot use. Approval saves that
+choice. It used to work the sect out from the clan, which disagreed with the
+creator's own clan headings (a Brujah was filed Anarch, a Lasombra Camarilla). The
+clan headings now say where each clan is *usually found*; they decide nothing.
+**Autarkis** may be chosen but needs staff approval: the player is told, submit is
+not blocked, and the staff review page flags it. A draft with no sect (made before
+this) falls back to the old clan-derived value, and the review page says so.
+Mortals are not asked. A neonate; the tampering rows need a draft you can edit in a
+dev database, and a staff account plus a separate non-staff player account.
+
+| # | Step | Expected |
+|---|------|----------|
+| 15.1 | As the player, open the **Clan** step | A *Your sect (required)* row of five buttons sits above the clan list. The headings read *Usually found in the Camarilla*, *Usually found among the Anarchs* and *Usually independent / Thin-Blood*, and a line says the sect is the player's choice |
+| 15.2 | Click a clan without choosing a sect | You move on, and a yellow *Choose your sect* notice says it is still to choose |
+| 15.3 | Walk to **Review & Submit** with no sect | A yellow *Choose your sect* box with **Go to Clan**; **Submit** is disabled. The link returns to the Clan step. Choose **Anarch**, go back to Review: the box is gone and Submit works |
+| 15.4 | Choose **Autarkis** | A note under the buttons says it needs staff approval and staff decide at review. Review & Submit shows a blue *Sect: Autarkis* box, and Submit still works |
+| 15.5 | Choose a Brujah and **Camarilla** (and a Lasombra and **Anarch**) and submit, then, as staff, open the draft | The overview shows the chosen sect, with no *derived* badge |
+| 15.6 | As staff, open a submitted draft whose sect is **Autarkis** | A yellow *Needs staff approval* box and a *needs staff approval* badge on the sect. **Approve** still works; the box is gone once the draft is approved or sent back |
+| 15.7 | **Approve** the draft from 15.5, then open the roster character | The roster sect is the one the player chose, not the clan's old default. The approval's audit entry says `sect Camarilla (chosen)` |
+| 15.8 | As the player, `POST /api/cc/characters/<id>/submit` for a draft with no sect, then with `"sect": "Sabbat"` (tamper in a dev database; the creator won't let you) | `422` with `"code": "sect_missing"` then `"sect_invalid"`, and the draft stays a draft. A mortal draft with no sect submits |
+| 15.9 | As the player, `PUT` a *submitted* and then a *revision requested* draft that has a sect, with the sect removed, then set to `Sabbat` | `422` `sect_missing` / `sect_invalid`, the stored draft unchanged. A `PUT` changing it to another listed sect saves. The same `PUT` as staff saves |
+| 15.10 | Legacy: as staff, open a *submitted* draft with no sect at all (remove it in a dev database) | A grey *No sect was chosen* box says approval will save the clan-derived sect, and the sect shows with a *derived from clan* badge. Its player can still save it; resubmitting after a revision request needs a sect. **Approve** saves the derived one and the audit entry says `(derived)` |
+| 15.11 | Approve a draft linked to an existing roster character whose sect is different | The roster character keeps its sect (approval only fills in a new roster row) |
+| 15.12 | As staff, approve a **sheet import** (Realm of Darkness upload) for an existing character | No sect is asked for, and the roster character's sect is unchanged |
 
 ## Recording results
 

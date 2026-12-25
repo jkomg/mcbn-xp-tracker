@@ -79,6 +79,7 @@ def _player_client(app, discord_id='111'):
 
 
 _DEFAULT_DATA = {
+    'sect': 'Camarilla',
     'clan': 'Toreador',
     'age_category': 'neonate',
     'cc_xp_budget': 60,
@@ -116,7 +117,7 @@ def test_submit_moves_draft_to_submitted():
         assert db.session.get(CharacterDraft, draft_id).submitted_at is not None
 
 
-_IN_MEMORIAM = {'age_category': 'ancilla', 'in_memoriam': {'use_standard': False}}
+_IN_MEMORIAM = {'age_category': 'ancilla', 'in_memoriam': {'use_standard': False}, 'sect': 'Camarilla'}
 
 
 def test_submit_refuses_in_memoriam():
@@ -131,10 +132,10 @@ def test_submit_refuses_in_memoriam():
 
 @pytest.mark.parametrize('data', [
     {'age_category': 'mortal'},
-    {'age_category': 'fledgling'},
-    {'age_category': 'ghoul'},
-    {'age_category': 'neonate'},
-    {'age_category': 'ancilla', 'in_memoriam': {'use_standard': True}},
+    {'age_category': 'fledgling', 'sect': 'Anarch'},
+    {'age_category': 'ghoul', 'sect': 'Camarilla'},
+    {'age_category': 'neonate', 'sect': 'Camarilla'},
+    {'age_category': 'ancilla', 'in_memoriam': {'use_standard': True}, 'sect': 'Camarilla'},
 ])
 def test_submit_accepts_every_open_creation_path(data):
     app = _app()
@@ -147,7 +148,7 @@ def test_submit_accepts_every_open_creation_path(data):
 def test_submit_refuses_a_draft_over_its_starting_xp(status):
     """Potence 1-2 cost a Brujah 15 XP, but 21 after switching to Toreador."""
     powers = [{'kind': 'discipline', 'discipline': 'potence', 'name': n} for n in ('P1', 'P2')]
-    data = {'age_category': 'neonate', 'clan': 'Brujah', 'cc_xp_budget': 500,
+    data = {'age_category': 'neonate', 'clan': 'Brujah', 'cc_xp_budget': 500, 'sect': 'Anarch',
             'backgrounds': [{'name': 'Mawla', 'level': 1}],
             # Mawla needs its story (#494), or that refusal would mask this one.
             'background_stories': {'Mawla': {'text': 'An old Brujah who owes my sire.'}},
@@ -1340,7 +1341,7 @@ def real_catalog(monkeypatch):
 def _trade_draft(clan='Brujah', purchases=('animalism',), choices=_TRADE_ANIMALISM):
     bought = [{'kind': 'discipline', 'discipline': d, 'name': f'{d} 1'} for d in purchases]
     return {
-        'clan': clan, 'age_category': 'ancilla',
+        'clan': clan, 'age_category': 'ancilla', 'sect': 'Anarch',
         'predatorType': {'name': 'Osiris', 'pickedDiscipline': 'presence'},
         'disciplines': [{'discipline': p['discipline'], 'name': p['name'], 'level': 1} for p in bought],
         'cc_xp_purchases': bought,

@@ -97,6 +97,24 @@
   </div>
   {% endif %}
 
+  {# ── Sect (#483): the player's choice. Autarkis is flagged, never blocked. ── #}
+  {% if draft.status in decidable_statuses and sect_note.needs_staff_approval %}
+  <div class="alert alert-warning py-2 small" data-testid="sect-needs-approval">
+    <strong>Needs staff approval: the player chose the {{ sect_note.sect }} sect.</strong>
+    Players may pick Autarkis, but it is staff's call. Check it fits the character
+    before approving.{% if sect_roster_kept %} The roster character this draft is linked to keeps its own sect.{% else %} Approving saves {{ sect_note.sect }} on the roster.{% endif %}
+  </div>
+  {% endif %}
+  {% if draft.status in decidable_statuses and sect_note.asked and sect_note.source != 'chosen' %}
+  <div class="alert alert-secondary py-2 small" data-testid="sect-derived">
+    <strong>No sect was chosen{% if sect_note.stored_invalid %} that we recognise ("{{ sect_note.stored }}"){% endif %}.</strong>
+    {% if sect_roster_kept %}The roster character this draft is linked to keeps its own sect.
+    {% else %}This draft predates the sect choice, so approval will save
+    {% if sect_note.sect %}<strong>{{ sect_note.sect }}</strong>, derived from the clan{% else %}no sect{% endif %}.
+    Change it afterwards with <code>/lasombra edit</code> if that is wrong.{% endif %}
+  </div>
+  {% endif %}
+
   {# ── Loresheet clan check (#476): read-only, never blocks approval ── #}
   {% set ls_check = loresheet_check %}
   {% if ls_check.incompatible %}
@@ -135,6 +153,14 @@
         <div class="col-sm-4">
           <div class="text-muted small">{{ "Domitor's Clan" if char_data.get('age_category') == 'ghoul' else 'Clan' }}</div>
           <div class="fw-semibold">{{ char_data.get('clan') or '—' }}</div>
+        </div>
+        <div class="col-sm-4">
+          <div class="text-muted small">Sect</div>
+          <div class="fw-semibold" data-testid="sect-value">
+            {{ sect_note.sect or '—' }}
+            {% if sect_note.source == 'derived' %}<span class="badge bg-secondary">derived from clan</span>{% endif %}
+            {% if sect_note.needs_staff_approval %}<span class="badge bg-warning text-dark">needs staff approval</span>{% endif %}
+          </div>
         </div>
         <div class="col-sm-4">
           <div class="text-muted small">Age Category</div>

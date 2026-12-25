@@ -374,6 +374,7 @@ describe("what a predator type lets the player pick", () => {
 describe("Review & Submit", () => {
     const withBane = (detail?: string): Character => ({
         ...getBasicTestCharacter(),
+        sect: "Camarilla",
         // No predator type, so nothing it grants needs a background story first.
         predatorType: { ...getBasicTestCharacter().predatorType, name: "" as never, pickedMeritsAndFlaws: [] },
         flaws: [{ name: "Folkloric Bane", level: 1, type: "flaw", summary: "", excludes: [], ...(detail ? { detail } : {}) }]

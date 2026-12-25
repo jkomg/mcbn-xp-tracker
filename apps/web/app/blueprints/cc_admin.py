@@ -56,6 +56,7 @@ from app.cc_background_stories import (
     roster_story_records,
 )
 from app import cc_merit_restrictions as merit_rules
+from app import cc_sect as sect_rules
 from app.cc_loresheets import loresheet_clan_check, loresheet_ruling_check, read_catalog
 from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows, trade_among_equals_pick
 from app.db import CharacterDraft, CcRestriction, DbCharacter, DbCharacterBackground, db
@@ -99,16 +100,8 @@ _CC_CLAN_ALIASES: dict[str, str] = {
     'thin-blood': 'Thin-Blood',
 }
 
-# Map canonical (models.CLANS) clan name, lowercased → default sect.
-_CLAN_SECT: dict[str, str] = {
-    'brujah': 'Anarch', 'gangrel': 'Anarch', 'nosferatu': 'Anarch',
-    'toreador': 'Camarilla', 'tremere': 'Camarilla', 'ventrue': 'Camarilla',
-    'malkavian': 'Camarilla', 'caitiff': 'Anarch',
-    'lasombra': 'Camarilla', 'the ministry': 'Anarch', 'ravnos': 'Autarkis',
-    'salubri': 'Autarkis', 'tzimisce': 'Autarkis', 'hecata': 'Hecata',
-    'banu haqim': 'Camarilla', 'giovanni': 'Hecata',
-    'thin-blood': 'Autarkis',
-}
+# The clan -> sect fallback lives in cc_sect (#483); approval saves the player's choice.
+_CLAN_SECT = sect_rules.CLAN_SECT
 
 _CLANS_BY_LOWER = {c.lower(): c for c in CLANS}
 _AGE_CATEGORIES_BY_LOWER = {a.lower(): a for a in AGE_CATEGORIES}
@@ -606,6 +599,9 @@ def draft_review(draft_id):
         background_overflow=background_overflow(char_data),
         # Only while it awaits a decision: once approved, a waived limit is not news.
         # Exactly the statuses the Approve form shows for.
+        sect_note=sect_rules.review_note(char_data, _review_clan(char_data)),
+        # Approval only files a sect for a new roster entry; a linked one keeps its own.
+        sect_roster_kept=_find_roster_row(draft, draft.character_name or '') is not None,
         ingrained_flags=ingrained_review_flags(char_data) if draft.status in _DECIDABLE_STATUSES else [],
         detail_flags=detail_review_flags(char_data) if draft.status in _DECIDABLE_STATUSES else [],
         # Flagged and rule-breaking merits and flaws (#485). Flags are news only while
@@ -627,6 +623,13 @@ def draft_review(draft_id):
         schema_current_version=CURRENT_SCHEMA_VERSION,
         schema_changes=schema_changes_since(char_data),
     )
+
+
+def _review_clan(char_data):
+    """The roster clan approval would file this sheet under, for the sect fallback shown to staff."""
+    if normalize_cc_age_category(char_data.get('age_category')) == 'Mortal':
+        return 'Mortal'
+    return normalize_cc_clan(char_data.get('clan'))
 
 
 def _find_roster_row(draft, char_name):
@@ -736,6 +739,8 @@ def draft_approve(draft_id):
             age_category = normalize_cc_age_category(char_data.get('age_category'))
             # Mortals are not asked for a clan; the roster files them under 'Mortal'.
             clan = 'Mortal' if age_category == 'Mortal' else normalize_cc_clan(char_data.get('clan'))
+            # The player's choice (#483); a draft with none falls back to the clan map.
+            approved_sect, sect_source = sect_rules.resolve_sect(char_data, clan)
             # Unspent creation XP the character carries into play, capped
             # at MAX_BANKED_XP. Recomputed here rather than read off the
             # draft: character_data is authored by the browser app.
@@ -744,7 +749,7 @@ def draft_approve(draft_id):
                 player_discord=draft.player_discord_id or '',
                 clan=clan,
                 age_category=age_category,
-                sect=_CLAN_SECT.get(clan.lower(), ''),
+                sect=approved_sect,
                 creation_xp=compute_banked_xp(char_data),
                 active=True,
                 status='active',
@@ -822,6 +827,8 @@ def draft_approve(draft_id):
     # This route committed without any audit entry. An approval can now also
     # discard blanked dots, which must leave a trace.
     details = f'Approved character creation draft {draft.id}'
+    if new_char:
+        details += f'; sect {new_char.sect or "none"} ({sect_source})'
     if consent_to is not None:
         details += f'; {_ingrained_consent_note(consent_to)}'
     if unblanked:

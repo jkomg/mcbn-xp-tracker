@@ -232,13 +232,32 @@ test("builds a neonate through every step and submits for review", async ({ page
     await expect(page.getByTestId("final-character-name")).toHaveText(CHARACTER_NAME)
     await expect(page.getByTestId("final-missing-stories")).toHaveCount(0)
 
+    // ── Sect (#483) ─────────────────────────────────────────────────────────
+    // Not asked for anywhere the player was made to stop, so it is still to choose:
+    // submit is blocked and the way back is one click. Autarkis may be chosen but
+    // says staff decide; Anarch is what the character keeps.
+    await expect(page.getByTestId("final-sect-problem")).toContainText("Choose your character's sect")
+    await expect(page.getByTestId("final-submit-button")).toBeDisabled()
+    await page.getByTestId("final-go-to-clan").click()
+    await expect(page.getByText("Usually found in the Camarilla")).toBeVisible()
+    await page.getByTestId("sect-autarkis-card").click()
+    await expect(page.getByTestId("sect-autarkis-note")).toContainText("needs staff approval")
+    await page.getByTestId("sect-anarch-card").click()
+    await expect(page.getByTestId("sect-autarkis-note")).toHaveCount(0)
+    await page.evaluate(() => { location.hash = "#final" })
+    await expect(page.getByTestId("final-character-name")).toHaveText(CHARACTER_NAME)
+    await expect(page.getByTestId("final-sect-problem")).toHaveCount(0)
+
     // CreatorPage autosaves on a 1.5s debounce that restarts on every change,
     // so clicking through quickly means no draft exists yet. Final refuses to
     // submit without a draft id ("No draft found..."), which is correct — wait
     // for the autosave the same way a real player implicitly does.
     await expect
-        .poll(() => capture.draftBody !== null, { timeout: 15_000 })
-        .toBe(true)
+        .poll(
+            () => (capture.draftBody as { character_data?: { sect?: string } } | null)?.character_data?.sect,
+            { timeout: 15_000 }
+        )
+        .toBe("Anarch")
 
     await page.getByTestId("final-submit-button").click()
 
@@ -249,6 +268,7 @@ test("builds a neonate through every step and submits for review", async ({ page
     const data = draft!.character_data as Record<string, unknown>
     expect(data.age_category).toBe("neonate")
     expect(data.clan).toBe("Brujah")
+    expect(data.sect).toBe("Anarch")
     expect(data.cc_xp_budget).toBe(15)
     // v8 persists the creation-XP baseline so spend survives a reload.
     expect(data.cc_base_attributes).toBeTruthy()
