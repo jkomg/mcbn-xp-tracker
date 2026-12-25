@@ -41,6 +41,14 @@ import {
     isThinbloodMerit,
     MeritOrFlaw
 } from "../../data/MeritsAndFlaws"
+import {
+    MYSTIC_NO_OBLIVION_REASON,
+    isMysticOfTheVoid,
+    mysticLevelProblem,
+    mysticPowerCount,
+    mysticProblems,
+    oblivionDots
+} from "../../data/MysticOfTheVoid"
 import { PredatorTypes } from "../../data/PredatorType"
 import { globals } from "../../globals"
 import { Loresheet, LORESHEETS, LoresheetDot } from "~/data/Loresheets"
@@ -57,6 +65,7 @@ import {
 import { loresheetDotClash } from "~/data/loresheetClashes"
 import { loresheetGrantLists } from "~/data/loresheetGrants"
 import LoresheetDotEffects from "./LoresheetDotEffects"
+import MysticPowerPicker from "./MysticPowerPicker"
 import { IconCheck } from "@tabler/icons-react"
 import { updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "../utils"
 import {
@@ -126,6 +135,8 @@ export type MeritOrFlawCardProps = {
     // Disciplines Ingrained Discipline may name now (#475).
     ingrainedOptions: string[]
     clan: Character["clan"]
+    // The Disciplines the character holds on the full sheet, for Mystic of the Void (#481).
+    disciplines?: Character["disciplines"]
     setPickedMeritsAndFlaws: Dispatch<SetStateAction<MeritFlaw[]>>
     setRemainingMerits: Dispatch<SetStateAction<number>>
     setRemainingFlaws: Dispatch<SetStateAction<number>>
@@ -145,6 +156,7 @@ export const MeritOrFlawCard = memo(
         phoneScreen,
         ingrainedOptions,
         clan,
+        disciplines: knownDisciplines = [],
         setPickedMeritsAndFlaws,
         setRemainingMerits,
         setRemainingFlaws,
@@ -184,6 +196,13 @@ export const MeritOrFlawCard = memo(
         const cap = capFor(restrictions, meritOrFlaw.name)
         const overCapPick = cap !== null && alreadyPickedItem !== undefined && alreadyPickedItem.level > cap
         const restrictionText = restrictionNote(restrictions, meritOrFlaw.name)
+        // Mystic of the Void (#481) needs an Oblivion dot to choose from, and its two-dot
+        // level is for Hecata and Lasombra. The reason shows; the server refuses the same.
+        const isMystic = isMysticOfTheVoid(meritOrFlaw.name)
+        const mysticSheet = { clan, disciplines: knownDisciplines }
+        const mysticNoOblivion = isMystic && oblivionDots(mysticSheet) === 0
+        const mysticBlock = (level: number): string | null =>
+            !isMystic ? null : mysticNoOblivion && !alreadyPickedItem ? MYSTIC_NO_OBLIVION_REASON : mysticLevelProblem(clan, level)
         const createButton = (level: number) => {
             const cost = level - meritInPredatorTypeLevel - ptUpgradeCredit
             return (
@@ -192,10 +211,12 @@ export const MeritOrFlawCard = memo(
                     data-testid={`${type}-${meritOrFlaw.name
                         .toLowerCase()
                         .replace(/\s+/g, "-")}-level-${level}-button`}
+                    title={mysticBlock(level) ?? undefined}
                     disabled={
                         isExcluded ||
                         banned ||
                         (cap !== null && level > cap) ||
+                        mysticBlock(level) !== null ||
                         (noEligibleDiscipline && !alreadyPickedItem) ||
                         (meritInPredatorType && meritInPredatorType.level >= level) ||
                         (alreadyPickedItem !== undefined && wasPickedLevel === level)
@@ -221,7 +242,12 @@ export const MeritOrFlawCard = memo(
                                 type,
                                 summary: meritOrFlaw.summary,
                                 excludes: meritOrFlaw.excludes,
-                                ...(alreadyPickedItem?.detail ? { detail: alreadyPickedItem.detail } : {})
+                                ...(alreadyPickedItem?.detail ? { detail: alreadyPickedItem.detail } : {}),
+                                // Mystic of the Void keeps its powers across a change of rating, trimmed
+                                // to what the new rating allows.
+                                ...(isMystic && Array.isArray(alreadyPickedItem?.powers)
+                                    ? { powers: alreadyPickedItem.powers.slice(0, Math.max(mysticPowerCount(level, clan), 0)) }
+                                    : {})
                             }
                         ])
                     }}
@@ -339,6 +365,27 @@ export const MeritOrFlawCard = memo(
                                 : " Lower it to continue."
                             : ""}
                     </Text>
+                ) : null}
+                {isMystic && !alreadyPickedItem && mysticNoOblivion ? (
+                    <Text size="xs" c="red.4" mt={4} data-testid="mystic-none-eligible">
+                        {MYSTIC_NO_OBLIVION_REASON}.
+                    </Text>
+                ) : null}
+                {isMystic && !alreadyPickedItem && !mysticNoOblivion && mysticLevelProblem(clan, 2) ? (
+                    <Text size="xs" c="yellow.5" mt={4} data-testid="mystic-two-dot-note">
+                        {mysticLevelProblem(clan, 2)}.
+                    </Text>
+                ) : null}
+                {alreadyPickedItem && isMystic ? (
+                    <MysticPowerPicker
+                        character={mysticSheet}
+                        entry={alreadyPickedItem}
+                        onChange={(powers) =>
+                            setPickedMeritsAndFlaws((prev) =>
+                                prev.map((m) => (m.name === meritOrFlaw.name ? { ...m, powers } : m))
+                            )
+                        }
+                    />
                 ) : null}
                 {noEligibleDiscipline && !alreadyPickedItem ? (
                     <Text size="xs" c="red.4" mt={4} data-testid="ingrained-none-eligible">
@@ -689,6 +736,7 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
         phoneScreen,
         ingrainedOptions,
         clan: character.clan,
+        disciplines: fullCharacter.disciplines,
         setPickedMeritsAndFlaws,
         setRemainingMerits,
         setRemainingFlaws,
@@ -733,11 +781,20 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
         restrictions
     )
 
+    // Mystic of the Void needs its powers chosen, and still choosable (#481). The server
+    // refuses a submission without them too.
+    const mysticIssues = mysticProblems({
+        clan: fullCharacter.clan,
+        disciplines: fullCharacter.disciplines,
+        merits: pickedMeritsAndFlaws.filter((m) => m.type === "merit")
+    })
+
     const isConfirmDisabled =
         (isThinBlood && remainingThinbloodMeritPoints < 0) ||
         (hasMandatoryFlaws && remainingFlaws > 0) ||
         ingrainedProblems.length > 0 ||
         detailProblems.length > 0 ||
+        mysticIssues.length > 0 ||
         restrictionProblems.length > 0
 
     const withPicks = (): Character => {
@@ -1344,6 +1401,11 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
                 ))}
                 {detailProblems.map((problem) => (
                     <Text key={problem} c={theme.colors.red[5]} ta="center" data-testid="merit-detail-problem">
+                        {problem}
+                    </Text>
+                ))}
+                {mysticIssues.map((problem) => (
+                    <Text key={problem} c={theme.colors.red[5]} ta="center" data-testid="mystic-problem">
                         {problem}
                     </Text>
                 ))}

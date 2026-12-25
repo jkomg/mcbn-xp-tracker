@@ -26,6 +26,7 @@ from app.cc_merit_detail import (
     ingrained_submit_problem,
 )
 from app.cc_merit_restrictions import holds_restriction_problems, restriction_submit_problem
+from app.cc_mystic_of_the_void import holds_mystic_problem, mystic_submit_problem
 from app.cc_sect import holds_sect_problem, sect_save_problem, sect_submit_problem
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
@@ -269,6 +270,12 @@ def cc_update_draft(draft_id):
         restricted = restriction_submit_problem(body['character_data'])
         if restricted:
             return _restricted_response(restricted)
+        # Mystic of the Void (#481): a later save must not leave its powers wrong
+        # (a power since learned, the wrong number, a clan that may not take two dots).
+        # Same check and message as submit.
+        mystic = mystic_submit_problem(body['character_data'])
+        if mystic:
+            return _mystic_response(mystic)
         # The sect (#483): a later save must not clear it or put an unrecognised one
         # there. A draft that never had one (submitted before the creator asked) is
         # not locked out. Same message as submit.
@@ -286,8 +293,8 @@ def cc_update_draft(draft_id):
 
     # The write only lands if the status is still the one validated above (the
     # existing 409 otherwise). A save holding Ingrained Discipline, a merit or
-    # flaw that needs a detail (#482), one that staff ban or cap (#485), or no
-    # recognised sect (#483), must be bound to it: the player check above ran
+    # flaw that needs a detail (#482), one that staff ban or cap (#485), Mystic of the
+    # Void with its powers wrong (#481), or no recognised sect (#483), must be bound to it: the player check above ran
     # for that status, and a submit
     # landing in between must not leave an unchecked sheet submitted (#475). The same holds
     # for a save with an open loresheet choice (#480): a plain-draft autosave skips
@@ -299,6 +306,7 @@ def cc_update_draft(draft_id):
         ingrained_consent_discipline(incoming) is not None
         or holds_detail_items(incoming)
         or holds_restriction_problems(incoming)
+        or holds_mystic_problem(incoming)
         or (isinstance(body, dict) and 'character_data' in body and holds_sect_problem(incoming))
         or (isinstance(incoming, dict) and bool(loresheet_open_choices(incoming))))
     conflict = _save_draft_if_status(
@@ -322,6 +330,12 @@ def _missing_detail_response(problem):
 
 def _restricted_response(problem):
     """The 422 for banned or over-cap merits and flaws, shared by submit and by saves to a draft in review (#485)."""
+    code, message, problems = problem
+    return jsonify({'error': message, 'code': code, 'problems': problems}), 422
+
+
+def _mystic_response(problem):
+    """The 422 for Mystic of the Void with its powers wrong, shared by submit and by saves to a draft in review (#481)."""
     code, message, problems = problem
     return jsonify({'error': message, 'code': code, 'problems': problems}), 422
 
@@ -510,6 +524,12 @@ def cc_submit_draft(draft_id):
     restricted = restriction_submit_problem(char_data)
     if restricted:
         return _restricted_response(restricted)
+
+    # Mystic of the Void needs its Oblivion powers chosen, and choosable (#481); the
+    # creator blocks the same. Anyone submitting is held to it, staff included.
+    mystic = mystic_submit_problem(char_data)
+    if mystic:
+        return _mystic_response(mystic)
 
     # The player's sect (#483). Autarkis is allowed here: staff decide at review.
     sect_problem = sect_submit_problem(char_data)

@@ -10,6 +10,7 @@ import { getMissingStories } from "../../data/backgroundStories"
 import { characterLoresheetEffects } from "../../data/loresheetGrants"
 import { heldSpecialtyConflicts, loresheetGrantProblems } from "~/data/loresheetClashes"
 import { ingrainedDisciplineProblems, textDetailProblems } from "~/data/MeritFlawDetail"
+import { mysticProblems } from "~/data/MysticOfTheVoid"
 import { describeGrant } from "../../data/loresheetEffects"
 import { flaggedChoices, meritRestrictionProblems } from "~/data/meritRestrictions"
 import { useMeritRestrictions } from "~/hooks/useMeritRestrictions"
@@ -138,6 +139,9 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
     // Folkloric Bane, Grief Phobia and the rest need their subject written in (#482).
     // The server refuses a submission with one missing too.
     const detailProblems = textDetailProblems(character)
+    // Mystic of the Void needs its Oblivion powers chosen, and still choosable (#481).
+    // The server refuses a submission with them wrong too.
+    const mysticIssues = mysticProblems(character)
     // Merits and flaws staff ban or cap (#485), wherever they were taken: Freebies, Starting
     // XP or a predator-type pick. The server refuses a submission with one too. A flagged
     // one is allowed; the note just says staff will look.
@@ -154,6 +158,7 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
         grantProblems.length > 0 ||
         ingrainedProblems.length > 0 ||
         detailProblems.length > 0 ||
+        mysticIssues.length > 0 ||
         restrictionProblems.length > 0 ||
         missingSect !== undefined
 
@@ -641,6 +646,19 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                             >
                                 {detailProblems.join("; ")}. Fill them in on the Freebies step (or the
                                 Predator Type step for ones it gave you), then submit.
+                            </Alert>
+                        ) : null}
+
+                        {mysticIssues.length > 0 ? (
+                            <Alert
+                                data-testid="final-mystic-problems"
+                                color="yellow"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Fix Mystic of the Void"
+                            >
+                                {mysticIssues.join(" ")} Choose again on the Freebies or Starting XP step,
+                                then submit.
                             </Alert>
                         ) : null}
 

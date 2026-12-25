@@ -185,8 +185,9 @@ Then approve and check the roster row:
   `UPDATE ... WHERE id = ... AND status IN (draft, submitted, revision_requested)`,
   so it works as it always has on an editable draft, and a save that lands just
   after an approval is `409` instead of overwriting it. A save whose
-  `character_data` holds Ingrained Discipline, or a merit or flaw that needs a
-  detail (#482), is instead bound to the status the server read
+  `character_data` holds Ingrained Discipline, a merit or flaw that needs a
+  detail (#482), or Mystic of the Void with its powers wrong (#481), is instead
+  bound to the status the server read
   (`AND status = <that status>`), so it is `409` if a submit or approval landed
   first. Staff can still edit a submitted draft this way.
 - **With `expected_status`** (only the landing page's *Save and start new* sends

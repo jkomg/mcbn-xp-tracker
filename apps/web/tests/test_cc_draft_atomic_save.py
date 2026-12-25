@@ -629,3 +629,45 @@ def test_rejected_saves_write_no_audit_row(case):
         res = _put(_player(app), draft_id, character_data=CLOSED_PATH)
         assert res.status_code == 422
     assert _save_audits(app) == []
+
+
+_MYSTIC_SHEET = {
+    **BASE_DATA, 'clan': 'Hecata',
+    'disciplines': [{'name': n, 'level': 1, 'discipline': 'oblivion'} for n in ('Shadow Cloak',)],
+    'merits': [{'name': 'Mystic of the Void', 'level': 1, 'summary': '', 'excludes': [], 'type': 'merit', 'powers': []}],
+}
+
+
+def test_a_save_holding_a_wrong_mystic_of_the_void_is_bound_to_the_status_it_was_checked_against():
+    """#481: a player's save to a plain draft is not Mystic-checked (autosave). If a
+    submit lands before the write, that sheet (no powers chosen) must not end up
+    submitted, so an unconditioned save that breaks the rule conflicts instead."""
+    app = _app()
+    draft_id = _create(app, status='draft')
+    before = _row(app, draft_id)
+    fired, remove = _flip_status_before_the_update(app, draft_id)
+    try:
+        res = _put(_player(app), draft_id, character_data=_MYSTIC_SHEET)
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 409
+    assert res.get_json()['code'] == 'draft_status_conflict'
+    assert 'changed status since it was loaded' in res.get_json()['error']
+    assert _row(app, draft_id)['data'] == before['data']
+
+
+def test_a_save_holding_a_valid_mystic_of_the_void_is_not_bound():
+    """Only a sheet the submit check would refuse is bound; a valid one still lands
+    when a submit slips in first, as any autosave does."""
+    app = _app()
+    draft_id = _create(app, status='draft')
+    fired, remove = _flip_status_before_the_update(app, draft_id)
+    valid = {**_MYSTIC_SHEET, 'merits': [{**_MYSTIC_SHEET['merits'][0], 'powers': ['Ashes to Ashes']}]}
+    try:
+        res = _put(_player(app), draft_id, character_data=valid)
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 200
+    assert _row(app, draft_id)['status'] == 'submitted'

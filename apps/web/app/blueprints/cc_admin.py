@@ -38,6 +38,7 @@ from app.cc_merit_detail import (
     predator_pick_items,
     with_detail,
 )
+from app.cc_mystic_of_the_void import mystic_review
 from app.cc_schema import (
     CURRENT_SCHEMA_VERSION,
     draft_schema_version,
@@ -609,6 +610,9 @@ def draft_review(draft_id):
         merit_notes=(merit_rules.review_notes(char_data) if draft.status in _DECIDABLE_STATUSES
                      else {'flags': [], 'violations': []}),
         predator_picks=predator_pick_items(char_data),
+        # The powers Mystic of the Void names (#481); the warning is news only while the draft awaits a decision.
+        mystic_note=mystic_review(char_data),
+        mystic_decidable=draft.status in _DECIDABLE_STATUSES,
         decidable_statuses=_DECIDABLE_STATUSES,
         ingrained_consent=ingrained_consent_discipline(char_data),
         reviewed_fingerprint=review_fingerprint(draft),

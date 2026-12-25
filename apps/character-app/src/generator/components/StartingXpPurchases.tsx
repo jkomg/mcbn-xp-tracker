@@ -11,6 +11,7 @@ import {
     needsTextDetail,
     textDetailPrompt,
 } from "~/data/MeritFlawDetail"
+import { isMysticOfTheVoid, mysticEntry } from "~/data/MysticOfTheVoid"
 import { capFor, isBanned, isFlagged, restrictionBlock, restrictionNote } from "~/data/meritRestrictions"
 import { useMeritRestrictions } from "~/hooks/useMeritRestrictions"
 import { RAW_RED, rgba } from "~/theme/colors"
@@ -33,10 +34,12 @@ import {
     PurchaseKind,
     removeCcPurchase,
     setCcPurchaseDetail,
+    setCcPurchasePowers,
     ritualProblem,
     specialtyProblem,
 } from "../ccPurchases"
 import { upcase } from "../utils"
+import MysticPowerPicker from "./MysticPowerPicker"
 
 export type PurchaseTab = "specialties" | "disciplines" | "advantages" | "rituals"
 
@@ -197,6 +200,19 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                     </Button>
                 </ItemRow>
             ))}
+            {/* Mystic of the Void bought or raised here: its powers are chosen once, for every purchase of it (#481). */}
+            {bought.some((row) => isMysticOfTheVoid(row.purchase.name)) && mysticEntry(character) ? (
+                <div data-testid="starting-xp-mystic">
+                    <Text size="sm" fw={600} mt={8}>
+                        Mystic of the Void
+                    </Text>
+                    <MysticPowerPicker
+                        character={character}
+                        entry={mysticEntry(character)!}
+                        onChange={(powers) => onChange(setCcPurchasePowers(character, powers))}
+                    />
+                </div>
+            ) : null}
         </div>
     )
 
@@ -409,9 +425,11 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                     // Not yet on the sheet: ask what it is for before it can be bought.
                     const askDetail = needsTextDetail(m.name) && level === 0
                     const typed = cleanTextDetail(details[m.name])
-                    const problem =
-                        advantageProblem(character, m, choices[0] - level) ??
+                    // Per rating: Mystic of the Void's second dot is for two clans only (#481).
+                    const problemFor = (target: number) =>
+                        advantageProblem(character, m, target - level) ??
                         (askDetail && !typed ? `Answer "${textDetailPrompt(m.name)}" to buy it` : null)
+                    const problem = choices.map(problemFor).find((p) => p !== null) ?? null
                     // Not blocking: a cap says how far it goes, a flag that staff will look.
                     const note = cap !== null || isFlagged(restrictions, m.name)
                         ? restrictionNote(restrictions, m.name)
@@ -446,7 +464,7 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                                         ...(askDetail ? { detail: typed } : {}),
                                     },
                                     (target - level) * perDot,
-                                    problem,
+                                    problemFor(target),
                                     `${"•".repeat(target)} · ${(target - level) * perDot} XP`
                                 )
                             )}

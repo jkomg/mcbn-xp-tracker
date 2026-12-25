@@ -1,0 +1,137 @@
+import { disciplines } from "./Disciplines"
+import type { Character } from "./Character"
+
+/**
+ * Mystic of the Void (#481). Book text (owner-supplied):
+ *
+ *   • or •• Mystic of the Void: Choose one Oblivion Power you do not know with a
+ *   level equal to or less than your current dots in Oblivion. You count as
+ *   knowing that Power for the purpose of prerequisites to learning Oblivion
+ *   Ceremonies. If you later learn a Power chosen for this Merit, you may select
+ *   a new Power to replace it from among those you do not know. Hecata and
+ *   Lasombra characters may select this merit at the two-dot level and choose
+ *   three Oblivion Powers in lieu of one.
+ *
+ * The chosen powers are stored by name in `powers` on the merit's entry. The web
+ * app (apps/web/app/cc_mystic_of_the_void.py) applies the same rules at submit;
+ * a test keeps its table of Oblivion powers equal to Disciplines.ts. Replacing a
+ * power after approval is the Storyteller's, by editing the sheet.
+ */
+export const MYSTIC_OF_THE_VOID = "Mystic of the Void"
+
+/** The clans that may take the two-dot level. */
+export const MYSTIC_TWO_DOT_CLANS: readonly string[] = ["Hecata", "Lasombra"]
+
+/** Powers chosen at each rating the clan may take. */
+export const MYSTIC_POWERS_ONE_DOT = 1
+export const MYSTIC_POWERS_TWO_DOTS = 3
+
+export const MYSTIC_TWO_DOT_REASON = "Two dots is for Hecata and Lasombra only"
+export const MYSTIC_NO_OBLIVION_REASON = "Needs at least one dot of Oblivion"
+
+type MysticSheet = Pick<Character, "clan" | "disciplines"> & { merits?: Character["merits"] }
+
+export const isMysticOfTheVoid = (name: unknown): boolean => name === MYSTIC_OF_THE_VOID
+
+export const mysticClanMayTakeTwo = (clan: string): boolean => MYSTIC_TWO_DOT_CLANS.includes(clan)
+
+/** Why a rating is not open to this clan, or null. */
+export const mysticLevelProblem = (clan: string, level: number): string | null =>
+    level === 2 && !mysticClanMayTakeTwo(clan) ? MYSTIC_TWO_DOT_REASON : null
+
+/** How many powers the merit names at a rating for a clan: 0 for a rating the clan may not take. */
+export const mysticPowerCount = (level: number, clan: string): number => {
+    if (level === 1) return MYSTIC_POWERS_ONE_DOT
+    if (level === 2 && mysticClanMayTakeTwo(clan)) return MYSTIC_POWERS_TWO_DOTS
+    return 0
+}
+
+/** Every Oblivion power the creator knows, with its level. */
+export const oblivionPowerLevels = (): Map<string, number> =>
+    new Map((disciplines.oblivion?.powers ?? []).map((p) => [p.name, p.level]))
+
+/** Current dots in Oblivion: the Oblivion powers held (as ccPurchases.disciplineRating counts them). */
+export const oblivionDots = (character: Pick<Character, "disciplines">): number =>
+    character.disciplines.filter((p) => p.discipline === "oblivion").length
+
+const knowsPower = (character: Pick<Character, "disciplines">, name: string): boolean =>
+    character.disciplines.some((p) => p.discipline === "oblivion" && p.name === name)
+
+/** Oblivion powers the character could choose now: not known, level at or under their Oblivion dots. */
+export const eligibleMysticPowers = (character: Pick<Character, "disciplines">): { name: string; level: number }[] => {
+    const dots = oblivionDots(character)
+    return [...oblivionPowerLevels()]
+        .filter(([name, level]) => level <= dots && !knowsPower(character, name))
+        .map(([name, level]) => ({ name, level }))
+}
+
+/** The entry on the sheet. The sheet is client-authored, so nothing about it is trusted. */
+export const mysticEntry = (character: { merits?: Character["merits"] }) =>
+    (character.merits ?? []).find((m) => isMysticOfTheVoid(m?.name))
+
+/** What `powers` holds: a non-list is nothing chosen; anything in a list is kept to be judged. */
+export const mysticPicks = (entry: { powers?: unknown } | undefined): unknown[] =>
+    entry && Array.isArray(entry.powers) ? entry.powers : []
+
+/** Why one pick cannot stand, or null. `earlier` are the picks before it in the list. */
+export const mysticPickProblem = (character: MysticSheet, pick: unknown, earlier: unknown[] = []): string | null => {
+    if (typeof pick !== "string") return "A chosen power is not a power name"
+    const level = oblivionPowerLevels().get(pick)
+    if (level === undefined) return `${pick} is not an Oblivion power`
+    if (earlier.includes(pick)) return `${pick} is chosen twice`
+    if (knowsPower(character, pick)) return `You already know ${pick}`
+    if (level > oblivionDots(character)) {
+        return `${pick} is level ${level} and you have ${oblivionDots(character)} dot${oblivionDots(character) === 1 ? "" : "s"} of Oblivion`
+    }
+    return null
+}
+
+/**
+ * What is wrong with the merit as the sheet stands; [] when fine or not taken.
+ * A power the player has since learned (or can no longer reach after a clan or
+ * Discipline change) is a problem, so it has to be chosen again.
+ */
+export const mysticProblems = (character: MysticSheet): string[] => {
+    const entry = mysticEntry(character)
+    if (!entry) return []
+    const problems: string[] = []
+    const name = MYSTIC_OF_THE_VOID
+    const levelProblem = Number.isInteger(entry.level) && entry.level >= 1 && entry.level <= 2
+        ? mysticLevelProblem(character.clan, entry.level)
+        : `${name} is a one or two dot merit`
+    if (levelProblem) problems.push(`${name}: ${levelProblem}.`)
+    if (oblivionDots(character) === 0) {
+        problems.push(`${name}: ${MYSTIC_NO_OBLIVION_REASON}.`)
+        return problems
+    }
+    const need = mysticPowerCount(entry.level, character.clan)
+    const picks = mysticPicks(entry)
+    if (need > 0 && picks.length !== need) {
+        problems.push(
+            `${name} at ${entry.level} dot${entry.level === 1 ? "" : "s"} needs exactly ${need} Oblivion power${need === 1 ? "" : "s"} chosen (you have ${picks.length}).`
+        )
+    }
+    picks.forEach((pick, i) => {
+        const problem = mysticPickProblem(character, pick, picks.slice(0, i))
+        if (problem) problems.push(`${name}: ${problem}.`)
+    })
+    return problems
+}
+
+/**
+ * The powers the merit makes count as known for Oblivion Ceremony
+ * prerequisites: the distinct chosen Oblivion powers the character could
+ * choose, up to the number the rating and clan allow. A power already known
+ * counts through the Discipline itself.
+ */
+export const mysticKnownPowers = (character: MysticSheet): string[] => {
+    const entry = mysticEntry(character)
+    if (!entry) return []
+    const room = mysticPowerCount(entry.level, character.clan)
+    const out: string[] = []
+    for (const pick of mysticPicks(entry)) {
+        if (out.length >= room) break
+        if (typeof pick === "string" && !out.includes(pick) && mysticPickProblem(character, pick) === null) out.push(pick)
+    }
+    return out
+}
