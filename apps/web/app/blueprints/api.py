@@ -19,6 +19,7 @@ from flask import Blueprint, current_app, jsonify, request
 from app import db_service, sheets_sync, limiter
 from app.game_calendar import calendar_state
 from app.auth import is_allowed_discord_user
+from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, unencodable_text_problem
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.retirement_automation import (
     enqueue_retirement_job,
@@ -1142,6 +1143,15 @@ def submit_spend():
         return backend
 
     payload = request.get_json(silent=True) or {}
+    # JSON decoding accepts a lone surrogate ("\ud800"). Spend trait and power
+    # names are later written into the living sheet and the wiki stats, so refuse
+    # it here, before anything is stored (#557).
+    bad_text = unencodable_text_problem(payload)
+    if bad_text:
+        return jsonify({
+            'error': UNENCODABLE_TEXT_MESSAGE.format(where=bad_text),
+            'code': 'unencodable_text',
+        }), 400
     requester_discord_id, requester_discord_name, effective_discord_id, effective_name, test_mode, error = _requester_from_payload(payload)
     if error:
         return error

@@ -1291,7 +1291,19 @@ def edit_skill_specialty(name):
         specialties.append(specialty)
         details = f'Staff added specialty "{specialty}" to {skill}'
     else:
-        match = next((s for s in specialties if (s or '').strip().lower() == specialty.lower()), None)
+        # Exact match wins; otherwise fall back to a case-insensitive match only
+        # when it is unambiguous (legacy data can hold both "Jump" and "jump").
+        match = next((s for s in specialties if s == specialty), None)
+        if match is None:
+            loose = [s for s in specialties if (s or '').strip().lower() == specialty.lower()]
+            if len(loose) > 1:
+                flash(
+                    f'{skill} has several specialties matching "{specialty}" that differ only in case; '
+                    'type the exact spelling to remove one.',
+                    'danger',
+                )
+                return redirect(url_for('roster.edit_sheet', name=name))
+            match = loose[0] if loose else None
         if match is None:
             flash(f'{skill} has no "{specialty}" specialty to remove.', 'danger')
             return redirect(url_for('roster.edit_sheet', name=name))

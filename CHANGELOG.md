@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Follow-ups from the lone-surrogate fix (#557).**
+  - Staff's specialty Remove button now removes the entry you named. With both
+    `Jump` and `jump` on a skill, removing `jump` used to delete `Jump`. An
+    exact match wins; a different-case spelling is used only when it matches
+    exactly one entry; if several differ only in case, the removal is refused
+    with a message and nothing changes. Adding a specialty that differs only in
+    case from an existing one was already refused.
+  - The stats section regenerated on a character's wiki page after a spend now
+    shows a stored lone surrogate as a replacement mark instead of copying it
+    into the page. The sheet itself is not rewritten.
+  - The bot's spend API (`POST /api/spends`) refuses a lone surrogate in any
+    field with a 400 and the code `unencodable_text`, and stores nothing. Web
+    spend forms cannot deliver one (form decoding replaces invalid bytes), and
+    approving a spend whose trait or power name holds one skips the sheet patch
+    instead of writing it.
+  No database change.
+
 - **A lone surrogate in a draft no longer breaks staff review (#555).** A
   draft saved through the creator API could hold a string such as
   `"Allies\ud800"` (an unpaired UTF-16 surrogate, often from a bad paste).
