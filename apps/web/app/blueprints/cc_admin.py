@@ -983,6 +983,13 @@ def sheet_import_approve(draft_id):
     if _review_is_stale(draft):
         flash(_STALE_REVIEW, 'danger')
         return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
+    # Text that cannot be encoded would go live and 500 the living sheet (#555).
+    # Refused before anything is written; the import stays pending.
+    text_problem = _stored_text_problem(draft)
+    if text_problem:
+        flash('Approval aborted: ' + UNENCODABLE_TEXT_MESSAGE.format(where=text_problem)
+              + ' Deny the import so the player can submit a corrected one.', 'danger')
+        return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
     consent_to, refusal = _ingrained_consent_check(_safe_char_data(draft))
     if refusal:
         flash(refusal, 'danger')

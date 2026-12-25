@@ -6,9 +6,9 @@ and store nothing; drafts already stored this way still open, list and send back
 and approve refuses and leaves the draft unchanged.
 """
 import json
-from unittest.mock import patch
 
 import pytest
+from flask import get_flashed_messages
 
 from app.cc_normalize import scrub_unencodable_text, unencodable_text_problem
 from app.db import CharacterDraft, DbAuditLog, DbCharacter, DbCharacterBackground, db
@@ -93,14 +93,8 @@ def test_helpers_find_the_text_wherever_it_hides():
 def test_review_page_opens(review_app, data):  # noqa: F811
     body = _review_page(review_app, data)
     assert '/request-revision' in body
-
-
-@pytest.mark.parametrize('data', _STORED.values(), ids=_STORED.keys())
-def test_drafts_list_opens(data):
-    app = _app()
-    _seed_draft(app, character_data=json.dumps(data))
-    with patch('app.blueprints.cc_admin.render_template', return_value=''):
-        assert _staff_client(app).get('/cc-admin/drafts').status_code == 200
+    if 'background name' in str(data):
+        assert 'Allies\ufffd' in body
 
 
 @pytest.mark.parametrize('data', _STORED.values(), ids=_STORED.keys())
@@ -131,3 +125,155 @@ def test_approve_refuses_and_changes_nothing(data):
         assert DbCharacter.query.count() == 0
         assert DbCharacterBackground.query.count() == 0
         assert DbAuditLog.query.count() == audits
+
+
+# ── Real templates: drafts list, sheet imports, living sheet ───────────────
+
+@pytest.fixture
+def page_app():
+    """A minimal app whose pages render from the real templates (base.html stubbed)."""
+    import os
+
+    from flask import Blueprint, Flask
+    from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
+
+    import app as app_module
+    from app.blueprints import cc_admin as cc_admin_module
+    from app.blueprints import player as player_module
+    from app.blueprints import roster as roster_module
+    from app.blueprints.character_creator import bp as cc_bp
+    from app.db_service import DBService
+
+    app = Flask(__name__)
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI='sqlite:///:memory:',
+                      SQLALCHEMY_TRACK_MODIFICATIONS=False, SECRET_KEY='test',
+                      WTF_CSRF_ENABLED=False)
+    templates = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates')
+    app.jinja_loader = ChoiceLoader([
+        DictLoader({'base.html': '{% block content %}{% endblock %}'}),
+        FileSystemLoader(templates),
+    ])
+    app.jinja_env.globals['csrf_token'] = lambda: 'token'
+    db.init_app(app)
+    service = DBService(sheets_client=None)
+    for module in (app_module, cc_admin_module, player_module, roster_module):
+        module.db_service = service
+    dash = Blueprint('dashboard', __name__)
+    for name in ('login', 'index', 'logout', 'clear_view_as'):
+        dash.add_url_rule(f'/{name}', name, lambda: '')
+    app.register_blueprint(dash)
+    app.register_blueprint(cc_admin_module.bp)
+    app.register_blueprint(player_module.bp, url_prefix='/player')
+    app.register_blueprint(cc_bp)  # after player, as in create_app: both claim /player/<name>/sheet
+    app.register_blueprint(roster_module.bp, url_prefix='/roster')
+    with app.app_context():
+        db.create_all()
+    return app
+
+
+def _staff(app):
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess['authenticated'] = True
+        sess['discord_name'] = 'teststaff'
+        sess['staff_user'] = 'teststaff'
+    return client
+
+
+def _character(app, name='Emmet Brown'):
+    with app.app_context():
+        char = DbCharacter(character_name=name, age_category='Neonate', active=True, status='active')
+        db.session.add(char)
+        db.session.commit()
+        return char.id
+
+
+def _sheet_draft(app, char_id, status, raw, name='Emmet Brown'):
+    with app.app_context():
+        draft = CharacterDraft(player_discord_id='111', character_name=name, status=status,
+                               roster_character_id=char_id, character_data=raw)
+        db.session.add(draft)
+        db.session.commit()
+        return draft.id
+
+
+_LEGACY = json.dumps({'clan': 'Toreador\ud800', 'merits': [{'name': 'Looks\ud800', 'level': 1}]})
+
+
+def test_drafts_list_renders_a_stored_surrogate(page_app):
+    _seed_draft(page_app, character_data=json.dumps({**_DEFAULT_DATA, 'clan': 'Toreador\ud800'}))
+    res = _staff(page_app).get('/cc-admin/drafts')
+    assert res.status_code == 200
+    assert 'Toreador\ufffd' in res.get_data(as_text=True)
+
+
+def test_sheet_import_review_renders_a_stored_surrogate(page_app):
+    draft_id = _sheet_draft(page_app, _character(page_app), 'sheet_review', _LEGACY)
+    res = _staff(page_app).get(f'/cc-admin/sheet-imports/{draft_id}')
+    assert res.status_code == 200
+    assert 'Looks\ufffd' in res.get_data(as_text=True)
+
+
+def test_sheet_import_approve_refuses_and_changes_nothing(page_app):
+    char_id = _character(page_app)
+    old_id = _sheet_draft(page_app, char_id, 'approved', '{"clan": "Old"}')
+    draft_id = _sheet_draft(page_app, char_id, 'sheet_review', _LEGACY)
+    with page_app.app_context():
+        audits = DbAuditLog.query.count()
+    res = approve_post(_staff(page_app), f'/cc-admin/sheet-imports/{draft_id}/approve')
+    assert res.status_code == 302
+    assert res.headers['Location'].endswith(f'/cc-admin/sheet-imports/{draft_id}')
+    with page_app.app_context():
+        draft = db.session.get(CharacterDraft, draft_id)
+        assert draft.status == 'sheet_review'
+        assert draft.character_data == _LEGACY
+        assert draft.approved_by is None
+        assert db.session.get(CharacterDraft, old_id).status == 'approved'
+        assert DbAuditLog.query.count() == audits
+
+
+def test_living_sheet_renders_a_stored_surrogate(page_app):
+    _sheet_draft(page_app, _character(page_app), 'approved', _LEGACY)
+    res = _staff(page_app).get('/player/Emmet Brown/sheet')
+    assert res.status_code == 200
+    assert 'Looks\ufffd' in res.get_data(as_text=True)
+
+
+def test_character_page_renders_a_stored_surrogate(page_app):
+    _sheet_draft(page_app, _character(page_app), 'approved', _LEGACY)
+    assert _staff(page_app).get('/player/Emmet Brown').status_code == 200
+
+
+def test_rod_import_refuses_a_surrogate(page_app):
+    char_id = _character(page_app)
+    with page_app.app_context():
+        db.session.get(DbCharacter, char_id).player_discord = '111'
+        db.session.commit()
+        audits = DbAuditLog.query.count()
+    client = _staff(page_app)
+    with client:
+        res = client.post('/player/Emmet Brown/import-sheet', data={
+            'sheet_json': json.dumps({'attributes': {}, 'name': 'Emmet\ud800'})})
+        flashed = get_flashed_messages(with_categories=True)
+    assert res.status_code == 200
+    assert [c for c, _ in flashed] == ['danger']
+    assert 'cannot be saved' in flashed[0][1]
+    with page_app.app_context():
+        assert CharacterDraft.query.count() == 0
+        assert DbAuditLog.query.count() == audits
+
+
+def test_staff_sheet_edit_refuses_a_surrogate(page_app):
+    char_id = _character(page_app)
+    old = _sheet_draft(page_app, char_id, 'approved', '{"clan": "Old"}')
+    client = _staff(page_app)
+    with client:
+        res = client.post('/roster/Emmet Brown/edit-sheet', data={
+            'sheet_json': json.dumps({'clan': 'Toreador', 'merits': ['x\ud800']})})
+        flashed = get_flashed_messages(with_categories=True)
+    assert res.status_code == 200
+    assert [c for c, _ in flashed] == ['danger']
+    assert 'cannot be saved' in flashed[0][1]
+    with page_app.app_context():
+        assert db.session.get(CharacterDraft, old).character_data == '{"clan": "Old"}'
+        assert CharacterDraft.query.count() == 1

@@ -11,7 +11,7 @@ from flask import (
 )
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
-from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, unencodable_text_problem
+from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
 )
@@ -1149,7 +1149,7 @@ def edit_sheet(name):
     ).first()
 
     if request.method == 'GET':
-        sheet_data = json.loads(draft.character_data) if draft else {}
+        sheet_data = scrub_unencodable_text(json.loads(draft.character_data)) if draft else {}
         sheet_json = json.dumps(sheet_data, indent=2) if draft else ''
         return render_template(
             'roster/edit_sheet.html',
