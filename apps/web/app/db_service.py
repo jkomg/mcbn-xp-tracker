@@ -1318,16 +1318,21 @@ class DBService:
 
     # ── Audit Log ────────────────────────────────────────────────────────────
 
-    def log_action(self, staff_user: str, action_type: str,
-                   target: str, details: str) -> None:
-        row = DbAuditLog(
+    def stage_audit_row(self, staff_user: str, action_type: str,
+                        target: str, details: str) -> None:
+        """Add an audit row to the session without committing, so it lands in
+        the same commit as the change it records (all or nothing)."""
+        db.session.add(DbAuditLog(
             timestamp=_now_str(),
             staff_user=staff_user,
             action_type=action_type,
             target_character=target,
             details=details,
-        )
-        db.session.add(row)
+        ))
+
+    def log_action(self, staff_user: str, action_type: str,
+                   target: str, details: str) -> None:
+        self.stage_audit_row(staff_user, action_type, target, details)
         db.session.commit()
 
     def get_all_audit_entries(self) -> list[AuditEntry]:

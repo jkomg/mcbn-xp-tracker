@@ -2577,19 +2577,30 @@ def activate_coterie():
     if channel_id:
         coterie.discord_channel_id = channel_id
     coterie.updated_at = datetime.now(timezone.utc)
-    db.session.commit()
-    # Log-only (no Sheets mirror), like the other coterie audit entries. After
-    # the commit, because log_action commits on its own.
+    # The audit row joins the same commit: both persist or neither does, so a
+    # failure leaves the coterie unactivated and the bot's retry works.
+    # Log-only (no Sheets mirror), like the other coterie audit entries.
+    import logging
     from app.db_service import DBService
-    DBService().log_action(
-        staff_user='bot:coterie-create',
-        action_type='coterie_activated',
-        target=coterie.name,
-        details=(
-            f'Activated via bot; Discord channel '
-            f'{channel_id or "(none given)"}.'
-        ),
-    )
+    try:
+        DBService().stage_audit_row(
+            staff_user='bot:coterie-create',
+            action_type='coterie_activated',
+            target=coterie.name,
+            details=(
+                f'Activated via bot; Discord channel '
+                f'{channel_id or "(none given)"}.'
+            ),
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logging.getLogger(__name__).exception('coterie activation failed')
+        return jsonify({
+            'error': 'Could not activate the coterie; nothing was changed. '
+                     'Try again.',
+            'error_code': 'activation_failed',
+        }), 500
 
     members = [
         {

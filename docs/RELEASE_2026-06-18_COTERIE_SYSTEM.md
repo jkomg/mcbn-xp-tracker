@@ -177,7 +177,8 @@ the manage page (the edit form overwrites the stored ID; it cannot clear it).
 A name that matches two coteries differing only by case gets 409
 `ambiguous_name`: use the exact name shown on the site. The staff Activate
 route applies the same sign-off rule, and both paths write a
-`coterie_activated` audit entry.
+`coterie_activated` audit entry in the same commit as the activation, so a
+failure (API: 500 `activation_failed`) changes nothing and a retry works.
 
 The coterie page also links to the Atlas (`/atlas/`). Placing a coterie on the
 map waits on #546.

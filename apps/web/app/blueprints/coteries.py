@@ -512,16 +512,24 @@ def activate(slug: str):
             'warning',
         )
         return redirect(url_for('coteries.manage', slug=slug))
+    coterie_name = coterie.name
     coterie.status = 'active'
     coterie.updated_at = datetime.now(timezone.utc)
-    db.session.commit()
-    # After the commit: log_action commits on its own. Log-only, no mirror.
-    db_service.log_action(
-        staff_user=session.get('staff_user') or session.get('discord_name') or 'staff',
-        action_type='coterie_activated',
-        target=coterie.name,
-        details='Activated from the manage page.',
-    )
+    # One commit for the change and its audit row (log-only, no mirror).
+    try:
+        db_service.stage_audit_row(
+            staff_user=session.get('staff_user') or session.get('discord_name') or 'staff',
+            action_type='coterie_activated',
+            target=coterie.name,
+            details='Activated from the manage page.',
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception('coterie activation failed')
+        flash(f'Could not activate {coterie_name}; nothing was changed. '
+              'Try again.', 'danger')
+        return redirect(url_for('coteries.manage', slug=slug))
     flash(f'{coterie.name} is now active.', 'success')
     return redirect(url_for('coteries.manage', slug=slug))
 
