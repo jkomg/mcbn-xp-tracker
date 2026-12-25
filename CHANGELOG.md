@@ -19,6 +19,8 @@
   take no pick from a player, and the review page normalises on read.
   No schema version bump, migration or contract change: the field is optional
   and absent on every earlier draft.
+  Creating a draft now writes a `cc_draft_create` audit entry (metadata
+  only, log-only), as later saves already did.
 
 - **Atlas: a read-only map of domains, sewers and merits (#497).** New
   `/atlas/` page for logged-in players (logged-out visitors are sent to

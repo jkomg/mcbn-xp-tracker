@@ -60,6 +60,7 @@ _DRAFT_STATUSES = ('draft', 'submitted', 'revision_requested', 'approved')
 
 # Stable audit action type for a successful draft save (see cc_update_draft).
 _DRAFT_SAVE_AUDIT = 'cc_draft_save'
+_DRAFT_CREATE_AUDIT = 'cc_draft_create'
 
 
 def _discord_id():
@@ -194,6 +195,7 @@ def cc_create_draft():
     )
     db.session.add(draft)
     db.session.commit()
+    _log_draft_create(draft)
     return jsonify(_draft_to_dict(draft)), 201
 
 
@@ -432,6 +434,22 @@ def _log_draft_save(draft, conditional, expected_status):
         action_type=_DRAFT_SAVE_AUDIT,
         target=draft.character_name or draft.id,
         details=details,
+    )
+
+
+def _log_draft_create(draft):
+    """Audit a new draft, after its commit. Never the character itself.
+
+    The create route had no audit entry (AGENTS.md: a touched write path gets
+    one). Like ``_log_draft_save`` this is a second commit, log-only: drafts have
+    no Sheets representation, and reconciliation copies audit rows regardless.
+    """
+    actor = session.get('discord_name') or _discord_id() or 'unknown'
+    DBService().log_action(
+        staff_user=actor,
+        action_type=_DRAFT_CREATE_AUDIT,
+        target=draft.character_name or draft.id,
+        details=f'Created character creation draft {draft.id}; status={draft.status}',
     )
 
 

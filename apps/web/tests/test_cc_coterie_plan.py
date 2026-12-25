@@ -13,7 +13,7 @@ import pytest
 
 from app import cc_coterie_plan
 from app.blueprints import character_creator as character_creator_module
-from app.db import CharacterDraft, Coterie, CoterieMember, DbCharacter, db
+from app.db import CharacterDraft, Coterie, CoterieMember, DbAuditLog, DbCharacter, db
 from tests import test_atlas
 from tests.test_cc_draft_lifecycle import (
     _DEFAULT_DATA, _app, _put, _real_player, _seed_draft, _staff_client,
@@ -164,6 +164,21 @@ def _post(app, data):
     assert res.status_code == 201
     with app.app_context():
         return json.loads(db.session.get(CharacterDraft, res.get_json()['id']).character_data)
+
+
+def test_a_create_writes_one_metadata_only_audit_entry():
+    app = _app()
+    res = _real_player(app).post('/api/cc/characters', json={
+        'character_name': 'Fiona',
+        'character_data': {**_DEFAULT_DATA, PICK: {'mode': 'join', 'name': 'Rose Court', 'note': 'secret'}}})
+    assert res.status_code == 201
+    draft_id = res.get_json()['id']
+    with app.app_context():
+        rows = DbAuditLog.query.filter_by(action_type='cc_draft_create').all()
+        assert len(rows) == 1
+        assert rows[0].target_character == 'Fiona'
+        assert draft_id in rows[0].details
+        assert 'Rose Court' not in rows[0].details and 'secret' not in rows[0].details
 
 
 def test_a_create_keeps_the_three_fields_and_drops_anything_else():
