@@ -128,8 +128,8 @@ Things that bite people:
   pins the version; match it locally or you will chase phantom findings.
 - **Blanking tests and the clock**: a blank's release night comes from the
   calendar at the moment of blanking, not from the period number a test passes.
-  Pin the clock yourself (`monkeypatch.setattr(game_calendar, '_now', ...)`)
-  and you get exactly that clock. Older tests that say "blank on Night N" opt in
+  A test that pins `_now` (`monkeypatch.setattr(game_calendar, '_now', ...)`)
+  gets exactly that clock. Older tests that say "blank on Night N" opt in
   to the `blank_clock_follows_period` fixture (`apps/web/tests/conftest.py`),
   which moves the clock to the middle of Night N while the blank runs. It
   overrides a pinned clock, so never request it from a test that pins its own.

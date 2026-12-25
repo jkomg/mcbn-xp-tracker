@@ -336,13 +336,16 @@ def test_released_lots_are_kept_with_a_timestamp(svc, monkeypatch, blank_clock_f
     assert svc.release_due_background_blanks(69) == [], 'a released lot never releases twice'
 
 
-def test_an_overlapping_poll_does_not_report_a_lot_twice(svc, monkeypatch):
+def test_an_overlapping_poll_does_not_report_a_lot_twice(svc, monkeypatch, blank_clock_follows_period):
     """Two release polls can load the same outstanding lot. Only the one whose
     conditional update claims it may report it, or the player is told twice."""
     svc.set_character_background('Aludra', 'Mawla', 2, 'test')
     svc.blank_character_background('Aludra', 'Mawla', 2, 68, 'test')
 
+    polls = []
+
     def other_poll_wins(night, today=None):
+        polls.append(night)
         # The other poll releases the lot after this one loaded it.
         DbCharacterBackgroundBlank.query.update({'released_at': '20260908 00:00:00'},
                                                 synchronize_session=False)
@@ -351,6 +354,7 @@ def test_an_overlapping_poll_does_not_report_a_lot_twice(svc, monkeypatch):
     monkeypatch.setattr(db_service_module, 'night_has_started', other_poll_wins)
 
     assert svc.release_due_background_blanks(69) == []
+    assert polls == [69], 'the other poll ran, so the claim was contested'
 
 
 def test_blanking_never_releases_a_due_lot_itself(svc, monkeypatch, blank_clock_follows_period):
