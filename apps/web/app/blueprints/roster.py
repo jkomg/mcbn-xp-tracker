@@ -119,22 +119,122 @@ def list_characters():
     )
 
 
-@bp.route('/blanks')
-@require_staff
-def blanks():
-    """Every outstanding background blank across the roster.
+# Why staff are blanking a background by hand (#431). The label is what the
+# audit entry and the dashboard show; the key is what the form posts.
+BLANK_REASONS = {
+    'messy_critical': 'Messy critical',
+    'bestial_failure': 'Bestial failure',
+    'other': 'Other',
+}
+BLANK_NOTE_MAX = 200
+_BLANK_AUDIT_ACTION = 'staff_background_blank'
 
-    Read-only by design: a manual release button would be a second release
-    path with its own timing, which is the class of bug this view exists to
-    make visible.
+
+def _staff_blank_log(limit: int = 10) -> list[dict]:
+    """Recent staff-triggered blanks, read back from the audit log.
+
+    The reason lives only in the audit entry's details: a lot has no column
+    for it and adding one is a schema change. Parsed for display, not trusted.
     """
+    return [
+        {'when': e.timestamp, 'staff': e.staff_user, 'target': e.target_character, 'details': e.details}
+        for e in db_service.get_recent_audit_entries(_BLANK_AUDIT_ACTION, limit)
+    ]
+
+
+def _render_blanks():
     rows = db_service.get_outstanding_background_blanks()
     return render_template(
         'roster/blanks.html',
         rows=rows,
         due_count=sum(1 for r in rows if r['state'] == 'due'),
         unknown_count=sum(1 for r in rows if r['state'] == 'unknown'),
+        blankable=db_service.get_blankable_backgrounds(),
+        reasons=BLANK_REASONS,
+        note_max=BLANK_NOTE_MAX,
+        staff_log=_staff_blank_log(),
     )
+
+
+@bp.route('/blanks')
+@require_staff
+def blanks():
+    """Every outstanding background blank across the roster, plus the staff
+    form for blanking one by hand (messy criticals, bestial failures).
+
+    Releasing stays automatic: a manual release button would be a second
+    release path with its own timing, which is the class of bug this view
+    exists to make visible.
+    """
+    return _render_blanks()
+
+
+@bp.route('/blanks/blank', methods=['POST'])
+@require_staff
+def blank_background():
+    """Staff blank dots of a character's background; they return at the next downtime.
+
+    Goes through the same db_service call as the player and bot routes, so the
+    lot, its release night and the rating bound come from one place.
+    """
+    reason = request.form.get('reason', '')
+    note = ' '.join((request.form.get('note') or '').split())
+    try:
+        background_id = int(request.form.get('background_id', ''))
+        dots = int(request.form.get('dots', ''))
+    except ValueError:
+        flash('Pick a background and a number of dots.', 'danger')
+        return redirect(url_for('roster.blanks'))
+    if reason not in BLANK_REASONS:
+        flash('Pick a reason.', 'danger')
+        return redirect(url_for('roster.blanks'))
+    if len(note) > BLANK_NOTE_MAX:
+        flash(f'The note is limited to {BLANK_NOTE_MAX} characters.', 'danger')
+        return redirect(url_for('roster.blanks'))
+
+    from app.db import DbCharacterBackground
+    bg = db.session.get(DbCharacterBackground, background_id)
+    if bg is None:
+        flash('That background is no longer tracked.', 'danger')
+        return redirect(url_for('roster.blanks'))
+    if bg.donated_coterie_id:
+        flash('This background is donated to a coterie: blank it from the coterie page.', 'warning')
+        return redirect(url_for('roster.blanks'))
+
+    open_periods = [p for p in db_service.get_all_periods() if p.submissions_open and p.active]
+    if not open_periods:
+        flash('Cannot blank backgrounds without an active night.', 'danger')
+        return redirect(url_for('roster.blanks'))
+    current_night = max(open_periods, key=lambda p: p.night_number)
+
+    actor = f'staff:{get_staff_user()}'
+    character_name, background_name = bg.character_name, bg.background_name
+    try:
+        result = db_service.blank_character_background(
+            character_name, background_name, dots, current_night.night_number, actor,
+        )
+    except ValueError as exc:
+        flash(str(exc), 'danger')
+        return redirect(url_for('roster.blanks'))
+
+    # Log-only, like the player and coterie blank routes: the audit table is
+    # reconciled to the Sheets mirror in bulk, so no per-write sync is needed.
+    db_service.log_action(
+        staff_user=get_staff_user(),
+        action_type=_BLANK_AUDIT_ACTION,
+        target=character_name,
+        details=(
+            f'{result["background_name"]}: blanked {result["dots_blanked_now"]} dot(s), '
+            f'reason: {BLANK_REASONS[reason]}, release night {result["release_night_number"]}'
+            + (f', note: {note}' if note else '')
+        ),
+    )
+    flash(
+        f'Blanked {result["dots_blanked_now"]} dot(s) of {result["background_name"]} for '
+        f'{character_name}; they return on Night {result["release_night_number"]}.',
+        'success',
+    )
+    return redirect(url_for('roster.blanks'))
 
 
 @bp.route('/export.xlsx')

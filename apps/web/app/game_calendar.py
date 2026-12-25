@@ -318,9 +318,21 @@ class ServerCalendar:
                 return entry
         return None
 
-    def next_night_after_downtime(self, current_night_number: int) -> int | None:
-        """The first night after the next downtime following `current_night_number`."""
+    def next_night_after_downtime(
+        self, current_night_number: int, when: datetime | None = None,
+    ) -> int | None:
+        """The first night after the next downtime following `current_night_number`.
+
+        `when` is the moment the number was read, and matters only for a
+        restart (#431). A restart reuses numbers 1-77, so before the cutover
+        "Night 77" is the old game's and the generated schedule cannot tell it
+        from the new game's Night 77, two years away. Whatever old number a blank
+        is taken on, the next downtime is the first one of the new game, so it
+        returns with the first night after it (Night 7).
+        """
         cut = self.rules.cutover
+        if cut is not None and cut.restart and when is not None and when < self.cutover_at:
+            return cut.first_night + self.rules.sessions_per_story - (cut.session_in_story - 1)
         if cut is not None and current_night_number >= cut.first_night:
             position = cut.session_in_story - 1 + (current_night_number - cut.first_night)
             story_index = position // self.rules.sessions_per_story
@@ -432,14 +444,20 @@ def _as_instant(when: datetime | date | None) -> datetime:
 
 # -- module API (unchanged names for existing callers) -----------------------
 
-def next_night_after_downtime(current_night_number: int) -> int | None:
+def next_night_after_downtime(
+    current_night_number: int, when: datetime | date | None = None,
+) -> int | None:
     """Return the night_number of the first IC night after the next downtime.
 
     This is the standard blank release point: a background blanked on any night
     stays blanked until the opening of the first night after the subsequent downtime.
     Returns None if no future downtime is known (caller should fall back).
+
+    `when` (default now) says whether the number is the old game's: before a
+    restart's cutover it is, and the answer is the new game's first release
+    night whatever the old number was.
     """
-    return server_calendar().next_night_after_downtime(current_night_number)
+    return server_calendar().next_night_after_downtime(current_night_number, _as_instant(when))
 
 
 def night_start(night_number: int) -> datetime | None:

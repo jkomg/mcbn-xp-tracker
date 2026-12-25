@@ -1819,6 +1819,49 @@ class DBService:
             })
         return result
 
+    def get_blankable_backgrounds(self) -> list[dict]:
+        """Backgrounds staff may blank by hand: active characters, free dots left.
+
+        A donated background is left out: its blanks go through the coterie
+        route, which also trims the coterie's share. Read-only.
+        """
+        rows = db.session.query(DbCharacterBackground, DbCharacter).join(
+            DbCharacter,
+            func.lower(DbCharacter.character_name) == func.lower(DbCharacterBackground.character_name),
+        ).filter(
+            DbCharacterBackground.donated_coterie_id.is_(None),
+            DbCharacter.active.is_(True),
+        ).order_by(
+            func.lower(DbCharacterBackground.character_name).asc(),
+            DbCharacterBackground.background_name.asc(),
+        ).all()
+        return [
+            {
+                'id': bg.id,
+                'character_name': bg.character_name,
+                'background_name': bg.background_name,
+                'dots_total': int(bg.dots_total or 0),
+                'dots_available': bg.dots_available,
+            }
+            for bg, _char in rows if bg.dots_available > 0
+        ]
+
+    def get_recent_audit_entries(self, action_type: str, limit: int = 10) -> list[AuditEntry]:
+        """The newest audit entries of one type, newest first. Read-only."""
+        rows = DbAuditLog.query.filter(
+            DbAuditLog.action_type == action_type,
+        ).order_by(DbAuditLog.id.desc()).limit(max(1, int(limit))).all()
+        return [
+            AuditEntry(
+                timestamp=r.timestamp or '',
+                staff_user=r.staff_user or '',
+                action_type=r.action_type or '',
+                target_character=r.target_character or '',
+                details=r.details or '',
+            )
+            for r in rows
+        ]
+
     def release_due_background_blanks(self, current_night_number: int) -> list[dict]:
         """Return every lot whose releasing night has begun.
 

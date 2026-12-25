@@ -25,6 +25,19 @@ calendar (Nights 1–77) is set aside.
 A background blanked on a night returns at noon on the first night of the next
 story (Nights 1–6 → Night 7).
 
+### Blanks taken before go-live (#431)
+
+The restart reuses night numbers 1–77, so a blank taken on the old game's
+Night 76 or 77 (before Jan 4 at noon) cannot be told from the new game's Night
+76 or 77 by number alone, and the generated schedule would have put its return
+in 2028. Before the cutover, `next_night_after_downtime` therefore ignores the
+old number and answers the new game's first release night: **Night 7** (Apr 5),
+the first night after the first downtime. From the cutover on, new-game numbers
+count as themselves (Night 1–6 → 7, 7–12 → 13). The clock is the calendar's
+(Central, pinned in tests), not a flag. Blanks stored *before* this change keep
+their old release number (read as a new-game night, so they return later,
+never earlier); the archive step below removes them.
+
 ## Go-live runbook
 
 All after merging PR #509. Step 4 (the bot) before **12 PM CT on Sunday,
