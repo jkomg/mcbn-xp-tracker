@@ -86,6 +86,13 @@ def _entries(char_data: Any) -> list[dict]:
         if isinstance(merits, list) else []
 
 
+def _purchases(char_data: Any) -> list[dict]:
+    """Every Starting XP purchase named for the merit, whatever its kind."""
+    purchases = char_data.get('cc_xp_purchases') if isinstance(char_data, dict) else None
+    return [p for p in purchases if isinstance(p, dict) and p.get('name') == MYSTIC_OF_THE_VOID] \
+        if isinstance(purchases, list) else []
+
+
 def _picks(entry: dict) -> list[Any]:
     powers = entry.get('powers')
     return powers if isinstance(powers, list) else []
@@ -143,6 +150,12 @@ def mystic_problems(char_data: Any) -> list[Problem]:
     """Everything wrong with the merit on this sheet, as ``(code, message)``; [] when fine or not taken."""
     entries = _entries(char_data)
     if not entries:
+        # A purchase with no merit entry is not "not taken": the creator rebuilds the merit
+        # from the purchase on replay, so it is judged on its own.
+        if _purchases(char_data):
+            return [(PURCHASE_MISMATCH,
+                     f'{MYSTIC_OF_THE_VOID} was bought with Starting XP but is not on the sheet as a merit. '
+                     'Choose it again on the Starting XP step.')]
         return []
     problems: list[Problem] = []
     if len(entries) > 1:
@@ -173,13 +186,14 @@ def _purchase_problems(char_data: dict, entry: dict) -> list[Problem]:
     list, so a purchase that disagrees with the sheet would change the choice the
     next time the draft is opened (the same reason purchases carry a ``detail``).
     """
-    purchases = char_data.get('cc_xp_purchases')
-    mine = [p for p in purchases if isinstance(p, dict) and p.get('kind') == 'merit'
-            and p.get('name') == MYSTIC_OF_THE_VOID] if isinstance(purchases, list) else []
     sheet = _picks(entry)
-    for purchase in mine:
+    for purchase in _purchases(char_data):
         raw = purchase.get('powers')
         bought = raw if isinstance(raw, list) else []
+        if purchase.get('kind') != 'merit':
+            return [(PURCHASE_MISMATCH,
+                     f'{MYSTIC_OF_THE_VOID} was bought with Starting XP under the wrong kind (merit expected). '
+                     'Choose it again on the Starting XP step.')]
         if len(bought) != len(sheet) or sorted(map(repr, bought)) != sorted(map(repr, sheet)):
             return [(PURCHASE_MISMATCH,
                      f'{MYSTIC_OF_THE_VOID} was bought with Starting XP with different powers than the sheet '

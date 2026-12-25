@@ -515,11 +515,32 @@ function replay(base: Character): { character: Character; rows: PurchaseRow[] } 
     // use up the Trade Among Equals pick.
     let character: Character = { ...base, cc_xp_purchases: [] }
     const rows: PurchaseRow[] = []
-    for (const p of ledger) {
-        const bought = buyOne(character, p)
-        if (!bought) continue
+    const accept = (bought: Bought) => {
         rows.push({ purchase: bought.purchase, cost: bought.cost })
         character = { ...bought.character, cc_xp_purchases: rows.map((r) => r.purchase) }
+    }
+    // A Ceremony whose prerequisite is a power bought later in the list (the list is
+    // replayed after a Mystic of the Void pick changes, and the Ceremony then rested on
+    // the pick) is tried again once the rest are in. Only Ceremonies wait: buyOne still
+    // judges them against the final state, so one with a prerequisite nobody holds is
+    // dropped as before, and everything else is judged where it stands.
+    let waiting: CcXpPurchase[] = []
+    for (const p of ledger) {
+        const bought = buyOne(character, p)
+        if (bought) accept(bought)
+        else if (p.kind === "ceremony") waiting.push(p)
+    }
+    for (let progress = true; progress && waiting.length > 0; ) {
+        progress = false
+        const still: CcXpPurchase[] = []
+        for (const p of waiting) {
+            const bought = buyOne(character, p)
+            if (bought) {
+                accept(bought)
+                progress = true
+            } else still.push(p)
+        }
+        waiting = still
     }
     return { character, rows }
 }

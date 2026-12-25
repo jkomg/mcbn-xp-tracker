@@ -244,6 +244,11 @@ describe("Oblivion Ceremony prerequisites", () => {
         expect(mysticKnownPowers(brujahTwo)).toEqual([])
         expect(characterHasCeremonyPrerequisite(brujahTwo, gift)).toBe(false)
     })
+    it("reads the clan without regard to case or spaces", () => {
+        expect(mysticPowerCount(2, " hecata " as never)).toBe(3)
+        expect(mysticLevelProblem("LASOMBRA" as never, 2)).toBeNull()
+        expect(mysticLevelProblem("brujah" as never, 2)).not.toBeNull()
+    })
     it("does not count anything without Oblivion dots", () => {
         expect(mysticKnownPowers(sheet("Brujah", [], mystic(1, ["Ashes to Ashes"])))).toEqual([])
     })
@@ -462,6 +467,56 @@ describe("Starting XP", () => {
         expect(ceremonyProblem(c, gift)).toBeNull()
         // Take the merit's power away and the prerequisite goes with it.
         expect(ceremonyProblem(setCcPurchasePowers(c, []), gift)).toBe("Needs Ashes to Ashes")
+    })
+    it("removes a bought Ceremony when its power is unticked and nothing else holds it", () => {
+        const bought = [buy(1, ["Ashes to Ashes"]), { kind: "ceremony", name: "The Gift of False Life" } as CcXpPurchase]
+            .reduce((x, p) => addCcPurchase(x, p), sheet("Brujah", ["Shadow Cloak", "Oblivion's Sight"]))
+        expect((bought.ceremonies ?? []).map((x) => x.name)).toEqual(["The Gift of False Life"])
+        const unticked = setCcPurchasePowers(bought, [])
+        expect(unticked.ceremonies ?? []).toEqual([])
+        expect((unticked.cc_xp_purchases ?? []).map((p) => p.name)).toEqual([MYSTIC_OF_THE_VOID])
+    })
+})
+
+describe("replacing a pick under a Ceremony bought on it", () => {
+    const gift = (): CcXpPurchase => ({ kind: "ceremony", name: "The Gift of False Life" })
+    const ashes = (): CcXpPurchase => ({ kind: "discipline", discipline: "oblivion", name: "Ashes to Ashes" })
+    const mysticBuy = (powers: string[]): CcXpPurchase => ({ kind: "merit", name: MYSTIC_OF_THE_VOID, dots: 1, powers })
+    const names = (c: Character) => (c.cc_xp_purchases ?? []).map((p) => p.name)
+
+    // Mystic names Ashes to Ashes, buy the Gift of False Life on it, then buy Ashes to Ashes.
+    const sequence = () =>
+        [mysticBuy(["Ashes to Ashes"]), gift(), ashes()].reduce(
+            (c, p) => addCcPurchase(c, p),
+            sheet("Hecata", ["Shadow Cloak"])
+        )
+
+    it("keeps the Ceremony the final character still qualifies for", () => {
+        const before = sequence()
+        expect(names(before)).toEqual([MYSTIC_OF_THE_VOID, "The Gift of False Life", "Ashes to Ashes"])
+        const changed = setCcPurchasePowers(before, ["The Binding Fetter"])
+        expect(changed.ceremonies?.map((c) => c.name)).toEqual(["The Gift of False Life"])
+        expect(names(changed)).toContain("The Gift of False Life")
+        expect(changed.disciplines.map((p) => p.name)).toContain("Ashes to Ashes")
+        expect(changed.merits[0].powers).toEqual(["The Binding Fetter"])
+        expect(mysticProblems(changed)).toEqual([])
+        // A further replay is stable.
+        expect(names(revalidateCcPurchases(changed))).toEqual(names(changed))
+    })
+
+    it("still drops a Ceremony nothing holds the prerequisite for", () => {
+        const changed = setCcPurchasePowers(sequence(), ["The Binding Fetter"])
+        // Undo Ashes to Ashes: the Ceremony then rests on nothing.
+        const index = (changed.cc_xp_purchases ?? []).findIndex((p) => p.name === "Ashes to Ashes")
+        const without = removeCcPurchase(changed, index)
+        expect(names(without)).not.toContain("The Gift of False Life")
+        expect(without.ceremonies ?? []).toEqual([])
+    })
+
+    it("does not let a Ceremony with no purchase behind its prerequisite in", () => {
+        const c = [mysticBuy(["Ashes to Ashes"]), gift()].reduce((x, p) => addCcPurchase(x, p), sheet("Hecata", ["Shadow Cloak"]))
+        expect(names(c)).toContain("The Gift of False Life")
+        expect(names(setCcPurchasePowers(c, ["The Binding Fetter"]))).not.toContain("The Gift of False Life")
     })
 })
 

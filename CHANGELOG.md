@@ -37,6 +37,12 @@
   in `app/cc_mystic_of_the_void.py`, which a creator test holds equal to
   `Disciplines.ts`. A draft already in review that holds the merit with no
   powers chosen is refused on its player's next save until they are chosen.
+  A Starting XP purchase of the merit is judged on its own: one with no merit
+  entry on the sheet (or an entry in another list, or recorded under another
+  kind) is refused with `mystic_purchase_mismatch`, in the player's submit and
+  save, since replay would bring the merit back. When a pick is replaced, a
+  Ceremony bought on the old one is kept if the character still qualifies for
+  it (through a power bought later in the list) and dropped if not.
   No migration.
 
 - **Players choose their sect at character creation (#483).** The creator

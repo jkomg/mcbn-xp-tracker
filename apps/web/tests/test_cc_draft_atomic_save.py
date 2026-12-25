@@ -671,3 +671,22 @@ def test_a_save_holding_a_valid_mystic_of_the_void_is_not_bound():
     assert fired
     assert res.status_code == 200
     assert _row(app, draft_id)['status'] == 'submitted'
+
+
+def test_a_save_holding_a_purchase_only_mystic_of_the_void_is_bound_to_its_status():
+    """#481 repair: a Starting XP purchase with no merit entry is a problem too, so a
+    plain-draft save carrying one conflicts if a submit lands first."""
+    app = _app()
+    draft_id = _create(app, status='draft')
+    before = _row(app, draft_id)
+    sheet = {**BASE_DATA, 'clan': 'Hecata', 'merits': [],
+             'disciplines': _MYSTIC_SHEET['disciplines'],
+             'cc_xp_purchases': [{'kind': 'merit', 'name': 'Mystic of the Void', 'dots': 1, 'powers': []}]}
+    fired, remove = _flip_status_before_the_update(app, draft_id)
+    try:
+        res = _put(_player(app), draft_id, character_data=sheet)
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 409 and res.get_json()['code'] == 'draft_status_conflict'
+    assert _row(app, draft_id)['data'] == before['data']

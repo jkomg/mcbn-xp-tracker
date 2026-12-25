@@ -33,7 +33,9 @@ type MysticSheet = Pick<Character, "clan" | "disciplines"> & { merits?: Characte
 
 export const isMysticOfTheVoid = (name: unknown): boolean => name === MYSTIC_OF_THE_VOID
 
-export const mysticClanMayTakeTwo = (clan: string): boolean => MYSTIC_TWO_DOT_CLANS.includes(clan)
+// Case-insensitive and trimmed, as the web app reads the clan (the sheet is client-authored).
+export const mysticClanMayTakeTwo = (clan: string): boolean =>
+    typeof clan === "string" && MYSTIC_TWO_DOT_CLANS.some((c) => c.toLowerCase() === clan.trim().toLowerCase())
 
 /** Why a rating is not open to this clan, or null. */
 export const mysticLevelProblem = (clan: string, level: number): string | null =>

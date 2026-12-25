@@ -22,6 +22,7 @@ from app.blueprints.cc_admin import bp as cc_admin_bp
 from app.blueprints.character_creator import bp as character_creator_bp
 from app.cc_mystic_of_the_void import (
     OBLIVION_POWERS,
+    holds_mystic_problem,
     mystic_problems,
     mystic_review,
     mystic_submit_problem,
@@ -245,6 +246,80 @@ def test_other_purchases_are_not_asked():
     assert _codes(data) == []
 
 
+# A purchase is judged on its own: the creator rebuilds the merit from it on replay.
+
+def _purchase_only(**changes):
+    purchase = {'kind': 'merit', 'name': 'Mystic of the Void', 'dots': 1, 'from': 0, 'powers': []}
+    return {**_sheet(), 'cc_xp_purchases': [{**purchase, **changes}]}
+
+
+def test_a_purchase_with_no_merit_on_the_sheet_is_refused():
+    assert _codes(_purchase_only()) == ['mystic_purchase_mismatch']
+    assert _codes(_purchase_only(powers=['Ashes to Ashes'])) == ['mystic_purchase_mismatch']
+
+
+@pytest.mark.parametrize('merits_key', ['backgrounds', 'flaws'])
+def test_a_purchase_whose_entry_is_in_the_wrong_list_is_refused(merits_key):
+    data = {**_purchase_only(powers=['Ashes to Ashes']), merits_key: [_mystic(1, ['Ashes to Ashes'])]}
+    assert _codes(data) == ['mystic_purchase_mismatch']
+
+
+@pytest.mark.parametrize('kind', ['background', 'ritual', None, 5])
+def test_a_purchase_of_the_wrong_kind_is_refused(kind):
+    data = {**GOOD_1, 'cc_xp_purchases': [_bought(['Ashes to Ashes'])]}
+    data['cc_xp_purchases'][0]['kind'] = kind
+    assert _codes(data) == ['mystic_purchase_mismatch']
+    assert 'wrong kind' in mystic_problems(data)[0][1]
+
+
+def test_a_purchase_with_empty_powers_against_a_chosen_entry_is_refused():
+    assert _codes({**GOOD_1, 'cc_xp_purchases': [_bought([])]}) == ['mystic_purchase_mismatch']
+
+
+def _purchase_shapes():
+    return [
+        ('purchase-only', _purchase_only()),
+        ('wrong-list', {**_purchase_only(powers=['Ashes to Ashes']), 'backgrounds': [_mystic(1, ['Ashes to Ashes'])]}),
+        ('wrong-kind', {**GOOD_1, 'cc_xp_purchases': [{**_bought(['Ashes to Ashes']), 'kind': 'background'}]}),
+        ('empty-powers', {**GOOD_1, 'cc_xp_purchases': [_bought([])]}),
+    ]
+
+
+@pytest.mark.parametrize('label', ['purchase-only', 'wrong-list', 'wrong-kind', 'empty-powers'])
+def test_submit_refuses_each_purchase_shape(app, label):
+    data = dict(_purchase_shapes())[label]
+    draft_id, res = _submit(app, data)
+    assert res.status_code == 422, res.get_data(as_text=True)
+    assert res.get_json()['code'] == 'mystic_purchase_mismatch'
+    assert _status(app, draft_id) == 'draft'
+    # The same for a plain player, not just a session that counts as staff.
+    draft_id, res = _submit(app, data, client=_real_player(app))
+    assert res.status_code == 422 and res.get_json()['code'] == 'mystic_purchase_mismatch'
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+@pytest.mark.parametrize('label', ['purchase-only', 'wrong-list', 'wrong-kind', 'empty-powers'])
+def test_player_put_refuses_each_purchase_shape(app, status, label):
+    draft_id = _seed_draft(app, status=status, character_data=json.dumps(GOOD_1))
+    res = _put(_real_player(app), draft_id, dict(_purchase_shapes())[label])
+    assert res.status_code == 422, res.get_data(as_text=True)
+    assert res.get_json()['code'] == 'mystic_purchase_mismatch'
+    with app.app_context():
+        assert json.loads(db.session.get(CharacterDraft, draft_id).character_data) == GOOD_1
+
+
+def test_staff_save_of_a_purchase_only_sheet_is_exempt_and_a_plain_draft_autosaves(app):
+    data = _purchase_only()
+    draft_id = _seed_draft(app, character_data=json.dumps(GOOD_1))
+    assert _put(_staff_client(app), draft_id, data).status_code == 200
+    plain = _seed_draft(app, status='draft', character_data=json.dumps(GOOD_1))
+    assert _put(_real_player(app), plain, data).status_code == 200
+
+
+def test_a_purchase_only_sheet_holds_a_problem():
+    assert holds_mystic_problem(_purchase_only())
+
+
 # ── Odd shapes never raise ───────────────────────────────────────────────────
 
 @pytest.mark.parametrize('data', [
@@ -289,7 +364,7 @@ def _submit(app, data, client=None):
 ], ids=['none', 'two-at-one', 'one-at-two', 'clan-limit', 'unknown', 'non-string', 'non-list', 'known',
         'too-high', 'duplicate', 'no-oblivion', 'purchase'])
 def test_submit_refuses_with_a_specific_code(app, data, code):
-    draft_id, res = _submit(app, data)
+    draft_id, res = _submit(app, data, client=_real_player(app))
     assert res.status_code == 422, res.get_data(as_text=True)
     body = res.get_json()
     assert body['code'] == code and body['error'] and body['problems']
