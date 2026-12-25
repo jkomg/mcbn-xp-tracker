@@ -53,6 +53,13 @@
   var groups = {};      // layer id -> L.layerGroup
   var leafletById = {}; // feature id -> Leaflet layer
 
+  // A wiki link must stay on this site (also under a mount prefix).
+  function sameOriginPath(url) {
+    if (typeof url !== 'string' || url.charAt(0) !== '/' || url.charAt(1) === '/') return false;
+    try { return new URL(url, window.location.href).origin === window.location.origin; }
+    catch (e) { return false; }
+  }
+
   function el(tag, props, children) {
     var node = document.createElement(tag);
     Object.keys(props || {}).forEach(function (k) {
@@ -128,7 +135,7 @@
           if (!matches(c.name) && !matches(c.summary)) return;
           var li = el('li', { class: 'coterie-item' });
           var a = el('a', { text: c.name });
-          if (typeof c.wiki_url === 'string' && c.wiki_url.indexOf('/wiki/') === 0) a.setAttribute('href', c.wiki_url);
+          if (sameOriginPath(c.wiki_url)) a.setAttribute('href', c.wiki_url);
           li.appendChild(a);
           li.appendChild(el('span', { class: 'atlas-sub', text: c.summary || 'Chronicle Wiki page' }));
           items.push(li);

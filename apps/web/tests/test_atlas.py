@@ -181,8 +181,9 @@ def test_staff_session_also_gets_the_page():
 
 def test_client_only_links_coteries_to_wiki_paths():
     js = (Path(__file__).resolve().parents[1] / 'app' / 'static' / 'atlas' / 'atlas.js').read_text()
-    assert "c.wiki_url.indexOf('/wiki/') === 0" in js
-    assert "c.wiki_url.charAt(0) === '/'" not in js
+    assert 'if (sameOriginPath(c.wiki_url))' in js
+    assert "url.charAt(1) === '/'" in js                       # no //host
+    assert 'origin === window.location.origin' in js           # same site only
 
 
 # ---------------------------------------------------------------------------
