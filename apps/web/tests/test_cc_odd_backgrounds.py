@@ -29,6 +29,10 @@ _ODD = [
     # Non-finite and absurd ratings (json.dumps writes Infinity/NaN, loads reads them back).
     [{'name': 'Allies', 'level': 1e309}], [{'name': 'Allies', 'level': float('-inf')}],
     [{'name': 'Allies', 'level': float('nan')}], [{'name': 'Allies', 'level': 10 ** 400}],
+    # Fractional levels would lose dots if truncated; whole floats are refused too.
+    [{'name': 'Allies', 'level': 0.5}], [{'name': 'Allies', 'level': 2.5}],
+    [{'name': 'Allies', 'level': 2.0}], [{'name': 'Allies', 'level': '3.0'}],
+    [{'name': 'Allies', 'level': '1e2'}], [{'name': '!!!', 'level': 2}],
     [{'name': 'Allies', 'level': 101}], [{'name': 'Allies', 'level': '9' * 400}],
 ]
 _IDS = [f'backgrounds={odd!r}' for odd in _ODD]
@@ -113,16 +117,26 @@ def _approved_rows(app, backgrounds):
     (None, []),
     ([{'name': 'Allies', 'level': 2}], [('Allies', 2)]),
     ([{'name': ' Allies ', 'level': '3'}], [('Allies', 3)]),
-    ([{'name': 'Allies', 'level': 2.0}], [('Allies', 2)]),
     # Accepted but writes nothing, on purpose: no dots, so no row.
     ([{'name': 'Fame'}], []),
     ([{'name': 'Fame', 'level': None}, {'name': 'Haven', 'level': 0}], []),
     ([{}, {'name': '', 'level': ''}], []),
     ([{'name': 'Allies', 'level': -1}], []),
-    # Same name twice keeps the higher rating.
+    # Same name twice keeps the higher rating, whatever the case or spacing,
+    # in either order (the roster keys backgrounds by db_service._background_key).
     ([{'name': 'Allies', 'level': 1}, {'name': 'Allies', 'level': 3}], [('Allies', 3)]),
+    ([{'name': 'Allies', 'level': 3}, {'name': 'allies', 'level': 1}], [('Allies', 3)]),
+    ([{'name': 'allies', 'level': 1}, {'name': ' ALLIES ', 'level': 3}], [('ALLIES', 3)]),
+    ([{'name': 'Allies', 'level': 2}, {'name': 'Allies!', 'level': 1}], [('Allies', 2)]),
 ])
 def test_every_accepted_entry_is_written_or_ignored_for_a_reason(backgrounds, expected):
     from app.cc_background_stories import backgrounds_problem
     assert backgrounds_problem({'backgrounds': backgrounds}) == ''
     assert _approved_rows(_app(), backgrounds) == expected
+
+
+def test_overflow_and_roster_agree_on_case_different_duplicates():
+    from app.cc_background_stories import background_overflow, roster_backgrounds
+    data = {'backgrounds': [{'name': 'Allies', 'level': 3}, {'name': 'allies', 'level': 5}]}
+    assert roster_backgrounds(data) == [('allies', 5)]
+    assert background_overflow(data) == []
