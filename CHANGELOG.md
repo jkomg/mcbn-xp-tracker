@@ -2,6 +2,57 @@
 
 ## Unreleased
 
+- **Mystic of the Void now names its Oblivion powers (#481).** The merit
+  said it counts chosen powers as known for Ceremony prerequisites, but there
+  was no way to choose any, so it did nothing, and anyone could take either
+  rating. Taking it now opens a power picker (on Freebies, and in the Starting
+  XP bought list for one bought there). At one dot it takes exactly one
+  Oblivion power; at two dots, for **Hecata and Lasombra only**, exactly three
+  (owner-supplied book text). Each must be an Oblivion power the character does
+  not know, of a level at or under their dots in Oblivion, and distinct. The
+  picker offers only those. The two-dot button is disabled for other clans
+  with the reason. **With no Oblivion dots the merit may still be taken**
+  (owner ruling): no power qualifies, so it holds an empty list, the picker
+  says so, submit is not refused and staff see a flag; the count rule applies
+  once there is a dot, and a power held with none is still refused. Powers with
+  amalgam prerequisites (Arms of Ahriman, Fatal Prediction, Passion Feast) are
+  allowed with no prerequisite check, by owner decision: the merit only counts
+  toward Ceremony prerequisites. **Umbrous Clutch** (Sabbat-restricted) is
+  allowed too, and staff see a flag. The chosen powers count as known
+  for Ceremony prerequisites and nothing else: the creator's ceremony checks
+  (Starting XP, and the Ceremonies step when revisited) and the sheet's
+  Ceremony picker use them. A power the character
+  learns later (or loses reach of, by a clan or Oblivion change) makes the
+  pick invalid; it is kept, shown with the reason, counts for nothing and has
+  to be chosen again, so Review & Submit blocks. Replacing a power after
+  approval is a Storyteller sheet edit; no player flow was built. Storage is a
+  `powers` list of power names on the merit entry (optional, so older sheets
+  load unchanged and the schema version stays), and a Starting XP purchase of
+  the merit carries a copy, as it does a `detail`, because the creator rebuilds
+  the entry from it. The server refuses a submission, and a non-staff save to a
+  submitted or revision-requested draft, with `422`: `mystic_wrong_count`,
+  `mystic_clan_limit`, `mystic_unknown_power`,
+  `mystic_known_power`, `mystic_duplicate_power`, `mystic_power_too_high`,
+  `mystic_bad_level`, `mystic_multiple` or `mystic_purchase_mismatch`, with
+  every problem listed. A save that would fail is bound to its loaded status,
+  as for Ingrained Discipline. Staff saves and approval are exempt; submit
+  applies to everyone. The staff review page lists the powers and flags any
+  that no longer qualify. The server has no ceremony-prerequisite check of
+  its own, so none counts them. The web app keeps a table of Oblivion powers
+  in `app/cc_mystic_of_the_void.py`, which a creator test holds equal to
+  `Disciplines.ts`. A draft already in review that holds the merit with no
+  powers chosen is refused on its player's next save until they are chosen.
+  A Starting XP purchase of the merit is judged on its own: one with no merit
+  entry on the sheet (or an entry in another list, or recorded under another
+  kind) is refused with `mystic_purchase_mismatch`, in the player's submit and
+  save, since replay would bring the merit back. When a pick is replaced, a
+  Ceremony bought on the old one is kept if the character still qualifies for
+  it (through a power bought later in the list) and dropped if not.
+  Reopening Freebies after Starting XP raised a one-dot merit to two judges and
+  picks it at two dots, so its three powers are not reported as a wrong count
+  and survive an unrelated Freebies edit and the replay.
+  No migration.
+
 - **Players choose their sect at character creation (#483).** The creator
   never asked for one: approval worked it out from the clan, and that
   disagreed with the creator's own clan headings (Brujah, Gangrel and

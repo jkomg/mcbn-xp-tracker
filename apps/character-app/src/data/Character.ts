@@ -69,6 +69,9 @@ export const meritFlawSchema = z.object({
   // Ingrained Discipline flaw is taken for (#475). Optional so older sheets
   // load unchanged.
   detail: z.string().optional(),
+  // Mystic of the Void (#481): the Oblivion powers it counts as known, by name.
+  // Optional so older sheets load unchanged; judged by data/MysticOfTheVoid.ts.
+  powers: z.string().array().optional(),
   type: z.union([z.literal("merit"), z.literal("flaw")]),
   // A loresheet dot bought with Freebies (#479): which sheet and dot, so the
   // web app can place it even if the sheet's name changes or two sheets share
@@ -119,6 +122,9 @@ export const ccXpPurchaseSchema = z.object({
   // bought. Kept here because the sheet's item is rebuilt from the purchase on
   // every replay (#482).
   detail: z.string().optional(),
+  // Mystic of the Void (#481): the powers it was bought with, kept for the same
+  // reason as `detail`: the sheet's entry is rebuilt from the purchase on replay.
+  powers: z.string().array().optional(),
 });
 
 export type CcXpPurchase = z.infer<typeof ccXpPurchaseSchema>;

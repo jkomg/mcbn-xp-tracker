@@ -74,6 +74,27 @@
   </div>
   {% endif %}
 
+  {# ── Mystic of the Void (#481): read-only, never blocks approval ── #}
+  {% if mystic_note and mystic_decidable and mystic_note.notes %}
+  <div class="alert alert-info py-2 small" data-testid="mystic-notes">
+    <strong>Flagged for staff review.</strong>
+    Allowed at creation, but staff are asked to look at this. It does not block approval or change the draft.
+    <ul class="mb-0 mt-1">
+      {% for note in mystic_note.notes %}<li>{{ note }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% if mystic_note and mystic_decidable and mystic_note.flags %}
+  <div class="alert alert-warning py-2 small" data-testid="mystic-warning">
+    <strong>Mystic of the Void needs a Storyteller's check.</strong>
+    A player's submission is refused for these, so this draft predates the rule or was edited by
+    staff. This is a warning only: it does not block approval or change the draft.
+    <ul class="mb-0 mt-1">
+      {% for flag in mystic_note.flags %}<li>{{ flag }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
   {# ── Merits and flaws staff restrict (#485): read-only, never blocks approval ── #}
   {% if merit_notes.violations %}
   <div class="alert alert-danger py-2 small" data-testid="merit-restriction-violations">
@@ -366,6 +387,21 @@
           <ul class="mb-0 ps-3">
             {% for f in flaws %}
               <li>{{ f|with_detail }} (•{{ f.get('level', '') }})</li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+        {% if mystic_note %}
+        <div class="col-12" data-testid="mystic-powers">
+          <div class="text-muted small mb-1">Mystic of the Void: Oblivion powers counted as known for Ceremony prerequisites
+            ({{ mystic_note.picks|length }} chosen{% if mystic_note.need %}, {{ mystic_note.need }} expected{% endif %})</div>
+          <ul class="mb-0 ps-3">
+            {% for p in mystic_note.picks %}
+              <li data-testid="mystic-power">{{ p.name }}{% if p.level %} (level {{ p.level }}){% endif %}
+                {% if p.problem %}<span class="badge bg-warning text-dark" data-testid="mystic-power-invalid">Not valid</span>
+                <span class="text-muted">{{ p.problem }}</span>{% endif %}</li>
+            {% else %}
+              <li data-testid="mystic-power-none"><span class="badge bg-warning text-dark">None chosen</span></li>
             {% endfor %}
           </ul>
         </div>

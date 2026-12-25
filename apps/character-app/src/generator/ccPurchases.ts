@@ -15,6 +15,10 @@
  */
 import { CcXpPurchase, Character, MeritFlaw } from "~/data/Character"
 import { Ceremonies, Ceremony, characterHasCeremonyPrerequisite } from "~/data/Ceremonies"
+import {
+    isMysticOfTheVoid,
+    mysticLevelProblem
+} from "~/data/MysticOfTheVoid"
 import { clans } from "~/data/Clans"
 import { disciplines, Power, Ritual } from "~/data/Disciplines"
 import {
@@ -302,6 +306,11 @@ export const advantageProblem = (
         return `Excluded by ${character.clan} clan`
     }
     const target = advantageLevel(character, merit.name) + dots
+    // Mystic of the Void (#481): two dots for Hecata and Lasombra only.
+    if (isMysticOfTheVoid(merit.name)) {
+        const levelProblem = mysticLevelProblem(character.clan, target)
+        if (levelProblem) return levelProblem
+    }
     return merit.cost.includes(target) ? null : "Not available at that rating"
 }
 
@@ -391,6 +400,8 @@ function buyOne(character: Character, p: CcXpPurchase): Bought | null {
             // What a merit that needs a detail was bought for stays with the purchase,
             // so a replay puts it back on the rebuilt item (#482).
             const boughtDetail = needsTextDetail(merit.name) && p.detail ? p.detail : undefined
+            // Likewise the Oblivion powers Mystic of the Void was bought with (#481).
+            const boughtPowers = isMysticOfTheVoid(merit.name) && Array.isArray(p.powers) ? p.powers : undefined
             const item: MeritFlaw = {
                 name: merit.name,
                 level: advantageLevel(character, merit.name) + dots,
@@ -398,6 +409,7 @@ function buyOne(character: Character, p: CcXpPurchase): Bought | null {
                 excludes: merit.excludes,
                 type: "merit",
                 ...(boughtDetail ? { detail: boughtDetail } : {}),
+                ...(boughtPowers ? { powers: boughtPowers } : {}),
             }
             const list = character[key] ?? []
             const owned = list.some((m) => m.name === merit.name)
@@ -407,6 +419,12 @@ function buyOne(character: Character, p: CcXpPurchase): Bought | null {
             const heldDetail = list.find((m) => m.name === merit.name)?.detail
             const finalDetail =
                 needsTextDetail(merit.name) ? (owned && heldDetail ? heldDetail : boughtDetail) : undefined
+            // Same for the powers: one choice, on the sheet and on every purchase of it. A
+            // held entry that names none yet takes the purchase's.
+            const heldPowers = list.find((m) => m.name === merit.name)?.powers
+            const finalPowers = isMysticOfTheVoid(merit.name)
+                ? (owned && heldPowers && heldPowers.length > 0 ? heldPowers : boughtPowers)
+                : undefined
             return {
                 character: {
                     ...character,
@@ -417,6 +435,7 @@ function buyOne(character: Character, p: CcXpPurchase): Bought | null {
                                         ...m,
                                         level: item.level,
                                         ...(boughtDetail && !m.detail ? { detail: boughtDetail } : {}),
+                                        ...(boughtPowers && !(m.powers && m.powers.length > 0) ? { powers: boughtPowers } : {}),
                                     }
                                   : m
                           )
@@ -427,6 +446,7 @@ function buyOne(character: Character, p: CcXpPurchase): Bought | null {
                     kind: key === "backgrounds" ? "background" : "merit",
                     from: sheetLevel(character, merit.name),
                     ...(finalDetail ? { detail: finalDetail } : {}),
+                    ...(finalPowers ? { powers: finalPowers } : {}),
                 },
                 cost: dots * xpCosts["Advantage (Merit/Background)"].flat_per_dot,
             }
@@ -492,11 +512,32 @@ function replay(base: Character): { character: Character; rows: PurchaseRow[] } 
     // use up the Trade Among Equals pick.
     let character: Character = { ...base, cc_xp_purchases: [] }
     const rows: PurchaseRow[] = []
-    for (const p of ledger) {
-        const bought = buyOne(character, p)
-        if (!bought) continue
+    const accept = (bought: Bought) => {
         rows.push({ purchase: bought.purchase, cost: bought.cost })
         character = { ...bought.character, cc_xp_purchases: rows.map((r) => r.purchase) }
+    }
+    // A Ceremony whose prerequisite is a power bought later in the list (the list is
+    // replayed after a Mystic of the Void pick changes, and the Ceremony then rested on
+    // the pick) is tried again once the rest are in. Only Ceremonies wait: buyOne still
+    // judges them against the final state, so one with a prerequisite nobody holds is
+    // dropped as before, and everything else is judged where it stands.
+    let waiting: CcXpPurchase[] = []
+    for (const p of ledger) {
+        const bought = buyOne(character, p)
+        if (bought) accept(bought)
+        else if (p.kind === "ceremony") waiting.push(p)
+    }
+    for (let progress = true; progress && waiting.length > 0; ) {
+        progress = false
+        const still: CcXpPurchase[] = []
+        for (const p of waiting) {
+            const bought = buyOne(character, p)
+            if (bought) {
+                accept(bought)
+                progress = true
+            } else still.push(p)
+        }
+        waiting = still
     }
     return { character, rows }
 }
@@ -542,6 +583,24 @@ export const setCcPurchaseDetail = (character: Character, index: number, detail:
         backgrounds: withDetail(base.backgrounds ?? []),
         cc_xp_purchases: (character.cc_xp_purchases ?? []).map((p) =>
             p.name === name && (p.kind === "merit" || p.kind === "background") ? { ...p, detail } : p
+        ),
+    })
+}
+
+/**
+ * Change the Oblivion powers Mystic of the Void names (#481). The choice is one:
+ * it goes on the sheet's entry and on every purchase of the merit, so they never
+ * differ (the server refuses a submission where they do).
+ */
+export const setCcPurchasePowers = (character: Character, powers: string[]): Character => {
+    const base = withoutCcPurchases(character)
+    const withPowers = (list: MeritFlaw[]) =>
+        list.map((m) => (isMysticOfTheVoid(m.name) ? { ...m, powers } : m))
+    return applyCcPurchases({
+        ...base,
+        merits: withPowers(base.merits ?? []),
+        cc_xp_purchases: (character.cc_xp_purchases ?? []).map((p) =>
+            isMysticOfTheVoid(p.name) && p.kind === "merit" ? { ...p, powers } : p
         ),
     })
 }

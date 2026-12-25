@@ -33,7 +33,7 @@ as described in
 
 Each set is independent. Sets 1–3 are the core paths; 4–7 are where the recent
 bugs lived and where new ones are most likely. Set 9 covers the landing page's
-*Save and start new*, and Set 15 the sect choice.
+*Save and start new*, Set 15 the sect choice, and Set 16 Mystic of the Void.
 
 `npm run e2e:live` automates much of Sets 2–7 against a real deployment; see
 [its README](../apps/character-app/e2e-live/README.md) for what it does and does
@@ -454,6 +454,40 @@ tampering rows need a draft you can edit in a dev database.
 | 15.13 | As staff, open a submitted draft whose sect is **None (NA)** | A yellow *Unaligned — check with staff* box and a matching badge on the sect. Autarkis' *needs staff approval* wording does not appear. Approval is not blocked; the box is gone once the draft is decided. In the creator, choosing None shows a note that staff will check it, and the button reads *None (NA)*, as in the bot's wizard |
 | 15.14 | As the player, on a *submitted* draft with a sect: `PUT` it as `age_category: "mortal"` with no sect (accepted), then `PUT` it back to `neonate` with no sect. Repeat on a *revision requested* draft, and on a submitted **mortal** draft that never had a sect | The move back to a non-mortal age with no sect is refused with `422` `sect_missing` and the stored draft is unchanged; with a sect it saves. Going non-mortal always needs a sect, whatever the draft held before. A staff `PUT` is exempt |
 | 15.15 | Edit a draft in a dev database so its clan is a number, a list or `null` (`"clan": 7`), then open its review page, **Request revision**, and **Approve** it | The page renders, the draft can be sent back, and approval files the character with a blank clan rather than failing |
+
+## Set 16 — Mystic of the Void (#481)
+
+The 1–2 dot merit **Mystic of the Void** counts chosen Oblivion powers as known
+for Oblivion Ceremony prerequisites. One dot: exactly one power, any clan. Two
+dots, Hecata and Lasombra only: exactly three. Each power must be an Oblivion
+power the character does not know, of a level at or under their dots in
+Oblivion, and distinct. By owner ruling it may be taken with no Oblivion dots
+(nothing can be chosen, staff are flagged), powers with amalgam prerequisites
+(Arms of Ahriman, Fatal Prediction, Passion Feast) may be chosen with no
+prerequisite check since the merit only counts toward Ceremony prerequisites,
+and Umbrous Clutch (Sabbat-restricted) may be chosen with a staff flag.
+Replacing a chosen power after approval is a Storyteller sheet edit.
+
+You need a neonate Hecata or Lasombra with three Oblivion powers, a Brujah (or
+any other clan) with at least one, a Brujah with none, a staff account and a
+separate non-staff player account. The tampering rows need a draft you can edit
+in a dev database.
+
+| # | Step | Expected |
+|---|------|----------|
+| 16.1 | As the Brujah with Oblivion, on **Freebies** find **Mystic of the Void** | The **1** button works; **2** is disabled, its tooltip and a note say *Two dots is for Hecata and Lasombra only*. Click **1**: a list of Oblivion powers appears, offering only those of a level at or under your dots that you do not know. Tick one: the rest lock until you untick it. Confirm is disabled, with a red message, until exactly one is chosen |
+| 16.2 | As the Hecata (or Lasombra), take the merit at **2** | Both buttons work. Choose three powers, no more; a fourth is locked. Lower it to **1**: the first power is kept. Raise it again: you choose two more. Confirm needs exactly three at two dots |
+| 16.3 | As the Brujah with **no** Oblivion, look at the merit on **Freebies** and on **Starting XP** (Merits & Backgrounds) | Both buttons work (the two-dot one only for Hecata and Lasombra). A yellow note says no power can be chosen and you may still take it. Taken, it holds no powers, the picker shows the same note, Confirm and Review & Submit are not blocked and submit succeeds. Buying a power in Oblivion later (or picking one while holding none, in a tampered draft) brings the exactly-N rule back, and a power held with 0 dots is refused (`mystic_power_too_high`) |
+| 16.4 | On **Starting XP**, buy Mystic of the Void as the Hecata (**1** or **2**), without choosing powers | The bought list gets a *Mystic of the Void* picker below it. Review & Submit shows *Fix Mystic of the Void* and **Submit** is disabled until the powers are chosen. Choose them there, reload the draft, and they are still chosen. Raise a Freebies one-dot merit to two with Starting XP: the powers chosen at Freebies stay and you pick two more |
+| 16.4a | As the Hecata or Lasombra, take the merit at **1** on Freebies, raise it to two dots on Starting XP and choose three powers, then go back to **Freebies** | The Mystic of the Void card shows the three powers (picker at two dots), no red message appears and Confirm works. Take an unrelated merit, Confirm, and return to Starting XP: the three powers are still chosen and nothing is asked again |
+| 16.5 | With one dot and a power chosen (say Ashes to Ashes), open **Starting XP**, Rituals tab (the Ceremonies step comes before Freebies, so the merit is not chosen yet there) | A Ceremony whose prerequisite is that power (The Gift of False Life) can be bought as if you knew it. Without the merit it shows *Needs Ashes to Ashes*. Untick the power under Merits & Backgrounds and a Ceremony bought on it is dropped, unless you also bought the power itself, in which case the Ceremony stays |
+| 16.6 | With that merit and pick, go back to **Disciplines** and learn the chosen power (or buy it on Starting XP) | Freebies, and Review & Submit, say *You already know Ashes to Ashes*; the pick stays on show, ticked, with the reason, and no longer counts toward Ceremonies. Untick it, choose another, and the blocks go. Submit is refused until then |
+| 16.7 | Change the clan (Hecata to Brujah) while holding the two-dot merit, or drop an Oblivion power the pick needed | The same red messages (*Hecata and Lasombra only*, or *Shadow Cast is level 2 and you have 1 dot*). Nothing is cleared silently |
+| 16.8 | As the player, `POST /api/cc/characters/<id>/submit` for drafts edited in a dev database: no powers; two powers at one dot; one at two dots; two dots as a Brujah; a power you know; a level-4 power with 3 dots; the same power twice; `"powers": "Ashes to Ashes"`; a number as an entry; a power with no Oblivion dots at all | `422` each time, with `code` one of `mystic_wrong_count`, `mystic_clan_limit`, `mystic_known_power`, `mystic_power_too_high`, `mystic_duplicate_power`, `mystic_unknown_power`, every problem in `problems`, and the draft stays a draft. A staff member submitting their own draft is refused too. The same draft with the merit and an empty list and no Oblivion dots submits (16.3) |
+| 16.9 | As the player, `PUT` a *submitted* and then a *revision requested* draft with the merit and a wrong power list (as 16.8). Then `PUT` a valid one. Then do the same as staff | `422` with the same codes and the stored draft unchanged; the valid one saves. The staff `PUT` saves whatever it holds. A `PUT` to a plain *draft* is not checked (autosave) |
+| 16.10 | As staff, review a submitted draft holding the merit | The Merits & Flaws card lists *Mystic of the Void: Oblivion powers counted as known for Ceremony prerequisites* with each power and its level, and *n chosen, n expected*. A power that no longer qualifies, or none chosen, has a *Not valid* (or *None chosen*) badge with the reason, and a yellow *Mystic of the Void needs a Storyteller's check* box appears while the draft awaits a decision. It never blocks **Approve**. Names with HTML or markdown show as plain text. A blue *Flagged for staff review* box says *Mystic of the Void taken with no Oblivion dots — check with staff* for a 0-dot merit and *names Umbrous Clutch (Sabbat-restricted) — check with staff* when it is among the powers; both show only while the draft awaits a decision and never block Approve. Arms of Ahriman, Fatal Prediction and Passion Feast are accepted with no prerequisite check |
+| 16.11 | Approve a draft with the merit, then open the player's sheet, and its Ceremony picker (Add Ceremony) | Approval works. The sheet's ceremony list treats the chosen powers as known for prerequisites. To replace a power later, edit the sheet (the Storyteller's **Edit sheet** JSON): a new player flow is not built |
+| 16.12 | Edit a draft in a dev database so `powers` is a string, a number, an object, or a list holding `null`, `3`, `{}` and `"<script>alert(1)</script>"`, and open its review page, the creator and Review & Submit | No page fails. The review page escapes everything and flags the entries; the creator shows them as removable invalid picks |
 
 ## Recording results
 

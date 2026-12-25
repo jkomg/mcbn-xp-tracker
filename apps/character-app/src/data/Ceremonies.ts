@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { ritualSchema } from "./Disciplines.js"
 import type { Character } from "./Character.js"
+import { mysticKnownPowers } from "./MysticOfTheVoid"
 
 export const ceremonySchema = ritualSchema.extend({
     prerequisitePowers: z.string().array()
@@ -346,14 +347,24 @@ export const Ceremonies: Ceremony[] = [
 export const containsOblivion = (character: Pick<Character, "disciplines">): boolean =>
     character.disciplines.some((power) => power.discipline === "oblivion")
 
+/**
+ * Whether a character knows a power a ceremony needs. Mystic of the Void (#481)
+ * counts the Oblivion powers chosen for it as known, for this and nothing else.
+ */
 export const characterHasCeremonyPrerequisite = (
-    character: Pick<Character, "disciplines">,
+    character: Pick<Character, "disciplines"> & Partial<Pick<Character, "clan" | "merits">>,
     ceremony: Ceremony
-): boolean =>
-    character.disciplines.some(
-        (power) =>
-            power.discipline === "oblivion" && ceremony.prerequisitePowers.includes(power.name)
+): boolean => {
+    const needs = (name: string) => ceremony.prerequisitePowers.includes(name)
+    return (
+        character.disciplines.some((power) => power.discipline === "oblivion" && needs(power.name)) ||
+        mysticKnownPowers({
+            clan: character.clan ?? "",
+            disciplines: character.disciplines,
+            merits: character.merits
+        }).some(needs)
     )
+}
 
 export const getCeremonyPrerequisiteLabel = (ceremony: Pick<Ceremony, "prerequisitePowers">) =>
     ceremony.prerequisitePowers.join(" or ")
