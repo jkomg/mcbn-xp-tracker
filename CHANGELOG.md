@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Atlas: a read-only map of domains, sewers and merits (#497).** New
+  `/atlas/` page for logged-in players (logged-out visitors are sent to
+  login, and `/atlas/data.json` answers 401). Layers toggle independently:
+  Domains, The Sewers, Domain Merits and Coteries, with a legend, search, a
+  list alternative to the map and a detail panel; it works at phone width.
+  Geometry and text come from the reference KML, converted to a checked-in
+  GeoJSON by `apps/web/scripts/build_atlas_geojson.py`; a test keeps the two
+  in step. Coteries appear in the list only, linked to their wiki page, and
+  only when active with a public page. No coterie has a location, because no
+  record holds one, so none is drawn. Basemap: CARTO dark tiles,
+  "(c) OpenStreetMap contributors (c) CARTO". Leaflet 1.9.4 is vendored. No
+  database change. See `docs/ATLAS.md` and `docs/design/ATLAS.md`.
+
 - **Mystic of the Void now names its Oblivion powers (#481).** The merit
   said it counts chosen powers as known for Ceremony prerequisites, but there
   was no way to choose any, so it did nothing, and anyone could take either

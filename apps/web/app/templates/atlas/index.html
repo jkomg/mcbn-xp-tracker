@@ -1,0 +1,51 @@
+{% extends "base.html" if is_staff else "player/base.html" %}
+{% block title %}Atlas — MCbN{% endblock %}
+{% block head %}
+<link href="{{ leaflet_base }}/leaflet.css" rel="stylesheet">
+<link href="{{ url_for('static', filename='atlas/atlas.css') }}" rel="stylesheet">
+{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
+    <h2 class="mb-0"><i class="bi bi-map-fill text-danger"></i> Atlas</h2>
+    <span class="text-muted small">Domains, sewers and domain merits of Nashville. Boundaries are approximate.</span>
+</div>
+
+<div class="atlas" id="atlas" data-data-url="{{ data_url }}">
+    <section class="atlas-panel" aria-label="Atlas controls">
+        <div class="mb-3">
+            <label for="atlas-search" class="form-label small text-muted mb-1">Search</label>
+            <input type="search" id="atlas-search" class="form-control form-control-sm"
+                   placeholder="Domain, place, merit or coterie" autocomplete="off">
+            <div id="atlas-count" class="small text-muted mt-1" aria-live="polite"></div>
+        </div>
+
+        <fieldset class="mb-3">
+            <legend class="form-label small text-muted mb-1">Layers and legend</legend>
+            <div id="atlas-layers"></div>
+        </fieldset>
+
+        <div id="atlas-status" class="alert alert-secondary small py-2" role="status">Loading the atlas…</div>
+        <div id="atlas-tiles-warning" class="alert alert-warning small py-2 d-none" role="status">
+            The basemap tiles could not be loaded. The shapes and the list still work.
+        </div>
+
+        <div id="atlas-detail" class="atlas-detail mb-3" aria-live="polite" tabindex="-1">
+            <p class="text-muted small mb-0">Select a place on the map or in the list to read about it.</p>
+        </div>
+
+        <h3 class="h6 text-muted mb-2">List</h3>
+        <div id="atlas-list"></div>
+        <p class="small text-muted mt-3 mb-0" id="atlas-provenance"></p>
+    </section>
+
+    <div class="atlas-map-wrap">
+        <div id="atlas-map" role="region" aria-label="Map of Nashville"></div>
+    </div>
+</div>
+<noscript><p class="text-muted mt-3">The atlas needs JavaScript. The wiki's
+    <a href="{{ url_for('wiki.category', category='coteries') }}">coteries</a> pages list the same coteries.</p></noscript>
+{% endblock %}
+{% block scripts %}
+<script src="{{ leaflet_base }}/leaflet.js"></script>
+<script src="{{ url_for('static', filename='atlas/atlas.js') }}"></script>
+{% endblock %}

@@ -234,6 +234,7 @@ def create_app():
     from .blueprints.cc_admin import bp as cc_admin_bp
     from .blueprints.reports import bp as reports_bp
     from .blueprints.coteries import bp as coteries_bp
+    from .blueprints.atlas import bp as atlas_bp
 
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(claims_bp, url_prefix='/claims')
@@ -250,6 +251,7 @@ def create_app():
     app.register_blueprint(cc_admin_bp)
     app.register_blueprint(reports_bp)
     app.register_blueprint(coteries_bp, url_prefix='/coteries')
+    app.register_blueprint(atlas_bp)
     csrf.exempt(api_bp)
     csrf.exempt(character_creator_bp)
 

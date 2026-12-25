@@ -67,6 +67,7 @@ def app(monkeypatch):
     flask_app.register_blueprint(_stub_bp('wiki', '/wiki', {'/': 'index'}))
     flask_app.register_blueprint(_stub_bp('cc_admin', '/cc-admin', {'/drafts': 'draft_list'}))
     flask_app.register_blueprint(_stub_bp('coteries', '/coteries', {'/': 'index'}))
+    flask_app.register_blueprint(_stub_bp('atlas', '/atlas', {'/': 'index'}))
     flask_app.register_blueprint(_stub_bp('settings', '/settings', {'/': 'index'}))
     flask_app.register_blueprint(_stub_bp('reports', '/reports', {'/': 'index'}))
     flask_app.register_blueprint(_stub_bp('local_status', '/local/status', {'/': 'status_page'}))
