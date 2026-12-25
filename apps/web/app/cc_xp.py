@@ -34,7 +34,7 @@ _RITUAL_MULTIPLIER = XP_COSTS['Blood Sorcery Ritual']['level_multiplier']
 def _as_int(value, default: int = 0) -> int:
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # OverflowError: inf
         return default
 
 

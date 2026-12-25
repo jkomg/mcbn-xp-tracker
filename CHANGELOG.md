@@ -4,13 +4,16 @@
 
 - **A hand-edited draft with malformed `backgrounds` no longer breaks staff
   review or approval (#552).** `backgrounds: 7` (or `"x"`, `{}`) and entries
-  such as `[7]`, `[null]`, `[{"name": 7}]` or `[{"level": "abc"}]` crashed the
-  review page and made approve return a 500. The review page now opens, shows
-  a warning, and keeps the Send back button; approve refuses with a clear
-  message before writing anything, so the draft and roster stay as they were
-  (a damaged list is never approved with backgrounds dropped). Sending a draft
-  back is now recorded in the audit log (`cc_draft_request_revision`). No
-  database change.
+  such as `[7]` or `[null]` crashed the review page; an unreadable `level`
+  (`"abc"`, or an infinite one such as `1e309`) crashed the review page or
+  approve, and approve returned a 500. The review page now opens, shows a
+  warning, and keeps the Send back button. Approve refuses with a clear
+  message before writing anything, so the draft and roster stay as they were:
+  a damaged list is never approved with backgrounds dropped. That includes an
+  entry with dots but a null, blank or non-text name, and a non-finite or
+  absurd (over 100) level. Entries with no dots are ignored, as before.
+  Sending a draft back is now recorded in the audit log
+  (`cc_draft_request_revision`). No database change.
 
 - **A hand-edited draft with an odd `age_category` no longer breaks staff
   review (#542).** `age_category: 7` (or `true`) crashed the review page and

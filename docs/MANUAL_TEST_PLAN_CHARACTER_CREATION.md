@@ -206,6 +206,7 @@ approve. Each of those saves writes a `cc_draft_save` audit row.
 | 7.6 | Corrupt the JSON entirely | `/cc-admin/drafts` still lists every other draft; the player's own draft list returns that one with `character_data: null` rather than a 500 |
 | 7.7 | A draft written before the current schema | Review screen warns "older character-creator format" and lists what it missed |
 | 7.8 | On a Brujah, add `"Descendant of Helena: Skin-Deep"` to `merits`, or `{"loresheet_id": "descendant-of-helena", "dot": 1}` to `loresheet_purchases` | Review warns that it is not open to Brujah (Toreador only); approval still works. A `loresheet_id` that does not exist is listed as *could not be checked*, not passed |
+| 7.9 | Set `backgrounds` to `7`, `"x"` or `{}`, or an entry to `{"name": null, "level": 2}`, `[7]` or `{"name": "Allies", "level": "abc"}` (a level of `Infinity` is only possible in a dev database) | The review page opens with a red *Approval is blocked* notice and the Send back form. Approve refuses with a message, the draft stays as it was and nothing reaches the roster. Send back works and writes a `cc_draft_request_revision` audit row |
 
 ---
 

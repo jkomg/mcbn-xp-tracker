@@ -157,6 +157,32 @@ def _clean_name(raw: Any) -> str:
     return raw.strip() if isinstance(raw, str) else ''
 
 
+_MAX_ENTRY_LEVEL = 100  # far past the five a background can hold; just a sanity bound
+
+
+def _entry_level(bg: dict) -> int:
+    """A background entry's rating as an int; 0 when absent, null or ''.
+
+    Raises ValueError for anything unreadable: a bool, list or object, a
+    non-numeric string, a non-finite float, or a number absurdly out of range
+    (which would otherwise raise OverflowError or build a huge int).
+    """
+    raw = bg.get('level')
+    if raw is None or raw == '':
+        return 0
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        raise ValueError('level is not a number')
+    if isinstance(raw, str) and len(raw) > 20:
+        raise ValueError('level is out of range')
+    try:
+        level = int(raw)
+    except (OverflowError, ValueError) as exc:  # inf, nan, 'abc'
+        raise ValueError('level is not a number') from exc
+    if abs(level) > _MAX_ENTRY_LEVEL:
+        raise ValueError('level is out of range')
+    return level
+
+
 def sheet_backgrounds(char_data: Any) -> list[dict]:
     """The draft's background entries that are objects; anything else is dropped.
 
@@ -185,17 +211,16 @@ def backgrounds_problem(char_data: Any) -> str:
     for i, bg in enumerate(raw, start=1):
         if not isinstance(bg, dict):
             return f'background entry {i} is not an object'
-        if bg.get('name') is not None and not isinstance(bg['name'], str):
+        if 'name' in bg and not isinstance(bg['name'], str):
             return f'background entry {i} has a name that is not text'
-        level = bg.get('level')
-        if level is None or level == '':
-            continue
-        if isinstance(level, bool) or not isinstance(level, (int, str)):
-            return f'background entry {i} has a rating that is not a number'
         try:
-            int(level)
+            level = _entry_level(bg)
         except ValueError:
-            return f'background entry {i} has a rating that is not a number'
+            return f'background entry {i} has a rating that is not a sensible whole number'
+        # An entry that would put dots on the roster must name its background.
+        # One at 0 dots (or with no rating) writes nothing and is ignored.
+        if level > 0 and not _clean_name(bg.get('name')):
+            return f'background entry {i} has a rating but no name'
     return ''
 
 
@@ -221,7 +246,7 @@ def roster_backgrounds(char_data: Any) -> list[tuple[str, int]]:
             dots[name] = max(dots.get(name, 0), level)
 
     for bg in char_data.get('backgrounds') or []:
-        add(_clean_name(bg.get('name')), int(bg.get('level') or 0))
+        add(_clean_name(bg.get('name')), _entry_level(bg))
     for grant in predator_type_grants(char_data):
         if grant.get('background') is True:
             add(grant['name'].strip(), grant['level'])
@@ -254,8 +279,8 @@ def background_overflow(char_data: Any) -> list[tuple[str, int]]:
     for bg in sheet_backgrounds(char_data):
         name = _clean_name(bg.get('name'))
         try:
-            level = int(bg.get('level') or 0)
-        except (TypeError, ValueError):
+            level = _entry_level(bg)
+        except ValueError:
             continue
         if name and level > 0:
             base[name] = max(base.get(name, 0), level)

@@ -23,6 +23,13 @@ _ODD = [
     [{'name': 7}], [{'name': 'Allies', 'level': 'abc'}], [{'level': 'abc'}],
     [{'name': 'Allies', 'level': []}], [{'name': 'Allies', 'level': True}],
     [{'name': 'Allies', 'level': 2}, 7],
+    # A name that is present but unusable, on an entry with dots, must not vanish.
+    [{'name': None, 'level': 2}], [{'name': '', 'level': 2}], [{'name': '   ', 'level': 2}],
+    [{'level': 2}], [{'name': [], 'level': 2}],
+    # Non-finite and absurd ratings (json.dumps writes Infinity/NaN, loads reads them back).
+    [{'name': 'Allies', 'level': 1e309}], [{'name': 'Allies', 'level': float('-inf')}],
+    [{'name': 'Allies', 'level': float('nan')}], [{'name': 'Allies', 'level': 10 ** 400}],
+    [{'name': 'Allies', 'level': 101}], [{'name': 'Allies', 'level': '9' * 400}],
 ]
 _IDS = [f'backgrounds={odd!r}' for odd in _ODD]
 _DATA = [{**_DEFAULT_DATA, 'backgrounds': odd} for odd in _ODD]
@@ -30,7 +37,9 @@ _DATA = [{**_DEFAULT_DATA, 'backgrounds': odd} for odd in _ODD]
 
 @pytest.mark.parametrize('data', _DATA, ids=_IDS)
 def test_staff_can_open_the_review_page(review_app, data):  # noqa: F811
-    assert _review_page(review_app, data)
+    body = _review_page(review_app, data)
+    assert 'data-testid="backgrounds-problem"' in body
+    assert '/request-revision' in body
 
 
 @pytest.mark.parametrize('data', _DATA, ids=_IDS)
@@ -88,3 +97,32 @@ def test_staff_can_open_the_drafts_list(data):
     _seed_draft(app, character_data=json.dumps(data))
     with patch('app.blueprints.cc_admin.render_template', return_value=''):
         assert _staff_client(app).get('/cc-admin/drafts').status_code == 200
+
+
+def _approved_rows(app, backgrounds):
+    data = {**_DEFAULT_DATA, 'backgrounds': backgrounds}
+    draft_id = _seed_draft(app, character_data=json.dumps(data))
+    approve_post(_staff_client(app), f'/cc-admin/drafts/{draft_id}/approve')
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'approved'
+        return sorted((b.background_name, b.dots_total) for b in DbCharacterBackground.query.all())
+
+
+@pytest.mark.parametrize('backgrounds, expected', [
+    ([], []),
+    (None, []),
+    ([{'name': 'Allies', 'level': 2}], [('Allies', 2)]),
+    ([{'name': ' Allies ', 'level': '3'}], [('Allies', 3)]),
+    ([{'name': 'Allies', 'level': 2.0}], [('Allies', 2)]),
+    # Accepted but writes nothing, on purpose: no dots, so no row.
+    ([{'name': 'Fame'}], []),
+    ([{'name': 'Fame', 'level': None}, {'name': 'Haven', 'level': 0}], []),
+    ([{}, {'name': '', 'level': ''}], []),
+    ([{'name': 'Allies', 'level': -1}], []),
+    # Same name twice keeps the higher rating.
+    ([{'name': 'Allies', 'level': 1}, {'name': 'Allies', 'level': 3}], [('Allies', 3)]),
+])
+def test_every_accepted_entry_is_written_or_ignored_for_a_reason(backgrounds, expected):
+    from app.cc_background_stories import backgrounds_problem
+    assert backgrounds_problem({'backgrounds': backgrounds}) == ''
+    assert _approved_rows(_app(), backgrounds) == expected
