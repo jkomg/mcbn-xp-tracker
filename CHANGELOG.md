@@ -47,8 +47,12 @@
   matching entry on the sheet (compared after cleaning), or the submit is a `422`
   `missing_merit_detail`; the same applies to a player's save of a draft in
   review, and a save carrying such a purchase is bound to its loaded status.
-  Raising a merit Freebies already gave asks nothing of the purchase. The sheet
-  no longer lists a predator pick twice when the sheet holds it as a background.
+  Only a raise of an entry the creator's replay keeps asks nothing of the
+  purchase: `from` a whole number above 0, the purchase recorded under the kind
+  that matches its list (Banned From... is a background, the rest are merits;
+  `background: true` in the rules file), the entry in that list and holding a
+  detail. Anything else must carry a valid, matching detail. The sheet no
+  longer lists a predator pick twice when it holds it as a background.
 - **Trade Among Equals now asks which Discipline it applies to (#480).** The Low
   Clan 4-dot loresheet used to price the first eligible Low Clan Discipline bought
   with Starting XP in-clan without saying so, and recorded nothing if none was

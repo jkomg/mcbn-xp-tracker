@@ -34,7 +34,8 @@ import {
     revalidateCcPurchases,
     setCcPurchaseDetail
 } from "~/generator/ccPurchases"
-import { capDetail, detailLength } from "~/data/MeritFlawDetail"
+import { capDetail, detailLength, textDetailInBackgrounds } from "~/data/MeritFlawDetail"
+import { getKnownBackgroundNames } from "~/data/MeritsAndFlaws"
 import { getBasicTestCharacter } from "./testUtils"
 
 // Issue #482. Some merits and flaws mean nothing without a subject (the bane,
@@ -469,7 +470,7 @@ describe("the list is pinned", () => {
             { name: "Custodian of History", prompt: "Which subject?" },
             { name: "Bull-Slayer", prompt: "Who or what is the target?" },
             { name: "Linguistics", prompt: "Which language?" },
-            { name: "Banned From...", prompt: "Which city?" },
+            { name: "Banned From...", prompt: "Which city?", background: true },
             { name: "Inherited Bane", prompt: "Which other clan's bane?" },
             {
                 name: "Baneful Blood",
@@ -619,6 +620,47 @@ describe("a merit bought with Starting XP", () => {
         })
         it("a sheet entry that disagrees with the purchase is refused", () => {
             expect(textDetailProblems(withBoth("Greek", "Latin"))).toHaveLength(1)
+        })
+        const oop = (over: Partial<Character>, purchase: Record<string, unknown>): Character => ({
+            ...neonate(),
+            merits: [],
+            backgrounds: [],
+            ...over,
+            cc_xp_purchases: [{ kind: "merit", name: "Object of Power", dots: 1, from: 1, ...purchase } as CcXpPurchase]
+        })
+        const sword = (detail?: string) =>
+            ({ name: "Object of Power", level: 2, summary: "s", excludes: [], type: "merit", ...(detail ? { detail } : {}) }) as MeritFlaw
+
+        it("the reported repro (a raise recorded as a background, detail ***) is refused", () => {
+            const c = oop({ backgrounds: [{ ...sword("A sword"), level: 1 }] }, { kind: "background", detail: "***" })
+            expect(textDetailProblems(c)).not.toEqual([])
+        })
+        it("a genuine raise of a merit held in merits asks nothing", () => {
+            expect(textDetailProblems(oop({ merits: [sword("A sword")] }, {}))).toEqual([])
+        })
+        it("a raise is not exempt when replay would not keep the entry", () => {
+            expect(textDetailProblems(oop({ backgrounds: [sword("A sword")] }, {}))).not.toEqual([])
+            expect(textDetailProblems(oop({ merits: [sword("A sword")] }, { kind: "background" }))).not.toEqual([])
+            expect(textDetailProblems(oop({ merits: [sword()] }, {}))).not.toEqual([])
+        })
+        it.each([-1, 0, 1.5, "1", true, undefined])("from %s is not a raise", (from) => {
+            const mk = (detail?: string) => oop({ merits: [sword("A sword")] }, { from, ...(detail ? { detail } : {}) })
+            expect(textDetailProblems(mk())).not.toEqual([])
+            expect(textDetailProblems(mk("A sword"))).toEqual([])
+        })
+        it("Banned From... is a background: kept there, bought as one", () => {
+            const banned = { name: "Banned From...", level: 1, summary: "s", excludes: [], type: "merit", detail: "Prague" } as MeritFlaw
+            const buy = (kind: string) => [{ kind, name: "Banned From...", dots: 1, from: 0, detail: "Prague" } as CcXpPurchase]
+            const base = neonate()
+            expect(textDetailProblems({ ...base, backgrounds: [banned], cc_xp_purchases: buy("background") })).toEqual([])
+            expect(textDetailProblems({ ...base, merits: [banned], cc_xp_purchases: buy("background") })).not.toEqual([])
+            expect(textDetailProblems({ ...base, backgrounds: [banned], cc_xp_purchases: buy("merit") })).not.toEqual([])
+        })
+        it("the list's background flag matches the catalogue, so the two sides can't drift", () => {
+            const known = getKnownBackgroundNames()
+            for (const item of detailRules.items) {
+                expect(textDetailInBackgrounds(item.name), item.name).toBe(known.has(item.name))
+            }
         })
         it("raising an item the sheet already held asks nothing of the purchase", () => {
             const c: Character = {

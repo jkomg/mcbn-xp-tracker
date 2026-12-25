@@ -27,6 +27,8 @@ DETAIL_MAX_LENGTH: int = _DETAIL_RULES['max_length']
 _STRIP_TABLE = {ord(c): ' ' for c in _DETAIL_RULES['strip_characters']}
 # Names needing a free-text detail, with the prompt the creator shows for each.
 DETAIL_PROMPTS: dict[str, str] = {i['name']: i['prompt'] for i in _DETAIL_RULES['items']}
+# Those the creator keeps under the sheet's ``backgrounds`` rather than ``merits``.
+_BACKGROUND_NAMES: frozenset[str] = frozenset(i['name'] for i in _DETAIL_RULES['items'] if i.get('background'))
 
 _CONTROL_OR_SPACE = re.compile(r'[\s\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+')
 
@@ -89,18 +91,23 @@ def _detail_purchases(char_data: Any) -> list[dict]:
             and needs_text_detail(p.get('name'))] if isinstance(purchases, list) else []
 
 
+def _sheet_list(name: str) -> str:
+    """The sheet list the creator keeps this item in (ccPurchases.ts buyOne:
+    ``isBackground(name) ? "backgrounds" : "merits"``, whatever the purchase's kind)."""
+    return 'backgrounds' if name in _BACKGROUND_NAMES else 'merits'
+
+
 def _sheet_entry(char_data: dict, name: str) -> dict | None:
-    for key in ('merits', 'backgrounds'):
-        entries = char_data.get(key)
-        for item in entries if isinstance(entries, list) else []:
-            if isinstance(item, dict) and item.get('name') == name:
-                return item
+    """The entry in the list a replay of a purchase of ``name`` works on."""
+    entries = char_data.get(_sheet_list(name))
+    for item in entries if isinstance(entries, list) else []:
+        if isinstance(item, dict) and item.get('name') == name:
+            return item
     return None
 
 
 def _raises_held_item(purchase: dict) -> bool:
-    """A purchase that raises an item the sheet already held (``from`` above 0)
-    asks nothing of its own: the sheet entry carries the detail and is checked."""
+    """``from`` is a whole number above 0 (a bool, float or string is not)."""
     raised = purchase.get('from')
     return isinstance(raised, int) and not isinstance(raised, bool) and raised > 0
 
@@ -135,17 +142,25 @@ def detail_problems(char_data: Any) -> list[str]:
     for item in _detail_items(char_data):
         check(item['name'], item.get('detail'))
 
-    # What the creator replays: it rebuilds a merit bought with Starting XP from
-    # the purchase's own detail (ccPurchases.ts buyOne). So the purchase must
-    # carry a valid one, and the sheet's entry must say the same once cleaned.
-    # A purchase that raises an item the sheet held already (``from`` above 0)
-    # asks nothing; its entry is checked above.
+    # What the creator replays (ccPurchases.ts): withoutCcPurchases unwinds a
+    # purchase in the list named by its kind, then buyOne rebuilds it in the list
+    # for its name (_sheet_list). On an item already there it keeps that entry's
+    # detail if it has one and only otherwise takes the purchase's; a new item
+    # always takes the purchase's. So a purchase must be recorded under the kind
+    # that matches its list, and is exempt only when it raises an entry in that
+    # list that holds a detail; anything else needs a detail of its own that
+    # matches the entry's once cleaned.
     for purchase in _detail_purchases(char_data):
         name = purchase['name']
+        kind = 'background' if _sheet_list(name) == 'backgrounds' else 'merit'
         entry = _sheet_entry(char_data, name)
-        if entry is None:
+        if purchase.get('kind') != kind:
+            add(f'{name} was bought with Starting XP under the wrong kind ({kind} expected)')
+        elif entry is None:
             add(f'{name} was bought with Starting XP but is not on the sheet')
-        elif not _raises_held_item(purchase) and check(name, purchase.get('detail')) \
+        elif _raises_held_item(purchase) and isinstance(entry.get('detail'), str) and entry['detail']:
+            continue
+        elif check(name, purchase.get('detail')) \
                 and clean_text_detail(purchase.get('detail')) != clean_text_detail(entry.get('detail')):
             add(f'{name} has a different detail on the sheet and in its Starting XP purchase')
     return problems

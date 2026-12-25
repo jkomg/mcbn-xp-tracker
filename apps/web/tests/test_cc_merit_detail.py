@@ -384,7 +384,7 @@ def test_a_raise_still_has_its_sheet_entry_checked():
 
 
 def test_a_purchase_not_on_the_list_asks_nothing():
-    # A purchase whose name is not on the list asks nothing.
+    # Resources needs no detail, so a purchase of it carries none and none is wanted.
     sheet = _sheet(cc_xp_purchases=[_bought('Resources', None, kind='background')])
     res, _a, _i = _submit(sheet)
     assert res.status_code == 200
@@ -452,6 +452,80 @@ def test_a_save_carrying_a_purchase_is_bound_to_the_status_it_was_loaded_in(shee
     with app.app_context():
         stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
         assert stored['cc_xp_purchases'][0]['detail'] == 'Latin'
+
+
+# ── What a replay keeps decides what a raise may skip ─────────────────────────
+# ccPurchases.ts: buyOne puts an item in backgrounds only if its name is a
+# background (Banned From... of these), whatever the purchase's kind; on an item
+# already in that list it keeps the entry's detail, else takes the purchase's.
+
+_REPRO = _sheet(merits=[], backgrounds=[_item('Object of Power', 'A sword', 'merit', 1)],
+                cc_xp_purchases=[_bought('Object of Power', '***', kind='background', frm=1)])
+
+
+def test_the_reported_repro_is_refused_on_submit():
+    res, app, draft_id = _submit(_REPRO)
+    assert res.status_code == 422 and res.get_json()['code'] == 'missing_merit_detail'
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'draft'
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_the_reported_repro_is_refused_on_a_players_put(status):
+    app = _app()
+    draft_id = _seed_draft(app, status=status, character_data=json.dumps(_with_purchase('Latin', _bought())))
+    res = _put(_real_player(app), draft_id, _REPRO)
+    assert res.status_code == 422 and res.get_json()['code'] == 'missing_merit_detail'
+
+
+def _raise(frm, entry_in='merits', kind='merit', purchase_detail=None, entry_detail='A sword'):
+    entry = [_item('Object of Power', entry_detail, 'merit', 2)]
+    return _sheet(**{'merits': [], 'backgrounds': [], entry_in: entry},
+                  cc_xp_purchases=[_bought('Object of Power', purchase_detail, dots=1, frm=frm, kind=kind)])
+
+
+def test_a_genuine_raise_of_a_merit_held_in_merits_is_accepted_on_submit_and_put():
+    res, _a, _i = _submit(_raise(1))
+    assert res.status_code == 200, res.get_json()
+    app = _app()
+    draft_id = _seed_draft(app, character_data=json.dumps(_raise(1)))
+    assert _put(_real_player(app), draft_id, _raise(1)).status_code == 200
+
+
+@pytest.mark.parametrize('sheet', [
+    pytest.param(_raise(1, entry_in='backgrounds'), id='entry-in-the-wrong-list'),
+    pytest.param(_raise(1, kind='background'), id='purchase-kind-wrong'),
+    pytest.param(_raise(1, entry_in='backgrounds', kind='background'), id='both-wrong'),
+    pytest.param(_raise(1, entry_detail=None), id='entry-has-no-detail-so-replay-takes-the-purchases'),
+])
+def test_a_raise_is_not_exempt_unless_replay_keeps_the_entry(sheet):
+    assert _submit(sheet)[0].status_code == 422
+
+
+def test_an_entry_without_a_detail_is_matched_against_the_purchase_it_will_be_replaced_by():
+    # Replay fills the missing detail from the purchase; both need to be valid and agree.
+    assert _submit(_raise(1, entry_detail=None, purchase_detail='A sword'))[0].status_code == 422  # sheet still has none
+    assert _submit(_raise(1, purchase_detail='***'))[0].status_code == 200  # replay keeps the entry's own
+
+
+@pytest.mark.parametrize('frm', [-1, 0, 1.5, '1', True, None, [1]])
+def test_a_from_that_is_not_a_whole_number_above_zero_is_not_a_raise(frm):
+    sheet = _raise(frm)
+    sheet['cc_xp_purchases'][0]['from'] = frm
+    assert _submit(sheet)[0].status_code == 422
+    sheet = _raise(frm, purchase_detail='A sword')
+    sheet['cc_xp_purchases'][0]['from'] = frm
+    assert _submit(sheet)[0].status_code == 200
+
+
+def test_banned_from_is_a_background_and_is_kept_there():
+    def banned(in_list, kind, detail='Prague'):
+        entry = [_item('Banned From...', detail, 'merit', 1)]
+        return _sheet(**{'merits': [], 'backgrounds': [], in_list: entry},
+                      cc_xp_purchases=[_bought('Banned From...', 'Prague', kind=kind)])
+    assert _submit(banned('backgrounds', 'background'))[0].status_code == 200
+    assert _submit(banned('merits', 'background'))[0].status_code == 422
+    assert _submit(banned('backgrounds', 'merit'))[0].status_code == 422
 
 
 # ── Staff review page ────────────────────────────────────────────────────────

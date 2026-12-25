@@ -39,6 +39,10 @@ export const capDetail = (text: string): string => Array.from(text).slice(0, DET
 /** Names of the merits and flaws that need a free-text detail. */
 export const textDetailNames = (): string[] => [...TEXT_DETAIL_PROMPTS.keys()]
 
+/** Whether the creator keeps this item under the sheet's backgrounds, not merits. */
+export const textDetailInBackgrounds = (name: string): boolean =>
+    (detailRules.items as { name: string; background?: boolean }[]).some((i) => i.name === name && !!i.background)
+
 export const needsTextDetail = (name: string): boolean => TEXT_DETAIL_PROMPTS.has(name)
 
 /** The question to ask for a merit or flaw that needs a free-text detail. */
@@ -88,8 +92,10 @@ const detailProblem = (name: string, raw: unknown): string | null => {
  * One line per entry whose detail is missing, blank or too long; empty when
  * fine. Mirrors cc_merit_detail.detail_problems: a merit bought with Starting
  * XP is rebuilt from its purchase's own detail, so the purchase must carry a
- * valid one and the sheet's entry must say the same once cleaned. A purchase
- * that raises an item the sheet already held (`from` above 0) asks nothing.
+ * valid one and the sheet's entry must say the same once cleaned. Only a purchase
+ * that raises (`from` a whole number above 0) an entry already in the list replay
+ * uses for it, which holds a detail replay keeps, asks nothing. The purchase must
+ * also be recorded under the kind that list matches.
  */
 export const textDetailProblems = (character: DetailLists): string[] => {
     const problems: string[] = []
@@ -99,12 +105,16 @@ export const textDetailProblems = (character: DetailLists): string[] => {
     for (const item of textDetailItems(character)) add(detailProblem(item.name, item.detail))
     for (const purchase of character.cc_xp_purchases ?? []) {
         if (!["merit", "background"].includes(purchase.kind) || !needsTextDetail(purchase.name)) continue
-        const entry = [...(character.merits ?? []), ...(character.backgrounds ?? [])].find(
-            (m) => m.name === purchase.name
-        )
-        if (!entry) {
+        const key = textDetailInBackgrounds(purchase.name) ? "backgrounds" : "merits"
+        const kind = key === "backgrounds" ? "background" : "merit"
+        const entry = (character[key] ?? []).find((m) => m.name === purchase.name)
+        if (purchase.kind !== kind) {
+            add(`${purchase.name} was bought with Starting XP under the wrong kind (${kind} expected)`)
+        } else if (!entry) {
             add(`${purchase.name} was bought with Starting XP but is not on the sheet`)
-        } else if ((purchase.from ?? 0) === 0) {
+        } else if (Number.isInteger(purchase.from) && (purchase.from as number) > 0 && entry.detail) {
+            continue
+        } else {
             const own = detailProblem(purchase.name, purchase.detail)
             add(own)
             if (!own && cleanTextDetail(purchase.detail) !== cleanTextDetail(entry.detail)) {
