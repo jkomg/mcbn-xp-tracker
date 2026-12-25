@@ -68,6 +68,15 @@ async function stubCharacterCreatorApi(page: Page, capture: SubmitCapture) {
         })
     )
 
+    // Names only, as the server sends them (#429).
+    await page.route("**/api/cc/coteries", (route) =>
+        route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ coteries: ["Rose Court"] }),
+        })
+    )
+
     // Draft create, autosave and submit, all under one pattern.
     //
     // These were two routes, and the create/autosave one matched
@@ -248,16 +257,28 @@ test("builds a neonate through every step and submits for review", async ({ page
     await expect(page.getByTestId("final-character-name")).toHaveText(CHARACTER_NAME)
     await expect(page.getByTestId("final-sect-problem")).toHaveCount(0)
 
+    // ── Coterie (#429) ──────────────────────────────────────────────────────
+    // Optional: submit is not blocked before a choice, and a typed name is kept.
+    await expect(page.getByTestId("final-submit-button")).toBeEnabled()
+    await page.getByTestId("coterie-mode-join").click()
+    await page.getByTestId("coterie-name-input").fill("Rose Court")
+    await page.getByTestId("coterie-note-input").fill("invited by a friend")
+    await expect(page.getByTestId("final-submit-button")).toBeEnabled()
+
     // CreatorPage autosaves on a 1.5s debounce that restarts on every change,
     // so clicking through quickly means no draft exists yet. Final refuses to
     // submit without a draft id ("No draft found..."), which is correct — wait
     // for the autosave the same way a real player implicitly does.
     await expect
         .poll(
-            () => (capture.draftBody as { character_data?: { sect?: string } } | null)?.character_data?.sect,
+            () => {
+                const saved = (capture.draftBody as { character_data?: { sect?: string; coterie_plan?: { note?: string } } } | null)
+                    ?.character_data
+                return `${saved?.sect}/${saved?.coterie_plan?.note}`
+            },
             { timeout: 15_000 }
         )
-        .toBe("Anarch")
+        .toBe("Anarch/invited by a friend")
 
     await page.getByTestId("final-submit-button").click()
 
@@ -269,6 +290,7 @@ test("builds a neonate through every step and submits for review", async ({ page
     expect(data.age_category).toBe("neonate")
     expect(data.clan).toBe("Brujah")
     expect(data.sect).toBe("Anarch")
+    expect(data.coterie_plan).toEqual({ mode: "join", name: "Rose Court", note: "invited by a friend" })
     expect(data.cc_xp_budget).toBe(15)
     // v8 persists the creation-XP baseline so spend survives a reload.
     expect(data.cc_base_attributes).toBeTruthy()

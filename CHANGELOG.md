@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Optional coterie pick at character creation (#395, #429).** Review &
+  Submit gains a *Coterie (optional)* section: a player may name a coterie
+  they plan to join, say they plan to form a new one (with a proposed name and
+  a short note), or skip. It is stored in the draft as `coterie_plan` and shown
+  on the staff review page; it never blocks a submit. It is a note only:
+  nothing is linked, so there is no coterie membership, no dots and no
+  background donation, and staff add the membership themselves. The list of
+  coteries to join comes from the new login-gated `GET /api/cc/coteries`,
+  names only, using the atlas rule (active, with a public wiki page); a player
+  may also type a name. The server keeps only `mode`, `name` (80 characters)
+  and `note` (300), strips control characters, drops a malformed pick instead
+  of refusing the save, and ignores any client-sent coterie id. The review
+  page escapes it. No schema version bump, migration or contract change: the
+  field is optional and absent on every earlier draft.
+
 - **Atlas: a read-only map of domains, sewers and merits (#497).** New
   `/atlas/` page for logged-in players (logged-out visitors are sent to
   login, and `/atlas/data.json` answers 401). Layers toggle independently:

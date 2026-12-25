@@ -33,7 +33,8 @@ as described in
 
 Each set is independent. Sets 1–3 are the core paths; 4–7 are where the recent
 bugs lived and where new ones are most likely. Set 9 covers the landing page's
-*Save and start new*, Set 15 the sect choice, and Set 16 Mystic of the Void.
+*Save and start new*, Set 15 the sect choice, Set 16 Mystic of the Void, and
+Set 17 the optional coterie pick.
 
 `npm run e2e:live` automates much of Sets 2–7 against a real deployment; see
 [its README](../apps/character-app/e2e-live/README.md) for what it does and does
@@ -488,6 +489,33 @@ in a dev database.
 | 16.10 | As staff, review a submitted draft holding the merit | The Merits & Flaws card lists *Mystic of the Void: Oblivion powers counted as known for Ceremony prerequisites* with each power and its level, and *n chosen, n expected*. A power that no longer qualifies, or none chosen, has a *Not valid* (or *None chosen*) badge with the reason, and a yellow *Mystic of the Void needs a Storyteller's check* box appears while the draft awaits a decision. It never blocks **Approve**. Names with HTML or markdown show as plain text. A blue *Flagged for staff review* box says *Mystic of the Void taken with no Oblivion dots — check with staff* for a 0-dot merit and *names Umbrous Clutch (Sabbat-restricted) — check with staff* when it is among the powers; both show only while the draft awaits a decision and never block Approve. Arms of Ahriman, Fatal Prediction and Passion Feast are accepted with no prerequisite check |
 | 16.11 | Approve a draft with the merit, then open the player's sheet, and its Ceremony picker (Add Ceremony) | Approval works. The sheet's ceremony list treats the chosen powers as known for prerequisites. To replace a power later, edit the sheet (the Storyteller's **Edit sheet** JSON): a new player flow is not built |
 | 16.12 | Edit a draft in a dev database so `powers` is a string, a number, an object, or a list holding `null`, `3`, `{}` and `"<script>alert(1)</script>"`, and open its review page, the creator and Review & Submit | No page fails. The review page escapes everything and flags the entries; the creator shows them as removable invalid picks |
+
+## Set 17 — Optional coterie pick (#395, #429)
+
+On **Review & Submit** a player may say which coterie they plan to join, say
+they plan to form a new one (with a proposed name), or skip. It is a note for
+staff: stored in the draft as `coterie_plan` (`mode`, `name`, `note`) and shown on
+the staff review page. It never blocks a submit, and nothing acts on it: no
+coterie membership, no dots, no background donation. Staff link the membership
+themselves. The list of coteries to join holds only active coteries with a public
+Chronicle Wiki page (the atlas rule), names only; a player may type any name.
+
+You need a staff account, a separate non-staff player account, one active coterie
+with a public wiki page, and one active coterie without. The tampering rows need a
+draft you can edit in a dev database.
+
+| # | Step | Expected |
+|---|------|----------|
+| 17.1 | As the player, reach **Review & Submit** | A *Coterie (optional)* section sits above *Notes to Storytellers*, on *No coterie for now*, with no name field. **Submit** works |
+| 17.2 | Choose *I plan to join a coterie* and open the name box | The coterie with a public wiki page is listed; the one without is not. Typing a name that is not listed is accepted |
+| 17.3 | Choose *I plan to form a new coterie*, type a name and a note, wait for autosave, reload the draft | The choice, name and note are still there. Switching back to *No coterie for now* clears the name and note |
+| 17.4 | Submit with each choice in turn (join, form, none, and join with the name left empty) | Every submit works. An empty name is simply not stored |
+| 17.5 | As staff, open the submitted draft with a join, then one with a new coterie | A *Coterie plan* card says *Plans to join the coterie* or *Plans to form a new coterie*, with the name and note, and says approving does not add the player to a coterie. A *none* draft says the player chose not to name one; a draft with no pick shows nothing |
+| 17.6 | **Approve** the draft from 17.5 and open the coterie | The character is on the roster, but is **not** a coterie member, and the coterie's dots and backgrounds are unchanged. Staff add them through the coterie page |
+| 17.7 | Type `<script>alert(1)</script>` as the name and `<b>x</b>` as the note, submit, and open the review page | Both show as plain text; nothing runs or is bold |
+| 17.8 | As the player, `PUT` a draft with `coterie_plan` set to a string, a number, `{"mode":"recruit","name":"x"}`, a name of 500 characters, a name with control characters, and `{"mode":"join","name":"x","coterie_id":"<a real id>"}` | Every `PUT` is `200`. Odd shapes and unknown modes are dropped; a long name is cut to 80 characters (a note to 300); control characters are removed; `coterie_id` is never stored |
+| 17.9 | `GET /api/cc/coteries` signed out, then as a player | Signed out is a redirect to login. Signed in, a list of **names only** (`{"coteries": [...]}`): no ids, members, notes or links, and no disbanded coterie or one without a public page |
+| 17.10 | Edit a draft in a dev database so `coterie_plan` is a string or holds a number as its name, then open its review page, the creator, and submit | No page fails and submit works; the review page shows nothing for the bad pick |
 
 ## Recording results
 

@@ -27,6 +27,7 @@ from app.cc_merit_detail import (
 )
 from app.cc_merit_restrictions import holds_restriction_problems, restriction_submit_problem
 from app.cc_mystic_of_the_void import holds_mystic_problem, mystic_submit_problem
+from app.cc_coterie_plan import sanitise_character_data as sanitise_coterie_plan
 from app.cc_sect import holds_sect_problem, sect_save_problem, sect_submit_problem
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
@@ -223,6 +224,10 @@ def cc_update_draft(draft_id):
         return jsonify({'error': f'Cannot edit a draft with status: {draft.status}'}), 422
 
     body = request.get_json() or {}
+    # The optional coterie pick (#429) never blocks a save: a malformed one is
+    # normalised or dropped here, so the stored sheet only ever holds a clean one.
+    if isinstance(body, dict) and 'character_data' in body:
+        body['character_data'] = sanitise_coterie_plan(body['character_data'])
 
     # Optional precondition from the landing page's "Save and start new": write
     # only if the draft is still in the status the client just read. Absent, the
@@ -541,6 +546,27 @@ def cc_submit_draft(draft_id):
     draft.submitted_at = datetime.now(timezone.utc)
     db.session.commit()
     return jsonify(_draft_to_dict(draft))
+
+
+# ---------------------------------------------------------------------------
+# Coteries a player may name at creation (#429)
+# ---------------------------------------------------------------------------
+
+@bp.route('/api/cc/coteries')
+@require_login
+def cc_known_coteries():
+    """Names of the coteries any player could already know about, for the creator's
+    optional "which coterie do you plan to join" pick.
+
+    The same rule as the atlas (active, with a public Chronicle Wiki page), and
+    names only: no ids, members, summaries or links. Anything else a player types
+    is free text that staff match by eye.
+    """
+    from app.blueprints.atlas import _visible_coteries
+    response = jsonify({'coteries': [c['name'] for c in _visible_coteries()]})
+    response.headers['Cache-Control'] = 'private, no-store'
+    response.headers['Vary'] = 'Cookie'
+    return response
 
 
 # ---------------------------------------------------------------------------
