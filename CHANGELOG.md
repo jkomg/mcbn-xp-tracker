@@ -4,8 +4,8 @@
 
 - **Follow-ups from #560 (#562).**
   - These bot routes now refuse a lone surrogate with a 400 and the code
-    `unencodable_text`, checked before anything is written (a refused request
-    still uses up its replay nonce): the scene-request `queue-message`,
+    `unencodable_text`, checked before anything is written (on the replay-protected routes among
+    them a refused request still uses up its nonce): the scene-request `queue-message`,
     `claim-action` and `reject-action`; the rumor `cubby-message`,
     `approve-action`, `reject-action`, `posted-message` and `expire-action`;
     `POST /api/backgrounds/blank`; `PUT /api/character/{name}/status`;
@@ -22,12 +22,16 @@
     `staff/sync`).
   - `POST /api/boons/{id}/repay-action` was checked and needs no guard: it
     stores nothing from the body.
-  - A JSON body that is not an object (`[1]`, `7`, `true` or `"x"`) used to
-    raise a 500 on `POST /api/wiki/page` and the other bot write routes that
-    read an object body; they now answer `400 {"code": "invalid_body"}`. The
-    falsy `[]`, `0` and `false` were read as an empty body and are refused the
-    same way now. A missing, empty or `null` body behaves as before.
-    `POST /api/bot-log` is unchanged.
+  - Every route in `api.py` that reads a JSON object body, except
+    `POST /api/bot-log` (which takes an array and is unchanged), now answers a
+    body that is not an object with `400 {"code": "invalid_body"}`. `[1]`, `7`,
+    `true` and `"x"` used to raise a 500 (on `POST /api/wiki/page` and the
+    rest). Behaviour change: `[]`, `0` and `false` used to be read as an empty
+    body and are now refused too. A missing, empty or `null` body behaves as
+    before. On `POST /api/bot-heartbeat` and `DELETE /api/roster/character/{name}`
+    the check runs before any write, and `DELETE` still answers 404 and 409 first.
+    A non-object element inside a list (such as `entries: [1]`) and a non-string
+    `status` on `PUT /api/character/{name}/status` still raise a 500, as before.
   - `docs/API_ENDPOINTS.md` now documents `POST /api/rumors` in full (body,
     201 example, the `discovery` and `kind` values) and the other rumor routes,
     the three batch routes above, and each new 400 or scrub.

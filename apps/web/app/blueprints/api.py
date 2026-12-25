@@ -954,6 +954,9 @@ def bot_heartbeat_post():
     from datetime import datetime, timezone
     from app.db import db
     from sqlalchemy import text
+    body, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     ts = datetime.now(timezone.utc).isoformat()
 
     # Use upsert (INSERT ... ON CONFLICT DO UPDATE) for all settings so that
@@ -985,9 +988,6 @@ def bot_heartbeat_post():
         'wikiSyncCapable': 'BOT_LIVE_WIKI_SYNC_CAPABLE',
         'ccTicketMonitorEnabled': 'BOT_LIVE_CC_TICKET_MONITOR_ENABLED',
     }
-    body, bad_body = _json_object_body()
-    if bad_body:
-        return bad_body
     for field, db_key in LIVE_FLAG_KEYS.items():
         if field in body:
             _upsert(db_key, 'true' if body[field] else 'false')
@@ -2017,13 +2017,6 @@ def delete_character(name):
     from app.db import db, DbCharacter, DbXPClaim, DbSpendRequest, DbLedgerEntry
     from sqlalchemy import func as _func
 
-    data, bad_body = _json_object_body()
-    if bad_body:
-        return bad_body
-    refused = _unencodable_text_refusal(data, 'The deletion')
-    if refused:
-        return refused
-
     row = DbCharacter.query.filter(
         _func.lower(DbCharacter.character_name) == name.lower()
     ).first()
@@ -2043,6 +2036,14 @@ def delete_character(name):
                      'Use retired or deceased status instead of deleting.',
         }), 409
 
+    # Parsed after the lookup and history checks so those keep their 404 and 409,
+    # but before the delete and the audit entry.
+    data, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
+    refused = _unencodable_text_refusal(data, 'The deletion')
+    if refused:
+        return refused
     requester_name = (data.get('requesterDiscordName') or 'bot').strip()
 
     db.session.delete(row)

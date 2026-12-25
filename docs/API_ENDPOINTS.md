@@ -63,7 +63,7 @@ Same fields as above but in the JSON body.
   `POST /api/wiki-sync-ack`, `POST /api/retirement-automation/{id}/discord-failed`,
   and the display names on `POST /api/discord-activity/record`,
   `POST /api/discord-member-events/record` and `POST /api/staff/sync`.
-- A refused request still uses up its replay nonce; send a fresh one when retrying.
+- On replay-protected routes, a refused request still uses up its nonce; send a fresh one when retrying. Routes marked replay-exempt (for example `PUT /api/character/{name}/status`) have no nonce to spend.
 
 ---
 
@@ -1275,7 +1275,7 @@ Called by the bot during `/lasombra delete` (staff-only, no-history characters o
 { "ok": true, "character_name": "Astrid" }
 ```
 
-**Response 400:** A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
+**Response 400:** The body is not a JSON object (`invalid_body`), or a lone UTF-16 surrogate in any field (`unencodable_text`). Both are checked after the 404 and 409 below and before anything is deleted, so a missing or history-bearing character answers 404 or 409 whatever the body.
 **Response 404:** Character not found.
 **Response 409:** Character has existing history — retire or mark deceased instead.
 

@@ -9,7 +9,7 @@ from app.db import (
     AppLogEntry, AppSetting, Coterie, DbAuditLog, DbBoon, DbCharacter, DiscordDisplayName,
     RetirementAutomationJob, Rumor, SceneRequest, WikiSyncEvent, db,
 )
-from tests.test_plot_scenes_api import STAFF, app_ctx  # noqa: F401
+from tests.test_plot_scenes_api import ROLE_A, STAFF, app_ctx  # noqa: F401
 
 _BAD = 'bad\ud800'
 _PLAYER = '111111111111111111'
@@ -255,6 +255,16 @@ _ROUTES = [
     ('patch', '/api/roster/character/Alice'),
     ('post', '/api/roster/character'),
     ('delete', '/api/roster/character/Alice'),
+    ('post', '/api/backgrounds/blank'),
+    ('post', '/api/boons'),
+    ('post', '/api/scene-requests'),
+    ('post', '/api/scene-requests/1/queue-message'),
+    ('post', '/api/plot-scenes/end'),
+    ('post', f'/api/plots/{ROLE_A}/export'),
+    ('post', '/api/rumors/1/cubby-message'),
+    ('post', '/api/rumors/1/posted-message'),
+    ('post', '/api/retirement-automation/1/discord-complete'),
+    ('post', '/api/roster/character/Alice/rename'),
 ]
 
 
@@ -281,3 +291,35 @@ def test_bot_log_still_answers_a_non_array_body_as_before(app_ctx):  # noqa: F81
     with app_ctx.test_client() as client:
         res = _send(client, '/api/bot-log', '7')
     assert res.status_code == 400 and res.get_json() == {'error': 'expected a JSON array'}
+
+
+# --- 4. ordering: DELETE keeps its 404/409, heartbeat writes nothing when refused ---
+
+_BAD_BODIES = ['[]', '{"requesterDiscordName": "bad\\ud800"}']
+
+
+@pytest.mark.parametrize('body', _BAD_BODIES)
+def test_delete_of_a_missing_character_is_still_404_with_a_bad_body(app_ctx, body):  # noqa: F811
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/roster/character/Missing', body, method='delete')
+    assert res.status_code == 404
+
+
+@pytest.mark.parametrize('body', _BAD_BODIES)
+def test_delete_of_an_existing_character_with_a_bad_body_deletes_nothing(app_ctx, body):  # noqa: F811
+    db.session.add(DbCharacter(character_name='Alice', status='active', active=True))
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/roster/character/Alice', body, method='delete')
+    assert res.status_code == 400
+    assert DbCharacter.query.filter_by(character_name='Alice').count() == 1
+    assert DbAuditLog.query.count() == 0
+
+
+def test_refused_heartbeat_writes_nothing(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/bot-heartbeat', '[]')
+        assert res.status_code == 400
+        assert AppSetting.query.count() == 0
+        assert _send(client, '/api/bot-heartbeat', {'wikiSyncCapable': True}).status_code == 200
+    assert db.session.get(AppSetting, 'BOT_LAST_HEARTBEAT') is not None
