@@ -249,7 +249,7 @@ def approve(row_id):
     staff = get_staff_user()
 
     db_service.approve_spend(row_id, verified_cost, staff, notes, trait_name=corrected_trait_name)
-    patch_character_draft(spend)
+    sheet_patched = patch_character_draft(spend)
     # A purchase of a background whose donor left play also moves the coterie's
     # row to the buyer. The sheet patch above only adds the trait; this is what
     # gives the coterie's copy a living owner again.
@@ -295,6 +295,10 @@ def approve(row_id):
         f'({verified_cost} XP).',
         'success',
     )
+    if not sheet_patched:
+        # The approval stands (XP is charged); only the sheet write found nothing
+        # to change, so staff have to look.
+        flash(_sheet_not_patched_warning(spend), 'warning')
     return redirect(url_for('spends.pending'))
 
 
@@ -345,6 +349,14 @@ def deny(row_id):
 
     flash(f'Denied spend for {spend.character_name}.', 'warning')
     return redirect(url_for('spends.pending'))
+
+
+def _sheet_not_patched_warning(spend) -> str:
+    return (
+        f'Approved {spend.trait_name} spend for {spend.character_name}, but the character '
+        f'sheet was not updated (no matching sheet entry, or the sheet could not be '
+        f'patched). Please check {spend.character_name}\'s sheet manually.'
+    )
 
 
 @bp.route('/<int:row_id>/reverse', methods=['POST'])
@@ -446,6 +458,7 @@ def bulk_approve():
     staff = get_staff_user()
     approved_count = 0
     skipped = []
+    unpatched = []
 
     for row_id in row_ids:
         spend = db_service.get_spend_by_row(row_id)
@@ -502,7 +515,8 @@ def bulk_approve():
             continue
 
         db_service.approve_spend(row_id, verified_cost, staff, '')
-        patch_character_draft(spend)
+        if not patch_character_draft(spend):
+            unpatched.append(f'{spend.character_name} / {spend.trait_name}')
         if claim_purchased_background(spend) is not None:
             db.session.commit()
         db_service.log_action(
@@ -540,6 +554,14 @@ def bulk_approve():
 
     if approved_count:
         flash(f'Approved {approved_count} spend request{"s" if approved_count != 1 else ""}.', 'success')
+    if unpatched:
+        flash(
+            f'Approved, but the character sheet was not updated for {len(unpatched)} '
+            f'spend{"s" if len(unpatched) != 1 else ""} (no matching sheet entry, or the sheet '
+            f'could not be patched). Please check the sheet manually: '
+            + ', '.join(unpatched),
+            'warning',
+        )
     if skipped:
         flash(
             f'Skipped {len(skipped)} spend{"s" if len(skipped) != 1 else ""} with '

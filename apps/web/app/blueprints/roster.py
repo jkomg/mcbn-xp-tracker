@@ -1286,7 +1286,7 @@ def edit_skill_specialty(name):
     staff = get_staff_user()
 
     if action == 'add':
-        if any((s or '').strip().lower() == specialty.lower() for s in specialties):
+        if any(isinstance(s, str) and s.strip().lower() == specialty.lower() for s in specialties):
             flash(f'{skill} already has a "{specialty}" specialty.', 'danger')
             return redirect(url_for('roster.edit_sheet', name=name))
         specialties.append(specialty)
@@ -1300,7 +1300,7 @@ def edit_skill_specialty(name):
         if match is None:
             match = next((s for s in specialties if isinstance(s, str) and s.strip() == specialty), None)
         if match is None:
-            loose = [s for s in specialties if (s or '').strip().lower() == specialty.lower()]
+            loose = [s for s in specialties if isinstance(s, str) and s.strip().lower() == specialty.lower()]
             if len(loose) > 1:
                 flash(
                     f'{skill} has several specialties matching "{specialty}" that differ only in case; '

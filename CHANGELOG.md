@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Follow-ups from #557 (#560).**
+  - Approving a spend now warns staff when the character sheet was not updated
+    (no approved sheet, nothing the patch handles, or the patch failed). The
+    approval and XP charge stand as before and nothing different is written;
+    the yellow warning, like the one on reversal, asks staff to check the sheet
+    by hand. Bulk approve lists the affected spends in one warning.
+  - The bot's `POST /api/wiki/page`, the plot export and plot-scene routes, and
+    the other bot routes that store free text (claims, boons, scene requests,
+    rumors, `#kindred-contact` threads and replies, and the roster create,
+    update and rename routes) now refuse a lone surrogate the same way
+    `POST /api/spends` does: a 400 with the code `unencodable_text`, checked
+    before anything is written. `docs/API_ENDPOINTS.md` lists it per route and
+    now documents `POST /api/rumors`.
+  - Adding or removing a skill specialty no longer fails on a hand-edited sheet
+    whose list holds a non-text entry such as `7` or `null`; such entries are
+    skipped and left in place.
+  - Documentation only: a missing full stop in the `POST /api/spends` 400 line,
+    and manual test rows 7.11 to 7.14.
+  The replay nonce on `POST /api/spends` is still used up by a refused request,
+  on purpose: giving it back would make a nonce reusable. No database change.
+
 - **Follow-ups from the lone-surrogate fix (#557).**
   - Staff's specialty Remove button now removes the entry you named. With both
     `Jump` and `jump` on a skill, removing `jump` used to delete `Jump`. An

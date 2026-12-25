@@ -744,7 +744,7 @@ Submits an XP claim on behalf of a player character.
 { "ok": true, "message": "Claim submitted" }
 ```
 
-**Response 400:** Validation error (character inactive, period closed, duplicate claim, etc.)
+**Response 400:** Validation error (character inactive, period closed, duplicate claim, etc.). A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
 
 ---
 
@@ -784,7 +784,7 @@ Submits an XP spend request on behalf of a player character.
 
 `xpCost` is calculated from category + dot transition using shared XP rules.
 
-**Response 400:** Validation error (character not found, inactive, invalid category/dots, etc.) A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"`, and nothing is stored.
+**Response 400:** Validation error (character not found, inactive, invalid category/dots, etc.). A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"`, and nothing is stored.
 
 ---
 
@@ -871,6 +871,8 @@ Optional fields:
   "error": "wiki page is sync-locked"
 }
 ```
+
+**Response 400:** `slug` or `title` missing. A lone UTF-16 surrogate in any field (for example `body_markdown: "bad\ud800"`) also returns 400 with `code: "unencodable_text"`, checked before the page is looked up or written, so nothing is stored.
 
 ---
 
@@ -1058,7 +1060,7 @@ Updates clan, age_category, sect, consent_level and/or ticket_channel_id for an 
 All fields are optional. At least one of `clan`, `age_category`, `sect`, `consent_level`, `ticket_channel_id` is required. `consent_level` must be `Level 1` or `Level 2` (the `levels` in `packages/api-contract/consent_levels.json`), or `""` to clear it.
 
 **Response 200:** `{ "ok": true, "character_name": "Astrid" }`
-**Response 400:** No updatable fields or invalid value.
+**Response 400:** No updatable fields or invalid value. A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 404:** Character not found.
 
 ---
@@ -1079,7 +1081,7 @@ Renames a character and migrates all claims, spends, ledger, and audit entries.
 ```
 
 **Response 200:** `{ "ok": true, "old_name": "Astrid", "new_name": "Astrid von Holt" }`
-**Response 400:** `new_name` missing or same as current.
+**Response 400:** `new_name` missing or same as current. A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 404:** Character not found.
 **Response 409:** `new_name` already exists on the roster.
 
@@ -1121,7 +1123,7 @@ Creates a new character roster entry. Called by the bot during `/lasombra approv
 { "ok": true, "character_name": "Astrid" }
 ```
 
-**Response 400:** Missing or invalid fields.
+**Response 400:** Missing or invalid fields. A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 409:** Character name already exists.
 
 ---
@@ -1371,7 +1373,7 @@ Creates a boon: the creditor's player asserts the debtor owes them one. Called b
 }
 ```
 
-**Response 400:** Missing/invalid fields, invalid `tier`, or `creditorCharacterName == debtorCharacterName`.
+**Response 400:** Missing/invalid fields, invalid `tier`, or `creditorCharacterName == debtorCharacterName`. A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 403:** Requester doesn't control the creditor character.
 **Response 404:** Creditor or debtor character not found (or inactive).
 
@@ -1477,7 +1479,7 @@ The requester must control `characterName` (staff bypass allowed). `playPeriod` 
 }
 ```
 
-**Response 400:** Missing `characterName`, `spcName`, or `justification`.
+**Response 400:** Missing `characterName`, `spcName`, or `justification`. A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 403:** Requester doesn't control `characterName`.
 **Response 404:** Character not found (or inactive).
 
@@ -1584,7 +1586,7 @@ Opens a plot scene in a channel or thread, or adds plots to the scene already op
 `start_url` and `end_url` are derived from the stored IDs, not stored.
 
 **Response 200:** The channel already had an open scene. Same shape with `created: false`; `added_plots` lists the plots this call added (empty when the scene was already under all of them) and `start_message_id` is the original scene's, not the one sent. Two simultaneous starts for one channel both succeed and converge on one scene.
-**Response 400:** A missing or non-snowflake `guildId`, `channelId` or `startMessageId`; `plots` empty, over 5, or holding an entry without a snowflake `roleId` and a `name`.
+**Response 400:** A missing or non-snowflake `guildId`, `channelId` or `startMessageId`; `plots` empty, over 5, or holding an entry without a snowflake `roleId` and a `name`. A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 403:** `requesterDiscordId` is not a staff member.
 
 ---
@@ -1613,7 +1615,7 @@ Closes the open scene in a channel and records who took part. Called by the bot'
 `truncated` is `true` when the bot stopped reading before the start of the scene. At most 500 participants are stored; more than that also sets `participants_truncated`. `sceneId` (optional) is the id the caller got from `GET /api/plot-scenes/open` before reading history; when it is given, the close is refused if a different scene is open in the channel by then.
 
 **Response 200:** `{ "ok": true, "scene": { … } }` — the `scene` shape above with `status: "closed"`, `end_message_id`, `end_url`, `closed_at`, `closed_by_discord_id` and `participants` set.
-**Response 400:** A missing or non-snowflake `channelId` or `endMessageId`, a non-integer `sceneId`, or a participant without a snowflake `discordId`. Also when `endMessageId` is older than the open scene's `start_message_id`; the scene stays open.
+**Response 400:** A missing or non-snowflake `channelId` or `endMessageId`, a non-integer `sceneId`, or a participant without a snowflake `discordId`. Also when `endMessageId` is older than the open scene's `start_message_id`; the scene stays open. A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 403:** `requesterDiscordId` is not a staff member.
 **Response 404:** No scene is open in that channel.
 **Response 409:** `sceneId` was given and the scene open in the channel is a different one (the caller's scene already closed). The body carries the currently open `scene`.
@@ -1689,7 +1691,7 @@ The first export creates the page as a **draft** (staff-only) in the `plotlines`
 
 **Response 201:** `{ "status": "created", "slug": "plot-scenes-drowned-court", "page_status": "draft" }`
 **Response 200:** `{ "status": "updated", "slug": "…", "page_status": "active" }`
-**Response 400:** Missing `title` or `bodyMarkdown`, or `role_id` is not a snowflake.
+**Response 400:** Missing `title` or `bodyMarkdown`, or `role_id` is not a snowflake. A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 403:** `requesterDiscordId` is not a staff member.
 **Response 404:** No scenes have been recorded for this plot.
 **Response 423:** The page is sync-locked; nothing was written. Body: `{ "status": "locked", "slug": "…", "error": "wiki page is sync-locked" }`.
@@ -1728,7 +1730,7 @@ The requester must control the sender character. Every name in `recipientCharact
 }
 ```
 
-**Response 400:** Missing fields, or no valid recipient other than the sender.
+**Response 400:** Missing fields, or no valid recipient other than the sender. A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 403:** Requester doesn't control the sender character.
 **Response 404:** Sender not found, or one or more recipient names don't resolve to an active character (named in the error message).
 
@@ -1797,6 +1799,16 @@ Replies to an existing `#kindred-contact` conversation. Called by the bot's `/co
 
 `other_participants` is every thread participant except the sender — the bot uses this to mention everyone who should be notified of the reply.
 
-**Response 400:** Missing fields.
+**Response 400:** Missing fields. A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 403:** Requester doesn't control the sender character, or the sender character is not a participant in this thread.
 **Response 404:** Thread not found, or sender character not found.
+
+---
+
+## POST /api/rumors
+
+**Scope:** write (replay-protected) | **Rate limit:** 20/min
+
+Queues a player-submitted rumor for ST approval. Body: `discovery`, `rumorText`, `roll`, `kind`, `requesterCharacterName`, optional `location`, `pointOfContact`, `icNightKey`, plus `requesterDiscordId` / `requesterDiscordName`. **Response 201:** `{ "ok": true, "rumor": { … } }`.
+
+**Response 400:** Missing or invalid fields. A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
