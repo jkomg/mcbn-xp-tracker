@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- **Follow-ups from #560 (#562).**
+  - These bot routes now refuse a lone surrogate with a 400 and the code
+    `unencodable_text`, checked before anything is written (a refused request
+    still uses up its replay nonce): the scene-request `queue-message`,
+    `claim-action` and `reject-action`; the rumor `cubby-message`,
+    `approve-action`, `reject-action`, `posted-message` and `expire-action`;
+    `POST /api/backgrounds/blank`; `PUT /api/character/{name}/status`;
+    `POST /api/retirement-automation/{id}/discord-complete`;
+    `POST /api/coteries/activate`; and `DELETE /api/roster/character/{name}`.
+  - Six routes scrub instead: a lone surrogate becomes U+FFFD and the call
+    succeeds, because the call is a record that refusing would lose.
+    `POST /api/bot-log`, `POST /api/wiki-sync-ack` and
+    `POST /api/retirement-automation/{id}/discord-failed` keep the failure they
+    report. The display names on `POST /api/discord-activity/record`,
+    `POST /api/discord-member-events/record` and `POST /api/staff/sync` are
+    scrubbed so the counts or the role sync are not refused over a cosmetic
+    field; an id or date with a lone surrogate there is skipped (a 400 on
+    `staff/sync`).
+  - `POST /api/boons/{id}/repay-action` was checked and needs no guard: it
+    stores nothing from the body.
+  - A JSON body that is not an object (`[1]`, `7`, `true` or `"x"`) used to
+    raise a 500 on `POST /api/wiki/page` and the other bot write routes that
+    read an object body; they now answer `400 {"code": "invalid_body"}`. The
+    falsy `[]`, `0` and `false` were read as an empty body and are refused the
+    same way now. A missing, empty or `null` body behaves as before.
+    `POST /api/bot-log` is unchanged.
+  - `docs/API_ENDPOINTS.md` now documents `POST /api/rumors` in full (body,
+    201 example, the `discovery` and `kind` values) and the other rumor routes,
+    the three batch routes above, and each new 400 or scrub.
+  No database change.
+
 - **Follow-ups from #557 (#560).**
   - Approving a spend now warns staff when the character sheet was not updated
     (no approved sheet, nothing the patch handles, or the patch failed). The

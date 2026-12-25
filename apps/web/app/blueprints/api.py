@@ -19,7 +19,7 @@ from flask import Blueprint, current_app, jsonify, request
 from app import db_service, sheets_sync, limiter
 from app.game_calendar import calendar_state
 from app.auth import is_allowed_discord_user
-from app.cc_normalize import unencodable_text_problem
+from app.cc_normalize import scrub_unencodable_text, unencodable_text_problem
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.retirement_automation import (
     enqueue_retirement_job,
@@ -189,6 +189,25 @@ def _unencodable_text_refusal(payload, subject):
         ),
         'code': 'unencodable_text',
     }), 400
+
+
+def _json_object_body():
+    """Parse the JSON body of a bot request as an object: ``(body, None)`` or ``(None, 400)``.
+
+    A missing, empty or ``null`` body gives ``{}``, so each route's own
+    required-field checks answer as before. Any other non-object body (``[1]``,
+    ``7``, ``true``) is refused here, since ``.get`` on it raises ``AttributeError``
+    and a 500 (#562).
+    """
+    body = request.get_json(silent=True)
+    if body is None:
+        return {}, None
+    if not isinstance(body, dict):
+        return None, (jsonify({
+            'error': 'Request body must be a JSON object',
+            'code': 'invalid_body',
+        }), 400)
+    return body, None
 
 
 def _require_db():
@@ -470,7 +489,12 @@ def blank_background():
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
+    refused = _unencodable_text_refusal(payload, 'The background blank')
+    if refused:
+        return refused
     _, _, effective_discord_id, effective_discord_name, _, error = _requester_from_payload(payload)
     if error:
         return error
@@ -961,7 +985,9 @@ def bot_heartbeat_post():
         'wikiSyncCapable': 'BOT_LIVE_WIKI_SYNC_CAPABLE',
         'ccTicketMonitorEnabled': 'BOT_LIVE_CC_TICKET_MONITOR_ENABLED',
     }
-    body = request.get_json(silent=True) or {}
+    body, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     for field, db_key in LIVE_FLAG_KEYS.items():
         if field in body:
             _upsert(db_key, 'true' if body[field] else 'false')
@@ -1093,7 +1119,9 @@ def submit_claim():
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(payload, 'The claim')
     if refused:
         return refused
@@ -1166,7 +1194,9 @@ def submit_spend():
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     # Spend trait and power names are later written into the living sheet and the
     # wiki stats, so refuse a lone surrogate here, before anything is stored (#557).
     refused = _unencodable_text_refusal(payload, 'The spend request')
@@ -1280,7 +1310,9 @@ def set_reminder_pref(discord_id):
     """Upsert reminder preference for a Discord user."""
     if not discord_id or not discord_id.isdigit():
         return jsonify({'error': 'Invalid discord_id'}), 400
-    data = request.get_json(silent=True) or {}
+    data, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     opt_out = bool(data.get('optOut', False))
     snooze_until_epoch = int(data.get('snoozeUntilEpoch', 0))
     db_service.set_reminder_pref(discord_id, opt_out, snooze_until_epoch)
@@ -1294,7 +1326,13 @@ def wiki_sync_ack():
     """Bot calls this to report Wiki sync status."""
     from datetime import datetime, timezone
     from app.db import AppSetting, WikiSyncEvent, db
-    data = request.get_json(silent=True) or {}
+    data, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
+    # A status report is a record of what happened, including a failure: scrub
+    # rather than refuse, so a surrogate in an error or warning cannot make the
+    # report itself fail and leave the settings page showing a stale status.
+    data = scrub_unencodable_text(data)
     status = data.get('status')
     if status not in ('running', 'success', 'error'):
         return jsonify({'error': 'status must be running, success, or error'}), 400
@@ -1419,6 +1457,11 @@ def bot_log():
     entries = request.get_json(silent=True) or []
     if not isinstance(entries, list):
         return jsonify({'error': 'expected a JSON array'}), 400
+    # Scrub rather than refuse: these entries are the log. Rejecting a batch
+    # because one message holds a lone surrogate would drop the very error being
+    # reported, and the bot would resend the same batch. Scrubbing is
+    # deterministic, so a resend dedupes on entryId as before.
+    entries = scrub_unencodable_text(entries)
     now = datetime.now(timezone.utc)
     webhook_url = current_app.config.get('DISCORD_WEBHOOK_URL', '')
     redirect_uri = current_app.config.get('DISCORD_REDIRECT_URI', '')
@@ -1548,7 +1591,9 @@ def upsert_wiki_page():
     """Create or update a wiki page (used by the Discord→Wiki sync script)."""
     from datetime import datetime, timezone
     from app.db import db, WikiPage
-    data = request.get_json(silent=True) or {}
+    data, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(data, 'The wiki page')
     if refused:
         return refused
@@ -1618,7 +1663,12 @@ def set_character_status(name):
     """Set a character's status (active/deceased/retired) via the sync script."""
     from app.db import db, DbCharacter
     from sqlalchemy import func as _func
-    data = request.get_json(silent=True) or {}
+    data, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
+    refused = _unencodable_text_refusal(data, 'The status change')
+    if refused:
+        return refused
     new_status = data.get('status', '').strip().lower()
     if new_status not in ('active', 'deceased', 'retired'):
         return jsonify({'error': 'status must be active, deceased, or retired'}), 400
@@ -1676,7 +1726,12 @@ def get_pending_retirement_jobs():
 @_limit('120 per minute')
 def mark_retirement_job_discord_complete(job_id: int):
     from app.db import RetirementAutomationJob, db
-    data = request.get_json(silent=True) or {}
+    data, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
+    refused = _unencodable_text_refusal(data, 'The completion report')
+    if refused:
+        return refused
     row = db.session.get(RetirementAutomationJob, job_id)
     if not row:
         return jsonify({'error': 'retirement job not found'}), 404
@@ -1700,12 +1755,16 @@ def mark_retirement_job_discord_complete(job_id: int):
 @_limit('120 per minute')
 def mark_retirement_job_discord_failed(job_id: int):
     from app.db import RetirementAutomationJob, db
-    data = request.get_json(silent=True) or {}
+    data, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     row = db.session.get(RetirementAutomationJob, job_id)
     if not row:
         return jsonify({'error': 'retirement job not found'}), 404
 
-    error = str(data.get('error') or '').strip()
+    # Scrub rather than refuse: this call is the failure record. A 400 here would
+    # leave the job looking untried, with no last_error and no attempt counted.
+    error = str(scrub_unencodable_text(data.get('error')) or '').strip()
     if not error:
         return jsonify({'error': 'error is required'}), 400
 
@@ -1799,7 +1858,9 @@ def update_character_api(name):
     if not char:
         return jsonify({'error': 'Character not found'}), 404
 
-    data = request.get_json(silent=True) or {}
+    data, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(data, 'The character update')
     if refused:
         return refused
@@ -1842,7 +1903,9 @@ def rename_character_api(name):
     if not char:
         return jsonify({'error': 'Character not found'}), 404
 
-    data = request.get_json(silent=True) or {}
+    data, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(data, 'The rename')
     if refused:
         return refused
@@ -1886,7 +1949,9 @@ def create_character():
     """
     from app.models import Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_LEVELS
 
-    data = request.get_json(silent=True) or {}
+    data, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(data, 'The character')
     if refused:
         return refused
@@ -1952,6 +2017,13 @@ def delete_character(name):
     from app.db import db, DbCharacter, DbXPClaim, DbSpendRequest, DbLedgerEntry
     from sqlalchemy import func as _func
 
+    data, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
+    refused = _unencodable_text_refusal(data, 'The deletion')
+    if refused:
+        return refused
+
     row = DbCharacter.query.filter(
         _func.lower(DbCharacter.character_name) == name.lower()
     ).first()
@@ -1971,7 +2043,6 @@ def delete_character(name):
                      'Use retired or deceased status instead of deleting.',
         }), 409
 
-    data = request.get_json(silent=True) or {}
     requester_name = (data.get('requesterDiscordName') or 'bot').strip()
 
     db.session.delete(row)
@@ -2199,7 +2270,9 @@ def discord_activity_record():
     """
     from app.db import db
     from sqlalchemy import text
-    body = request.get_json(silent=True) or {}
+    body, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     entries = body.get('entries', [])
     if not isinstance(entries, list):
         return jsonify({'error': 'entries must be a list'}), 400
@@ -2221,6 +2294,8 @@ def discord_activity_record():
     valid: list[dict] = []
     rejected_implausible = 0
     for entry in entries:
+        if unencodable_text_problem(entry):
+            continue  # not a real id/date/category; skipped like any invalid entry
         discord_id = str(entry.get('discord_id', '')).strip()
         date = str(entry.get('date', '')).strip()
         category = str(entry.get('category', '')).strip()
@@ -2269,10 +2344,13 @@ def discord_activity_record():
     names = body.get('names', {})
     if isinstance(names, dict):
         ts = datetime.now(timezone.utc).isoformat()
+        # A display name is cosmetic and the batch also carries counts, so scrub a
+        # lone surrogate out of the name instead of refusing the batch. An id with
+        # one cannot be a real Discord id: that row is dropped (#562).
         valid_names = [
-            (str(did).strip(), str(name).strip()[:200])
+            (str(did).strip(), scrub_unencodable_text(str(name).strip())[:200])
             for did, name in names.items()
-            if str(did).strip() and str(name).strip()
+            if str(did).strip() and str(name).strip() and not unencodable_text_problem(did)
         ]
         if valid_names:
             name_placeholders = ', '.join(f'(:did_{i}, :name_{i}, :ts)' for i in range(len(valid_names)))
@@ -2313,7 +2391,9 @@ def discord_member_events_record():
     """
     from app.db import db
     from sqlalchemy import text
-    body = request.get_json(silent=True) or {}
+    body, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     events = body.get('events', [])
     if not isinstance(events, list):
         return jsonify({'error': 'events must be a list'}), 400
@@ -2325,6 +2405,8 @@ def discord_member_events_record():
 
     valid: list[dict] = []
     for event in events:
+        if unencodable_text_problem(event):
+            continue  # not a real id/date/role; skipped like any invalid event
         discord_id = str(event.get('discord_id', '')).strip()
         event_type = str(event.get('event_type', '')).strip()
         role = str(event.get('role', '')).strip().lower()
@@ -2359,10 +2441,13 @@ def discord_member_events_record():
     names = body.get('names', {})
     if isinstance(names, dict):
         ts = datetime.now(timezone.utc).isoformat()
+        # A display name is cosmetic and the batch also carries counts, so scrub a
+        # lone surrogate out of the name instead of refusing the batch. An id with
+        # one cannot be a real Discord id: that row is dropped (#562).
         valid_names = [
-            (str(did).strip(), str(name).strip()[:200])
+            (str(did).strip(), scrub_unencodable_text(str(name).strip())[:200])
             for did, name in names.items()
-            if str(did).strip() and str(name).strip()
+            if str(did).strip() and str(name).strip() and not unencodable_text_problem(did)
         ]
         if valid_names:
             name_placeholders = ', '.join(f'(:did_{i}, :name_{i}, :ts)' for i in range(len(valid_names)))
@@ -2461,7 +2546,9 @@ def staff_sync():
       }
     """
     from app.db import AppSetting, db
-    body = request.get_json(silent=True) or {}
+    body, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     operations = body.get('operations', [])
     full_sync = bool(body.get('full_sync', False))
 
@@ -2476,6 +2563,8 @@ def staff_sync():
     for op in operations:
         action = op.get('action')
         discord_id = str(op.get('discord_id', '')).strip()
+        if unencodable_text_problem(discord_id):
+            return jsonify({'error': 'Invalid operation: discord_id has an unpaired surrogate character'}), 400
         if not discord_id or action not in valid_actions:
             return jsonify({'error': f'Invalid operation: {op}'}), 400
 
@@ -2483,7 +2572,8 @@ def staff_sync():
             role = op.get('role')
             if role not in valid_roles:
                 return jsonify({'error': f'Invalid role: {role}'}), 400
-            display_name = str(op.get('display_name', '')).strip()
+            # Cosmetic, and refusing would block the whole role sync: scrub it.
+            display_name = scrub_unencodable_text(str(op.get('display_name', '')).strip())
             member_key = f'STAFF_MEMBER_{discord_id}'
             name_key = f'STAFF_NAME_{discord_id}'
             row = AppSetting.query.get(member_key)
@@ -2572,7 +2662,12 @@ def activate_coterie():
     """
     from app.db import Coterie, db
     from sqlalchemy import func
-    data = request.get_json(silent=True) or {}
+    data, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
+    refused = _unencodable_text_refusal(data, 'The coterie activation')
+    if refused:
+        return refused
     name = (data.get('name') or '').strip()
     channel_id = (data.get('discord_channel_id') or '').strip()
 
@@ -2747,7 +2842,9 @@ def create_boon():
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(payload, 'The boon')
     if refused:
         return refused
@@ -2847,7 +2944,9 @@ def boon_repay_action(boon_id: int):
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     _, _, effective_discord_id, _, _, error = _requester_from_payload(payload)
     if error:
         return error
@@ -2914,7 +3013,9 @@ def create_scene_request():
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(payload, 'The scene request')
     if refused:
         return refused
@@ -2968,7 +3069,12 @@ def set_scene_request_queue_message(request_id: int):
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
+    refused = _unencodable_text_refusal(payload, 'The queue message')
+    if refused:
+        return refused
     from app.db import SceneRequest, db
 
     scene_request = SceneRequest.query.get(request_id)
@@ -2995,7 +3101,12 @@ def _scene_request_action(request_id: int, build_updates):
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
+    refused = _unencodable_text_refusal(payload, 'The scene request action')
+    if refused:
+        return refused
     _, requester_discord_name, effective_discord_id, _, _, error = _requester_from_payload(payload)
     if error:
         return error
@@ -3148,7 +3259,9 @@ def start_plot_scene():
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(payload, 'The plot scene')
     if refused:
         return refused
@@ -3251,7 +3364,9 @@ def end_plot_scene():
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(payload, 'The plot scene')
     if refused:
         return refused
@@ -3421,7 +3536,9 @@ def export_plot_to_wiki(role_id: str):
     if not DISCORD_ID_RE.fullmatch(role_id):
         return jsonify({'error': 'role_id must be a Discord snowflake'}), 400
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(payload, 'The plot export')
     if refused:
         return refused
@@ -3542,7 +3659,9 @@ def create_rumor():
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(payload, 'The rumor')
     if refused:
         return refused
@@ -3599,7 +3718,12 @@ def set_rumor_cubby_message(rumor_id: int):
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
+    refused = _unencodable_text_refusal(payload, 'The message record')
+    if refused:
+        return refused
     from app.db import Rumor, db
 
     rumor = Rumor.query.get(rumor_id)
@@ -3623,7 +3747,12 @@ def _rumor_action(rumor_id: int, expected_status: str, build_updates):
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
+    refused = _unencodable_text_refusal(payload, 'The rumor action')
+    if refused:
+        return refused
     _, requester_discord_name, effective_discord_id, _, _, error = _requester_from_payload(payload)
     if error:
         return error
@@ -3709,7 +3838,12 @@ def set_rumor_posted_message(rumor_id: int):
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
+    refused = _unencodable_text_refusal(payload, 'The message record')
+    if refused:
+        return refused
     from app.db import Rumor, db
 
     rumor = Rumor.query.get(rumor_id)
@@ -3782,7 +3916,9 @@ def create_contact_thread():
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(payload, 'The message')
     if refused:
         return refused
@@ -3892,7 +4028,9 @@ def reply_to_contact_thread(thread_id: int):
     if backend:
         return backend
 
-    payload = request.get_json(silent=True) or {}
+    payload, bad_body = _json_object_body()
+    if bad_body:
+        return bad_body
     refused = _unencodable_text_refusal(payload, 'The message')
     if refused:
         return refused

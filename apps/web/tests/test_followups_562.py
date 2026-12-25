@@ -1,0 +1,283 @@
+"""Follow-ups from #560 (#562): remaining bot text routes, non-object JSON bodies."""
+import itertools
+import json
+import time
+
+import pytest
+
+from app.db import (
+    AppLogEntry, AppSetting, Coterie, DbAuditLog, DbBoon, DbCharacter, DiscordDisplayName,
+    RetirementAutomationJob, Rumor, SceneRequest, WikiSyncEvent, db,
+)
+from tests.test_plot_scenes_api import STAFF, app_ctx  # noqa: F401
+
+_BAD = 'bad\ud800'
+_PLAYER = '111111111111111111'
+_OTHER = '222222222222222222'
+
+# The replay cache is process-wide: this file's nonces never collide with other files'.
+_nonce = itertools.count(1)
+
+
+def _headers():
+    return {
+        'Authorization': 'Bearer write-token',
+        'X-Request-Timestamp': str(int(time.time())),
+        'X-Request-Nonce': f'followups-562-{next(_nonce)}',
+    }
+
+
+def _send(client, url, body, method='post'):
+    data = body if isinstance(body, str) else json.dumps(body)
+    return getattr(client, method)(url, headers=_headers(), data=data, content_type='application/json')
+
+
+def _refused(res):
+    assert res.status_code == 400, res.get_data(as_text=True)
+    assert res.get_json()['code'] == 'unencodable_text'
+
+
+def _seed_scene_request():
+    db.session.add(DbCharacter(character_name='Alice', player_discord=_PLAYER, active=True))
+    db.session.flush()
+    alice = DbCharacter.query.filter_by(character_name='Alice').one()
+    req = SceneRequest(requester_character_id=alice.id, spc_name='Prince', status='pending')
+    db.session.add(req)
+    db.session.commit()
+    return req.id
+
+
+def _seed_rumor(status='pending'):
+    rumor = Rumor(discovery='Kindred', rumor_text='t', roll='r', kind='permanent',
+                  requester_discord_id=_PLAYER, requester_character_name='Alice', status=status)
+    db.session.add(rumor)
+    db.session.commit()
+    return rumor.id
+
+
+def _seed_retirement_job():
+    db.session.add(DbCharacter(character_name='Alice', status='retired', active=False))
+    db.session.commit()
+    job = RetirementAutomationJob(character_name='Alice', requested_by='staff')
+    db.session.add(job)
+    db.session.commit()
+    return job.id
+
+
+# --- 1. routes that refuse a lone surrogate before any write ----------------
+
+def test_scene_request_claim_and_reject_refuse_a_lone_surrogate(app_ctx):  # noqa: F811
+    rid = _seed_scene_request()
+    with app_ctx.test_client() as client:
+        _refused(_send(client, f'/api/scene-requests/{rid}/reject-action',
+                       {'requesterDiscordId': STAFF, 'reason': _BAD}))
+        _refused(_send(client, f'/api/scene-requests/{rid}/claim-action',
+                       {'requesterDiscordId': STAFF, 'requesterDiscordName': _BAD}))
+        _refused(_send(client, f'/api/scene-requests/{rid}/queue-message',
+                       {'channelId': _BAD, 'messageId': '1'}))
+    row = db.session.get(SceneRequest, rid)
+    assert row.status == 'pending' and not row.rejected_reason and row.queue_channel_id is None
+
+
+def test_scene_request_reject_still_works_with_clean_text(app_ctx):  # noqa: F811
+    rid = _seed_scene_request()
+    with app_ctx.test_client() as client:
+        res = _send(client, f'/api/scene-requests/{rid}/reject-action',
+                    {'requesterDiscordId': STAFF, 'reason': 'No \u2603'})
+    assert res.status_code == 200
+    assert db.session.get(SceneRequest, rid).rejected_reason == 'No \u2603'
+
+
+@pytest.mark.parametrize('action, body_key', [
+    ('reject-action', 'reason'),
+    ('approve-action', 'requesterDiscordName'),
+    ('expire-action', 'requesterDiscordName'),
+])
+def test_rumor_actions_refuse_a_lone_surrogate(app_ctx, action, body_key):  # noqa: F811
+    rid = _seed_rumor(status='approved' if action == 'expire-action' else 'pending')
+    expected = 'approved' if action == 'expire-action' else 'pending'
+    with app_ctx.test_client() as client:
+        _refused(_send(client, f'/api/rumors/{rid}/{action}',
+                       {'requesterDiscordId': STAFF, body_key: _BAD}))
+    row = db.session.get(Rumor, rid)
+    assert row.status == expected and not row.rejected_reason
+
+
+def test_rumor_message_records_refuse_a_lone_surrogate(app_ctx):  # noqa: F811
+    rid = _seed_rumor()
+    with app_ctx.test_client() as client:
+        _refused(_send(client, f'/api/rumors/{rid}/cubby-message', {'channelId': '1', 'messageId': _BAD}))
+        _refused(_send(client, f'/api/rumors/{rid}/posted-message', {'channelId': _BAD, 'messageId': '1'}))
+    row = db.session.get(Rumor, rid)
+    assert row.cubby_message_id is None and row.posted_channel_id is None
+
+
+def test_character_status_and_delete_refuse_a_lone_surrogate(app_ctx):  # noqa: F811
+    db.session.add(DbCharacter(character_name='Alice', status='active', active=True))
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        _refused(_send(client, '/api/character/Alice/status',
+                       {'status': 'retired', 'requesterDiscordName': _BAD}, method='put'))
+        _refused(_send(client, '/api/roster/character/Alice',
+                       {'requesterDiscordName': _BAD}, method='delete'))
+    assert db.session.query(DbCharacter).filter_by(character_name='Alice').one().status == 'active'
+    assert RetirementAutomationJob.query.count() == 0
+    assert DbAuditLog.query.count() == 0
+
+
+def test_retirement_discord_complete_refuses_a_lone_surrogate(app_ctx):  # noqa: F811
+    jid = _seed_retirement_job()
+    with app_ctx.test_client() as client:
+        _refused(_send(client, f'/api/retirement-automation/{jid}/discord-complete', {'cubbyChannelId': _BAD}))
+    row = db.session.get(RetirementAutomationJob, jid)
+    assert row.discord_completed_at is None and row.attempt_count in (0, None)
+
+
+def test_background_blank_and_coterie_activate_refuse_a_lone_surrogate(app_ctx):  # noqa: F811
+    db.session.add(Coterie(name='The Accord', slug='accord', status='draft'))
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        _refused(_send(client, '/api/backgrounds/blank',
+                       {'requesterDiscordId': STAFF, 'characterName': 'A', 'backgroundName': _BAD}))
+        _refused(_send(client, '/api/coteries/activate', {'name': 'The Accord', 'discord_channel_id': _BAD}))
+    assert Coterie.query.one().status == 'draft'
+
+
+def test_boon_repay_stores_no_free_text_so_a_surrogate_name_is_harmless(app_ctx):  # noqa: F811
+    """Checked, not guarded: repay-action only flips the status; names are never stored."""
+    db.session.add_all([
+        DbCharacter(character_name='Alice', player_discord=_PLAYER, active=True),
+        DbCharacter(character_name='Marcus', player_discord=_OTHER, active=True),
+    ])
+    db.session.commit()
+    alice = DbCharacter.query.filter_by(character_name='Alice').one()
+    marcus = DbCharacter.query.filter_by(character_name='Marcus').one()
+    boon = DbBoon(creditor_character_id=alice.id, debtor_character_id=marcus.id, tier='minor', status='owed')
+    db.session.add(boon)
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        res = _send(client, f'/api/boons/{boon.id}/repay-action',
+                    {'requesterDiscordId': _OTHER, 'requesterDiscordName': _BAD})
+    assert res.status_code == 200, res.get_data(as_text=True)
+    assert db.session.get(DbBoon, boon.id).status == 'repayment_offered'
+
+
+# --- 2. records of failures are scrubbed, not refused ------------------------
+
+def test_discord_failed_keeps_the_failure_record_with_the_surrogate_scrubbed(app_ctx):  # noqa: F811
+    jid = _seed_retirement_job()
+    with app_ctx.test_client() as client:
+        res = _send(client, f'/api/retirement-automation/{jid}/discord-failed', {'error': 'move failed: ' + _BAD})
+    assert res.status_code == 200
+    row = db.session.get(RetirementAutomationJob, jid)
+    assert row.last_error == 'move failed: bad\ufffd'
+    assert row.attempt_count == 1
+
+
+def test_bot_log_stores_the_entry_with_the_surrogate_scrubbed_and_dedupes_a_resend(app_ctx):  # noqa: F811
+    entries = [{'level': 'error', 'event': 'cubby_failed', 'error': 'boom ' + _BAD,
+                'entryId': 'uid-562-1', 'characterName': _BAD}]
+    with app_ctx.test_client() as client:
+        assert _send(client, '/api/bot-log', entries).status_code == 200
+        assert _send(client, '/api/bot-log', entries).status_code == 200
+    row = AppLogEntry.query.one()
+    assert row.message == 'boom bad\ufffd'
+    row.message.encode('utf-8')
+    row.details.encode('utf-8')
+
+
+def test_wiki_sync_ack_error_report_is_scrubbed_not_refused(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/wiki-sync-ack',
+                    {'status': 'error', 'error': 'bad page ' + _BAD, 'warnings': ['w ' + _BAD]})
+    assert res.status_code == 200
+    assert db.session.get(AppSetting, 'BOT_WIKI_SYNC_ERROR').value == 'bad page bad\ufffd'
+    event = WikiSyncEvent.query.one()
+    assert event.error == 'bad page bad\ufffd'
+    event.warnings.encode('utf-8')
+
+
+def test_activity_batches_keep_counts_and_scrub_names(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/discord-activity/record', {
+            'entries': [
+                {'discord_id': _PLAYER, 'date': '2026-12-01', 'category': 'ic', 'count': 3},
+                {'discord_id': _BAD, 'date': '2026-12-01', 'category': 'ic', 'count': 9},
+            ],
+            'names': {_PLAYER: 'Ana ' + _BAD, _BAD: 'ghost'},
+        })
+        assert res.status_code == 200 and res.get_json()['flushed'] == 1
+        res = _send(client, '/api/discord-member-events/record', {
+            'events': [{'discord_id': _OTHER, 'event_type': 'join', 'role': '', 'date': '2026-12-01'},
+                       {'discord_id': _BAD, 'event_type': 'join', 'role': '', 'date': '2026-12-01'}],
+            'names': {_OTHER: 'Ben ' + _BAD},
+        })
+        assert res.status_code == 200 and res.get_json()['inserted'] == 1
+    names = {r.discord_id: r.display_name for r in DiscordDisplayName.query.all()}
+    assert names == {_PLAYER: 'Ana bad\ufffd', _OTHER: 'Ben bad\ufffd'}
+
+
+def test_staff_sync_scrubs_the_display_name_and_refuses_a_bad_id(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/staff/sync', {'operations': [
+            {'action': 'upsert', 'discord_id': _PLAYER, 'display_name': 'Sam ' + _BAD, 'role': 'storyteller'}]})
+        assert res.status_code == 200
+        bad = _send(client, '/api/staff/sync', {'operations': [
+            {'action': 'upsert', 'discord_id': _BAD, 'display_name': 'x', 'role': 'storyteller'}]})
+        assert bad.status_code == 400
+    assert db.session.get(AppSetting, f'STAFF_NAME_{_PLAYER}').value == 'Sam bad\ufffd'
+    assert AppSetting.query.filter(AppSetting.key.like('STAFF_MEMBER_%')).count() == 1
+
+
+# --- 3. a non-object JSON body is a clean 400 --------------------------------
+
+_NON_OBJECT = ['[1]', '7', 'true', '"text"', '[]', '0', 'false']
+
+_ROUTES = [
+    ('post', '/api/wiki/page'),
+    ('post', '/api/claims'),
+    ('post', '/api/spends'),
+    ('put', '/api/reminder-prefs/111111111111111111'),
+    ('post', '/api/wiki-sync-ack'),
+    ('put', '/api/character/Alice/status'),
+    ('post', '/api/retirement-automation/1/discord-failed'),
+    ('post', '/api/coteries/activate'),
+    ('post', '/api/rumors'),
+    ('post', '/api/rumors/1/reject-action'),
+    ('post', '/api/scene-requests/1/reject-action'),
+    ('post', '/api/boons/1/repay-action'),
+    ('post', '/api/staff/sync'),
+    ('post', '/api/discord-activity/record'),
+    ('post', '/api/discord-member-events/record'),
+    ('post', '/api/bot-heartbeat'),
+    ('post', '/api/plot-scenes/start'),
+    ('post', '/api/contact-threads'),
+    ('patch', '/api/roster/character/Alice'),
+    ('post', '/api/roster/character'),
+    ('delete', '/api/roster/character/Alice'),
+]
+
+
+@pytest.mark.parametrize('method, url', _ROUTES)
+@pytest.mark.parametrize('body', _NON_OBJECT)
+def test_non_object_json_body_is_a_clean_400(app_ctx, method, url, body):  # noqa: F811
+    db.session.add(DbCharacter(character_name='Alice', status='active', active=True))  # PATCH looks it up first
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        res = _send(client, url, body, method=method)
+    assert res.status_code == 400, (url, body, res.status_code)
+    assert res.get_json()['code'] == 'invalid_body'
+
+
+def test_wiki_page_null_and_empty_bodies_keep_their_own_400(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        for body in ('null', ''):
+            res = _send(client, '/api/wiki/page', body)
+            assert res.status_code == 400
+            assert res.get_json() == {'error': 'slug and title are required'}
+
+
+def test_bot_log_still_answers_a_non_array_body_as_before(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/bot-log', '7')
+    assert res.status_code == 400 and res.get_json() == {'error': 'expected a JSON array'}
