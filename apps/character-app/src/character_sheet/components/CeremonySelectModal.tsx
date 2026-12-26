@@ -11,6 +11,7 @@ import {
 import { SheetOptions } from "../CharacterSheet"
 import { canAffordUpgrade, getAvailableXP, getRitualCost } from "../utils/xp"
 import CustomCeremonyModal from "./CustomCeremonyModal"
+import { countsTowardRating } from "~/data/Disciplines"
 
 type CeremonySelectModalProps = {
     opened: boolean
@@ -19,7 +20,8 @@ type CeremonySelectModalProps = {
 }
 
 const getOblivionLevel = (character: Character): number =>
-    character.disciplines.filter((power) => power.discipline === "oblivion").length
+    character.disciplines.filter((power) => power.discipline === "oblivion" && countsTowardRating(power))
+        .length
 
 const CeremonySelectModal = ({ opened, onClose, options }: CeremonySelectModalProps) => {
     const { character, mode, primaryColor, setCharacter } = options

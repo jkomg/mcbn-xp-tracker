@@ -34,7 +34,7 @@ as described in
 Each set is independent. Sets 1–3 are the core paths; 4–7 are where the recent
 bugs lived and where new ones are most likely. Set 9 covers the landing page's
 *Save and start new*, Set 15 the sect choice, Set 16 Mystic of the Void, and
-Set 17 the optional coterie pick.
+Set 17 the optional coterie pick, and Set 18 Ingrained Discipline powers.
 
 `npm run e2e:live` automates much of Sets 2–7 against a real deployment; see
 [its README](../apps/character-app/e2e-live/README.md) for what it does and does
@@ -552,6 +552,30 @@ rows need a draft you can edit in a dev database.
 | 17.8 | As the player, `PUT` a draft with `coterie_plan` set to a string, a number, `{"mode":"recruit","name":"x"}`, a name of 500 characters, a name with control characters, and `{"mode":"join","name":"x","coterie_id":"<a real id>"}` | Every `PUT` is `200`. Send the same values in the body of a new `POST /api/cc/characters` too: it is `201` and the stored draft is cleaned the same way. Odd shapes and unknown modes are dropped; a long name is cut to 80 characters (a note to 300); control characters are removed; `coterie_id` is never stored |
 | 17.9 | `GET /api/cc/coteries` signed out, then as a player | Signed out is a redirect to login. Signed in, a list of **names only** (`{"coteries": [...]}`): no ids, members, notes or links, and no disbanded coterie or one without a public page |
 | 17.10 | Edit a draft in a dev database so `coterie_plan` is a string or holds a number as its name, then open its review page, the creator, and submit | No page fails and submit works; the review page shows nothing for the bad pick |
+
+## Set 18 — Ingrained Discipline powers (#530)
+
+A character with the Ingrained Discipline flaw can buy up to three levels of
+extra powers in the flaw's Discipline with XP, after approval. They are a
+normal XP spend (category *Ingrained Discipline power*, level x 5 XP) that
+staff approve like any other. They never change the Discipline's rating, and
+they stay if the flaw is later removed.
+
+You need an approved character with the flaw (say Auspex, with 3+ dots), a
+second approved character without it, a staff account and enough XP.
+
+| # | Step | Expected |
+|---|------|----------|
+| 18.1 | As the player of the character with the flaw, open **Request XP Spend** and choose *Ingrained Discipline power*. As the other player, look at the same list | The category is listed only for the flaw's owner. Choosing it fills Trait Name with the flaw's Discipline (read-only), asks for a Power Name, disables Current Dots and prices New Dots x 5 |
+| 18.2 | Request one level 2 power of that Discipline (new dots 2), then a level 1 power | Both are accepted (10 XP and 5 XP) and show as pending |
+| 18.3 | Request a third power: another level 1 | Refused, saying 3 levels are allowed in all and 3 are already bought or pending. Nothing is stored |
+| 18.4 | Request: a power of another Discipline; a name that is not a power; a real power at the wrong level (for example a level 2 power as level 1); one you already hold; the same power twice; a level 4 | Each is refused with its own reason and nothing is stored |
+| 18.5 | As staff, open the spend, then **Approve** | The XP is charged at level x 5. On the player's sheet (the Flask page, the character app sheet, the PDF and the wiki stats) the power is listed under the Discipline with an *Ingrained* mark, and the Discipline's rating, dice pool and the cost of its next dot are unchanged |
+| 18.6 | As the player, request the Discipline's next dot normally (*Discipline (In-Clan)*) | It is priced as before, from the rating without the Ingrained powers (a 4 to 5 purchase is 25 XP) |
+| 18.7 | As staff, **Reverse** the approved spend from 18.5 | The XP is restored, the spend is pending again, and only that power leaves the sheet. The rating is unchanged. It still counts toward the 3 levels while pending |
+| 18.8 | Approve a pending request, then remove the flaw from the sheet in the staff draft editor and approve another pending request | The first stays on the sheet. The second is refused at approval (no XP charged) because the character no longer has the flaw. The review page, the player's character page and the sheet all show *Ingrained Discipline powers without the flaw*, naming the power. Point the flaw at another Discipline: the same warning, naming the new one |
+| 18.9 | `POST /api/spends` for the category as the bot, for a character without the flaw, and for one with it | The first is a 400 with the reason; the second is a 201 with `xpCost` of level x 5. `/xp spend-cost` for the category (new dots 1 to 3) prices level x 5 |
+| 18.10 | In the audit log, find the submit, approve and reverse entries | Each exists; approve and reverse name the power in square brackets |
 
 ## Recording results
 

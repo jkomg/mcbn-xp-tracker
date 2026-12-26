@@ -2,7 +2,7 @@ import { Badge, Box, Button, Grid, Group, Modal, Stack, Text, Title, Tooltip } f
 import posthog from "posthog-js"
 import { useMemo, useState } from "react"
 import { Character } from "~/data/Character"
-import { Ritual } from "~/data/Disciplines"
+import { Ritual, countsTowardRating } from "~/data/Disciplines"
 import { Rituals } from "~/data/Rituals"
 import { SheetOptions } from "../CharacterSheet"
 import { canAffordUpgrade, getAvailableXP, getRitualCost } from "../utils/xp"
@@ -15,7 +15,8 @@ type RitualSelectModalProps = {
 }
 
 const getBloodSorceryLevel = (character: Character): number =>
-    character.disciplines.filter((power) => power.discipline === "blood sorcery").length
+    character.disciplines.filter((power) => power.discipline === "blood sorcery" && countsTowardRating(power))
+        .length
 
 const RitualSelectModal = ({ opened, onClose, options }: RitualSelectModalProps) => {
     const { character, mode, primaryColor, setCharacter } = options

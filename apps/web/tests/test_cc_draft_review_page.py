@@ -300,6 +300,28 @@ def test_review_page_hides_the_warnings_once_the_draft_is_approved(app):
     assert 'Approve only if you waive the limit' not in body
 
 
+def _bought(discipline, name='Compel'):
+    return {'name': name, 'discipline': discipline, 'level': 1, 'summary': '', 'source': 'ingrained'}
+
+
+def test_review_page_warns_about_ingrained_powers_whose_flaw_is_gone_at_any_status(app):
+    # Unlike the limit warnings, this is news on an approved draft too (#530): the
+    # powers stay when the flaw goes, and staff are told.
+    for status in ('approved', 'submitted'):
+        body = _review_page(app, {'clan': 'Ventrue', 'flaws': [], 'disciplines': [_bought('dominate')]},
+                            status=status)
+        assert 'data-testid="ingrained-power-warning"' in body
+        assert 'no longer has that flaw' in body
+        assert 'Compel</li>' in body or 'Compel <span' in body
+        assert '>Ingrained</span>' in body
+
+
+def test_review_page_has_no_ingrained_power_warning_while_the_flaw_names_the_discipline(app):
+    body = _review_page(app, {'clan': 'Ventrue', 'flaws': [_flaw('Dominate')],
+                              'disciplines': [_bought('dominate')]}, status='approved')
+    assert 'ingrained-power-warning' not in body
+
+
 def test_review_page_asks_for_consent_only_when_the_flaw_is_held(app):
     held = _review_page(app, {'clan': 'Toreador', 'flaws': [_flaw('Auspex')]})
     assert 'Storyteller consents to Ingrained Discipline (Auspex)' in held

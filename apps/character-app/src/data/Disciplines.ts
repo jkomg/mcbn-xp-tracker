@@ -31,7 +31,9 @@ export const powerSchema = z.object({
     discipline: disciplineNameSchema,
     rouseChecks: z.number().min(0).int(),
     amalgamPrerequisites: amalgamPrerequisiteSchema.array(),
-    isCustom: z.boolean().optional()
+    isCustom: z.boolean().optional(),
+    /** "ingrained" for a power bought through the Ingrained Discipline flaw (#530): it adds no rating. */
+    source: z.literal("ingrained").optional()
 })
 
 export type Power = z.infer<typeof powerSchema>
@@ -2623,6 +2625,13 @@ export const disciplines: Record<DisciplineName, Discipline> = {
         powers: []
     }
 }
+
+/**
+ * Whether a power counts toward its Discipline's rating. One bought through the
+ * Ingrained Discipline flaw does not (#530); every place that takes the rating
+ * from the number of powers held must filter with this.
+ */
+export const countsTowardRating = (p: Power): boolean => p.source !== "ingrained"
 
 export const powerIsRitual = (p: Power | Ritual): p is Ritual => {
     return (p as Ritual)["ingredients"] !== undefined

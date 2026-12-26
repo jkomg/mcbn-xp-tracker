@@ -308,7 +308,12 @@ export const createInconnuJson = (character: Character): InconnuCreationBody => 
 
     const disciplineMap = new Map<string, { rating: number; powers: string[] }>()
 
-    for (const power of asArray<{ discipline?: unknown; name?: unknown; level?: unknown }>(
+    for (const power of asArray<{
+        discipline?: unknown
+        name?: unknown
+        level?: unknown
+        source?: unknown
+    }>(
         character.disciplines
     )) {
         const inconnuDisciplineName = customDisciplineNameToInconnu(String(power.discipline ?? ""))
@@ -321,7 +326,10 @@ export const createInconnuJson = (character: Character): InconnuCreationBody => 
 
         const discipline = disciplineMap.get(inconnuDisciplineName)!
         discipline.powers.push(String(power.name ?? ""))
-        discipline.rating = Math.max(discipline.rating, clampInt(power.level, 0, 5, 0))
+        // A power bought through Ingrained Discipline adds no rating (#530).
+        if (power.source !== "ingrained") {
+            discipline.rating = Math.max(discipline.rating, clampInt(power.level, 0, 5, 0))
+        }
     }
 
     for (const ritual of asArray<{ name?: unknown }>(character.rituals)) {

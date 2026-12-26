@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **Ingrained Discipline powers can be bought with XP (#530).** A character
+  with the flaw can request up to three levels of extra powers in its chosen
+  Discipline: three level 1 powers, a 1 and a 2, or one level 3. Each costs
+  its level x 5 XP, the cost of a new level bought for the first time. The
+  spend is a new category, `Ingrained Discipline power` (added to
+  `packages/api-contract/spend_categories.json` and
+  `packages/rules/xp_costs.json`, so the bot's `/xp spend-cost` prices it
+  too). The player's spend form lists it only while the approved sheet holds
+  exactly one Ingrained Discipline flaw naming a Discipline, and fills in that
+  Discipline. The server enforces it for the form, the bot API and a
+  converted wish-list item alike, and checks again at approval and bulk
+  approval before any XP is charged: the power must exist in that Discipline
+  at the stated level (from a new `discipline-power-catalog.json`, written by
+  `npm run catalog` and the SPA build beside the loresheet catalogue), the
+  levels pending plus approved must total 3 or less, and the character must
+  not already hold it. On approval the power is added to the sheet's
+  `disciplines` marked `source: "ingrained"`; the Discipline's rating does not
+  change, because every place that counts powers as the rating (the next dot's
+  cost, dice pools, ceremony and ritual gates, the Foundry and Inconnu exports,
+  the PDF, the server's flaw checks) now skips marked powers. Reversing the
+  spend removes only that marked power. If the flaw is later removed or names
+  another Discipline the powers stay and the review page, the player's sheet
+  and the staff sheet show a warning. Audit entries for submit, approve and
+  reverse already existed; approve and reverse now name the power. The
+  creator's Starting XP purchases are unchanged.
 - **The staff draft editor can set a merit or flaw's detail (#531).** On
   `/st/draft/<id>` each merit, flaw and background that carries a detail now
   has the player's own control under it: Ingrained Discipline offers every

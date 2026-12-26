@@ -20,6 +20,7 @@ from app.cc_merit_detail import predator_pick_items, with_detail
 from app.cc_mystic_of_the_void import mystic_powers_display
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
 from app.models import AGE_CATEGORIES, SPEND_CATEGORIES
+from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_offer, ingrained_orphan_flags
 from app.game_calendar import get_calendar
 
 logger = logging.getLogger(__name__)
@@ -312,7 +313,9 @@ def character(name):
         ledger=ledger,
         open_periods=open_periods,
         claimed_periods=claimed_periods,
-        spend_categories=SPEND_CATEGORIES,
+        spend_categories=_offered_spend_categories(name),
+        ingrained_offer=ingrained_offer(name),
+        ingrained_power_flags=ingrained_orphan_flags(sheet_data) if sheet_data else [],
         backgrounds=backgrounds,
         boons=boons,
         current_night=current_night,
@@ -325,6 +328,14 @@ def character(name):
         player_coterie_role=player_coterie_role,
         wish_list_items=db_service.get_wish_list_items(name),
     )
+
+
+def _offered_spend_categories(name):
+    """The spend categories a character's form lists: Ingrained Discipline power
+    only while they hold the flaw (#530). The server refuses it otherwise."""
+    if ingrained_offer(name):
+        return SPEND_CATEGORIES
+    return [c for c in SPEND_CATEGORIES if c != INGRAINED_CATEGORY]
 
 
 @bp.route('/<name>/backgrounds/set', methods=['POST'])
@@ -1303,4 +1314,5 @@ def view_sheet(name):
                 sheet_data = None
 
     return render_template('player/sheet.html', char=char, sheet_data=sheet_data, draft=draft,
+                           ingrained_power_flags=ingrained_orphan_flags(sheet_data) if sheet_data else [],
                            chronicle_tenets=_get_chronicle_tenets())

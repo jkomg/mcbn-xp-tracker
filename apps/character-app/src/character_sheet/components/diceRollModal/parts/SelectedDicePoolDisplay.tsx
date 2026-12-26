@@ -19,6 +19,7 @@ import { useShallow } from "zustand/react/shallow"
 import { getApplicableDisciplinePowers } from "../../../utils/disciplinePowerMatcher"
 import { getApplicableMeritFlawModifiers } from "../../../utils/meritFlawMatcher"
 import { useMemo } from "react"
+import { countsTowardRating } from "~/data/Disciplines"
 
 type SelectedDicePoolDisplayProps = {
     character?: Character
@@ -161,7 +162,7 @@ const SelectedDicePoolDisplay = ({
                                 <Badge variant="light" color={primaryColor} size="lg">
                                     {upcase(selectedDicePool.discipline)}:{" "}
                                     {character?.disciplines.filter(
-                                        (p) => p.discipline === selectedDicePool.discipline
+                                        (p) => p.discipline === selectedDicePool.discipline && countsTowardRating(p)
                                     ).length || 0}
                                 </Badge>
                             ) : (

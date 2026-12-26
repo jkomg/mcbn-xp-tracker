@@ -65,6 +65,11 @@ _DISCIPLINE_CATEGORIES = frozenset({
     'Ghoul Discipline',
 })
 
+# Powers bought through the Ingrained Discipline flaw (#530); kept out of
+# _DISCIPLINE_CATEGORIES because they never change the Discipline's rating.
+INGRAINED_CATEGORY = 'Ingrained Discipline power'
+INGRAINED_SOURCE = 'ingrained'
+
 _SKILL_CATEGORIES = frozenset({'Skill', 'New Skill'})
 
 # Fixed-trait "vital" categories: the category itself names the trait, and the
@@ -417,6 +422,33 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
         data.setdefault('skills', {})[key] = new_dots
         return True
 
+    if category == INGRAINED_CATEGORY:
+        # A power bought through the Ingrained Discipline flaw (#530). It is
+        # marked so it is told from a power counted in the rating, which it must
+        # not change (see rating_power_count). Never overwrites a held power.
+        if not power_name:
+            return False
+        from app.cc_ingrained_powers import canonical_power_name, power_catalog
+        discipline = trait_name.lower()
+        disciplines = data.setdefault('disciplines', [])
+        if any(isinstance(p, dict) and (p.get('name') or '').lower() == power_name.lower()
+               and (p.get('discipline') or '').lower() == discipline for p in disciplines):
+            return False
+        info = next((e for e in power_catalog()[0] if e['discipline'].lower() == discipline
+                     and e['name'].lower() == power_name.lower()), {})
+        disciplines.append({
+            'name': canonical_power_name(trait_name, power_name),
+            'discipline': discipline,
+            'level': new_dots,
+            'summary': info.get('summary', ''),
+            'description': '',
+            'dicePool': info.get('dicePool', ''),
+            'amalgamPrerequisites': info.get('amalgamPrerequisites', []),
+            'rouseChecks': info.get('rouseChecks', 1),
+            'source': INGRAINED_SOURCE,
+        })
+        return True
+
     if category in _DISCIPLINE_CATEGORIES:
         if not power_name:
             return False  # can't patch sheet without knowing which specific power
@@ -615,6 +647,21 @@ def _apply_reverse_patch(data: dict, category: str, trait_name: str, power_name:
             return True
         return False
 
+    if category == INGRAINED_CATEGORY:
+        # Removes only the power this spend added (marked ingrained, same
+        # Discipline and level); the Discipline's rating was never changed.
+        if not power_name:
+            return False
+        disciplines = data.get('disciplines', [])
+        for power in disciplines:
+            if (isinstance(power, dict) and power.get('source') == INGRAINED_SOURCE
+                    and (power.get('name') or '').lower() == power_name.lower()
+                    and (power.get('discipline') or '').lower() == trait_name.lower()
+                    and power.get('level') == new_dots):
+                disciplines.remove(power)
+                return True
+        return False
+
     if category in _DISCIPLINE_CATEGORIES:
         if not power_name:
             return False
@@ -779,7 +826,10 @@ def _generate_stats_markdown(data: dict) -> str:
         by_disc: dict[str, list[tuple[int, str]]] = {}
         for p in disciplines:
             disc = (p.get('discipline') or '').title() or 'Unknown'
-            by_disc.setdefault(disc, []).append((p.get('level', 0), p.get('name', '?')))
+            name = p.get('name', '?')
+            if p.get('source') == INGRAINED_SOURCE:
+                name = f'{name} [Ingrained]'  # bought through the flaw; adds no rating (#530)
+            by_disc.setdefault(disc, []).append((p.get('level', 0), name))
         for disc in sorted(by_disc):
             powers = sorted(by_disc[disc])
             lines.append(f'*{disc}:* ' + ', '.join(f'{name} (L{lvl})' for lvl, name in powers))

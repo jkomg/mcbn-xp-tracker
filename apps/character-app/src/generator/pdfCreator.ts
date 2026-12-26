@@ -9,7 +9,7 @@ import { SkillsKey, skillsKeySchema } from "../data/Skills"
 import checkPng from "../resources/CheckSolid.png"
 // import base64Pdf_renegade from '../resources/v5_charactersheet_fillable_v3.base64';
 import { attributesKeySchema } from "../data/Attributes"
-import { Power, Ritual, powerIsRitual } from "../data/Disciplines"
+import { Power, Ritual, countsTowardRating, powerIsRitual } from "../data/Disciplines"
 import { Ceremony } from "../data/Ceremonies"
 import { upcase } from "./utils"
 import { DisciplineName } from "~/data/NameSchemas"
@@ -269,7 +269,7 @@ export const createPdf_nerdbert = async (character: Character): Promise<Uint8Arr
     let health = 3 + character.attributes["stamina"]
     if (character.disciplines.find((power) => power.name === "Resilience")) {
         const fortitudeLevel = character.disciplines.filter(
-            (power) => power.discipline === "fortitude"
+            (power) => power.discipline === "fortitude" && countsTowardRating(power)
         ).length
         health += fortitudeLevel
     }

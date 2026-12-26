@@ -36,6 +36,9 @@ from app.db import (
     DbBoon,
     DbWishListItem,
 )
+from app.cc_ingrained_powers import (
+    CATEGORY as INGRAINED_CATEGORY, canonical_discipline_name, canonical_power_name, ingrained_power_problem,
+)
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.models import Character, PlayPeriod, XPClaim, SpendRequest, LedgerEntry, AuditEntry
 from app import game_calendar
@@ -1004,6 +1007,17 @@ class DBService:
                 f'correct current rating.'
             )
 
+        if spend_category == INGRAINED_CATEGORY:
+            # Checked against the approved sheet, not the client (#530). A power
+            # bought through the flaw is a first purchase, so it starts at 0 (a
+            # stray current_dots would also read as a dependency in reverse_spend).
+            problem = ingrained_power_problem(character_name, trait_name, power_name, new_dots)
+            if problem:
+                raise ValueError(problem)
+            current_dots = 0
+            trait_name = canonical_discipline_name(trait_name)
+            power_name = canonical_power_name(trait_name, power_name)
+
         xp_cost = calculate_xp_cost(spend_category, current_dots, new_dots)
 
         row = DbSpendRequest(
@@ -1057,6 +1071,11 @@ class DBService:
         Raises ValueError if the cost calculation fails.
         """
         from app.xp_rules import calculate_xp_cost
+        if spend_category == INGRAINED_CATEGORY:
+            problem = ingrained_power_problem(character_name, trait_name, power_name, new_dots)
+            if problem:
+                raise ValueError(problem)
+            current_dots = 0
         xp_cost = calculate_xp_cost(spend_category, current_dots, new_dots)
         created_at = _now_str()
 

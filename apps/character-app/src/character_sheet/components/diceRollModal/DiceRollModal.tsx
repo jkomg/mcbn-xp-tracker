@@ -30,6 +30,7 @@ import {
 } from "./diceRollLogic"
 import { useSessionChat } from "~/hooks/useSessionChat"
 import { getAutoShareDiceRolls } from "~/utils/chatSettings"
+import { countsTowardRating } from "~/data/Disciplines"
 
 type DiceRollModalProps = {
     opened: boolean
@@ -113,7 +114,7 @@ const DiceRollModal = ({
 
             const [disciplineName, powerName] = powerKey.split("-", 2)
             const disciplinePowers = character.disciplines.filter(
-                (p) => p.discipline === disciplineName
+                (p) => p.discipline === disciplineName && countsTowardRating(p)
             )
             const disciplineRating = disciplinePowers.length
 

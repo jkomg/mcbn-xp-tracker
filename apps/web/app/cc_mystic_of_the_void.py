@@ -109,7 +109,9 @@ def _oblivion_known(char_data: dict) -> tuple[int, set[str]]:
     held = char_data.get('disciplines')
     powers = [p for p in held if isinstance(p, dict) and p.get('discipline') == 'oblivion'] \
         if isinstance(held, list) else []
-    return len(powers), {p['name'] for p in powers if isinstance(p.get('name'), str)}
+    # Powers bought through Ingrained Discipline are known but add no dot (#530).
+    dots = sum(1 for p in powers if p.get('source') != 'ingrained')
+    return dots, {p['name'] for p in powers if isinstance(p.get('name'), str)}
 
 
 def _clan_may_take_two(char_data: dict) -> bool:

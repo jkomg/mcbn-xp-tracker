@@ -59,6 +59,7 @@ from app.cc_background_stories import (
 )
 from app import cc_merit_restrictions as merit_rules
 from app.cc_ceremonies import ceremony_prerequisite_problems
+from app.cc_ingrained_powers import ingrained_orphan_flags
 from app.cc_loresheet_bans import ban_problems
 from app import cc_coterie_plan
 from app import cc_sect as sect_rules
@@ -605,6 +606,8 @@ def draft_review(draft_id):
         # Exactly the statuses the Approve form shows for.
         ingrained_flags=ingrained_review_flags(char_data) if draft.status in _DECIDABLE_STATUSES else [],
         detail_flags=detail_review_flags(char_data) if draft.status in _DECIDABLE_STATUSES else [],
+        # Powers bought through a flaw the sheet no longer has stay, so staff are told, at any status (#530).
+        ingrained_power_flags=ingrained_orphan_flags(char_data),
         # Flagged and rule-breaking merits and flaws (#485). Flags are news only while
         # the draft awaits a decision, like the warnings above.
         merit_notes=(merit_rules.review_notes(char_data) if draft.status in _DECIDABLE_STATUSES

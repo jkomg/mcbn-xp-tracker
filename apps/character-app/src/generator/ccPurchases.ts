@@ -20,7 +20,7 @@ import {
     mysticLevelProblem
 } from "~/data/MysticOfTheVoid"
 import { clans } from "~/data/Clans"
-import { disciplines, Power, Ritual } from "~/data/Disciplines"
+import { countsTowardRating, disciplines, Power, Ritual } from "~/data/Disciplines"
 import {
     advancedMeritsAndFlaws,
     essentialMeritsAndFlaws,
@@ -53,7 +53,7 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 // ─── Disciplines ─────────────────────────────────────────────────────────────
 
 export const disciplineRating = (character: Character, discipline: string): number =>
-    character.disciplines.filter((p) => p.discipline === discipline).length
+    character.disciplines.filter((p) => p.discipline === discipline && countsTowardRating(p)).length
 
 export const isInClan = (character: Character, discipline: string): boolean =>
     (clans[character.clan]?.nativeDisciplines ?? []).includes(discipline)

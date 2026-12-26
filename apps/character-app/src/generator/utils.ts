@@ -9,6 +9,7 @@ import {
     disciplineNameTo_WoD5EVtt_Key
 } from "./foundryWoDJsonCreator"
 import { calculateBloodPotency } from "~/data/BloodPotency"
+import { countsTowardRating } from "~/data/Disciplines"
 
 // The maximum is exclusive and the minimum is inclusive
 export const rndInt = (min: number, max: number) => {
@@ -35,7 +36,7 @@ export const updateHealthAndWillpowerAndBloodPotencyAndHumanity = (character: Ch
     let health = 3 + character.attributes["stamina"]
     if (character.disciplines.find((power) => power.name === "Resilience")) {
         const fortitudeLevel = character.disciplines.filter(
-            (power) => power.discipline === "fortitude"
+            (power) => power.discipline === "fortitude" && countsTowardRating(power)
         ).length
         health += fortitudeLevel
     }
@@ -142,7 +143,9 @@ export const getValueForKey = (key: string, character: Character): number => {
     }
 
     if (disciplineNameTo_WoD5EVtt_Key[key as DisciplineName]) {
-        const disciplinePowers = character.disciplines.filter((p) => p.discipline === key)
+        const disciplinePowers = character.disciplines.filter(
+            (p) => p.discipline === key && countsTowardRating(p)
+        )
         return disciplinePowers.length
     }
 

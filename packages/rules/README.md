@@ -5,6 +5,7 @@ Shared rule artifacts used by both `apps/web` and `apps/bot`.
 ## Files
 
 - `xp_costs.json`: canonical XP spend formula definitions.
+  `Ingrained Discipline power` (#530) costs its level × 5, levels 1-3.
 - `clan_disciplines.json`: in-clan Disciplines by clan, for pricing Starting XP purchases.
 - `background_stories.json`: which backgrounds and flaws need a write-up in the
   character creator, and the questions to ask (#494). Read by the creator and by

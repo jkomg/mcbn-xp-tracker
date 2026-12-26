@@ -803,6 +803,16 @@ Submits an XP spend request on behalf of a player character.
 
 **Dot ratings:** `currentDots` and `newDots` must be 0–10.
 
+**Ingrained Discipline power (#530):** the `spendCategory`
+`Ingrained Discipline power` is accepted only for a character whose approved
+sheet holds exactly one Ingrained Discipline flaw naming a Discipline. Send
+that Discipline as `traitName`, the power's name as `powerName` and its level
+as `newDots` (1–3); `currentDots` is ignored and stored as 0. The cost is
+`newDots` × 5. The power must exist in that Discipline at that level, the
+levels bought and pending must total 3 or less, and the character must not
+hold it already, otherwise the response is 400 with the reason in `error`.
+Staff approval re-checks all of this before charging XP.
+
 **Response 201:**
 ```json
 {

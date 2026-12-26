@@ -135,6 +135,15 @@
 {% set _hum = sheet_data.get('humanity', 0) %}
 {% set _wil = sheet_data.get('willpower', 0) %}
 {% set _hp = sheet_data.get('maxHealth', 0) %}
+{% if ingrained_power_flags %}
+<div class="alert alert-warning py-2 small" data-testid="ingrained-power-warning">
+    <strong>Ingrained Discipline powers without the flaw.</strong>
+    This is a warning only: the powers stay on the sheet.
+    <ul class="mb-0 mt-1">
+        {% for flag in ingrained_power_flags %}<li>{{ flag }}</li>{% endfor %}
+    </ul>
+</div>
+{% endif %}
 <div class="card mb-4">
     <div class="card-header" data-bs-toggle="collapse" data-bs-target="#inline-sheet" role="button" style="cursor:pointer;">
         <div class="d-flex justify-content-between align-items-center">
@@ -202,7 +211,7 @@
                     <div class="sheet-disc-name">{{ dn }}</div>
                     {% for p in powers|sort(attribute='level') %}
                     <div class="sheet-trait-row">
-                        <span class="sheet-trait-name">{{ p.get('name','?') }}</span>
+                        <span class="sheet-trait-name">{{ p.get('name','?') }}{% if p.get('source') == 'ingrained' %} <span class="badge bg-secondary" style="font-size:0.6rem;" title="Bought with XP through Ingrained Discipline; adds no rating">Ingrained</span>{% endif %}</span>
                         <span class="badge bg-dark border text-muted" style="font-size:0.65rem;">L{{ p.get('level','?') }}</span>
                     </div>
                     {% endfor %}
@@ -1149,6 +1158,7 @@
                         <tr><td>Humanity</td><td>New rating × 2</td><td>5→6 = 12 XP</td></tr>
                         <tr><td>Blood Potency</td><td>New rating × 10</td><td>1→2 = 20 XP</td></tr>
                         <tr><td>Ghoul Discipline (0→1)</td><td>10 XP flat</td><td>0→1 = 10 XP</td></tr>
+                        <tr><td>Ingrained Discipline power</td><td>Power level × 5</td><td>Level 2 = 10 XP</td></tr>
                         <tr><td>Skill Specialty</td><td>3 XP flat</td><td>Add specialty = 3 XP</td></tr>
                     </tbody>
                 </table>
@@ -1307,6 +1317,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (!spendCategory) return;
 
+    // The Discipline the character's Ingrained Discipline flaw names, or null (#530).
+    const INGRAINED_DISCIPLINE = {{ (ingrained_offer.discipline if ingrained_offer else none) | tojson }};
+
     // V5 XP cost rules (mirrors xp_rules.py)
     const XP_RULES = {
         'Attribute':                   { multiplier: 5, min: 1, max: 5 },
@@ -1320,6 +1333,7 @@ document.addEventListener('DOMContentLoaded', function() {
         'Advantage (Merit/Background)':{ per_dot: 3, min: 0, max: 5 },
         'Loresheet':                   { level_mult: 3, min: 0, max: 5 },
         'Ghoul Discipline':            { flat: 10, min: 0, max: 1 },
+        'Ingrained Discipline power':  { level_mult: 5, min: 0, max: 3 },
         'Humanity':                    { multiplier: 2, min: 1, max: 10 },
         'Blood Potency':               { multiplier: 10, min: 0, max: 10 },
         'Skill Specialty':             { flat: 3, min: 0, max: 1 },
@@ -1429,7 +1443,8 @@ document.addEventListener('DOMContentLoaded', function() {
         // category is never both a Discipline and an Advantage at once, so these
         // two triggers are mutually exclusive; we relabel the single shared
         // power_name input rather than keep two separate inputs of the same name.
-        const needsPowerName = isDiscipline || cat === 'Ghoul Discipline';
+        const isIngrained = cat === 'Ingrained Discipline power';
+        const needsPowerName = isDiscipline || cat === 'Ghoul Discipline' || isIngrained;
         const traitLower = traitNameInput ? traitNameInput.value.trim().toLowerCase() : '';
         const subcategoryLabel = (cat === 'Advantage (Merit/Background)') ? SUBCATEGORY_ADVANTAGES[traitLower] : undefined;
         const needsSubcategory = !!subcategoryLabel;
@@ -1444,7 +1459,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 powerNameGroup.classList.remove('d-none');
                 setPowerNameLabel('Power Name', '(specific power being purchased)',
                     'e.g., Mesmerize, Prowl, Sense the Unseen',
-                    'Enter the exact name of the discipline power you are purchasing. This updates your character sheet.');
+                    isIngrained
+                        ? 'Enter the exact name of the power. It must be in your Ingrained Discipline, and its level (New Dots) can use up to the levels you have left. The Discipline rating does not change.'
+                        : 'Enter the exact name of the discipline power you are purchasing. This updates your character sheet.');
                 if (powerNameInput) powerNameInput.required = true;
             } else if (needsSubcategory) {
                 powerNameGroup.classList.remove('d-none');
@@ -1486,6 +1503,10 @@ document.addEventListener('DOMContentLoaded', function() {
             if (FIXED_TRAIT_CATEGORIES.includes(cat)) {
                 traitNameInput.value = cat;
                 traitNameInput.readOnly = true;
+            } else if (isIngrained && INGRAINED_DISCIPLINE) {
+                // The flaw names the one Discipline these powers can be in.
+                traitNameInput.value = INGRAINED_DISCIPLINE;
+                traitNameInput.readOnly = true;
             } else {
                 if (traitNameInput.readOnly) traitNameInput.value = '';
                 traitNameInput.readOnly = false;
@@ -1524,7 +1545,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (cat === 'Discipline (In-Clan)' || cat === 'Discipline (Out-of-Clan)' || cat === 'Caitiff Discipline' || cat === 'Ghoul Discipline') {
             // Look for the highest level power in this discipline
             const discs = SHEET_DATA.disciplines || [];
-            const disc = discs.filter(p => (p.discipline || '').toLowerCase() === key);
+            const disc = discs.filter(p => (p.discipline || '').toLowerCase() === key && p.source !== 'ingrained');
             if (disc.length) return Math.max(...disc.map(p => p.level || 0));
             return null;
         }
@@ -1608,6 +1629,7 @@ document.addEventListener('DOMContentLoaded', function() {
         'Advantage (Merit/Background)':{ per_dot: 3 },
         'Loresheet':                   { level_mult: 3 },
         'Ghoul Discipline':            { flat: 10 },
+        'Ingrained Discipline power':  { level_mult: 5 },
         'Humanity':                    { multiplier: 2 },
         'Blood Potency':               { multiplier: 10 },
     };
@@ -1665,7 +1687,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // never both at once, so these two triggers are mutually exclusive.
     function updateWlPowerNameGroup() {
         const isDiscipline = wlCat.value === 'Discipline (In-Clan)' || wlCat.value === 'Discipline (Out-of-Clan)' || wlCat.value === 'Caitiff Discipline';
-        const needsPowerName = isDiscipline || wlCat.value === 'Ghoul Discipline';
+        const needsPowerName = isDiscipline || wlCat.value === 'Ghoul Discipline' || wlCat.value === 'Ingrained Discipline power';
         const isSpecialty = wlCat.value === 'Skill Specialty';
         const traitLower = wlTrait ? wlTrait.value.trim().toLowerCase() : '';
         const subcategoryLabel = (wlCat.value === 'Advantage (Merit/Background)') ? WL_SUBCATEGORY_ADVANTAGES[traitLower] : undefined;

@@ -7,7 +7,7 @@
         "start": "vite",
         "dev": "vite",
         "build": "vite build",
-        "catalog": "vite-node scripts/write-loresheet-catalog.ts",
+        "catalog": "vite-node scripts/write-loresheet-catalog.ts && vite-node scripts/write-discipline-power-catalog.ts",
         "serve": "vite preview",
         "lint": "oxlint src",
         "lint:fix": "oxlint src --fix",
