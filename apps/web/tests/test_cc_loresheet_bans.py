@@ -12,6 +12,7 @@ import json
 
 import pytest
 
+import app.blueprints.cc_admin as cc_admin_module
 from app.cc_loresheet_bans import ban_problems
 from app.db import CcRestriction, CharacterDraft, DbAuditLog, db
 from tests.test_cc_draft_lifecycle import _real_player
@@ -235,3 +236,74 @@ def test_staff_approval_is_not_blocked_by_a_ban(app):
     _ban(_staff(app), 'a')
     res = approve_post(_staff(app), f'/cc-admin/drafts/{draft_id}/approve')
     assert res.status_code == 302 and _status(app, draft_id) == 'approved'
+
+
+# ── The real catalogue (#540 repair): legacy names and oddly spelled ids ──────
+# Needs the built catalogue (npm run catalog); REQUIRE_LORESHEET_CATALOG=1 makes a
+# missing one a failure rather than a skip.
+
+from tests.test_cc_merit_restrictions import real_loresheets  # noqa: E402,F401  (pytest fixture)
+
+PEACOCK = {'name': 'Peacock', 'level': 1, 'type': 'merit', 'summary': '', 'excludes': []}
+ODD_ID = {'loresheet_purchases': [{'loresheet_id': ' HIGH-CLAN ', 'dot': 1}]}
+
+
+def test_a_legacy_bare_dot_name_is_held_by_its_loresheet(app, real_loresheets):
+    """Older drafts saved "Peacock", not "High Clan: Peacock"; the catalogue's
+    legacyMeritNames maps it to high-clan dot 1."""
+    _ban(_staff(app), 'high-clan', 'Closed')
+    with app.app_context():
+        assert ban_problems(_sheet(merits=[PEACOCK]))
+        assert not ban_problems(_sheet(merits=[{**PEACOCK, 'name': 'Beautiful'}]))
+
+
+def test_submit_refuses_a_banned_legacy_dot_name_and_writes_nothing(app, real_loresheets):
+    _ban(_staff(app), 'high-clan', 'Closed')
+    draft_id, res = _submit(app, _sheet(merits=[PEACOCK]))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+    assert 'High Clan' in res.get_json()['error'] and 'Closed' in res.get_json()['error']
+    assert _status(app, draft_id) == 'draft'
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_a_players_save_cannot_add_a_banned_legacy_dot_name(app, real_loresheets, status):
+    _ban(_staff(app), 'high-clan')
+    stored = _sheet()
+    draft_id = _draft(app, stored, status=status)
+    res = _put(_real_player(app), draft_id, _sheet(merits=[PEACOCK]))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+    assert _stored(app, draft_id) == stored
+
+
+def test_the_review_page_warns_about_a_banned_legacy_dot_name(app, real_loresheets):
+    draft_id = _draft(app, _sheet(merits=[PEACOCK]), status='submitted')
+    _ban(_staff(app), 'high-clan')
+    body = _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+    assert 'loresheet-ban-violations' in body
+
+
+def test_a_legacy_name_of_a_loresheet_that_is_not_banned_still_submits_the_ban_check(app, real_loresheets):
+    _ban(_staff(app), 'a')
+    with app.app_context():
+        assert ban_problems(_sheet(merits=[PEACOCK])) == []
+
+
+def test_an_oddly_spelled_banned_id_is_a_ban_not_a_catalogue_error(app, real_loresheets):
+    _ban(_staff(app), 'high-clan')
+    draft_id, res = _submit(app, _sheet(**ODD_ID))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+    assert _status(app, draft_id) == 'draft'
+
+
+def test_an_oddly_spelled_id_of_an_unbanned_loresheet_still_meets_the_catalogue_check(app, real_loresheets):
+    _ban(_staff(app), 'the-nictuku')
+    draft_id, res = _submit(app, _sheet(**ODD_ID))
+    assert res.status_code == 503 and res.get_json()['code'] == 'loresheet_catalog_unavailable'
+
+
+def test_a_banned_id_is_refused_even_with_no_catalogue_to_read(app, monkeypatch):
+    monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', '/nonexistent/loresheet-catalog.json')
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+    _ban(_staff(app), 'a')
+    draft_id, res = _submit(app, _sheet(**HELD_A))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'

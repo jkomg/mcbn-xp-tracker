@@ -55,16 +55,17 @@ def _mentioned(char_data: Any) -> list[str]:
     return out
 
 
-def _holds_candidates(char_data: Any) -> bool:
-    """Whether a sheet could hold a loresheet dot at all; saves without one skip the lookup."""
-    from app.cc_loresheet_effects import holds_loresheet_dots
-    return holds_loresheet_dots(char_data) or bool(_mentioned(char_data))
-
-
 def held_loresheets(char_data: Any) -> dict[str, str]:
-    """``{id key: display name}`` of each loresheet the sheet holds a dot of."""
+    """``{id key: display name}`` of each loresheet the sheet holds a dot of.
+
+    Found by id (Starting XP purchases and Freebies merits that name their sheet), by
+    the catalogue's held_dots() (merits named ``"<Loresheet>: <Dot>"``, former names
+    included) and by the catalogue's ``legacyMeritNames`` (older drafts' bare dot
+    names such as "Peacock"), resolved as cc_loresheets.loresheet_clan_check does.
+    """
     from app.cc_background_stories import _read_catalog
     from app.cc_loresheet_effects import held_dots
+    from app.cc_loresheets import _legacy_dots
 
     entries, _problem = _read_catalog()
     names = {_key(e['id']): e.get('name') or e['id'] for e in entries}
@@ -72,18 +73,25 @@ def held_loresheets(char_data: Any) -> dict[str, str]:
     if isinstance(char_data, dict) and entries:
         for entry, _dot in held_dots(char_data, entries):
             held.setdefault(_key(entry['id']), entry.get('name') or entry['id'])
+        merits = char_data.get('merits')
+        legacy = _legacy_dots(entries, lambda _ls_id, _number: True)
+        for m in merits if isinstance(merits, list) else []:
+            name = m.get('name') if isinstance(m, dict) else None
+            # A merit naming its sheet is resolved by that id above, not by its name.
+            if isinstance(name, str) and name in legacy and not isinstance(m.get('loresheet_id'), str):
+                ls_id = legacy[name][0]
+                held.setdefault(_key(ls_id), names.get(_key(ls_id)) or ls_id)
     return held
 
 
 def ban_problems(char_data: Any) -> list[str]:
     """One line per banned loresheet the sheet holds a dot of; ``[]`` when none."""
-    if not _holds_candidates(char_data):
+    held = held_loresheets(char_data)
+    if not held:
         return []
     bans = banned_rows()
-    if not bans:
-        return []
     lines = []
-    for key, name in held_loresheets(char_data).items():
+    for key, name in held.items():
         row = bans.get(key)
         if row is not None:
             lines.append(f'{name} is banned and not allowed at character creation. '
