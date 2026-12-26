@@ -8,6 +8,7 @@ import {
     dotStatus,
     LoresheetChoice,
     LoresheetEffect,
+    savedPickIndex,
     splitOptionMax,
     splitOptionMin,
     splitRemaining,
@@ -101,11 +102,11 @@ const LoresheetDotEffects = ({
                 )
             }
             if (effect.kind === "pick") {
-                const picked = choice?.pick
+                const picked = savedPickIndex(choice?.pick)
                 return (
                     <div key={key} data-testid={`ls-pick-${key}`}>
                         <Radio.Group
-                            value={typeof picked === "number" ? String(picked) : null}
+                            value={picked === null ? null : String(picked)}
                             onChange={(value) => setChoice(key, { pick: Number(value) })}
                             label={<span style={{ fontFamily: FONT_BODY, color: C_MUTED }}>{effect.prompt}</span>}
                             size="xs"

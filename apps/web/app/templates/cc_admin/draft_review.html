@@ -373,7 +373,7 @@
     <div class="card-body">
       <ul class="mb-0 ps-3">
         {% for b in backgrounds %}
-          <li>{{ b.get('name', '?') }} (•{{ b.get('level', '') }})</li>
+          <li data-testid="background-row">{{ b|with_detail }} (•{{ b.get('level', '') }})</li>
         {% endfor %}
         {% for g in predator_type_grants %}
           <li data-testid="predator-type-grant">{{ g.name }} (•{{ g.level }})

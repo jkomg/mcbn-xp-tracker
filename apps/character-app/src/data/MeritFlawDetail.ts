@@ -1,6 +1,7 @@
 import { disciplines } from "./Disciplines"
 import { Character } from "./Character"
 import { clans } from "./Clans"
+import { advancedMeritsAndFlaws } from "./MeritsAndFlawsAdvanced"
 import detailRules from "~rules/merit_flaw_details.json"
 
 /**
@@ -133,15 +134,66 @@ export const disciplineDetailOptions = (): string[] =>
     .filter((key) => key !== "")
     .map(titleCase)
 
+// ─── Clan and Discipline pickers (#538) ─────────────────────────────────────
+// Four merits and flaws name a clan or a Discipline. They are picked from a
+// list, not typed. Inherited Bane and Baneful Blood are also on the free-text
+// list in packages/rules/merit_flaw_details.json (so a detail is required and
+// older free text still loads and shows); Clan Curse and Discipline Affinity
+// are not, so their detail is optional and shown only when it is on the list.
+
+const INHERITED_BANE = "Inherited Bane"
+const BANEFUL_BLOOD = "Baneful Blood"
+export const CLAN_CURSE = "Clan Curse"
+
+/** Every clan in the clan list (Clans.ts), in its order. */
+export const clanDetailOptions = (): string[] => Object.keys(clans).filter((key) => key !== "")
+
+/**
+ * The clans Baneful Blood allows, read from its catalogue text ("domitor must
+ * be Lasombra, Malkavian, ..., or Toreador;"), never listed again here. Empty
+ * if the text no longer says, in which case the merit falls back to free text.
+ */
+export const banefulBloodClans = (): string[] => {
+  const summary =
+    advancedMeritsAndFlaws.flatMap((c) => c.flaws).find((f) => f.name === BANEFUL_BLOOD)?.summary ?? ""
+  const listed = summary.match(/domitor must be ([^;]+);/)?.[1] ?? ""
+  const known = new Set(clanDetailOptions())
+  return listed
+    .split(/,\s*(?:or\s+)?/)
+    .map((c) => c.trim())
+    .filter((c) => known.has(c))
+}
+
+/**
+ * The list a merit or flaw's detail is picked from, or null when it is not a
+ * pick-from-a-list detail. Discipline Affinity ("Pick a Discipline (lv1)") offers
+ * every Discipline but Thin-Blood Alchemy, which the Thin-blood Alchemist merit
+ * covers (Ingrained Discipline does not allow it either).
+ */
+export const detailChoices = (name: string): string[] | null => {
+  if (name === INHERITED_BANE || name === CLAN_CURSE) return clanDetailOptions()
+  if (name === BANEFUL_BLOOD) {
+    const allowed = banefulBloodClans()
+    return allowed.length > 0 ? allowed : null
+  }
+  if (name === THIN_BLOOD_AFFINITY_MERIT) return disciplineDetailOptions().filter((d) => d !== "Thin-Blood Alchemy")
+  return null
+}
+
+/** Whether the creator asks for a detail on this item, typed or picked. */
+export const asksDetail = (name: string): boolean => needsTextDetail(name) || detailChoices(name) !== null
+
 /**
  * The detail to show for a saved merit or flaw: cleaned free text for one on the
- * detail list, or a known Discipline name (the list a test ties to
- * packages/rules/discipline_names.json); else "". A saved sheet is
+ * detail list (a clan picked for Inherited Bane is such text, and so is any
+ * older free text), a clan for Clan Curse, or a known Discipline name (the list
+ * a test ties to packages/rules/discipline_names.json); else "". A saved sheet is
  * client-authored, so nothing else is displayed; the web app applies the same
  * rules.
  */
 export const displayDetail = (item: { name?: string; detail?: string }): string => {
   if (item.name && needsTextDetail(item.name)) return cleanTextDetail(item.detail)
+  if (item.name === CLAN_CURSE) return item.detail && clanDetailOptions().includes(item.detail) ? item.detail : ""
   return item.detail && disciplineDetailOptions().includes(item.detail) ? item.detail : ""
 }
 

@@ -7,6 +7,7 @@ import {
     Group,
     Modal,
     ScrollArea,
+    Select,
     Stack,
     Tabs,
     Text,
@@ -19,6 +20,14 @@ import posthog from "posthog-js"
 import { useEffect, useMemo, useState } from "react"
 import { MeritFlaw } from "~/data/Character"
 import { clans } from "~/data/Clans"
+import {
+    asksDetail,
+    cleanTextDetail,
+    eligibleIngrainedDisciplines,
+    needsDisciplineDetail,
+    needsTextDetail
+} from "~/data/MeritFlawDetail"
+import MeritFlawDetailInput from "~/components/MeritFlawDetailInput"
 import {
     essentialLoresheets,
     essentialMeritsAndFlaws,
@@ -42,6 +51,8 @@ const MeritFlawSelectModal = ({ opened, onClose, options, type }: MeritFlawSelec
     const { character, primaryColor, mode, setCharacter } = options
     const [selectedMeritFlaw, setSelectedMeritFlaw] = useState<MeritOrFlaw | null>(null)
     const [selectedLevel, setSelectedLevel] = useState<number>(1)
+    // What the item is for (a clan, a Discipline, a language): asked before it is added (#538).
+    const [detail, setDetail] = useState("")
     const [activeTab, setActiveTab] = useState<string | null>("regular")
     const [openLoresheetTitle, setOpenLoresheetTitle] = useState("")
     const [customName, setCustomName] = useState("")
@@ -53,6 +64,7 @@ const MeritFlawSelectModal = ({ opened, onClose, options, type }: MeritFlawSelec
         if (!opened) {
             setSelectedMeritFlaw(null)
             setSelectedLevel(1)
+            setDetail("")
             setActiveTab("regular")
             setOpenLoresheetTitle("")
             setCustomName("")
@@ -127,6 +139,7 @@ const MeritFlawSelectModal = ({ opened, onClose, options, type }: MeritFlawSelec
     useEffect(() => {
         if (selectedMeritFlaw) {
             setSelectedLevel(1)
+            setDetail("")
         }
     }, [selectedMeritFlaw])
 
@@ -145,13 +158,24 @@ const MeritFlawSelectModal = ({ opened, onClose, options, type }: MeritFlawSelec
 
     const availableItems = getAvailableMeritsOrFlaws()
 
+    // Ingrained Discipline names a Discipline the sheet qualifies for; the rest ask as the Freebies step does.
+    const ingrainedOptions = useMemo(() => eligibleIngrainedDisciplines(character), [character])
+    const detailKind = (name: string): "discipline" | "other" | null =>
+        needsDisciplineDetail(name) ? "discipline" : asksDetail(name) ? "other" : null
+    // A required detail (a text-list item, or Ingrained Discipline) cannot be left empty.
+    const detailMissing = (name: string): boolean =>
+        (needsTextDetail(name) && !cleanTextDetail(detail)) || (needsDisciplineDetail(name) && !detail)
+
     const addMeritFlaw = (meritFlaw: MeritOrFlaw, level: number) => {
+        const detailValue = detailKind(meritFlaw.name) ? cleanTextDetail(detail) : ""
+        if (detailMissing(meritFlaw.name)) return
         const newMeritFlaw: MeritFlaw = {
             name: meritFlaw.name,
             level: level,
             summary: meritFlaw.summary,
             excludes: meritFlaw.excludes,
-            type
+            type,
+            ...(detailValue ? { detail: detailValue } : {})
         }
 
         if (mode === "xp" && type === "merit") {
@@ -236,9 +260,12 @@ const MeritFlawSelectModal = ({ opened, onClose, options, type }: MeritFlawSelec
         setSelectedLevel(1)
     }
 
+    // An item with a single rating has no pips to choose from: it is that rating.
+    const chosenLevel = (item: MeritOrFlaw): number => (item.cost.length === 1 ? item.cost[0] : selectedLevel)
+
     const handleSelect = () => {
         if (!selectedMeritFlaw) return
-        addMeritFlaw(selectedMeritFlaw, selectedLevel)
+        addMeritFlaw(selectedMeritFlaw, chosenLevel(selectedMeritFlaw))
     }
 
     const handleAddCustom = () => {
@@ -353,7 +380,8 @@ const MeritFlawSelectModal = ({ opened, onClose, options, type }: MeritFlawSelec
         if (exclusionMap.has(item.name)) {
             return
         }
-        if (item.cost.length === 1) {
+        // One rating and nothing to ask: added at once. One that asks for a detail waits for it.
+        if (item.cost.length === 1 && !detailKind(item.name)) {
             addMeritFlaw(item, item.cost[0])
         } else {
             if (mode === "xp" && type === "merit") {
@@ -619,6 +647,32 @@ const MeritFlawSelectModal = ({ opened, onClose, options, type }: MeritFlawSelec
                                     )
                                 })}
                             </Group>
+                            {detailKind(selectedMeritFlaw.name) === "discipline" ? (
+                                <Select
+                                    data-testid="select-modal-discipline-detail"
+                                    aria-label={`Discipline for ${selectedMeritFlaw.name}`}
+                                    placeholder={
+                                        ingrainedOptions.length > 0
+                                            ? "Pick a Discipline"
+                                            : "No Discipline qualifies yet (needs 3+ dots)"
+                                    }
+                                    data={ingrainedOptions}
+                                    value={detail || null}
+                                    onChange={(value) => setDetail(value ?? "")}
+                                    size="xs"
+                                    mt="md"
+                                    comboboxProps={{ withinPortal: true }}
+                                />
+                            ) : detailKind(selectedMeritFlaw.name) === "other" ? (
+                                <Box mt="md">
+                                    <MeritFlawDetailInput
+                                        data-testid="select-modal-detail"
+                                        name={selectedMeritFlaw.name}
+                                        value={detail}
+                                        onChange={setDetail}
+                                    />
+                                </Box>
+                            ) : null}
                         </Box>
                         <Group justify="flex-end" mt="md">
                             <Button
@@ -632,12 +686,13 @@ const MeritFlawSelectModal = ({ opened, onClose, options, type }: MeritFlawSelec
                                 onClick={handleSelect}
                                 color={primaryColor}
                                 disabled={
-                                    mode === "xp" &&
-                                    type === "merit" &&
-                                    !canAffordUpgrade(
-                                        getAvailableXP(character),
-                                        getCostForLevel(selectedLevel)
-                                    )
+                                    detailMissing(selectedMeritFlaw.name) ||
+                                    (mode === "xp" &&
+                                        type === "merit" &&
+                                        !canAffordUpgrade(
+                                            getAvailableXP(character),
+                                            getCostForLevel(chosenLevel(selectedMeritFlaw))
+                                        ))
                                 }
                             >
                                 Add

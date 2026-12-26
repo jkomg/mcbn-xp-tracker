@@ -28,7 +28,7 @@ import {
     MeritOrFlaw,
 } from "~/data/MeritsAndFlaws"
 import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
-import { choiceKey, type OpenLoresheetChoice } from "~/data/loresheetEffects"
+import { choiceKey, savedPickIndex, type OpenLoresheetChoice } from "~/data/loresheetEffects"
 import { LORESHEETS } from "~/data/Loresheets"
 import { bannedSpecialtySkills } from "~/data/loresheetClashes"
 import { PredatorTypes } from "~/data/PredatorType"
@@ -37,7 +37,7 @@ import { Rituals } from "~/data/Rituals"
 import { SkillsKey } from "~/data/Skills"
 import clanDisciplines from "~rules/clan_disciplines.json"
 import xpCosts from "~rules/xp_costs.json"
-import { needsTextDetail } from "~/data/MeritFlawDetail"
+import { asksDetail } from "~/data/MeritFlawDetail"
 import { updateHealthAndWillpowerAndBloodPotencyAndHumanity, upcase } from "./utils"
 
 export type PurchaseKind = CcXpPurchase["kind"]
@@ -125,8 +125,8 @@ const savedTradeChoice = (character: Character): { recorded: boolean; discipline
     const effect = dot.effects![index]
     const entry = character.loresheet_choices?.[choiceKey("low-clan", 4, String(index))]
     if (effect.kind !== "pick" || entry === undefined) return { recorded: false, discipline: null }
-    const picked = entry?.pick
-    const label = typeof picked === "number" ? effect.options[picked]?.label : undefined
+    const picked = savedPickIndex(entry?.pick)
+    const label = picked === null ? undefined : effect.options[picked]?.label
     return { recorded: true, discipline: label ? label.toLowerCase() : null }
 }
 
@@ -399,7 +399,7 @@ function buyOne(character: Character, p: CcXpPurchase): Bought | null {
             const key = isBackground(merit.name) ? "backgrounds" : "merits"
             // What a merit that needs a detail was bought for stays with the purchase,
             // so a replay puts it back on the rebuilt item (#482).
-            const boughtDetail = needsTextDetail(merit.name) && p.detail ? p.detail : undefined
+            const boughtDetail = asksDetail(merit.name) && p.detail ? p.detail : undefined
             // Likewise the Oblivion powers Mystic of the Void was bought with (#481).
             const boughtPowers = isMysticOfTheVoid(merit.name) && Array.isArray(p.powers) ? p.powers : undefined
             const item: MeritFlaw = {
@@ -418,7 +418,7 @@ function buyOne(character: Character, p: CcXpPurchase): Bought | null {
             // an item already held carries the held entry's, so nobody is asked twice.
             const heldDetail = list.find((m) => m.name === merit.name)?.detail
             const finalDetail =
-                needsTextDetail(merit.name) ? (owned && heldDetail ? heldDetail : boughtDetail) : undefined
+                asksDetail(merit.name) ? (owned && heldDetail ? heldDetail : boughtDetail) : undefined
             // Same for the powers: one choice, on the sheet and on every purchase of it. A
             // held entry that names none yet takes the purchase's.
             const heldPowers = list.find((m) => m.name === merit.name)?.powers

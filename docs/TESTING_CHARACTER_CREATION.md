@@ -132,6 +132,9 @@ These are the behaviors most recently changed. Each has an expected result.
 | Approve a draft whose name matches another player's or an unlinked roster character | refused with an error, draft stays submitted, that character untouched |
 | Take **Folkloric Bane** (or Grief Phobia, Object of Power, ...) and leave its box empty | Confirm on Freebies and **Submit for Review** stay disabled and name it. A direct submit is `422` `missing_merit_detail` (set 12 in the manual plan) |
 | Give a detail `**bold** @everyone <script>alert(1)</script>` | Reads as plain words on the review page, both Flask sheet pages, the character app, the PDF and the wiki block: no markup, no ping, no script |
+| Take **Baneful Blood**, **Inherited Bane**, **Clan Curse** or (as a Thin-blood) **Discipline Affinity** | A list, not a text box. Baneful Blood offers only the seven clans its catalogue text names; the other clan merits offer all sixteen; Discipline Affinity offers the Disciplines. Old free text in a draft still shows and is accepted (set 12.20-12.22 in the manual plan, #538) |
+| Open a sheet with a `Banned From...` background that has a detail | Reads **Banned From... (Prague)** on the review page, import review, character page and the playable sheet (12.19) |
+| On the character app's sheet, add a merit or flaw that needs a detail | The window asks for it, as Freebies does, and **Add** waits (12.23) |
 
 ### Optional coterie pick
 

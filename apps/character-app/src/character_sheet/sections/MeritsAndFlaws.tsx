@@ -184,7 +184,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                         style={{ backgroundColor: paperBg }}
                                     >
                                         <Group justify="space-between">
-                                            <Text fw={700}>{bg.name}</Text>
+                                            <Text fw={700}>{nameWithDetail(bg)}</Text>
                                             <Badge color={primaryColor} circle>{bg.level}</Badge>
                                         </Group>
                                         {bg.summary ? (

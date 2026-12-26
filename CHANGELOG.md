@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+- **Merit and flaw detail gaps from #482 closed (#538).** Five follow-ups:
+  - *Background rows show their detail.* A `backgrounds` entry such as
+    `Banned From... (Prague)` now reads that way on the staff review page, the
+    sheet import review, the playable sheet and the character page, not
+    `Banned From... (•1)`. The text is cleaned and HTML-escaped as before,
+    and lone surrogates in a sheet stored before they were refused become
+    U+FFFD (`scrub_unencodable_text`) instead of failing the page. Odd shapes
+    (a detail that is a list, a nameless row, a row that is not an object) are
+    skipped or shown by name only.
+  - *Clan and Discipline pickers.* Inherited Bane, Baneful Blood, Clan Curse and
+    Discipline Affinity are picked from a list instead of typed. Baneful Blood
+    offers only the clans its catalogue text allows (read from that text:
+    Lasombra, Malkavian, Ministry, Nosferatu, Ravnos, Salubri, Toreador).
+    Inherited Bane and Clan Curse offer every clan in the creator's clan list
+    (the sixteen in `Clans.ts`, the same names as
+    `packages/rules/clan_disciplines.json`). Discipline Affinity offers every
+    Discipline but Thin-Blood Alchemy. Older free text still loads, shows and
+    stays selectable, and the server accepts it: details are still cleaned
+    text, and nothing about validation changed. Inherited Bane and Baneful Blood
+    remain required (they are on `merit_flaw_details.json`). Clan Curse and
+    Discipline Affinity are not on it, so their detail is optional; making them
+    required needs an edit to `packages/`, which this change did not make. The
+    staff pages and the wiki stats block now show Clan Curse's clan. Discipline
+    Affinity feeding Ingrained Discipline eligibility is not part of this.
+  - *Merits and flaws added after approval ask for a detail.* The sheet's
+    add-a-merit-or-flaw window shows the same box or list as Freebies, and
+    **Add** waits until a required one is given. An item with a single rating
+    that asks for a detail now goes through that step instead of being added
+    at once. Ingrained Discipline asks for one of the Disciplines it allows.
+  - *The wiki stats block lists predator-type entries.* What the predator type
+    grants (`predator_type_grants`) and what the player picked there
+    (`pickedMeritsAndFlaws`, with its detail) are added to the Merits and
+    Flaws lines. An entry the sheet also holds is listed once, at the higher
+    rating.
+  - *Trade Among Equals pick parity.* The creator reads a saved `pick` only
+    when it is a whole, non-negative number, as the server does. A JSON `1.0`
+    cannot be told from `1` once parsed in the browser, so the creator still
+    accepts that one value; the server refuses it, which fails safe.
+
 - **The server now checks Ceremony prerequisites (#545, item 2).** The creator
   and the sheet's Ceremony picker checked them; a hand-edited draft could
   still submit a Ceremony nobody qualified for. Submit now refuses a draft

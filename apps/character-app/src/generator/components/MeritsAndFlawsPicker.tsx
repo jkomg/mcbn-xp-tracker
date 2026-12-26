@@ -26,12 +26,10 @@ import {
     ingrainedNoneEligibleMessage,
     ingrainedDisciplineProblems,
     needsDisciplineDetail,
-    capDetail,
-    cleanTextDetail,
-    needsTextDetail,
-    textDetailProblems,
-    textDetailPrompt
+    asksDetail,
+    textDetailProblems
 } from "../../data/MeritFlawDetail"
+import MeritFlawDetailInput from "~/components/MeritFlawDetailInput"
 import {
     advancedMeritsAndFlaws,
     essentialMeritsAndFlaws,
@@ -418,39 +416,20 @@ export const MeritOrFlawCard = memo(
                         comboboxProps={{ withinPortal: true }}
                     />
                 ) : null}
-                {alreadyPickedItem && needsTextDetail(meritOrFlaw.name) ? (
-                    <TextInput
+                {alreadyPickedItem && asksDetail(meritOrFlaw.name) ? (
+                    <MeritFlawDetailInput
                         data-testid={`merit-flaw-detail-${meritOrFlaw.name
                             .toLowerCase()
                             .replace(/[^a-z0-9]+/g, "-")}`}
-                        aria-label={`${meritOrFlaw.name}: ${textDetailPrompt(meritOrFlaw.name)}`}
-                        placeholder={textDetailPrompt(meritOrFlaw.name)}
-                        value={alreadyPickedItem.detail ?? ""}
-                        error={
-                            cleanTextDetail(alreadyPickedItem.detail)
-                                ? undefined
-                                : "Required: answer this to continue"
-                        }
-                        onChange={(e) => {
-                            const value = capDetail(e.currentTarget.value)
+                        name={meritOrFlaw.name}
+                        value={alreadyPickedItem.detail}
+                        onChange={(value) =>
                             setPickedMeritsAndFlaws((prev) =>
                                 prev.map((m) =>
                                     m.name === meritOrFlaw.name ? { ...m, detail: value } : m
                                 )
                             )
-                        }}
-                        onBlur={(e) => {
-                            // Trimmed once the player leaves the field, not while typing.
-                            const value = e.currentTarget.value.trim()
-                            setPickedMeritsAndFlaws((prev) =>
-                                prev.map((m) =>
-                                    m.name === meritOrFlaw.name && m.detail !== value
-                                        ? { ...m, detail: value }
-                                        : m
-                                )
-                            )
-                        }}
-                        size="xs"
+                        }
                         mt={6}
                     />
                 ) : null}
