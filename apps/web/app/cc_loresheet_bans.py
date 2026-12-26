@@ -69,6 +69,24 @@ def _mentioned(char_data: Any) -> list[str]:
     return out
 
 
+def _name_owners(entries: list[dict]) -> dict[str, dict[str, dict]]:
+    """``{merit name: {id key: entry}}`` for every loresheet a dot name belongs to:
+    ``"<Loresheet>: <Dot>"`` (former names included) and the catalogue's bare
+    ``legacyMeritNames``. A name two loresheets share maps to both."""
+    from app.cc_loresheet_effects import dot_merit_names
+
+    owners: dict[str, dict[str, dict]] = {}
+    for entry in entries:
+        names = [n for d in entry.get('dots') or [] if isinstance(d, dict)
+                 for n in dot_merit_names(entry, d)]
+        legacy = entry.get('legacyMeritNames')
+        names += list(legacy) if isinstance(legacy, dict) else []
+        for n in names:
+            if isinstance(n, str):
+                owners.setdefault(n, {})[_key(entry['id'])] = entry
+    return owners
+
+
 def held_loresheets(char_data: Any) -> dict[str, str]:
     """``{id key: display name}`` of each loresheet the sheet holds a dot of.
 
@@ -78,8 +96,7 @@ def held_loresheets(char_data: Any) -> dict[str, str]:
     names such as "Peacock"), resolved as cc_loresheets.loresheet_clan_check does.
     """
     from app.cc_background_stories import _read_catalog
-    from app.cc_loresheet_effects import dot_merit_names, held_dots
-    from app.cc_loresheets import _legacy_dots
+    from app.cc_loresheet_effects import held_dots
 
     entries, _problem = _read_catalog()
     names = {_key(e['id']): e.get('name') or e['id'] for e in entries}
@@ -88,23 +105,22 @@ def held_loresheets(char_data: Any) -> dict[str, str]:
         for entry, _dot in held_dots(char_data, entries):
             held.setdefault(_key(entry['id']), entry.get('name') or entry['id'])
         merits = char_data.get('merits')
-        legacy = _legacy_dots(entries, lambda _ls_id, _number: True)
-        by_name = {n: e for e in entries for d in e.get('dots') or [] if isinstance(d, dict)
-                   for n in dot_merit_names(e, d) if isinstance(n, str)}
-        # A merit or predator-type grant is held under its id's loresheet (above) and
-        # also under whatever its name resolves to, "<Loresheet>: <Dot>" or a legacy
-        # bare name. The two are separate: an id, even a blank or conflicting one, must
-        # not veto the name.
+        owners = _name_owners(entries)
+        # A merit or predator-type grant is held under its id's loresheet (above). When
+        # its name is also one of that loresheet's own dot names (qualified, former or
+        # legacy) the id is trusted and nothing else is added, so a dot name two sheets
+        # share does not catch the unbanned one. Otherwise (a blank, non-string, unknown
+        # or conflicting id) the name stands on its own: held under every loresheet it
+        # resolves to, and an id must not veto it.
         for item in [*(merits if isinstance(merits, list) else []), *_predator_grants(char_data)]:
             name = item.get('name') if isinstance(item, dict) else None
             if not isinstance(name, str):
                 continue
-            if name in by_name:
-                entry = by_name[name]
-                held.setdefault(_key(entry['id']), entry.get('name') or entry['id'])
-            if name in legacy:
-                ls_id = legacy[name][0]
-                held.setdefault(_key(ls_id), names.get(_key(ls_id)) or ls_id)
+            matches = owners.get(name, {})
+            if _key(item.get('loresheet_id')) in matches:
+                continue
+            for key, entry in matches.items():
+                held.setdefault(key, entry.get('name') or entry['id'])
     return held
 
 

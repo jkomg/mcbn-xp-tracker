@@ -23,7 +23,9 @@
   a dot in the sheet's `predator_type_grants`, which the browser writes and
   the server stores as sent (`loresheet_grants` is ignored by the server and
   not scanned). A name is held whatever id comes with it: an empty or
-  conflicting `loresheet_id` on a grant or Freebies merit does not hide it;
+  conflicting `loresheet_id` on a grant or Freebies merit does not hide it.
+  The exception is a valid id whose own dot has that name, which is trusted
+  alone, so the two Book of Nod sheets that share dot names are told apart;
   the ban is checked before the catalogue check, so a banned id never gets the
   catalogue error. Banning and unbanning are now audit-logged, in the same
   commit as the change, as `cc_loresheet_restriction_set` (every ban save, a

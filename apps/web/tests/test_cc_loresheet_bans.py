@@ -344,7 +344,7 @@ def test_the_review_page_warns_about_a_banned_dot_in_predator_type_grants(app, r
 
 def test_predator_type_grants_of_an_unbanned_loresheet_or_a_plain_merit_are_not_flagged(app, real_loresheets):
     _ban(_staff(app), 'the-nictuku')
-    grants = [PEACOCK_GRANT, {'name': 'Resources', 'kind': 'background', 'level': 2}]
+    grants = [PEACOCK_GRANT, {'name': 'Resources', 'type': 'background', 'level': 2}]
     with app.app_context():
         assert ban_problems(_sheet(predator_type_grants=grants)) == []
 
@@ -408,3 +408,74 @@ def test_a_conflicting_id_is_held_under_both_loresheets(app, real_loresheets):
     _ban(_staff(app), 'the-nictuku')
     with app.app_context():
         assert ban_problems(_sheet(predator_type_grants=[_conflict('other-valid-id')]))
+
+
+# ── A dot name two loresheets share: a valid id decides ───────────────────────
+# The real catalogue has four (The Book of Nod: Collector, Noddist Master, Precis,
+# Scholar) shared by book-of-nod and the-book-of-nod.
+
+def _nod(ls_id, **extra):
+    return {'loresheet_id': ls_id, 'loresheet_dot': 1, 'name': 'The Book of Nod: Precis',
+            'level': 1, 'type': 'merit', 'summary': '', 'excludes': [], **extra}
+
+
+@pytest.mark.parametrize('where', ['merits', 'predator_type_grants'])
+def test_a_shared_name_with_a_valid_id_is_held_only_under_that_id(app, real_loresheets, where):
+    _ban(_staff(app), 'book-of-nod')
+    with app.app_context():
+        assert ban_problems(_sheet(**{where: [_nod('the-book-of-nod')]})) == []
+        assert ban_problems(_sheet(**{where: [_nod('book-of-nod')]}))
+
+
+def test_submit_allows_the_unbanned_one_of_a_pair_sharing_a_dot_name(app, real_loresheets):
+    _ban(_staff(app), 'book-of-nod')
+    draft_id, res = _submit(app, _sheet(merits=[_nod('the-book-of-nod')]))
+    assert res.status_code == 200, res.get_data(as_text=True)
+    assert _status(app, draft_id) == 'submitted'
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_a_save_in_review_allows_the_unbanned_one_of_a_pair(app, real_loresheets, status):
+    _ban(_staff(app), 'book-of-nod')
+    draft_id = _draft(app, _sheet(), status=status)
+    changed = _sheet(merits=[_nod('the-book-of-nod')])
+    assert _put(_real_player(app), draft_id, changed).status_code == 200
+    assert _stored(app, draft_id) == changed
+
+
+def test_submit_refuses_the_banned_one_of_a_pair_sharing_a_dot_name(app, real_loresheets):
+    _ban(_staff(app), 'the-book-of-nod')
+    draft_id, res = _submit(app, _sheet(merits=[_nod('the-book-of-nod')]))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_a_save_in_review_refuses_the_banned_one_of_a_pair(app, real_loresheets, status):
+    _ban(_staff(app), 'the-book-of-nod')
+    draft_id = _draft(app, _sheet(), status=status)
+    res = _put(_real_player(app), draft_id, _sheet(merits=[_nod('the-book-of-nod')]))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+
+
+@pytest.mark.parametrize('banned', ['book-of-nod', 'the-book-of-nod'])
+@pytest.mark.parametrize('blank', ['', None, 5, ' '], ids=['empty', 'none', 'int', 'space'])
+def test_a_shared_name_with_no_usable_id_is_held_under_both(app, real_loresheets, banned, blank):
+    _ban(_staff(app), banned)
+    draft_id, res = _submit(app, _sheet(merits=[_nod(blank)]))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+
+
+@pytest.mark.parametrize('blank', [None, 5])
+@pytest.mark.parametrize('where', ['merits', 'predator_type_grants'])
+def test_a_non_string_id_does_not_hide_a_banned_name(app, real_loresheets, blank, where):
+    _ban(_staff(app), 'high-clan')
+    item = {'loresheet_id': blank, 'name': 'High Clan: Peacock', 'type': 'merit', 'level': 1}
+    draft_id, res = _submit(app, _sheet(**{where: [item]}))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+
+
+def test_the_real_catalogue_shares_dot_names_only_between_the_two_book_of_nod_sheets(real_loresheets):
+    from app.cc_loresheet_bans import _name_owners
+    from app.cc_background_stories import _read_catalog
+    shared = {n: sorted(o) for n, o in _name_owners(_read_catalog()[0]).items() if len(o) > 1}
+    assert shared and all(v == ['book-of-nod', 'the-book-of-nod'] for v in shared.values()), shared
