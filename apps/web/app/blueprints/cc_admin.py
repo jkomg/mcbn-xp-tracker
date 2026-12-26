@@ -14,8 +14,8 @@ Provides:
   POST /cc-admin/merit-restrictions/set   — staff: set an item's restriction
   POST /cc-admin/merit-restrictions/reset — staff: drop an item's staff rows (a default returns)
   GET  /cc-admin/loresheets               — staff UI: view/manage loresheet bans
-  POST /cc-admin/loresheets/<id>/ban      — staff: ban a loresheet
-  POST /cc-admin/loresheets/<id>/unban    — staff: lift a loresheet ban
+  POST /cc-admin/loresheets/<id>/ban      — staff: ban a loresheet (audited: cc_loresheet_restriction_set)
+  POST /cc-admin/loresheets/<id>/unban    — staff: lift a loresheet ban (audited: cc_loresheet_restriction_removed)
 """
 
 import hashlib
@@ -58,6 +58,7 @@ from app.cc_background_stories import (
     roster_story_records,
 )
 from app import cc_merit_restrictions as merit_rules
+from app.cc_loresheet_bans import ban_problems
 from app import cc_coterie_plan
 from app import cc_sect as sect_rules
 from app.cc_loresheets import loresheet_clan_check, loresheet_ruling_check, read_catalog
@@ -474,6 +475,14 @@ def loresheet_ban(loresheet_id):
             updated_at=datetime.now(timezone.utc),
         ))
 
+    # Audited in the same commit as the ban (#540). Log-only: the Sheets mirror has
+    # no loresheet-ban table, and merit/flaw restriction changes are log-only too.
+    db_service.stage_audit_row(
+        staff_user=actor,
+        action_type='cc_loresheet_restriction_set',
+        target=loresheet_id,
+        details='Loresheet banned' + (f'; reason: {reason}' if reason else ''),
+    )
     db.session.commit()
     flash(f'Loresheet "{loresheet_id}" banned.', 'success')
     return redirect(url_for('cc_admin.loresheet_list'))
@@ -598,6 +607,8 @@ def draft_review(draft_id):
         # the draft awaits a decision, like the warnings above.
         merit_notes=(merit_rules.review_notes(char_data) if draft.status in _DECIDABLE_STATUSES
                      else {'flags': [], 'violations': []}),
+        # Banned loresheets the sheet holds (#540): a warning only, like the merit one.
+        loresheet_ban_violations=(ban_problems(char_data) if draft.status in _DECIDABLE_STATUSES else []),
         predator_picks=predator_pick_items(char_data),
         # The powers Mystic of the Void names (#481); the warning is news only while the draft awaits a decision.
         mystic_note=mystic_review(char_data),
@@ -1088,7 +1099,16 @@ def loresheet_unban(loresheet_id):
         component_id=loresheet_id,
     ).first()
     if row:
+        actor = session.get('staff_user') or session.get('discord_name') or 'unknown'
         db.session.delete(row)
+        # Same commit as the unban, log-only (see loresheet_ban). Nothing to log
+        # when there was no ban: nothing was written.
+        db_service.stage_audit_row(
+            staff_user=actor,
+            action_type='cc_loresheet_restriction_removed',
+            target=loresheet_id,
+            details='Loresheet ban lifted' + (f'; reason was: {row.reason}' if row.reason else ''),
+        )
         db.session.commit()
         flash(f'Loresheet "{loresheet_id}" unbanned.', 'success')
     return redirect(url_for('cc_admin.loresheet_list'))

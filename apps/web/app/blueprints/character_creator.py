@@ -25,6 +25,7 @@ from app.cc_merit_detail import (
     ingrained_consent_discipline,
     ingrained_submit_problem,
 )
+from app.cc_loresheet_bans import holds_banned_loresheet, loresheet_ban_submit_problem
 from app.cc_merit_restrictions import holds_restriction_problems, restriction_submit_problem
 from app.cc_mystic_of_the_void import holds_mystic_problem, mystic_submit_problem
 from app.cc_coterie_plan import sanitise_character_data as sanitise_coterie_plan
@@ -306,6 +307,11 @@ def cc_update_draft(draft_id):
         restricted = restriction_submit_problem(body['character_data'])
         if restricted:
             return _restricted_response(restricted)
+        # Loresheets staff ban (#540): a later save must not add one, or keep one
+        # held after the ban. Same check and message as submit.
+        banned = loresheet_ban_submit_problem(body['character_data'])
+        if banned:
+            return _restricted_response(banned)
         # Mystic of the Void (#481): a later save must not leave its powers wrong
         # (a power since learned, the wrong number, a clan that may not take two dots).
         # Same check and message as submit.
@@ -329,7 +335,8 @@ def cc_update_draft(draft_id):
 
     # The write only lands if the status is still the one validated above (the
     # existing 409 otherwise). A save holding Ingrained Discipline, a merit or
-    # flaw that needs a detail (#482), one that staff ban or cap (#485), Mystic
+    # flaw that needs a detail (#482), one that staff ban or cap (#485), a loresheet staff
+    # ban (#540), Mystic
     # of the Void with its powers wrong (#481), or no recognised sect (#483),
     # must be bound to it: the player check above ran for that status, and a
     # submit landing in between must not leave an unchecked sheet submitted
@@ -343,6 +350,7 @@ def cc_update_draft(draft_id):
         ingrained_consent_discipline(incoming) is not None
         or holds_detail_items(incoming)
         or holds_restriction_problems(incoming)
+        or holds_banned_loresheet(incoming)
         or holds_mystic_problem(incoming)
         or (isinstance(body, dict) and 'character_data' in body and holds_sect_problem(incoming))
         or (isinstance(incoming, dict) and bool(loresheet_open_choices(incoming))))
@@ -366,7 +374,7 @@ def _missing_detail_response(problem):
 
 
 def _restricted_response(problem):
-    """The 422 for banned or over-cap merits and flaws, shared by submit and by saves to a draft in review (#485)."""
+    """The 422 for banned or over-cap merits and flaws (#485) and banned loresheets (#540), shared by submit and by saves to a draft in review."""
     code, message, problems = problem
     return jsonify({'error': message, 'code': code, 'problems': problems}), 422
 
@@ -577,6 +585,12 @@ def cc_submit_draft(draft_id):
     restricted = restriction_submit_problem(char_data)
     if restricted:
         return _restricted_response(restricted)
+
+    # Loresheets staff have banned (#540); the creator hides them, so this catches an
+    # edited or stale draft. Held to it as above, a staff member's own character included.
+    banned = loresheet_ban_submit_problem(char_data)
+    if banned:
+        return _restricted_response(banned)
 
     # Mystic of the Void needs its Oblivion powers chosen, and choosable (#481); the
     # creator blocks the same. Anyone submitting is held to it, staff included.

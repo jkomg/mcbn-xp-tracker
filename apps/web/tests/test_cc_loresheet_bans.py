@@ -1,0 +1,237 @@
+# ruff: noqa: F811  (the merit-restriction `app` fixture is imported, then named as an argument)
+"""Loresheet bans enforced on the server and audited (#540).
+
+A ban is a ``loresheet`` row in cc_restrictions, set at /cc-admin/loresheets. These
+cover the submit refusal, the refusal of a player's save to a draft in review (and
+its binding to the status it was checked against), what staff may still do, that a
+refusal writes nothing, and the audit rows. Modelled on test_cc_merit_restrictions.
+The conftest stand-in catalogue lists loresheets ``a`` and ``b`` (five dots each).
+"""
+
+import json
+
+import pytest
+
+from app.cc_loresheet_bans import ban_problems
+from app.db import CcRestriction, CharacterDraft, DbAuditLog, db
+from tests.test_cc_draft_lifecycle import _real_player
+from tests.test_cc_merit_restrictions import (  # noqa: F401  (app is a pytest fixture)
+    _draft,
+    _put,
+    _review,
+    _sheet,
+    _staff,
+    _status,
+    _stored,
+    _submit,
+    app,
+)
+
+HELD_A = {'loresheet_purchases': [{'loresheet_id': 'a', 'dot': 2}]}
+HELD_B = {'loresheet_purchases': [{'loresheet_id': 'b', 'dot': 1}]}
+
+
+def _ban(client, ls_id='a', reason=''):
+    return client.post(f'/cc-admin/loresheets/{ls_id}/ban', data={'reason': reason})
+
+
+def _unban(client, ls_id='a'):
+    return client.post(f'/cc-admin/loresheets/{ls_id}/unban')
+
+
+def _audits(app):
+    with app.app_context():
+        return [(r.action_type, r.target_character, r.details, r.staff_user)
+                for r in DbAuditLog.query.filter(DbAuditLog.action_type.like('cc\\_loresheet\\_restriction%', escape='\\'))
+                                          .order_by(DbAuditLog.id)]
+
+
+def _bans(app):
+    with app.app_context():
+        return [(r.component_id, r.reason) for r in CcRestriction.query.filter_by(component_type='loresheet')]
+
+
+# ── Audit ────────────────────────────────────────────────────────────────────
+
+def test_a_ban_is_audited_with_its_reason(app):
+    assert _ban(_staff(app), 'a', 'House ruling').status_code == 302
+    assert _bans(app) == [('a', 'House ruling')]
+    assert _audits(app) == [('cc_loresheet_restriction_set', 'a', 'Loresheet banned; reason: House ruling', 'teststaff')]
+
+
+def test_banning_again_is_audited_again(app):
+    staff = _staff(app)
+    _ban(staff, 'a', 'one')
+    _ban(staff, 'a', 'two')
+    assert _bans(app) == [('a', 'two')]
+    assert [a[0] for a in _audits(app)] == ['cc_loresheet_restriction_set'] * 2
+
+
+def test_an_unban_is_audited(app):
+    staff = _staff(app)
+    _ban(staff, 'a', 'why')
+    _unban(staff, 'a')
+    assert _bans(app) == []
+    assert _audits(app)[-1] == ('cc_loresheet_restriction_removed', 'a', 'Loresheet ban lifted; reason was: why', 'teststaff')
+
+
+def test_unbanning_what_is_not_banned_changes_and_logs_nothing(app):
+    _unban(_staff(app), 'a')
+    assert _bans(app) == [] and _audits(app) == []
+
+
+# ── Submit ───────────────────────────────────────────────────────────────────
+
+def test_submit_refuses_a_banned_loresheet_dot_with_its_code_and_reason(app):
+    _ban(_staff(app), 'a', 'Not on this server')
+    draft_id, res = _submit(app, _sheet(**HELD_A))
+    body = res.get_json()
+    assert res.status_code == 422 and body['code'] == 'loresheet_banned'
+    assert 'Not on this server' in body['error'] and body['problems'] == ban_problems_for(app, HELD_A)
+    assert _status(app, draft_id) == 'draft'
+
+
+def ban_problems_for(app, extra):
+    with app.app_context():
+        return ban_problems(_sheet(**extra))
+
+
+def test_submit_refuses_a_banned_freebies_dot_by_either_representation(app):
+    _ban(_staff(app), 'a')
+    named = _mf_dot('Stand-in a: Dot 2')
+    tagged = {'name': 'anything', 'level': 2, 'type': 'merit', 'loresheet_id': 'a', 'loresheet_dot': 2}
+    for merit in (named, tagged):
+        draft_id, res = _submit(app, _sheet(merits=[merit]))
+        assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned', merit
+        assert _status(app, draft_id) == 'draft'
+
+
+def _mf_dot(name):
+    return {'name': name, 'level': 2, 'type': 'merit', 'summary': '', 'excludes': []}
+
+
+def test_submit_allows_a_loresheet_that_is_not_banned(app):
+    _ban(_staff(app), 'a')
+    draft_id, res = _submit(app, _sheet(**HELD_B))
+    assert res.status_code == 200 and _status(app, draft_id) == 'submitted'
+
+
+def test_submit_allows_the_loresheet_once_it_is_unbanned(app):
+    staff = _staff(app)
+    _ban(staff, 'a')
+    assert _submit(app, _sheet(**HELD_A))[1].status_code == 422
+    _unban(staff, 'a')
+    draft_id, res = _submit(app, _sheet(**HELD_A))
+    assert res.status_code == 200 and _status(app, draft_id) == 'submitted'
+
+
+def test_a_draft_holding_a_loresheet_banned_after_the_pick_cannot_submit(app):
+    draft_id = _draft(app, _sheet(**HELD_A))  # picked while it was allowed
+    _ban(_staff(app), 'a')
+    res = _real_player(app).post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+    assert _status(app, draft_id) == 'draft'
+
+
+def test_the_ban_is_by_loresheet_not_by_dot_and_ignores_case_and_spacing(app):
+    _ban(_staff(app), 'a')
+    tampered = {'loresheet_purchases': [{'loresheet_id': ' A ', 'dot': 5}]}
+    assert ban_problems_for(app, tampered)
+
+
+def test_a_staff_member_submitting_their_own_character_is_held_to_the_ban(app):
+    from tests.test_cc_merit_restrictions import _staff_owner
+    _ban(_staff(app), 'a')
+    draft_id, res = _submit(app, _sheet(**HELD_A), client=_staff_owner(app))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+
+
+def test_a_refused_submit_writes_nothing(app):
+    _ban(_staff(app), 'a')
+    sheet = _sheet(**HELD_A)
+    draft_id, res = _submit(app, sheet)
+    assert res.status_code == 422
+    with app.app_context():
+        draft = db.session.get(CharacterDraft, draft_id)
+        assert draft.status == 'draft' and draft.submitted_at is None
+        assert json.loads(draft.character_data) == sheet
+        assert DbAuditLog.query.filter(DbAuditLog.action_type.like('cc\\_draft%', escape='\\')).count() == 0
+
+
+# ── A player's save to a draft in review ─────────────────────────────────────
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_a_players_save_to_a_draft_in_review_cannot_add_a_banned_loresheet(app, status):
+    _ban(_staff(app), 'a')
+    stored = _sheet()
+    draft_id = _draft(app, stored, status=status)
+    res = _put(_real_player(app), draft_id, _sheet(**HELD_A))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+    assert res.get_json()['problems']
+    assert _stored(app, draft_id) == stored  # nothing was written
+    assert _status(app, draft_id) == status
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_a_players_save_to_a_draft_in_review_is_refused_while_a_banned_pick_is_held(app, status):
+    draft_id = _draft(app, _sheet(**HELD_A), status=status)
+    _ban(_staff(app), 'a')
+    res = _put(_real_player(app), draft_id, _sheet(**HELD_A, merits=[_mf_dot('Plain Merit')]))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+    assert _stored(app, draft_id) == _sheet(**HELD_A)
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_a_players_save_may_take_the_banned_dot_off(app, status):
+    draft_id = _draft(app, _sheet(**HELD_A), status=status)
+    _ban(_staff(app), 'a')
+    cleared = _sheet(**HELD_B)
+    assert _put(_real_player(app), draft_id, cleared).status_code == 200
+    assert _stored(app, draft_id) == cleared
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_a_save_to_a_draft_in_review_lands_once_the_loresheet_is_unbanned(app, status):
+    staff = _staff(app)
+    _ban(staff, 'a')
+    draft_id = _draft(app, _sheet(), status=status)
+    assert _put(_real_player(app), draft_id, _sheet(**HELD_A)).status_code == 422
+    _unban(staff, 'a')
+    assert _put(_real_player(app), draft_id, _sheet(**HELD_A)).status_code == 200
+    assert _stored(app, draft_id) == _sheet(**HELD_A)
+
+
+def test_a_plain_drafts_autosave_is_not_held_to_it(app):
+    _ban(_staff(app), 'a')
+    draft_id = _draft(app, _sheet(), status='draft')
+    assert _put(_real_player(app), draft_id, _sheet(**HELD_A)).status_code == 200
+    assert _stored(app, draft_id) == _sheet(**HELD_A)
+
+
+def test_staff_may_save_what_players_may_not(app):
+    _ban(_staff(app), 'a')
+    draft_id = _draft(app, _sheet(), status='submitted')
+    assert _put(_staff(app), draft_id, _sheet(**HELD_A)).status_code == 200
+    assert _stored(app, draft_id) == _sheet(**HELD_A)
+
+
+# ── Staff review ─────────────────────────────────────────────────────────────
+
+def test_the_review_page_warns_about_a_banned_loresheet_and_never_blocks(app):
+    draft_id = _draft(app, _sheet(**HELD_A), status='submitted')
+    _ban(_staff(app), 'a', 'Closed')
+    body = _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+    assert 'loresheet-ban-violations' in body and 'Closed' in body
+
+
+def test_the_review_page_has_no_warning_for_an_allowed_loresheet(app):
+    _ban(_staff(app), 'a')
+    assert 'loresheet-ban-violations' not in _review(app, _sheet(**HELD_B))
+
+
+def test_staff_approval_is_not_blocked_by_a_ban(app):
+    from tests.approve_helpers import approve_post
+    draft_id = _draft(app, _sheet(**HELD_A), status='submitted')
+    _ban(_staff(app), 'a')
+    res = approve_post(_staff(app), f'/cc-admin/drafts/{draft_id}/approve')
+    assert res.status_code == 302 and _status(app, draft_id) == 'approved'
