@@ -22,10 +22,11 @@
   entry. The detail form carries the review fingerprint, like the Approve
   form: a save from a page opened before another save is refused with
   nothing written, so it cannot silently overwrite that save, and a save
-  after the import was decided returns not-found. Saving changes the import's stored sheet, so a review page opened
-  earlier can no longer approve it. The consent label, the review summary and
-  the approved sheet then read "Ingrained Discipline (Auspex)". No migration,
-  no `packages/` change.
+  after the import was decided returns not-found. Saving changes the
+  import's stored sheet, so a review page opened earlier can no longer
+  approve it. The consent label, the review summary and the approved sheet
+  then read "Ingrained Discipline (Auspex)". No migration, no `packages/`
+  change.
 - **Ingrained Discipline powers can be bought with XP (#530).** A character
   with the flaw can request up to three levels of extra powers in its chosen
   Discipline: three level 1 powers, a 1 and a 2, or one level 3. Each costs
