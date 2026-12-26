@@ -961,7 +961,7 @@ When the status transitions into `retired`, the web app also enqueues a retireme
 }
 ```
 
-**Response 400:** `status` is not one of the three values, or is not a string (a number, boolean, list, object or `null`), or `requesterDiscordName` is present and not a string. All are checked before anything is written. A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
+**Response 400:** `status` is not one of the three values, or is not a string (a number, boolean, list, object or `null`), or `requesterDiscordName` is present, not `null`, and not a string (`false`, `0`, `[]` and `{}` are refused, not read as absent). `null`, absent, `''` and blank all mean `bot`. All are checked before anything is written. A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 404:** Character not found.
 
 ---
@@ -1238,7 +1238,7 @@ Syncs staff role membership from Discord. Body: `operations` (a list of `{ "acti
 A lone UTF-16 surrogate in `display_name` is replaced with U+FFFD, since refusing would block the whole role sync over a cosmetic field.
 
 **Response 200:** `{ "ok": true, "processed": 4 }`
-**Response 400:** `operations` is not a list, an operation has a missing `discord_id`, an unknown `action` or `role`, a `discord_id` holding a lone surrogate, or an operation that is not a JSON object (`Invalid operation: each operation must be an object`). Unlike the two counter routes above, one bad operation refuses the whole request, because the roster is applied as a unit (`full_sync` removes everyone not listed). Nothing from the request is saved.
+**Response 400:** `operations` is not a list, an operation has a missing `discord_id`, an unknown `action` or `role`, a `discord_id` holding a lone surrogate, or an operation that is not a JSON object (`Invalid operation: each operation must be an object`). Unlike the two counter routes above, one bad operation refuses the whole request, because the roster is applied as a unit (`full_sync` removes everyone not listed). Every operation is validated before any is applied, so a refusal writes nothing; a non-string `action` or `role` is a 400 too.
 
 ---
 

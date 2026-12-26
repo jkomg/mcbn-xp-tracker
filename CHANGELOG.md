@@ -7,10 +7,11 @@
     `POST /api/discord-activity/record` and
     `POST /api/discord-member-events/record` skip it like any other invalid
     element and keep the rest of the batch. `POST /api/staff/sync` answers
-    `400 Invalid operation` and saves nothing, since the roster is applied as a
-    whole. `plots` and `participants` lists already refused such elements.
+    `400 Invalid operation`. It now validates every operation before applying
+    any, so a refusal writes nothing, and a non-string `action` or `role` is a
+    400 instead of a 500. `plots` and `participants` lists already refused such elements.
   - `PUT /api/character/{name}/status` returns 400 for a non-string `status`
-    (including `null`) or a non-string `requesterDiscordName`, before any write.
+    (including `null`) or a `requesterDiscordName` that is neither `null` nor a string (`false`, `0`, `[]` and `{}` included), before any write. `null`, absent and blank still mean `bot`.
   - `POST /api/wiki/page` now treats `null` for `body_markdown`, `category`,
     `cover_image_url` and `source` as `''` (the column default) on create and on
     update, before comparing. A repeat of such a request used to store NULL and

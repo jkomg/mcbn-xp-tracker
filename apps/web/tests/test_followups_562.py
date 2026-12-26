@@ -602,7 +602,18 @@ def test_non_string_status_is_a_clean_400_before_any_write(app_ctx, status):  # 
     assert DbCharacter.query.one().status == 'active' and not _audit()
 
 
-@pytest.mark.parametrize('name', [7, ['x']])
+@pytest.mark.parametrize('name', [None, '', '  '])
+def test_null_or_blank_requester_name_on_status_means_bot(app_ctx, name):  # noqa: F811
+    db.session.add(DbCharacter(character_name='Alice', status='active', active=True))
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/character/Alice/status',
+                    {'status': 'retired', 'requesterDiscordName': name}, method='put')
+    assert res.status_code == 200
+    assert _audit()[0].staff_user == 'bot:bot'
+
+
+@pytest.mark.parametrize('name', [7, ['x'], False, 0, [], {}, True])
 def test_non_string_requester_name_on_status_is_a_clean_400(app_ctx, name):  # noqa: F811
     db.session.add(DbCharacter(character_name='Alice', status='active', active=True))
     db.session.commit()
@@ -633,14 +644,26 @@ def test_member_events_skip_non_object_events_and_keep_the_valid_ones(app_ctx): 
     assert DiscordMemberEvent.query.count() == 1
 
 
-@pytest.mark.parametrize('bad', [1, 'x', None, [1], True])
-def test_staff_sync_refuses_a_non_object_operation_and_saves_nothing(app_ctx, bad):  # noqa: F811
-    good = {'action': 'upsert', 'discord_id': '111', 'display_name': 'A', 'role': 'storyteller'}
+_GOOD_OPS = [
+    {'action': 'upsert', 'discord_id': '111', 'display_name': 'A', 'role': 'storyteller'},
+    {'action': 'upsert', 'discord_id': '222', 'display_name': 'B', 'role': 'moderator'},
+]
+_BAD_OPS = [1, 'x', None, [1], True, {'action': 'upsert', 'discord_id': '3', 'role': 'king'},
+            {'action': 'upsert', 'discord_id': '3', 'role': ['storyteller']},
+            {'action': ['upsert'], 'discord_id': '3'}, {'action': 'remove'},
+            {'action': 'upsert', 'discord_id': 'bad\ud800', 'role': 'storyteller'}]
+
+
+@pytest.mark.parametrize('bad', _BAD_OPS)
+def test_staff_sync_refuses_an_invalid_operation_before_any_write(app_ctx, bad):  # noqa: F811
+    db.session.add(AppSetting(key='STAFF_MEMBER_999', value='administrator'))
+    db.session.commit()
     with app_ctx.test_client() as client:
-        res = _send(client, '/api/staff/sync', {'operations': [good, bad], 'full_sync': True})
+        res = _send(client, '/api/staff/sync', {'operations': [*_GOOD_OPS, bad], 'full_sync': True})
     assert res.status_code == 400
-    db.session.rollback()  # the request's session is torn down in production; not here
-    assert AppSetting.query.filter(AppSetting.key.like('STAFF_%')).count() == 0
+    # No rollback here: nothing may even be staged in the session.
+    assert not db.session.new and not db.session.dirty and not db.session.deleted
+    assert {r.key for r in AppSetting.query.filter(AppSetting.key.like('STAFF_%'))} == {'STAFF_MEMBER_999'}
     assert not _audit()
 
 
