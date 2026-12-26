@@ -95,39 +95,47 @@ def sheet_ingrained_powers(char_data: Any) -> list[dict]:
     return [p for p in held or [] if is_ingrained_power(p)]
 
 
-def _live_spends(character_name: str, exclude_row: int | None) -> list:
-    """Pending and approved Ingrained spends for the character (a reversed spend is Pending)."""
+def _live_spends(character_name: str, exclude_row: int | None, include_pending: bool = True) -> list:
+    """Ingrained spends for the character: approved, and pending too unless told not (a reversed
+    spend is Pending)."""
     from sqlalchemy import func
     from app.db import DbSpendRequest
     q = DbSpendRequest.query.filter(
         func.lower(DbSpendRequest.character_name) == character_name.lower(),
         DbSpendRequest.spend_category == CATEGORY,
-        func.lower(DbSpendRequest.status).in_(('pending', 'approved')),
+        func.lower(DbSpendRequest.status).in_(('pending', 'approved') if include_pending else ('approved',)),
     )
     if exclude_row:
         q = q.filter(DbSpendRequest.id != exclude_row)
     return q.all()
 
 
-def levels_in_use(character_name: str, char_data: Any, exclude_row: int | None = None) -> dict[str, int]:
+def levels_in_use(character_name: str, char_data: Any, exclude_row: int | None = None,
+                  include_pending: bool = True) -> dict[str, int]:
     """Power name (lower case) -> level, for every Ingrained power already on the sheet
     or in a pending or approved spend. One power is counted once."""
     used: dict[str, int] = {}
     for p in sheet_ingrained_powers(char_data):
         level = p.get('level')
         used[str(p.get('name') or '').lower()] = level if isinstance(level, int) else 0
-    for row in _live_spends(character_name, exclude_row):
+    for row in _live_spends(character_name, exclude_row, include_pending):
         used[(row.power_name or '').lower()] = row.new_dots
     return used
 
 
 def ingrained_power_problem(character_name: str, trait_name: str, power_name: str, level: int,
-                            exclude_row: int | None = None) -> str | None:
+                            exclude_row: int | None = None, at_approval: bool = False) -> str | None:
     """Why an Ingrained Discipline power cannot be bought, or None if it can.
 
     Checked on the character's approved sheet, never on what the client says. Run
     at submit (player form, bot API, wish-list) and again at approval, where
     ``exclude_row`` leaves the spend being approved out of the running total.
+
+    At submit the total counts pending and approved powers, so a player cannot ask
+    for more than three levels. At approval only approved ones count: requests
+    that raced past the submit check (two submits at once) are then approved in
+    the order staff process them, the first that fits and not the ones after it,
+    rather than each blocking the other.
     """
     from app.character_sheet import _load_approved_sheet_data
     data = _load_approved_sheet_data(character_name)
@@ -159,7 +167,17 @@ def ingrained_power_problem(character_name: str, trait_name: str, power_name: st
            and str(p.get('discipline') or '').lower() == chosen.lower() for p in held or []):
         return f'The character already has {match["name"]}.'
 
-    used = levels_in_use(character_name, data, exclude_row)
+    # The power's amalgam prerequisites (another Discipline's rating) are not waived
+    # by the flaw. They are met by ordinary powers only, never by Ingrained ones.
+    for need in match.get('amalgamPrerequisites') or []:
+        if not isinstance(need, dict) or not isinstance(need.get('level'), int):
+            continue
+        key = str(need.get('discipline') or '').lower()
+        if rating_power_count(data, key) < need['level']:
+            return (f'{match["name"]} needs {key.title()} {need["level"]} (an amalgam prerequisite), '
+                    f'and the character has {rating_power_count(data, key)}.')
+
+    used = levels_in_use(character_name, data, exclude_row, include_pending=not at_approval)
     if match['name'].lower() in used:
         return f'{match["name"]} is already bought, or waiting for approval, through Ingrained Discipline.'
     total = sum(used.values()) + level
@@ -216,3 +234,44 @@ def ingrained_orphan_flags(char_data: Any) -> list[str]:
             flags.append(f'{label} was bought through Ingrained Discipline, but the flaw now names '
                          f'{chosen.title()}. The power stays on the sheet.')
     return flags
+
+
+# ── Keeping the mark through a Realm of Darkness import (#530) ───────────────
+
+def bought_powers(character_name: str) -> list[tuple[str, str]]:
+    """``(discipline key, power name)`` for each Ingrained power an approved, unreversed
+    spend bought for the character."""
+    return [((row.trait_name or '').strip().lower(), (row.power_name or '').strip())
+            for row in _live_spends(character_name, None, include_pending=False)]
+
+
+def reconcile_imported_sheet(char_data: Any, character_name: str) -> list[str]:
+    """Re-mark the powers an approved Ingrained spend bought, on a sheet that replaces the
+    living one (a Realm of Darkness import knows nothing of the mark).
+
+    Mutates ``char_data`` in place and returns the bought powers the sheet does not hold
+    at all, as ``'Name (Discipline)'``, for staff to see. A marked entry that no spend
+    bought is left as it is.
+    """
+    if not isinstance(char_data, dict):
+        return []
+    held = char_data.get('disciplines')
+    held = held if isinstance(held, list) else []
+    missing = []
+    for discipline, name in bought_powers(character_name):
+        entry = next((p for p in held if isinstance(p, dict)
+                      and str(p.get('name') or '').lower() == name.lower()
+                      and str(p.get('discipline') or '').lower() == discipline), None)
+        if entry is None:
+            missing.append(f'{name} ({discipline.title()})')
+        else:
+            entry['source'] = SOURCE
+    return missing
+
+
+def missing_bought_flags(char_data: Any, character_name: str) -> list[str]:
+    """Staff warnings for an import that lacks Ingrained powers the character bought."""
+    probe = json.loads(json.dumps(char_data)) if isinstance(char_data, dict) else char_data
+    return [f'{item} was bought through Ingrained Discipline, but this sheet does not list it. '
+            'Approving the import removes it from the living sheet.'
+            for item in reconcile_imported_sheet(probe, character_name)]

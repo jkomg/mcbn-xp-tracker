@@ -385,21 +385,49 @@ export const createPdf_nerdbert = async (character: Character): Promise<Uint8Arr
         }
     }
 
+    // pdf-lib throws for a field the template lacks, which is how a missing row is told.
+    const exists = (get: () => unknown) => {
+        try {
+            get()
+            return true
+        } catch {
+            return false
+        }
+    }
+    const MAX_POWER_ROWS = 30 // a bound, not the template's count (a form that has every name would never end)
+    const hasTextField = (name: string) => exists(() => form.getTextField(name))
+    const hasCheckBox = (name: string) => exists(() => form.getCheckBox(name))
     for (const [disciplineIndex, section] of disciplineSections.entries()) {
         if (!section) continue
 
         const di = disciplineIndex + 1
         form.getTextField(`Disc${di}`).setText(section.title)
-        for (const [powerIndex, power] of section.powers.entries()) {
-            const pi = powerIndex + 1
-            form.getTextField(`Disc${di}_Ability${pi}`).setText(getDisciplineText(power))
-            form.getTextField(`Disc${di}_Ability${pi}`).disableRichFormatting()
-            form.getCheckBox(`Disc${di}-${pi}`).check()
+        // The template has a fixed number of rows per Discipline, and the extras
+        // (rituals, ceremonies) and powers bought through Ingrained Discipline can
+        // take a Discipline past it (#530). Rows that do not exist are folded into
+        // the last one as a note, so an export never throws.
+        const rows: string[] = []
+        let rated = 0
+        for (const power of section.powers) {
+            rows.push(getDisciplineText(power))
+            // The dots are the Discipline's rating; Ingrained powers add none.
+            if (countsTowardRating(power)) {
+                rated += 1
+                if (hasCheckBox(`Disc${di}-${rated}`)) form.getCheckBox(`Disc${di}-${rated}`).check()
+            }
         }
-        for (const [extraIndex, extra] of section.extras.entries()) {
-            const ei = section.powers.length + extraIndex + 1
-            form.getTextField(`Disc${di}_Ability${ei}`).setText(getDisciplineText(extra))
-            form.getTextField(`Disc${di}_Ability${ei}`).disableRichFormatting()
+        for (const extra of section.extras) rows.push(getDisciplineText(extra))
+        let last = 0
+        while (last < MAX_POWER_ROWS && hasTextField(`Disc${di}_Ability${last + 1}`)) last += 1
+        const overflow = rows.splice(Math.max(last, 0))
+        if (overflow.length > 0 && rows.length > 0) {
+            const names = overflow.map((text) => text.split(":")[0]).join(", ")
+            rows[rows.length - 1] += ` // also: ${names}`
+        }
+        for (const [rowIndex, text] of rows.entries()) {
+            const field = form.getTextField(`Disc${di}_Ability${rowIndex + 1}`)
+            field.setText(text)
+            field.disableRichFormatting()
         }
     }
 

@@ -15,12 +15,14 @@ from app.auth import (
     get_player_discord_id,
 )
 from app.cc_flaw_links import flaw_parent
+from app.cc_ingrained_powers import (
+    CATEGORY as INGRAINED_CATEGORY, ingrained_offer, ingrained_orphan_flags, reconcile_imported_sheet,
+)
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.cc_mystic_of_the_void import mystic_powers_display
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
 from app.models import AGE_CATEGORIES, SPEND_CATEGORIES
-from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_offer, ingrained_orphan_flags
 from app.game_calendar import get_calendar
 
 logger = logging.getLogger(__name__)
@@ -1242,6 +1244,9 @@ def import_sheet(name):
     try:
         age_category = (char_row.age_category or '').strip().lower()
         cc_data = _map_rod_to_cc(rod_data, age_category=age_category)
+        # The export knows nothing of Ingrained Discipline: keep the mark on powers an
+        # approved spend bought, or they would count toward the rating (#530).
+        reconcile_imported_sheet(cc_data, char_row.character_name)
     except Exception as exc:
         logger.warning('RoD sheet import mapping error for %s: %s', name, exc)
         flash('Could not parse the sheet data. Please contact staff for help.', 'danger')

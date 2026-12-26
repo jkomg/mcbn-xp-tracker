@@ -30,12 +30,16 @@ def _ingrained_blocker(spend) -> str | None:
         return None
     return ingrained_power_problem(
         spend.character_name, spend.trait_name, spend.power_name, spend.new_dots,
-        exclude_row=spend.row_index,
+        exclude_row=spend.row_index, at_approval=True,
     )
 
 
 def _power_note(spend) -> str:
-    """`` [power]`` for an Ingrained Discipline spend, so the audit entry names the power."""
+    """`` [power]`` for an Ingrained Discipline spend, so the audit entry names the power.
+
+    Used in every audit text, the database entry and its Sheets mirror alike, so the
+    two carry the same words (#530).
+    """
     if spend.spend_category == INGRAINED_CATEGORY and spend.power_name:
         return f' [{spend.power_name[:100]}]'
     return ''
@@ -307,7 +311,7 @@ def approve(row_id):
             action_type='approve_spend',
             target=spend.character_name,
             details=(
-                f'Approved spend: {spend.trait_name} '
+                f'Approved spend: {spend.trait_name}{_power_note(spend)} '
                 f'({spend.current_dots}→{spend.new_dots}) '
                 f'for {verified_cost} XP. {notes}'
             ).strip(),
@@ -346,7 +350,7 @@ def deny(row_id):
         action_type='deny_spend',
         target=spend.character_name,
         details=(
-            f'Denied spend: {spend.trait_name} '
+            f'Denied spend: {spend.trait_name}{_power_note(spend)} '
             f'({spend.current_dots}→{spend.new_dots}). {notes}'
         ).strip(),
     )
@@ -365,7 +369,7 @@ def deny(row_id):
             action_type='deny_spend',
             target=spend.character_name,
             details=(
-                f'Denied spend: {spend.trait_name} '
+                f'Denied spend: {spend.trait_name}{_power_note(spend)} '
                 f'({spend.current_dots}→{spend.new_dots}). {notes}'
             ).strip(),
         )
@@ -423,7 +427,7 @@ def reverse(row_id):
             action_type='reverse_spend',
             target=spend.character_name,
             details=(
-                f'Reversed spend: {spend.trait_name} '
+                f'Reversed spend: {spend.trait_name}{_power_note(spend)} '
                 f'({spend.current_dots}→{spend.new_dots}), restoring {spend.verified_cost} XP. '
                 f'Originally approved by {spend.reviewed_by or "unknown"}. {notes}'
             ).strip(),
@@ -477,6 +481,10 @@ def bulk_approve():
             row_ids.append(int(raw))
         except (ValueError, TypeError):
             pass
+    # Oldest request first, whatever order the form posted them in: where Ingrained
+    # Discipline requests together ask for more than three levels, the earlier one
+    # is approved and the one that would exceed is the one refused (#530).
+    row_ids.sort()
 
     staff = get_staff_user()
     approved_count = 0
@@ -568,7 +576,7 @@ def bulk_approve():
                 action_type='approve_spend',
                 target=spend.character_name,
                 details=(
-                    f'Bulk approved spend: {spend.trait_name} '
+                    f'Bulk approved spend: {spend.trait_name}{_power_note(spend)} '
                     f'({spend.current_dots}→{spend.new_dots}) '
                     f'for {verified_cost} XP'
                 ),

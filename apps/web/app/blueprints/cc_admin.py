@@ -59,7 +59,7 @@ from app.cc_background_stories import (
 )
 from app import cc_merit_restrictions as merit_rules
 from app.cc_ceremonies import ceremony_prerequisite_problems
-from app.cc_ingrained_powers import ingrained_orphan_flags
+from app.cc_ingrained_powers import ingrained_orphan_flags, missing_bought_flags, reconcile_imported_sheet
 from app.cc_loresheet_bans import ban_problems
 from app import cc_coterie_plan
 from app import cc_sect as sect_rules
@@ -984,6 +984,8 @@ def sheet_import_review(draft_id):
         proposed=proposed,
         current=current,
         ingrained_consent=ingrained_consent_discipline(_safe_char_data(draft)),
+        # Powers bought through Ingrained Discipline that this import does not list (#530).
+        ingrained_missing_flags=missing_bought_flags(_safe_char_data(draft), draft.character_name or ''),
         reviewed_fingerprint=review_fingerprint(draft),
     )
 
@@ -1020,6 +1022,14 @@ def sheet_import_approve(draft_id):
             CharacterDraft.status == 'approved',
             CharacterDraft.id != draft.id,
         ).update({'status': 'superseded'})
+
+    # Spends approved since the import was made may have bought Ingrained powers it
+    # predates: mark those that it holds, so they stay out of the rating (#530).
+    approved_data = _safe_char_data(draft)
+    if isinstance(approved_data, dict) and approved_data:
+        roster_name = db.session.get(DbCharacter, draft.roster_character_id) if draft.roster_character_id else None
+        reconcile_imported_sheet(approved_data, (roster_name.character_name if roster_name else draft.character_name) or '')
+        draft.character_data = json.dumps(approved_data)
 
     draft.status = 'approved'
     draft.approved_by = actor

@@ -1,4 +1,4 @@
-import { disciplines } from "./Disciplines"
+import { countsTowardRating, disciplines } from "./Disciplines"
 import type { Character } from "./Character"
 import { cleanTextDetail } from "./MeritFlawDetail"
 
@@ -58,7 +58,7 @@ export const oblivionPowerLevels = (): Map<string, number> =>
 
 /** Current dots in Oblivion: the Oblivion powers held (as ccPurchases.disciplineRating counts them). */
 export const oblivionDots = (character: Pick<Character, "disciplines">): number =>
-    character.disciplines.filter((p) => p.discipline === "oblivion").length
+    character.disciplines.filter((p) => p.discipline === "oblivion" && countsTowardRating(p)).length
 
 const knowsPower = (character: Pick<Character, "disciplines">, name: string): boolean =>
     character.disciplines.some((p) => p.discipline === "oblivion" && p.name === name)

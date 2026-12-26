@@ -27,6 +27,16 @@
   and the staff sheet show a warning. Audit entries for submit, approve and
   reverse already existed; approve and reverse now name the power. The
   creator's Starting XP purchases are unchanged.
+  - *Repair round 1.* Amalgam prerequisites are enforced (a power that
+    needs Obfuscate 2 needs two ordinary Obfuscate powers). A Realm of
+    Darkness import keeps the `ingrained` mark on powers an approved spend
+    bought, and the import review warns when it omits one. Approval counts
+    only approved levels, oldest request first, so two requests that raced
+    past the submit check no longer block each other. The creator's PDF,
+    dice pools, Mystic of the Void and Ingrained Discipline eligibility no
+    longer count ingrained powers; the PDF folds rows past the template into
+    the last one. Audit text for approve, deny, reverse and bulk approve
+    names the power in the Sheets mirror too, matching the database entry.
 - **The staff draft editor can set a merit or flaw's detail (#531).** On
   `/st/draft/<id>` each merit, flaw and background that carries a detail now
   has the player's own control under it: Ingrained Discipline offers every

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { countsTowardRating, disciplines, Power, powerSchema } from "~/data/Disciplines"
+import { countsTowardRating, disciplineRatingOf, disciplines, Power, powerSchema } from "~/data/Disciplines"
+import { oblivionDots } from "~/data/MysticOfTheVoid"
+import { eligibleIngrainedDisciplines } from "~/data/MeritFlawDetail"
 import { buildDisciplinePowerCatalog } from "~/data/disciplinePowerCatalog"
 import { getDisciplineCost } from "~/character_sheet/utils/xp"
 import { createInconnuJson } from "~/generator/inconnuJsonCreator"
@@ -20,6 +22,16 @@ const ingrainedPower = (): Power => ({
     amalgamPrerequisites: [],
     source: "ingrained"
 })
+
+const dominate = (n: number, source?: "ingrained"): Power[] =>
+    Array.from({ length: n }, (_, i) => ({
+        ...ingrainedPower(),
+        name: `${source ?? "own"} ${i}`,
+        discipline: "dominate" as const,
+        level: 1,
+        source
+    }))
+
 
 describe("Ingrained Discipline powers keep the rating (#530)", () => {
     it("the saved shape keeps the source marker", () => {
@@ -63,5 +75,34 @@ describe("the Discipline power catalogue", () => {
         expect(dominate.length).toBe(disciplines.dominate.powers.length)
         const compel = dominate.find((e) => e.name === "Compel")
         expect(compel?.level).toBe(1)
+    })
+})
+
+describe("every place the creator reads a Discipline's rating skips ingrained powers (#530)", () => {
+    it("rolls a Discipline pool from the rating, not the powers held", () => {
+        const powers = [...dominate(4), ...dominate(1, "ingrained")]
+        // Resolve 3 + Dominate 4 = 7 dice, not 8.
+        expect(3 + disciplineRatingOf(powers, "dominate")).toBe(7)
+    })
+
+    it("counts Oblivion dots without ingrained powers (Mystic of the Void)", () => {
+        const character = getBasicTestCharacter()
+        character.disciplines = [
+            ...dominate(3).map((p) => ({ ...p, discipline: "oblivion" as const })),
+            { ...ingrainedPower(), discipline: "oblivion", name: "Bought", level: 1 }
+        ]
+        expect(oblivionDots(character)).toBe(3)
+    })
+
+    it("does not let an ingrained power satisfy Ingrained Discipline's three dots", () => {
+        const character = getBasicTestCharacter()
+        character.clan = "Ventrue"
+        character.disciplines = [
+            ...dominate(2),
+            ...dominate(1, "ingrained").map((p) => ({ ...p, name: "Bought" }))
+        ]
+        expect(eligibleIngrainedDisciplines(character)).not.toContain("Dominate")
+        character.disciplines = dominate(3)
+        expect(eligibleIngrainedDisciplines(character)).toContain("Dominate")
     })
 })

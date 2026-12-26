@@ -350,3 +350,47 @@ describe("PDF humanity helpers", () => {
         expect(drawImage).toHaveBeenCalledTimes(3)
     })
 })
+
+const ownPowers = (n: number, ingrained = false) =>
+    Array.from({ length: n }, (_, i) => ({
+        name: `Own ${i}`,
+        description: "",
+        summary: "s",
+        dicePool: "",
+        level: 1,
+        discipline: "potence" as const,
+        rouseChecks: 0,
+        amalgamPrerequisites: [],
+        ...(ingrained ? { source: "ingrained" as const } : {})
+    }))
+
+describe("the PDF with Ingrained Discipline powers (#530)", () => {
+    const load = async (character: ReturnType<typeof getBasicTestCharacter>) => {
+        const bytes = await createPdf_nerdbert(character)
+        return (await PDFDocument.load(bytes)).getForm()
+    }
+    const dots = (form: ReturnType<PDFDocument["getForm"]>) =>
+        [1, 2, 3, 4, 5].filter((n) => form.getCheckBox(`Disc1-${n}`).isChecked())
+
+    it("does not throw on more powers than the template has rows, and notes the overflow", async () => {
+        const character = getBasicTestCharacter()
+        character.disciplines = [...ownPowers(4), ...ownPowers(2, true)].map((p, i) => ({
+            ...p,
+            name: `Power ${i + 1}`,
+            discipline: "potence" as const
+        }))
+        const form = await load(character)
+        expect(form.getTextField("Disc1_Ability5").getText()).toContain("also: Power 6")
+        expect(dots(form)).toEqual([1, 2, 3, 4])
+    })
+
+    it("fills a rating dot only for the powers that count", async () => {
+        const character = getBasicTestCharacter()
+        character.disciplines = [...ownPowers(3), ...ownPowers(1, true)].map((p, i) => ({
+            ...p,
+            name: `Power ${i + 1}`,
+            discipline: "potence" as const
+        }))
+        expect(dots(await load(character))).toEqual([1, 2, 3])
+    })
+})

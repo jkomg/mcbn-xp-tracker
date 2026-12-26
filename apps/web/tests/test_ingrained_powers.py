@@ -6,6 +6,7 @@ approve / bulk-approve / reverse, and the pages that show the sheet.
 
 import json
 import os
+from unittest.mock import MagicMock
 
 import pytest
 from flask import Blueprint, Flask
@@ -13,10 +14,10 @@ from flask_wtf.csrf import CSRFProtect
 
 import app as app_module
 from app import cc_ingrained_powers as ingrained
-from app.blueprints import cc_admin as cc_admin_module  # noqa: F401  (registers the filter modules)
+from app.blueprints import cc_admin as cc_admin_module
 from app.blueprints import player as player_module
 from app.blueprints import spends as spends_module
-from app.db import CharacterDraft, DbCharacter, DbSpendRequest, db
+from app.db import CharacterDraft, DbAuditLog, DbCharacter, DbSpendRequest, db
 from app.db_service import DBService
 
 _TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates')
@@ -31,7 +32,8 @@ _POWERS = [
     {'discipline': 'dominate', 'name': 'Cloud Memory', 'level': 1},
     {'discipline': 'dominate', 'name': 'Compel', 'level': 1},
     {'discipline': 'dominate', 'name': 'Mesmerize', 'level': 2},
-    {'discipline': 'dominate', 'name': 'Dementation', 'level': 2},
+    {'discipline': 'dominate', 'name': 'Dementation', 'level': 2,
+     'amalgamPrerequisites': [{'discipline': 'obfuscate', 'level': 2}]},
     {'discipline': 'dominate', 'name': 'The Forgetful Mind', 'level': 3},
     {'discipline': 'dominate', 'name': 'Rationalize', 'level': 3},
     {'discipline': 'auspex', 'name': 'Sense the Unseen', 'level': 1},
@@ -43,6 +45,11 @@ _fake_dashboard_bp = Blueprint('dashboard', __name__)
 @_fake_dashboard_bp.route('/login')
 def login():
     return 'login', 200
+
+
+@_fake_dashboard_bp.route('/')
+def index():
+    return 'home', 200
 
 
 @pytest.fixture(autouse=True)
@@ -85,9 +92,13 @@ def _app():
     player_module.sheets_sync = None
     spends_module.db_service = service
     spends_module.sheets_sync = None
+    cc_admin_module.db_service = service
     app.register_blueprint(player_module.bp, url_prefix='/player')
     app.register_blueprint(spends_module.bp, url_prefix='/spends')
+    app.register_blueprint(cc_admin_module.bp)
     app.register_blueprint(_fake_dashboard_bp)
+    # The pages extend base.html, whose navigation links to blueprints this app lacks.
+    app.url_build_error_handlers.append(lambda error, endpoint, values: '#')
     with app.app_context():
         db.create_all()
     return app
@@ -454,6 +465,226 @@ def test_submit_approve_and_reverse_are_each_audited_and_name_the_power():
     assert any(k == 'reverse_spend' and '[Compel]' in d for k, d in entries)
 
 
+# ── amalgam prerequisites ───────────────────────────────────────────────────
+
+def _with_obfuscate(app, ordinary, ingrained=0):
+    with app.app_context():
+        draft = CharacterDraft.query.filter_by(character_name=NAME).first()
+        sheet = json.loads(draft.character_data)
+        sheet['disciplines'] += [_power(f'Obf {i}', 'obfuscate', 1) for i in range(ordinary)]
+        sheet['disciplines'] += [_power(f'Obf Bought {i}', 'obfuscate', 1, source='ingrained')
+                                 for i in range(ingrained)]
+        draft.character_data = json.dumps(sheet)
+        db.session.commit()
+
+
+def test_an_amalgam_prerequisite_is_not_waived_by_the_flaw():
+    app = _app()
+    _seed(app)
+    client = _player(app)
+    resp = _submit(client, power='Dementation', level='2')
+    assert b'needs Obfuscate 2' in resp.data and b'has 0' in resp.data
+    assert _rows(app) == []
+    _with_obfuscate(app, ordinary=1)
+    assert b'needs Obfuscate 2' in _submit(client, power='Dementation', level='2').data
+    _with_obfuscate(app, ordinary=1)
+    assert b'Spend request submitted' in _submit(client, power='Dementation', level='2').data
+
+
+def test_ingrained_powers_never_satisfy_an_amalgam_prerequisite():
+    app = _app()
+    _seed(app)
+    _with_obfuscate(app, ordinary=1, ingrained=3)
+    assert b'needs Obfuscate 2' in _submit(_player(app), power='Dementation', level='2').data
+
+
+def test_the_amalgam_prerequisite_is_checked_again_at_approval():
+    app = _app()
+    _seed(app)
+    _with_obfuscate(app, ordinary=2)
+    _submit(_player(app), power='Dementation', level='2')
+    with app.app_context():
+        draft = CharacterDraft.query.filter_by(character_name=NAME).first()
+        sheet = json.loads(draft.character_data)
+        sheet['disciplines'] = [p for p in sheet['disciplines'] if p['discipline'] != 'obfuscate']
+        draft.character_data = json.dumps(sheet)
+        db.session.commit()
+    _approve(app, 1, 10)
+    assert _rows(app)[0][4] == 'Pending'
+
+
+# ── requests that raced past the submit check ────────────────────────────────
+
+def _race(app, levels_and_names):
+    """Rows as two simultaneous submits leave them: each passed the check alone, so the
+    route cannot produce this and the rows are written directly."""
+    with app.app_context():
+        for level, name in levels_and_names:
+            db.session.add(DbSpendRequest(
+                timestamp='20261226 12:00:00', character_name=NAME,
+                spend_category='Ingrained Discipline power', trait_name='Dominate', power_name=name,
+                current_dots=0, new_dots=level, xp_cost=level * 5, justification='x', status='Pending',
+                verified_cost=0, reviewed_by='', review_date='', st_notes=''))
+        db.session.commit()
+
+
+def test_bulk_approval_approves_the_one_that_fits_and_refuses_only_the_one_that_exceeds():
+    app = _app()
+    _seed(app)
+    _race(app, [(3, 'Rationalize'), (1, 'Compel')])
+    # Posted newest first: the oldest is still processed first.
+    _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['2', '1']})
+    assert [(r[1], r[4]) for r in _rows(app)] == [('Rationalize', 'Approved'), ('Compel', 'Pending')]
+    names = [p['name'] for p in _sheet_powers(app)['disciplines'] if p.get('source') == 'ingrained']
+    assert names == ['Rationalize']
+
+
+def test_single_approval_of_each_in_turn_approves_the_first_and_refuses_the_second():
+    app = _app()
+    _seed(app)
+    _race(app, [(3, 'Rationalize'), (1, 'Compel')])
+    _approve(app, 2, 5)
+    assert _rows(app)[1][4] == 'Approved'
+    _approve(app, 1, 15)
+    assert [r[4] for r in _rows(app)] == ['Pending', 'Approved']
+
+
+def test_two_that_fit_together_are_both_approved_in_bulk():
+    app = _app()
+    _seed(app)
+    _race(app, [(2, 'Mesmerize'), (1, 'Compel')])
+    _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1', '2']})
+    assert [r[4] for r in _rows(app)] == ['Approved', 'Approved']
+
+
+# ── the Sheets mirror carries the same audit text ───────────────────────────
+
+def test_every_audit_text_names_the_power_in_the_database_and_in_the_sheets_mirror():
+    app = _app()
+    _seed(app)
+    mirror = MagicMock()
+    spends_module.sheets_sync = mirror
+    client = _staff(app)
+    try:
+        _race(app, [(1, 'Compel'), (1, 'Cloud Memory')])
+        client.post('/spends/bulk-approve', data={'spend_ids': ['1']})            # bulk approve
+        client.post('/spends/1/reverse', data={})                                  # reverse
+        client.post('/spends/2/approve', data={'verified_cost': '5'})              # approve
+        client.post('/spends/2/reverse', data={})
+        client.post('/spends/2/deny', data={'notes': 'no'})                        # deny
+    finally:
+        spends_module.sheets_sync = None
+    with app.app_context():
+        db_rows = {r.action_type: r.details for r in DbAuditLog.query.all()}
+    mirrored = {c.kwargs['action_type']: c.kwargs['details'] for c in mirror.sync_log_action.call_args_list}
+    for action, power in (('approve_spend', '[Cloud Memory]'), ('reverse_spend', '[Cloud Memory]'),
+                          ('deny_spend', '[Cloud Memory]')):
+        assert power in db_rows[action], (action, db_rows[action])
+        assert power in mirrored[action], (action, mirrored[action])
+    # Bulk approve's own audit entry is distinguished by its wording.
+    with app.app_context():
+        bulk = [r.details for r in DbAuditLog.query.filter_by(action_type='approve_spend') if 'Bulk' in r.details]
+    assert bulk and '[Compel]' in bulk[0]
+    assert any('Bulk approved spend' in c.kwargs['details'] and '[Compel]' in c.kwargs['details']
+               for c in mirror.sync_log_action.call_args_list)
+
+
+# ── a Realm of Darkness import keeps the mark ────────────────────────────────
+
+def _rod(powers):
+    """A Realm of Darkness export: one Dominate power per level, {level: name}."""
+    return {
+        'attributes': {'strength': 2},
+        'disciplines': {'dominate': {'name': 'Dominate',
+                                     'powers': {str(level): {'name': n, 'description': 'd'}
+                                                for level, n in powers.items()}}},
+    }
+
+
+_HELD = {1: 'Hold One', 2: 'Hold Two'}
+_HELD_PLUS_BOUGHT = {**_HELD, 3: 'The Forgetful Mind'}
+
+
+def _import(app, powers):
+    resp = _player(app).post(f'/player/{NAME}/import-sheet', data={'sheet_json': json.dumps(_rod(powers))})
+    assert resp.status_code in (200, 302)
+    with app.app_context():
+        return CharacterDraft.query.filter_by(character_name=NAME, status='sheet_review') \
+            .order_by(CharacterDraft.submitted_at.desc()).first().id
+
+
+def _approve_import(app, draft_id):
+    from tests.approve_helpers import approve_post
+    return approve_post(_staff(app), f'/cc-admin/sheet-imports/{draft_id}/approve')
+
+
+def _flags(sheet):
+    return [(p['name'], p.get('source')) for p in sheet['disciplines']]
+
+
+def test_an_import_keeps_the_mark_on_a_bought_power_so_the_rating_reversal_and_warning_still_work():
+    app = _app()
+    _seed(app)
+    _submit(_player(app), power='The Forgetful Mind', level='3')
+    _approve(app, 1, 15)
+    draft_id = _import(app, _HELD_PLUS_BOUGHT)
+    with app.app_context():
+        stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+    assert ('The Forgetful Mind', 'ingrained') in _flags(stored)          # marked as soon as it is imported
+    assert _approve_import(app, draft_id).status_code == 302
+    sheet = _sheet_powers(app)
+    assert ('The Forgetful Mind', 'ingrained') in _flags(sheet)
+    assert ingrained.rating_power_count(sheet, 'dominate') == 2     # the two ordinary powers
+    # Reversal can still find it ...
+    _staff(app).post('/spends/1/reverse', data={})
+    assert 'The Forgetful Mind' not in [n for n, _ in _flags(_sheet_powers(app))]
+
+
+def test_an_import_with_the_flaw_gone_still_warns_about_the_bought_power():
+    app = _app()
+    _seed(app)
+    _submit(_player(app), power='The Forgetful Mind', level='3')
+    _approve(app, 1, 15)
+    draft_id = _import(app, _HELD_PLUS_BOUGHT)
+    _approve_import(app, draft_id)          # the import carries no flaw
+    assert ingrained.ingrained_orphan_flags(_sheet_powers(app))
+    page = _player(app).get(f'/player/{NAME}/sheet').data.decode()
+    assert 'data-testid="ingrained-power-warning"' in page
+
+
+def test_the_import_review_warns_when_a_bought_power_is_missing_from_the_import():
+    app = _app()
+    _seed(app)
+    _submit(_player(app), power='The Forgetful Mind', level='3')
+    _approve(app, 1, 15)
+    draft_id = _import(app, _HELD)
+    page = _staff(app).get(f'/cc-admin/sheet-imports/{draft_id}').data.decode()
+    assert 'data-testid="ingrained-missing-warning"' in page
+    assert 'The Forgetful Mind (Dominate) was bought through Ingrained Discipline' in page
+
+
+def test_a_power_bought_after_the_import_was_made_is_marked_when_the_import_is_approved():
+    app = _app()
+    _seed(app)
+    draft_id = _import(app, _HELD_PLUS_BOUGHT)
+    _submit(_player(app), power='The Forgetful Mind', level='3')   # the living sheet lacks it, so allowed
+    _approve(app, 1, 15)
+    _approve_import(app, draft_id)
+    assert ('The Forgetful Mind', 'ingrained') in _flags(_sheet_powers(app))
+
+
+def test_an_unreversed_spend_only_marks_powers_it_bought():
+    app = _app()
+    _seed(app)
+    _submit(_player(app), power='The Forgetful Mind', level='3')
+    _approve(app, 1, 15)
+    _staff(app).post('/spends/1/reverse', data={})            # no longer bought
+    draft_id = _import(app, _HELD_PLUS_BOUGHT)
+    with app.app_context():
+        stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+    assert ('The Forgetful Mind', None) in _flags(stored)
+
+
 # ── the flaw is gone ─────────────────────────────────────────────────────────
 
 def test_staff_and_sheet_pages_warn_when_the_flaw_is_gone_but_the_power_stays():
@@ -516,6 +747,8 @@ def test_wiki_stats_mark_the_power():
 
 # ── the real catalogue ───────────────────────────────────────────────────────
 
+# REQUIRE_LORESHEET_CATALOG=1 (set in CI) makes a missing catalogue fail here instead of
+# skipping; it guards the discipline-power catalogue as well as the loresheet one.
 @pytest.mark.skipif(not os.path.exists(_REAL_CATALOG) and os.environ.get('REQUIRE_LORESHEET_CATALOG') != '1',
                     reason='run `npm run catalog` in apps/character-app')
 def test_the_built_catalogue_has_the_powers_the_book_example_needs(monkeypatch):
@@ -527,3 +760,6 @@ def test_the_built_catalogue_has_the_powers_the_book_example_needs(monkeypatch):
     dominate = {e['level'] for e in entries if e['discipline'] == 'dominate'}
     assert {1, 2, 3} <= dominate
     assert all(e['level'] >= 1 for e in entries)
+    # The amalgam data is in the built catalogue, so the prerequisite check has something to read.
+    dementation = next(e for e in entries if e['discipline'] == 'dominate' and e['name'] == 'Dementation')
+    assert {'discipline': 'obfuscate', 'level': 2} in dementation['amalgamPrerequisites']

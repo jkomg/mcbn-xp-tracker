@@ -2633,6 +2633,10 @@ export const disciplines: Record<DisciplineName, Discipline> = {
  */
 export const countsTowardRating = (p: Power): boolean => p.source !== "ingrained"
 
+/** A Discipline's rating: the powers held in it that count toward it (see countsTowardRating). */
+export const disciplineRatingOf = (powers: readonly Power[], discipline: string): number =>
+    powers.filter((p) => p.discipline === discipline && countsTowardRating(p)).length
+
 export const powerIsRitual = (p: Power | Ritual): p is Ritual => {
     return (p as Ritual)["ingredients"] !== undefined
 }
