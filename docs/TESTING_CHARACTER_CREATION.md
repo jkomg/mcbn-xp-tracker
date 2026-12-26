@@ -206,14 +206,20 @@ Then approve and check the roster row:
   detail (#482), a merit or flaw staff ban or cap (#485), a loresheet staff
   ban (#540), Mystic of the Void with its powers wrong (#481; taken with
   no Oblivion dots it is allowed and only flagged for staff, as is Umbrous
-  Clutch), no recognised sect (#483), or an open loresheet choice (#480), is
+  Clutch), a Ceremony none of whose prerequisite powers is known (#545), no
+  recognised sect (#483), or an open loresheet choice (#480), is
   instead bound to the status the server read
   (`AND status = <that status>`), so it is `409` if a submit or approval landed
   first. Staff can still edit a submitted draft this way. When a *player*
   (not staff) saves a submitted or revision-requested draft that holds a
   banned loresheet's dot, the save is refused `422` with
   `"code": "loresheet_banned"` (the lines are in `problems`) and nothing is
-  written; the same save with the dot removed lands.
+  written; the same save with the dot removed lands. Likewise a Ceremony the
+  draft does not know a prerequisite power for (the sheet's `ceremonies`, a
+  Starting XP `ceremony` purchase or an In Memoriam era spend; a Mystic of the
+  Void pick counts) is refused `422` with
+  `"code": "ceremony_prerequisite_missing"` and one line per Ceremony in
+  `problems`. Staff saves are exempt from both.
 - **With `expected_status`** (only the landing page's *Save and start new* sends
   it): the save is one `UPDATE ... WHERE id = ... AND status = <expected_status>`.
   If the row has that status the save is applied. If not (a submission landed

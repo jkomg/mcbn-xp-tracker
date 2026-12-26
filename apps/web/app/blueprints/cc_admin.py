@@ -58,6 +58,7 @@ from app.cc_background_stories import (
     roster_story_records,
 )
 from app import cc_merit_restrictions as merit_rules
+from app.cc_ceremonies import ceremony_prerequisite_problems
 from app.cc_loresheet_bans import ban_problems
 from app import cc_coterie_plan
 from app import cc_sect as sect_rules
@@ -610,6 +611,9 @@ def draft_review(draft_id):
                      else {'flags': [], 'violations': []}),
         # Banned loresheets the sheet holds (#540): a warning only, like the merit one.
         loresheet_ban_violations=(ban_problems(char_data) if draft.status in _DECIDABLE_STATUSES else []),
+        # Ceremonies with no prerequisite power known (#545): a warning only, like the bans.
+        ceremony_prerequisite_problems=(ceremony_prerequisite_problems(char_data)
+                                        if draft.status in _DECIDABLE_STATUSES else []),
         predator_picks=predator_pick_items(char_data),
         # The powers Mystic of the Void names (#481); the warning is news only while the draft awaits a decision.
         mystic_note=mystic_review(char_data),

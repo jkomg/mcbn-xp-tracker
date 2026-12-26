@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **The server now checks Ceremony prerequisites (#545, item 2).** The creator
+  and the sheet's Ceremony picker checked them; a hand-edited draft could
+  still submit a Ceremony nobody qualified for. Submit now refuses a draft
+  holding a Ceremony none of whose prerequisite powers is known, with `422`,
+  the code `ceremony_prerequisite_missing`, and one line per Ceremony in
+  `problems` ("Knowing Stone needs Ashes to Ashes or The Binding Fetter.").
+  A list of several powers means any one is enough; an empty list means no
+  prerequisite. A power is known when the draft holds it as an Oblivion power
+  or Mystic of the Void names it (the same picks the creator counts). Names
+  match trimmed and case-insensitively. All three places a draft stores a
+  Ceremony are checked: the sheet's `ceremonies`, Starting XP purchases of
+  kind `ceremony` and In Memoriam era XP spends. A player's save to a
+  submitted or revision-requested draft is refused the same way before
+  anything is written, and a save that holds an unqualified Ceremony is bound
+  to the status it was checked against, so a submit landing first conflicts.
+  Staff saves and approval are exempt, and whoever submits is held to it. The
+  staff review page shows a red warning that never blocks approval. Approved
+  characters are untouched; nothing runs on the roster. The prerequisite table
+  is a copy of `Ceremonies.ts` in `app/cc_ceremonies.py`, held equal by a test
+  in each app. Ceremonies are judged by name from that table, so a custom
+  Ceremony (its prerequisite is free text) is not checked, and calling a core
+  Ceremony custom does not skip the check. Known gap: the creator's era XP
+  picker offers Ceremonies without checking prerequisites, and the table
+  lists *Fatal Precognition* (not an Oblivion power) for Death Rattle, so
+  nobody can qualify for it.
+
 - **The Oblivion powers chosen for Mystic of the Void now show on the sheets,
   the PDF and the wiki (#545).** Only the staff review page listed them. The
   player's character page and `/sheet`, and the staff pending sheet-import
@@ -13,9 +39,8 @@
   surrogates replaced), and a `powers` field of any shape (a string, a number,
   an object, non-string entries) is skipped or shown as *(not a power name)*,
   never an error. Nothing is stored or changed, so no audit entry or Sheets
-  mirror applies. Not done: the server still has no Ceremony prerequisite
-  check, because the prerequisite data exists only in the character app's
-  `Ceremonies.ts` and the web app has no copy of it (see the issue).
+  mirror applies. The server's Ceremony prerequisite check followed in the
+  entry above (#545 item 2).
 
 - **The server now enforces loresheet bans and audits ban changes (#540).** A
   staff ban at CC Admin → Loresheets only hid the loresheet in the creator, so
@@ -332,10 +357,10 @@
   every problem listed. A save that would fail is bound to its loaded status,
   as for Ingrained Discipline. Staff saves and approval are exempt; submit
   applies to everyone. The staff review page lists the powers and flags any
-  that no longer qualify. The server has no ceremony-prerequisite check of
-  its own, so none counts them. The web app keeps a table of Oblivion powers
-  in `app/cc_mystic_of_the_void.py`, which a creator test holds equal to
-  `Disciplines.ts`. A draft already in review that holds the merit with no
+  that no longer qualify. (The server later gained a Ceremony prerequisite
+  check that counts them, #545 item 2.) The web app keeps a table of Oblivion
+  powers in `app/cc_mystic_of_the_void.py`, which a creator test holds equal
+  to `Disciplines.ts`. A draft already in review that holds the merit with no
   powers chosen is refused on its player's next save until they are chosen.
   A Starting XP purchase of the merit is judged on its own: one with no merit
   entry on the sheet (or an entry in another list, or recorded under another
