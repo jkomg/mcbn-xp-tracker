@@ -49,6 +49,8 @@
     folded overflow row small enough to fit its field, and rethrows any
     error other than a missing field; Era XP no longer counts ingrained
     powers in a Discipline's level.
+  - *Repair round 4.* The same conditional UPDATE also refuses a duplicate
+    power, so two racing requests for one power cannot both be approved.
 - **The staff draft editor can set a merit or flaw's detail (#531).** On
   `/st/draft/<id>` each merit, flaw and background that carries a detail now
   has the player's own control under it: Ingrained Discipline offers every

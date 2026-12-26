@@ -929,6 +929,25 @@ class DBService:
             .correlate(table)
             .scalar_subquery()
         )
+        # The same power, bought twice: two requests for it can both pass the route's
+        # duplicate check, and 1 + 1 is within the level limit, so the statement must also
+        # find no other approved request for this character, Discipline and power name.
+        trait_now = (func.lower(func.trim(table.c.trait_name)) if trait_name is None
+                     else trait_name.strip()[:100].lower())
+        same_power_elsewhere = (
+            select(func.count())
+            .select_from(other)
+            .where(
+                func.lower(other.c.character_name) == func.lower(table.c.character_name),
+                other.c.spend_category == INGRAINED_CATEGORY,
+                func.lower(other.c.status) == 'approved',
+                other.c.id != table.c.id,
+                func.lower(func.trim(other.c.trait_name)) == trait_now,
+                func.lower(func.trim(other.c.power_name)) == func.lower(func.trim(table.c.power_name)),
+            )
+            .correlate(table)
+            .scalar_subquery()
+        )
         values = {
             'status': 'Approved', 'verified_cost': verified_cost, 'reviewed_by': reviewer,
             'review_date': _now_str(), 'st_notes': notes,
@@ -941,6 +960,7 @@ class DBService:
                 table.c.id == row.id,
                 func.lower(table.c.status) == 'pending',
                 approved_elsewhere + table.c.new_dots <= INGRAINED_MAX_LEVELS,
+                same_power_elsewhere == 0,
             )
             .values(**values)
         )
@@ -948,8 +968,9 @@ class DBService:
         if result.rowcount != 1:
             db.session.rollback()
             raise ValueError(
-                f'Cannot approve: the request is no longer pending, or approving it would take '
-                f'the character past {INGRAINED_MAX_LEVELS} levels of Ingrained Discipline powers.'
+                f'Cannot approve: the request is no longer pending, approving it would take '
+                f'the character past {INGRAINED_MAX_LEVELS} levels of Ingrained Discipline powers, '
+                f'or the character already has this power approved.'
             )
         db.session.commit()
         db.session.refresh(row)
