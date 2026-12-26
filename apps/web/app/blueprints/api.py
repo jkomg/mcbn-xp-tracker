@@ -1612,7 +1612,7 @@ def upsert_wiki_page():
         return refused
     # Text fields must be text (or null/absent): the column would coerce a number
     # or bool on write, so a repeat could not be told from a change (#562).
-    for field in ('title', 'body_markdown', 'category', 'cover_image_url', 'source', 'updated_by'):
+    for field in ('slug', 'title', 'body_markdown', 'category', 'cover_image_url', 'source', 'updated_by'):
         if data.get(field) is not None and not isinstance(data[field], str):
             return jsonify({
                 'error': f'{field} must be a string',
@@ -1620,6 +1620,17 @@ def upsert_wiki_page():
             }), 400
     slug = (data.get('slug') or '').strip()
     title = (data.get('title') or '').strip()
+
+    def _field(name: str, absent):
+        # Absent -> `absent`. Null -> '', the column default, so a null stores
+        # what the ORM would have stored and a repeat compares equal (#565).
+        if name not in data:
+            return absent
+        return '' if data[name] is None else data[name]
+
+    # A null updated_by is no actor: treat it as absent, so the audit entry never
+    # names None.
+    _actor = data.get('updated_by') if data.get('updated_by') is not None else 'api-sync'
     if not slug or not title:
         return jsonify({'error': 'slug and title are required'}), 400
 
@@ -1647,13 +1658,13 @@ def upsert_wiki_page():
         changed = []
         if p.title != title:
             changed.append('title')
-        new_body = _resolve_body(data['body_markdown'], slug) if 'body_markdown' in data else p.body_markdown
+        new_body = _resolve_body(_field('body_markdown', ''), slug) if 'body_markdown' in data else p.body_markdown
         if new_body != p.body_markdown:
             changed.append('body')
-        new_category = data['category'] if 'category' in data else p.category
+        new_category = _field('category', p.category)
         if new_category != p.category:
             changed.append('category')
-        new_cover = _resolve_cover(data['cover_image_url'], slug) if 'cover_image_url' in data else p.cover_image_url
+        new_cover = _resolve_cover(_field('cover_image_url', ''), slug) if 'cover_image_url' in data else p.cover_image_url
         if new_cover != p.cover_image_url:
             changed.append('cover')
         new_status = p.status
@@ -1665,7 +1676,7 @@ def upsert_wiki_page():
                 new_status = 'active' if data['published'] else 'draft'
         if new_status != p.status:
             changed.append('status')
-        new_source = data.get('source', p.source)
+        new_source = _field('source', p.source)
         if new_source != p.source:
             changed.append('source')
         if not changed:
@@ -1678,7 +1689,7 @@ def upsert_wiki_page():
         p.cover_image_url = new_cover
         p.status = new_status
         p.source = new_source
-        p.updated_by = data.get('updated_by', 'api-sync')
+        p.updated_by = _actor
         p.updated_at = datetime.now(timezone.utc)
         # Audited in the same commit, light on purpose (a sync run touches many
         # pages): slug, source, which fields changed and who last owned the page,
@@ -1694,12 +1705,12 @@ def upsert_wiki_page():
     p = WikiPage(
         slug=slug,
         title=title,
-        body_markdown=_resolve_body(data.get('body_markdown', ''), slug),
-        category=data.get('category', ''),
-        cover_image_url=_resolve_cover(data.get('cover_image_url', ''), slug),
-        source=data.get('source', 'api-sync'),
+        body_markdown=_resolve_body(_field('body_markdown', ''), slug),
+        category=_field('category', ''),
+        cover_image_url=_resolve_cover(_field('cover_image_url', ''), slug),
+        source=_field('source', 'api-sync'),
         status='active' if data.get('published', True) else 'draft',
-        updated_by=data.get('updated_by', 'api-sync'),
+        updated_by=_actor,
     )
     db.session.add(p)
     _stage_bot_audit(
@@ -1723,16 +1734,24 @@ def set_character_status(name):
     refused = _unencodable_text_refusal(data, 'The status change')
     if refused:
         return refused
-    new_status = data.get('status', '').strip().lower()
+    raw_status = data.get('status', '')
+    if not isinstance(raw_status, str):
+        return jsonify({'error': 'status must be active, deceased, or retired'}), 400
+    new_status = raw_status.strip().lower()
     if new_status not in ('active', 'deceased', 'retired'):
         return jsonify({'error': 'status must be active, deceased, or retired'}), 400
+    # Validate the value as sent, before any fallback: false, 0, [] and {} are
+    # falsy but are not names. null or absent means 'bot'; so does '' or blanks.
+    raw_requester = data.get('requesterDiscordName')
+    if raw_requester is not None and not isinstance(raw_requester, str):
+        return jsonify({'error': 'requesterDiscordName must be a string'}), 400
+    requester_name = (raw_requester or 'bot').strip() or 'bot'
     row = DbCharacter.query.filter(
         _func.lower(DbCharacter.character_name) == name.lower()
     ).first()
     if not row:
         return jsonify({'error': 'character not found'}), 404
     previous_status = row.status or ('active' if row.active else 'retired')
-    requester_name = (data.get('requesterDiscordName') or 'bot').strip() or 'bot'
     row.status = new_status
     row.active = (new_status == 'active')
     if new_status != 'active':
@@ -2362,6 +2381,8 @@ def discord_activity_record():
     valid: list[dict] = []
     rejected_implausible = 0
     for entry in entries:
+        if not isinstance(entry, dict):
+            continue  # a bare number or string is no entry; skipped like any invalid one (#564)
         if unencodable_text_problem(entry):
             continue  # not a real id/date/category; skipped like any invalid entry
         discord_id = str(entry.get('discord_id', '')).strip()
@@ -2474,6 +2495,8 @@ def discord_member_events_record():
 
     valid: list[dict] = []
     for event in events:
+        if not isinstance(event, dict):
+            continue  # a bare number or string is no event; skipped like any invalid one (#564)
         if unencodable_text_problem(event):
             continue  # not a real id/date/role; skipped like any invalid event
         discord_id = str(event.get('discord_id', '')).strip()
@@ -2632,18 +2655,28 @@ def staff_sync():
     removed_ops = 0
     dropped_by_full_sync = 0
 
+    # Validate every operation before applying any: the roster is applied as a
+    # unit (full_sync drops everyone not listed), so a refusal must come before
+    # the first write (#564).
+    checked = []
     for op in operations:
+        if not isinstance(op, dict):
+            return jsonify({'error': 'Invalid operation: each operation must be an object'}), 400
         action = op.get('action')
         discord_id = str(op.get('discord_id', '')).strip()
         if unencodable_text_problem(discord_id):
             return jsonify({'error': 'Invalid operation: discord_id has an unpaired surrogate character'}), 400
-        if not discord_id or action not in valid_actions:
+        if not discord_id or not isinstance(action, str) or action not in valid_actions:
             return jsonify({'error': f'Invalid operation: {op}'}), 400
-
         if action == 'upsert':
             role = op.get('role')
-            if role not in valid_roles:
+            if not isinstance(role, str) or role not in valid_roles:
                 return jsonify({'error': f'Invalid role: {role}'}), 400
+        checked.append((op, action, discord_id))
+
+    for op, action, discord_id in checked:
+        if action == 'upsert':
+            role = op.get('role')
             # Cosmetic, and refusing would block the whole role sync: scrub it.
             display_name = scrub_unencodable_text(str(op.get('display_name', '')).strip())
             member_key = f'STAFF_MEMBER_{discord_id}'

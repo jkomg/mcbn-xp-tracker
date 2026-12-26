@@ -883,6 +883,8 @@ Optional fields:
 - `source`
 - `updated_by`
 
+`null` for `body_markdown`, `category`, `cover_image_url` or `source` means the empty string, on create and on update alike (the column default). On update that clears the field; an absent key leaves it as it is. A `null` `source` on create is `''`, not the `api-sync` that an absent `source` gets. A `null` `updated_by` is treated as absent (`api-sync`). Because null is normalised before the comparison, repeating a request that contains nulls is a no-op.
+
 **Response 201 (created):**
 ```json
 { "status": "created", "slug": "hara-s-club" }
@@ -904,7 +906,7 @@ Optional fields:
 
 An upsert that matches what is stored changes nothing: no audit entry, and `updated_by` and `updated_at` are left alone. A page that is created, or whose title, body, category, cover, status or source changes, gets one log-only audit entry (`bot_wiki_page_create` or `bot_wiki_page_update`) in the same commit. It names the slug, source, changed fields and previous `updated_by`, never the body text.
 
-**Response 400:** `slug` or `title` missing. `title`, `body_markdown`, `category`, `cover_image_url`, `source` and `updated_by` must each be a string (or `null`/absent); a number, boolean, list or object returns `{"error": "<field> must be a string", "code": "invalid_field"}` before anything is written or audited. (Earlier versions stored such values as text.) A lone UTF-16 surrogate in any field (for example `body_markdown: "bad\ud800"`) also returns 400 with `code: "unencodable_text"`, checked before the page is looked up or written, so nothing is stored.
+**Response 400:** `slug` or `title` missing. `slug`, `title`, `body_markdown`, `category`, `cover_image_url`, `source` and `updated_by` must each be a string (or `null`/absent); a number, boolean, list or object returns `{"error": "<field> must be a string", "code": "invalid_field"}` before anything is written or audited. (Earlier versions stored such values as text.) A lone UTF-16 surrogate in any field (for example `body_markdown: "bad\ud800"`) also returns 400 with `code: "unencodable_text"`, checked before the page is looked up or written, so nothing is stored.
 
 ---
 
@@ -959,7 +961,7 @@ When the status transitions into `retired`, the web app also enqueues a retireme
 }
 ```
 
-**Response 400:** `status` is not one of the three values. A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
+**Response 400:** `status` is not one of the three values, or is not a string (a number, boolean, list, object or `null`), or `requesterDiscordName` is present, not `null`, and not a string (`false`, `0`, `[]` and `{}` are refused, not read as absent). `null`, absent, `''` and blank all mean `bot`. All are checked before anything is written. A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 404:** Character not found.
 
 ---
@@ -1205,7 +1207,7 @@ configured on the web side.
 
 **Scope:** write | **Rate limit:** 120/min | **Replay protection:** exempt
 
-Batched Discord post counts from the bot. Body: `entries` (up to 2000 of `{ discord_id, date, category: "ic"|"ooc"|"rolls"|"cubby", count }`), optional `mode` (`increment`, the default, or `replace`) and optional `names` (`{ discord_id: display_name }`). An entry that is invalid, or whose count is over 1000, is skipped.
+Batched Discord post counts from the bot. Body: `entries` (up to 2000 of `{ discord_id, date, category: "ic"|"ooc"|"rolls"|"cubby", count }`), optional `mode` (`increment`, the default, or `replace`) and optional `names` (`{ discord_id: display_name }`). An entry that is invalid, or whose count is over 1000, is skipped. An element that is not a JSON object (`1`, `"x"`, `null`, a list) is skipped the same way and does not count toward `flushed` or `rejected`; the rest of the batch is kept.
 
 A lone UTF-16 surrogate in a `names` value is replaced with U+FFFD. An entry, or a `names` key, with one in an id, date or category is skipped like any other invalid one. The batch is never refused, so its counts are kept.
 
@@ -1218,7 +1220,7 @@ A lone UTF-16 surrogate in a `names` value is replaced with U+FFFD. An entry, or
 
 **Scope:** write | **Rate limit:** 60/min | **Replay protection:** exempt
 
-Batched server joins and first-time Kindred/Ghoul/Mortal role gains. Body: `events` (up to 500 of `{ discord_id, event_type: "join"|"role_gain", role: ""|"kindred"|"ghoul"|"mortal", date }`) and optional `names`. Duplicates are ignored.
+Batched server joins and first-time Kindred/Ghoul/Mortal role gains. Body: `events` (up to 500 of `{ discord_id, event_type: "join"|"role_gain", role: ""|"kindred"|"ghoul"|"mortal", date }`) and optional `names`. Duplicates are ignored. An element that is not a JSON object is skipped like any other invalid event; the rest of the batch is kept.
 
 Lone surrogates are handled as in `POST /api/discord-activity/record`: scrubbed from display names, and an event or `names` key carrying one in an id is skipped.
 
@@ -1236,7 +1238,7 @@ Syncs staff role membership from Discord. Body: `operations` (a list of `{ "acti
 A lone UTF-16 surrogate in `display_name` is replaced with U+FFFD, since refusing would block the whole role sync over a cosmetic field.
 
 **Response 200:** `{ "ok": true, "processed": 4 }`
-**Response 400:** `operations` is not a list, an operation has a missing `discord_id`, an unknown `action` or `role`, or a `discord_id` holding a lone surrogate. Nothing from the request is saved.
+**Response 400:** `operations` is not a list, an operation has a missing `discord_id`, an unknown `action` or `role`, a `discord_id` holding a lone surrogate, or an operation that is not a JSON object (`Invalid operation: each operation must be an object`). Unlike the two counter routes above, one bad operation refuses the whole request, because the roster is applied as a unit (`full_sync` removes everyone not listed). Every operation is validated before any is applied, so a refusal writes nothing; a non-string `action` or `role` is a 400 too.
 
 ---
 

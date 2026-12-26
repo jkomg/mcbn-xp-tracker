@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Follow-ups from #562 and #563 (#564, #565).**
+  - A non-object element inside a list no longer raises a 500.
+    `POST /api/discord-activity/record` and
+    `POST /api/discord-member-events/record` skip it like any other invalid
+    element and keep the rest of the batch. `POST /api/staff/sync` answers
+    `400 Invalid operation`. It now validates every operation before applying
+    any, so a refusal writes nothing, and a non-string `action` or `role` is a
+    400 instead of a 500. `plots` and `participants` lists already refused such elements.
+  - `PUT /api/character/{name}/status` returns 400 for a non-string `status`
+    (including `null`) or a `requesterDiscordName` that is neither `null` nor a string (`false`, `0`, `[]` and `{}` included), before any write. `null`, absent and blank still mean `bot`.
+  - `POST /api/wiki/page` now treats `null` for `body_markdown`, `category`,
+    `cover_image_url` and `source` as `''` (the column default) on create and on
+    update, before comparing. A repeat of such a request used to store NULL and
+    write a second audit entry (`changed: body`); it is now a no-op. On update a
+    null still clears the field, now to `''` rather than NULL. A null
+    `updated_by` is treated as absent. Pages already holding NULL in those
+    columns get one normalising update on their next null-carrying sync.
+  - `POST /api/wiki/page` returns 400 `invalid_field` for a non-string `slug`
+    (it was a 500).
+  - The contact-thread reply route is added to the non-object body test matrix.
+
 - **Follow-ups from #560 (#562).**
   - These bot routes now refuse a lone surrogate with a 400 and the code
     `unencodable_text`, checked before anything is written (on the replay-protected routes among
@@ -30,8 +51,6 @@
     body and are now refused too. A missing, empty or `null` body behaves as
     before. On `POST /api/bot-heartbeat` and `DELETE /api/roster/character/{name}`
     the check runs before any write, and `DELETE` still answers 404 and 409 first.
-    A non-object element inside a list (such as `entries: [1]`) and a non-string
-    `status` on `PUT /api/character/{name}/status` still raise a 500, as before.
   - Audit log: `PUT /api/character/{name}/status` now records who changed a
     character's status and the transition (`active -> retired`), with a note when
     a retirement job was queued or donated backgrounds were orphaned or

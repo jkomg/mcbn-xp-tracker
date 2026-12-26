@@ -7,6 +7,7 @@ import pytest
 
 from app.db import (
     AppLogEntry, AppSetting, Coterie, DbAuditLog, DbBoon, DbCharacter, DiscordDisplayName,
+    DiscordMemberEvent, DiscordPostCount,
     RetirementAutomationJob, Rumor, SceneRequest, WikiPage, WikiSyncEvent, db,
 )
 from tests.test_plot_scenes_api import ROLE_A, STAFF, app_ctx  # noqa: F401
@@ -265,6 +266,7 @@ _ROUTES = [
     ('post', '/api/rumors/1/posted-message'),
     ('post', '/api/retirement-automation/1/discord-complete'),
     ('post', '/api/roster/character/Alice/rename'),
+    ('post', '/api/contact-threads/1/messages'),
 ]
 
 
@@ -537,11 +539,132 @@ def test_non_text_page_fields_are_refused_and_write_nothing(app_ctx, field, valu
     assert WikiPage.query.one().body_markdown == 'SECRET-BODY-TEXT'
 
 
-def test_null_page_fields_are_still_accepted(app_ctx):  # noqa: F811
+def test_null_page_fields_store_the_column_default_and_a_repeat_is_a_no_op(app_ctx):  # noqa: F811
+    body = {'slug': 'n', 'title': 'N', 'category': None, 'cover_image_url': None,
+            'body_markdown': None, 'source': None}
     with app_ctx.test_client() as client:
-        res = _send(client, '/api/wiki/page', {'slug': 'n', 'title': 'N', 'category': None,
-                                               'cover_image_url': None, 'body_markdown': None})
-    assert res.status_code == 201
+        assert _send(client, '/api/wiki/page', body).status_code == 201
+        page = WikiPage.query.filter_by(slug='n').one()
+        assert (page.body_markdown, page.category, page.cover_image_url, page.source) == ('', '', '', '')
+        page.updated_by = 'a human'
+        db.session.commit()
+        before = (page.updated_at, page.updated_by)
+        for _ in range(3):
+            res = _send(client, '/api/wiki/page', body)
+            assert res.status_code == 200
+    db.session.expire_all()
+    page = WikiPage.query.filter_by(slug='n').one()
+    assert (page.body_markdown, page.category, page.cover_image_url, page.source) == ('', '', '', '')
+    assert (page.updated_at, page.updated_by) == before
+    assert [r.action_type for r in _audit()] == ['bot_wiki_page_create']
+
+
+def test_null_body_on_update_clears_the_body_and_a_repeat_is_a_no_op(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        assert _send(client, '/api/wiki/page', _PAGE).status_code == 201
+        cleared = {'slug': 'lore', 'title': 'Lore', 'body_markdown': None}
+        assert _send(client, '/api/wiki/page', cleared).status_code == 200
+        db.session.expire_all()
+        page = WikiPage.query.filter_by(slug='lore').one()
+        assert page.body_markdown == ''
+        assert page.category == 'c' and page.source == 'discord'  # absent keys keep their values
+        stamp = page.updated_at
+        assert _send(client, '/api/wiki/page', cleared).status_code == 200
+    db.session.expire_all()
+    page = WikiPage.query.filter_by(slug='lore').one()
+    assert page.body_markdown == '' and page.updated_at == stamp
+    assert [r.action_type for r in _audit()] == ['bot_wiki_page_create', 'bot_wiki_page_update']
+
+
+def test_null_updated_by_is_treated_as_absent(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        assert _send(client, '/api/wiki/page', {'slug': 'u', 'title': 'U', 'updated_by': None}).status_code == 201
+    assert WikiPage.query.filter_by(slug='u').one().updated_by == 'api-sync'
+    assert _audit()[0].staff_user == 'bot:api-sync'
+
+
+@pytest.mark.parametrize('slug', [7, True, ['a'], {'a': 1}, 1.5])
+def test_non_string_slug_is_a_clean_400(app_ctx, slug):  # noqa: F811
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/wiki/page', {'slug': slug, 'title': 'T'})
+    assert res.status_code == 400
+    assert res.get_json()['code'] == 'invalid_field' and 'slug' in res.get_json()['error']
+    assert WikiPage.query.count() == 0 and not _audit()
+
+
+@pytest.mark.parametrize('status', [7, True, None, ['active'], {'a': 1}])
+def test_non_string_status_is_a_clean_400_before_any_write(app_ctx, status):  # noqa: F811
+    db.session.add(DbCharacter(character_name='Alice', status='active', active=True))
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/character/Alice/status', {'status': status}, method='put')
+    assert res.status_code == 400, res.get_data(as_text=True)
+    assert DbCharacter.query.one().status == 'active' and not _audit()
+
+
+@pytest.mark.parametrize('name', [None, '', '  '])
+def test_null_or_blank_requester_name_on_status_means_bot(app_ctx, name):  # noqa: F811
+    db.session.add(DbCharacter(character_name='Alice', status='active', active=True))
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/character/Alice/status',
+                    {'status': 'retired', 'requesterDiscordName': name}, method='put')
+    assert res.status_code == 200
+    assert _audit()[0].staff_user == 'bot:bot'
+
+
+@pytest.mark.parametrize('name', [7, ['x'], False, 0, [], {}, True])
+def test_non_string_requester_name_on_status_is_a_clean_400(app_ctx, name):  # noqa: F811
+    db.session.add(DbCharacter(character_name='Alice', status='active', active=True))
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/character/Alice/status',
+                    {'status': 'retired', 'requesterDiscordName': name}, method='put')
+    assert res.status_code == 400
+    assert DbCharacter.query.one().status == 'active' and not _audit()
+
+
+def test_discord_activity_skips_non_object_entries_and_keeps_the_valid_ones(app_ctx):  # noqa: F811
+    good = {'discord_id': '1', 'date': '2027-01-04', 'category': 'ic', 'count': 3}
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/discord-activity/record',
+                    {'entries': [1, 'x', None, [good], True, good]})
+    assert res.status_code == 200
+    assert res.get_json()['flushed'] == 1
+    assert DiscordPostCount.query.one().count == 3
+
+
+def test_member_events_skip_non_object_events_and_keep_the_valid_ones(app_ctx):  # noqa: F811
+    good = {'discord_id': '1', 'event_type': 'join', 'role': '', 'date': '2027-01-04'}
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/discord-member-events/record',
+                    {'events': [1, 'x', None, [good], False, good]})
+    assert res.status_code == 200
+    assert res.get_json()['inserted'] == 1
+    assert DiscordMemberEvent.query.count() == 1
+
+
+_GOOD_OPS = [
+    {'action': 'upsert', 'discord_id': '111', 'display_name': 'A', 'role': 'storyteller'},
+    {'action': 'upsert', 'discord_id': '222', 'display_name': 'B', 'role': 'moderator'},
+]
+_BAD_OPS = [1, 'x', None, [1], True, {'action': 'upsert', 'discord_id': '3', 'role': 'king'},
+            {'action': 'upsert', 'discord_id': '3', 'role': ['storyteller']},
+            {'action': ['upsert'], 'discord_id': '3'}, {'action': 'remove'},
+            {'action': 'upsert', 'discord_id': 'bad\ud800', 'role': 'storyteller'}]
+
+
+@pytest.mark.parametrize('bad', _BAD_OPS)
+def test_staff_sync_refuses_an_invalid_operation_before_any_write(app_ctx, bad):  # noqa: F811
+    db.session.add(AppSetting(key='STAFF_MEMBER_999', value='administrator'))
+    db.session.commit()
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/staff/sync', {'operations': [*_GOOD_OPS, bad], 'full_sync': True})
+    assert res.status_code == 400
+    # No rollback here: nothing may even be staged in the session.
+    assert not db.session.new and not db.session.dirty and not db.session.deleted
+    assert {r.key for r in AppSetting.query.filter(AppSetting.key.like('STAFF_%'))} == {'STAFF_MEMBER_999'}
+    assert not _audit()
 
 
 def test_clean_string_repeats_write_nothing_and_keep_the_timestamp_exactly(app_ctx):  # noqa: F811
