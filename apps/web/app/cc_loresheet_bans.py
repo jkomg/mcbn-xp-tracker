@@ -91,16 +91,18 @@ def held_loresheets(char_data: Any) -> dict[str, str]:
         legacy = _legacy_dots(entries, lambda _ls_id, _number: True)
         by_name = {n: e for e in entries for d in e.get('dots') or [] if isinstance(d, dict)
                    for n in dot_merit_names(e, d) if isinstance(n, str)}
-        # Predator-type grants name a dot as "<Loresheet>: <Dot>" (or a legacy bare name).
-        for g in _predator_grants(char_data):
-            name = g.get('name')
-            if isinstance(name, str) and name in by_name and not isinstance(g.get('loresheet_id'), str):
+        # A merit or predator-type grant is held under its id's loresheet (above) and
+        # also under whatever its name resolves to, "<Loresheet>: <Dot>" or a legacy
+        # bare name. The two are separate: an id, even a blank or conflicting one, must
+        # not veto the name.
+        for item in [*(merits if isinstance(merits, list) else []), *_predator_grants(char_data)]:
+            name = item.get('name') if isinstance(item, dict) else None
+            if not isinstance(name, str):
+                continue
+            if name in by_name:
                 entry = by_name[name]
                 held.setdefault(_key(entry['id']), entry.get('name') or entry['id'])
-        for m in [*(merits if isinstance(merits, list) else []), *_predator_grants(char_data)]:
-            name = m.get('name') if isinstance(m, dict) else None
-            # A merit naming its sheet is resolved by that id above, not by its name.
-            if isinstance(name, str) and name in legacy and not isinstance(m.get('loresheet_id'), str):
+            if name in legacy:
                 ls_id = legacy[name][0]
                 held.setdefault(_key(ls_id), names.get(_key(ls_id)) or ls_id)
     return held

@@ -311,9 +311,9 @@ def test_a_banned_id_is_refused_even_with_no_catalogue_to_read(app, monkeypatch)
 
 # ── Predator-type grants: the browser writes them and the server stores them as sent ──
 
-PEACOCK_GRANT = {'loresheet_id': 'high-clan', 'name': 'High Clan: Peacock', 'kind': 'merit', 'level': 1}
-NAMED_GRANT = {'name': 'High Clan: Peacock', 'kind': 'merit', 'level': 1}
-LEGACY_GRANT = {'name': 'Peacock', 'kind': 'merit', 'level': 1}
+PEACOCK_GRANT = {'loresheet_id': 'high-clan', 'name': 'High Clan: Peacock', 'type': 'merit', 'level': 1}
+NAMED_GRANT = {'name': 'High Clan: Peacock', 'type': 'merit', 'level': 1}
+LEGACY_GRANT = {'name': 'Peacock', 'type': 'merit', 'level': 1}
 
 
 @pytest.mark.parametrize('grant', [PEACOCK_GRANT, NAMED_GRANT, LEGACY_GRANT, {**PEACOCK_GRANT, 'loresheet_id': ' HIGH-CLAN '}],
@@ -366,3 +366,45 @@ def test_a_forged_loresheet_grants_array_is_not_a_held_dot(app, real_loresheets)
     forged = [{'loresheet_id': 'high-clan', 'kind': 'merit', 'name': 'Peacock', 'level': 1}]
     with app.app_context():
         assert ban_problems(_sheet(loresheet_grants=forged)) == []
+
+
+# ── A supplied id must not veto the name (grants and Freebies merits) ─────────
+
+_CONFLICTS = {
+    'empty-id': {'loresheet_id': '', 'name': 'High Clan: Peacock'},
+    'other-valid-id': {'loresheet_id': 'the-nictuku', 'name': 'High Clan: Peacock'},
+    'conflicting-id-legacy-name': {'loresheet_id': 'the-nictuku', 'name': 'Peacock'},
+    'empty-id-legacy-name': {'loresheet_id': '', 'name': 'Peacock'},
+}
+
+
+def _conflict(case, **extra):
+    return {'type': 'merit', 'level': 1, 'summary': '', 'excludes': [], **_CONFLICTS[case], **extra}
+
+
+@pytest.mark.parametrize('where', ['predator_type_grants', 'merits'])
+@pytest.mark.parametrize('case', list(_CONFLICTS))
+def test_submit_refuses_a_banned_name_whatever_id_comes_with_it(app, real_loresheets, where, case):
+    _ban(_staff(app), 'high-clan')
+    draft_id, res = _submit(app, _sheet(**{where: [_conflict(case)]}))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+    assert _status(app, draft_id) == 'draft'
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+@pytest.mark.parametrize('where', ['predator_type_grants', 'merits'])
+@pytest.mark.parametrize('case', list(_CONFLICTS))
+def test_a_players_save_is_refused_for_a_banned_name_whatever_id_comes_with_it(app, real_loresheets, status, where, case):
+    _ban(_staff(app), 'high-clan')
+    stored = _sheet()
+    draft_id = _draft(app, stored, status=status)
+    res = _put(_real_player(app), draft_id, _sheet(**{where: [_conflict(case)]}))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+    assert _stored(app, draft_id) == stored
+
+
+def test_a_conflicting_id_is_held_under_both_loresheets(app, real_loresheets):
+    """The id's loresheet and the name's both count, so banning either refuses it."""
+    _ban(_staff(app), 'the-nictuku')
+    with app.app_context():
+        assert ban_problems(_sheet(predator_type_grants=[_conflict('other-valid-id')]))
