@@ -523,25 +523,41 @@ def test_refused_wiki_page_writes_no_audit_entry(app_ctx):  # noqa: F811
     assert DbAuditLog.query.count() == 0
 
 
-def test_numeric_page_fields_do_not_read_as_a_change_on_every_repeat(app_ctx):  # noqa: F811
-    body = {'slug': 'numeric', 'title': 'Numeric', 'category': 7, 'source': 8}
+@pytest.mark.parametrize('field', ['title', 'body_markdown', 'category', 'cover_image_url', 'source', 'updated_by'])
+@pytest.mark.parametrize('value', [7, True, 1e20, -0.0, 1e-7, ['a'], {'a': 1}])
+def test_non_text_page_fields_are_refused_and_write_nothing(app_ctx, field, value):  # noqa: F811
+    with app_ctx.test_client() as client:
+        create = _send(client, '/api/wiki/page', {**_PAGE, field: value})
+        assert create.status_code == 400
+        assert create.get_json()['code'] == 'invalid_field' and field in create.get_json()['error']
+        assert _send(client, '/api/wiki/page', _PAGE).status_code == 201
+        update = _send(client, '/api/wiki/page', {**_PAGE, field: value})
+        assert update.status_code == 400 and update.get_json()['code'] == 'invalid_field'
+    assert [r.action_type for r in _audit()] == ['bot_wiki_page_create']
+    assert WikiPage.query.one().body_markdown == 'SECRET-BODY-TEXT'
+
+
+def test_null_page_fields_are_still_accepted(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        res = _send(client, '/api/wiki/page', {'slug': 'n', 'title': 'N', 'category': None,
+                                               'cover_image_url': None, 'body_markdown': None})
+    assert res.status_code == 201
+
+
+def test_clean_string_repeats_write_nothing_and_keep_the_timestamp_exactly(app_ctx):  # noqa: F811
+    body = {'slug': 'numeric', 'title': 'Numeric', 'category': '7', 'source': '8'}
     with app_ctx.test_client() as client:
         assert _send(client, '/api/wiki/page', body).status_code == 201
         page = WikiPage.query.filter_by(slug='numeric').one()
-        assert (page.category, page.source) == ('7', '8')
         page.updated_by = 'a human'
         db.session.commit()
-        stamp = WikiPage.query.filter_by(slug='numeric').one().updated_at
+        before = (page.updated_at, page.updated_by)
         for _ in range(3):
             assert _send(client, '/api/wiki/page', body).status_code == 200
-        # a real change to the number is still seen
-        assert _send(client, '/api/wiki/page', {**body, 'category': 9}).status_code == 200
     db.session.expire_all()
     page = WikiPage.query.filter_by(slug='numeric').one()
-    assert [r.action_type for r in _audit()] == ['bot_wiki_page_create', 'bot_wiki_page_update']
-    assert page.category == '9'
-    assert 'changed: category' in _audit()[1].details
-    assert stamp is not None
+    assert (page.updated_at, page.updated_by) == before
+    assert [r.action_type for r in _audit()] == ['bot_wiki_page_create']
 
 
 def test_noop_and_refused_page_upserts_leave_the_row_and_timestamp_untouched(app_ctx):  # noqa: F811

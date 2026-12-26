@@ -51,6 +51,11 @@
     retirement discord-complete and discord-failed calls and the queue, cubby and
     posted message records (bookkeeping); reminder preferences; and rumor
     expiry. No Sheets mirror for any of these.
+  - `POST /api/wiki/page` now refuses a non-text `title`, `body_markdown`,
+    `category`, `cover_image_url`, `source` or `updated_by` (a number, boolean,
+    list or object) with `400` and the code `invalid_field`; `null` or absent is
+    still fine. Main used to store such values as text, which made a repeat
+    indistinguishable from a change. The bot's wiki sync sends strings only.
   - `docs/API_ENDPOINTS.md` now documents `POST /api/rumors` in full (body,
     201 example, the `discovery` and `kind` values) and the other rumor routes,
     the three batch routes above, and each new 400 or scrub.

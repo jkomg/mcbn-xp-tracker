@@ -904,7 +904,7 @@ Optional fields:
 
 An upsert that matches what is stored changes nothing: no audit entry, and `updated_by` and `updated_at` are left alone. A page that is created, or whose title, body, category, cover, status or source changes, gets one log-only audit entry (`bot_wiki_page_create` or `bot_wiki_page_update`) in the same commit. It names the slug, source, changed fields and previous `updated_by`, never the body text.
 
-**Response 400:** `slug` or `title` missing. A lone UTF-16 surrogate in any field (for example `body_markdown: "bad\ud800"`) also returns 400 with `code: "unencodable_text"`, checked before the page is looked up or written, so nothing is stored.
+**Response 400:** `slug` or `title` missing. `title`, `body_markdown`, `category`, `cover_image_url`, `source` and `updated_by` must each be a string (or `null`/absent); a number, boolean, list or object returns `{"error": "<field> must be a string", "code": "invalid_field"}` before anything is written or audited. (Earlier versions stored such values as text.) A lone UTF-16 surrogate in any field (for example `body_markdown: "bad\ud800"`) also returns 400 with `code: "unencodable_text"`, checked before the page is looked up or written, so nothing is stored.
 
 ---
 
