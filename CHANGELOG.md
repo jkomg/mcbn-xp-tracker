@@ -20,8 +20,9 @@
   UPDATE on the import still being pending with the sheet that was loaded, so
   an approval landing in between is not overwritten and leaves no audit
   entry. It changes the import's stored sheet, so a review page opened
-  earlier can no longer approve it. The consent label, the review summary and the approved sheet then read
-  "Ingrained Discipline (Auspex)". No migration, no `packages/` change.
+  earlier can no longer approve it. The consent label, the review summary and
+  the approved sheet then read "Ingrained Discipline (Auspex)". No migration,
+  no `packages/` change.
 - **Ingrained Discipline powers can be bought with XP (#530).** A character
   with the flaw can request up to three levels of extra powers in its chosen
   Discipline: three level 1 powers, a 1 and a 2, or one level 3. Each costs
