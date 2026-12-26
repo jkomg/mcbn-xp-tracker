@@ -22,6 +22,8 @@ from .cc_normalize import scrub_unencodable_text
 from .shared_contract import load_json
 
 _DISCIPLINE_NAMES: frozenset[str] = frozenset(load_json('packages/rules/discipline_names.json')['names'])
+# In the file's own order, for a picker.
+DISCIPLINE_OPTIONS: tuple[str, ...] = tuple(load_json('packages/rules/discipline_names.json')['names'])
 
 _DETAIL_RULES = load_json('packages/rules/merit_flaw_details.json')
 DETAIL_MAX_LENGTH: int = _DETAIL_RULES['max_length']
@@ -395,3 +397,74 @@ def detail_changes(before: Any, after: Any) -> list[str]:
             now = ', '.join(new.get(name, [])) or 'none'
             changes.append(f'{name}: {was} -> {now}')
     return changes
+
+
+# ── Details staff set on a Realm of Darkness import (#532) ──────────────────
+# The RoD export has no field for a merit or flaw's detail (the importer reads
+# only name, rating, description and notes), so an imported Ingrained Discipline
+# or Folkloric Bane arrives with none. Staff set it on the import review page,
+# before approving.
+
+_IMPORT_DETAIL_LISTS = ('backgrounds', 'merits', 'flaws')
+
+
+def import_detail_slots(char_data: Any) -> list[dict]:
+    """The entries of a sheet that take a detail, for the import review form.
+
+    One dict per entry: ``field`` (the form field, ``detail_<list>_<index>``),
+    ``list``, ``index``, ``name``, ``current`` (the detail shown now, '' if none),
+    ``discipline`` (True when it is picked from the Disciplines, i.e. Ingrained
+    Discipline) and ``prompt`` (what a free-text detail answers).
+    """
+    slots: list[dict] = []
+    if not isinstance(char_data, dict):
+        return slots
+    for key in _IMPORT_DETAIL_LISTS:
+        entries = char_data.get(key)
+        for index, item in enumerate(entries if isinstance(entries, list) else []):
+            if not isinstance(item, dict):
+                continue
+            name = item.get('name')
+            discipline = name == INGRAINED_DISCIPLINE
+            if not discipline and not needs_text_detail(name):
+                continue
+            slots.append({'field': f'detail_{key}_{index}', 'list': key, 'index': index,
+                          'name': name, 'current': clean_detail(item), 'discipline': discipline,
+                          'prompt': '' if discipline else DETAIL_PROMPTS[name]})
+    return slots
+
+
+def apply_import_details(char_data: Any, form: Any) -> list[str]:
+    """Set the details a staff member posted on an import's sheet, in place.
+
+    ``form`` maps field names (see import_detail_slots) to text. A field that is
+    absent or blank leaves its entry alone. Ingrained Discipline takes only a
+    known Discipline name; any other takes free text of at most DETAIL_MAX_LENGTH
+    characters that is not empty once cleaned (clean_text_detail). Returns one
+    line per refused value; when that is not empty nothing has been changed.
+    """
+    errors: list[str] = []
+    pending: list[tuple[dict, str]] = []
+    for slot in import_detail_slots(char_data):
+        raw = form.get(slot['field'])
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        raw = raw.strip()
+        if slot['discipline']:
+            if raw not in _DISCIPLINE_NAMES:
+                errors.append(f'{slot["name"]}: "{clean_text_detail(raw)}" is not a known Discipline')
+                continue
+            value = raw
+        else:
+            value = clean_text_detail(raw)
+            if not value:
+                errors.append(f'{slot["name"]} needs an answer to "{slot["prompt"]}"')
+                continue
+            if len(raw) > DETAIL_MAX_LENGTH:
+                errors.append(f'{slot["name"]} has a detail over {DETAIL_MAX_LENGTH} characters')
+                continue
+        pending.append((char_data[slot['list']][slot['index']], value))
+    if not errors:
+        for item, value in pending:
+            item['detail'] = value
+    return errors

@@ -174,6 +174,12 @@ Discipline, to waive the clan limit. A staff save that changes a detail adds
 `detail changes: ...` to its `cc_draft_save` audit entry, which is staged in
 the save's own commit.
 
+A Realm of Darkness import carries no detail at all (the importer reads only
+`name`, `rating`, `description` and `notes`), so staff set it on the import
+review page, in its *Merit and flaw details* card, before approving (#532).
+`POST /cc-admin/sheet-imports/<id>/detail` takes `detail_<list>_<index>` fields
+(`detail_flaws_0`) and writes a `sheet_import_detail_set` audit entry.
+
 Then approve and check the roster row:
 
 - Set `cc_xp_budget: 500` on a neonate → still banks at most 5.
