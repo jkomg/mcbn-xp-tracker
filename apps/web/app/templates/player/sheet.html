@@ -46,6 +46,16 @@
 {% set _ls  = sheet_data.get('loresheet_purchases', []) %}
 {% set _spec = sheet_data.get('skill_specialties', {}) %}
 
+{% if ingrained_power_flags %}
+<div class="alert alert-warning py-2 small" data-testid="ingrained-power-warning">
+    <strong>Ingrained Discipline powers without the flaw.</strong>
+    This is a warning only: the powers stay on the sheet.
+    <ul class="mb-0 mt-1">
+        {% for flag in ingrained_power_flags %}<li>{{ flag }}</li>{% endfor %}
+    </ul>
+</div>
+{% endif %}
+
 {# ══════════════════════════════════════════════════════════════ ATTRIBUTES #}
 <div class="sheet-section-label">Attributes</div>
 <div class="row g-0 mb-4">
@@ -110,7 +120,7 @@
             <div class="sheet-disc-name">{{ dn }}</div>
             {% for p in powers | sort(attribute='level') %}
             <div class="sheet-trait-row">
-                <span class="sheet-trait-name">{{ p.get('name', '?') }}</span>
+                <span class="sheet-trait-name">{{ p.get('name', '?') }}{% if p.get('source') == 'ingrained' %} <span class="badge bg-secondary" style="font-size:0.6rem;" title="Bought with XP through Ingrained Discipline; adds no rating">Ingrained</span>{% endif %}</span>
                 <span class="badge bg-dark border text-muted" style="font-size:0.65rem;">L{{ p.get('level', '?') }}</span>
             </div>
             {% endfor %}

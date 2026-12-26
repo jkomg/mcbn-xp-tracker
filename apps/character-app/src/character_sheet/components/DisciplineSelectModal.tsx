@@ -1,7 +1,7 @@
 import { Button, Badge, Box, Divider, Grid, Group, Modal, Stack, Text, Title } from "@mantine/core"
 import { useState, useEffect } from "react"
 import { DisciplineName } from "~/data/NameSchemas"
-import { disciplines, Power } from "~/data/Disciplines"
+import { countsTowardRating, disciplines, Power } from "~/data/Disciplines"
 import { clans } from "~/data/Clans"
 import { upcase, updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "~/generator/utils"
 import { Character } from "~/data/Character"
@@ -50,7 +50,7 @@ const DisciplineSelectModal = ({
 
     const getCurrentDisciplineLevel = (disciplineName: DisciplineName): number => {
         const disciplinePowers = character.disciplines.filter(
-            (p) => p.discipline === disciplineName
+            (p) => p.discipline === disciplineName && countsTowardRating(p)
         )
         return disciplinePowers.length
     }

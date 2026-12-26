@@ -7,6 +7,7 @@ from flask import (
 )
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
+from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_power_problem
 from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
 from app.xp_rules import validate_spend_request
@@ -16,6 +17,32 @@ from app.character_sheet import (
 )
 
 bp = Blueprint('spends', __name__)
+
+
+def _ingrained_blocker(spend) -> str | None:
+    """Why an Ingrained Discipline power can't be approved now, or None.
+
+    The submit checks are repeated, live, before XP is charged (#530): the flaw may
+    have gone, or another request may have used the levels, while this one waited.
+    This spend is left out of the running total so it does not count against itself.
+    """
+    if spend.spend_category != INGRAINED_CATEGORY:
+        return None
+    return ingrained_power_problem(
+        spend.character_name, spend.trait_name, spend.power_name, spend.new_dots,
+        exclude_row=spend.row_index, at_approval=True,
+    )
+
+
+def _power_note(spend) -> str:
+    """`` [power]`` for an Ingrained Discipline spend, so the audit entry names the power.
+
+    Used in every audit text, the database entry and its Sheets mirror alike, so the
+    two carry the same words (#530).
+    """
+    if spend.spend_category == INGRAINED_CATEGORY and spend.power_name:
+        return f' [{spend.power_name[:100]}]'
+    return ''
 
 
 def _days_waiting(timestamp: str) -> int:
@@ -240,15 +267,21 @@ def approve(row_id):
     # before the XP is charged — approve_spend and patch_character_draft below
     # both commit, so discovering the problem afterwards leaves the buyer paying
     # for a transfer that never happened.
-    purchase_blocked = approval_blocker(spend)
+    purchase_blocked = approval_blocker(spend) or _ingrained_blocker(spend)
     if purchase_blocked:
-        flash(f'Cannot approve — {purchase_blocked}.', 'danger')
+        flash(f'Cannot approve — {purchase_blocked.rstrip(".")}.', 'danger')
         return redirect(url_for('spends.review', row_id=row_id))
 
     notes = request.form.get('notes', '')[:1000]
     staff = get_staff_user()
 
-    db_service.approve_spend(row_id, verified_cost, staff, notes, trait_name=corrected_trait_name)
+    try:
+        db_service.approve_spend(row_id, verified_cost, staff, notes, trait_name=corrected_trait_name)
+    except ValueError as exc:
+        # An Ingrained Discipline power another approval has just taken the levels for
+        # (#530). Nothing was written, so no XP is charged and the sheet is untouched.
+        flash(str(exc), 'danger')
+        return redirect(url_for('spends.review', row_id=row_id))
     sheet_patched = patch_character_draft(spend)
     # A purchase of a background whose donor left play also moves the coterie's
     # row to the buyer. The sheet patch above only adds the trait; this is what
@@ -262,7 +295,7 @@ def approve(row_id):
         action_type='approve_spend',
         target=spend.character_name,
         details=(
-            f'Approved spend: {spend.trait_name}{rename_note} '
+            f'Approved spend: {spend.trait_name}{rename_note}{_power_note(spend)} '
             f'({spend.current_dots}→{spend.new_dots}) '
             f'for {verified_cost} XP. {notes}'
         ).strip(),
@@ -284,7 +317,7 @@ def approve(row_id):
             action_type='approve_spend',
             target=spend.character_name,
             details=(
-                f'Approved spend: {spend.trait_name} '
+                f'Approved spend: {spend.trait_name}{_power_note(spend)} '
                 f'({spend.current_dots}→{spend.new_dots}) '
                 f'for {verified_cost} XP. {notes}'
             ).strip(),
@@ -323,7 +356,7 @@ def deny(row_id):
         action_type='deny_spend',
         target=spend.character_name,
         details=(
-            f'Denied spend: {spend.trait_name} '
+            f'Denied spend: {spend.trait_name}{_power_note(spend)} '
             f'({spend.current_dots}→{spend.new_dots}). {notes}'
         ).strip(),
     )
@@ -342,7 +375,7 @@ def deny(row_id):
             action_type='deny_spend',
             target=spend.character_name,
             details=(
-                f'Denied spend: {spend.trait_name} '
+                f'Denied spend: {spend.trait_name}{_power_note(spend)} '
                 f'({spend.current_dots}→{spend.new_dots}). {notes}'
             ).strip(),
         )
@@ -381,7 +414,7 @@ def reverse(row_id):
         action_type='reverse_spend',
         target=spend.character_name,
         details=(
-            f'Reversed spend: {spend.trait_name} '
+            f'Reversed spend: {spend.trait_name}{_power_note(spend)} '
             f'({spend.current_dots}→{spend.new_dots}), restoring {spend.verified_cost} XP. '
             f'Originally approved by {spend.reviewed_by or "unknown"}. {notes}'
         ).strip(),
@@ -400,7 +433,7 @@ def reverse(row_id):
             action_type='reverse_spend',
             target=spend.character_name,
             details=(
-                f'Reversed spend: {spend.trait_name} '
+                f'Reversed spend: {spend.trait_name}{_power_note(spend)} '
                 f'({spend.current_dots}→{spend.new_dots}), restoring {spend.verified_cost} XP. '
                 f'Originally approved by {spend.reviewed_by or "unknown"}. {notes}'
             ).strip(),
@@ -454,6 +487,10 @@ def bulk_approve():
             row_ids.append(int(raw))
         except (ValueError, TypeError):
             pass
+    # Oldest request first, whatever order the form posted them in: where Ingrained
+    # Discipline requests together ask for more than three levels, the earlier one
+    # is approved and the one that would exceed is the one refused (#530).
+    row_ids.sort()
 
     staff = get_staff_user()
     approved_count = 0
@@ -507,14 +544,18 @@ def bulk_approve():
             )
             continue
 
-        purchase_blocked = approval_blocker(spend)
+        purchase_blocked = approval_blocker(spend) or _ingrained_blocker(spend)
         if purchase_blocked:
             skipped.append(
                 f'{spend.character_name} / {spend.trait_name} ({purchase_blocked})'
             )
             continue
 
-        db_service.approve_spend(row_id, verified_cost, staff, '')
+        try:
+            db_service.approve_spend(row_id, verified_cost, staff, '')
+        except ValueError as exc:
+            skipped.append(f'{spend.character_name} / {spend.trait_name} ({exc})')
+            continue
         if not patch_character_draft(spend):
             unpatched.append(f'{spend.character_name} / {spend.trait_name}')
         if claim_purchased_background(spend) is not None:
@@ -524,7 +565,7 @@ def bulk_approve():
             action_type='approve_spend',
             target=spend.character_name,
             details=(
-                f'Bulk approved spend: {spend.trait_name} '
+                f'Bulk approved spend: {spend.trait_name}{_power_note(spend)} '
                 f'({spend.current_dots}→{spend.new_dots}) '
                 f'for {verified_cost} XP'
             ),
@@ -545,7 +586,7 @@ def bulk_approve():
                 action_type='approve_spend',
                 target=spend.character_name,
                 details=(
-                    f'Bulk approved spend: {spend.trait_name} '
+                    f'Bulk approved spend: {spend.trait_name}{_power_note(spend)} '
                     f'({spend.current_dots}→{spend.new_dots}) '
                     f'for {verified_cost} XP'
                 ),

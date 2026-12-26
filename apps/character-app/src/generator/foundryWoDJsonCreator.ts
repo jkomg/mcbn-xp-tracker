@@ -9,6 +9,7 @@ import { Character } from "../data/Character"
 import { clans } from "../data/Clans"
 import { PredatorTypes } from "../data/PredatorType"
 import { actingDicePool, getValueForKey } from "./utils"
+import { countsTowardRating } from "~/data/Disciplines"
 
 const WoD5EVttDicePoolSchema = z.record(z.string(), z.object({ path: z.string() }))
 
@@ -395,7 +396,10 @@ export const createWoD5EVttJson = (
         const key = disciplineNameTo_WoD5EVtt_Key[disc.discipline]
         if (!key) continue
         disciplineValues[key].powers.push(disc.name)
-        disciplineValues[key].value = Math.max(disciplineValues[key].value, disc.level)
+        // A power bought through Ingrained Discipline adds no rating (#530).
+        if (countsTowardRating(disc)) {
+            disciplineValues[key].value = Math.max(disciplineValues[key].value, disc.level)
+        }
     }
 
     const skills = Object.entries(character.skills).reduce(

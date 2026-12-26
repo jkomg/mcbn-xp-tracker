@@ -1,4 +1,4 @@
-import { disciplines } from "./Disciplines"
+import { countsTowardRating, disciplines } from "./Disciplines"
 import { Character } from "./Character"
 import { clans } from "./Clans"
 import { advancedMeritsAndFlaws } from "./MeritsAndFlawsAdvanced"
@@ -254,7 +254,7 @@ export const eligibleIngrainedDisciplines = (character: IngrainedInput): string[
     const key = label.toLowerCase()
     if (thinBlood ? key === THIN_BLOOD_ALCHEMY : !native.includes(key)) return false
     // A Discipline's dots are the powers held in it (as ccPurchases.disciplineRating).
-    return character.disciplines.filter((p) => p.discipline === key).length >= INGRAINED_MIN_DOTS
+    return character.disciplines.filter((p) => p.discipline === key && countsTowardRating(p)).length >= INGRAINED_MIN_DOTS
   })
 }
 

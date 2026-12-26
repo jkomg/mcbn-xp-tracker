@@ -36,6 +36,9 @@ from app.db import (
     DbBoon,
     DbWishListItem,
 )
+from app.cc_ingrained_powers import (
+    CATEGORY as INGRAINED_CATEGORY, MAX_TOTAL_LEVELS as INGRAINED_MAX_LEVELS, canonical_discipline_name, canonical_power_name, ingrained_power_problem,
+)
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.models import Character, PlayPeriod, XPClaim, SpendRequest, LedgerEntry, AuditEntry
 from app import game_calendar
@@ -884,6 +887,9 @@ class DBService:
         row = db.session.get(DbSpendRequest, row_index)
         if not row:
             raise ValueError(f'Spend request not found: {row_index}')
+        if row.spend_category == INGRAINED_CATEGORY:
+            self._approve_ingrained_spend(row, verified_cost, reviewer, notes, trait_name)
+            return
         if trait_name is not None:
             row.trait_name = trait_name.strip()[:100]
         row.status = 'Approved'
@@ -892,6 +898,82 @@ class DBService:
         row.review_date = _now_str()
         row.st_notes = notes
         db.session.commit()
+
+    def _approve_ingrained_spend(self, row: DbSpendRequest, verified_cost: int, reviewer: str,
+                                 notes: str, trait_name: str | None) -> None:
+        """Approve an Ingrained Discipline power, only if the levels stay within the limit.
+
+        The route's check (ingrained_power_problem) reads the other approved levels, and
+        another approval can land between that read and this write, so the check is
+        repeated here as part of the write itself: one UPDATE that sets the status only
+        where the request is still Pending and the character's other approved Ingrained
+        levels, counted by the same statement, plus this one total three or less. A
+        single statement is atomic on SQLite and on Turso (each statement runs alone,
+        and writes are serialised), so two approvals cannot both pass, and none of this
+        needs a transaction that spans requests. XP is spent only by an approved row, so
+        a refused approval charges nothing. Raises ValueError when it does not apply.
+        """
+        table = DbSpendRequest.__table__
+        other = table.alias('other_ingrained')
+        approved_elsewhere = (
+            select(func.coalesce(func.sum(other.c.new_dots), 0))
+            .where(
+                # The target row's own current name, read by the database, not the one this
+                # process loaded: a rename can land between the load and this write, and a
+                # bound Python value would then count a name no spend row carries.
+                func.lower(other.c.character_name) == func.lower(table.c.character_name),
+                other.c.spend_category == INGRAINED_CATEGORY,
+                func.lower(other.c.status) == 'approved',
+                other.c.id != table.c.id,
+            )
+            .correlate(table)
+            .scalar_subquery()
+        )
+        # The same power, bought twice: two requests for it can both pass the route's
+        # duplicate check, and 1 + 1 is within the level limit, so the statement must also
+        # find no other approved request for this character, Discipline and power name.
+        trait_now = (func.lower(func.trim(table.c.trait_name)) if trait_name is None
+                     else trait_name.strip()[:100].lower())
+        same_power_elsewhere = (
+            select(func.count())
+            .select_from(other)
+            .where(
+                func.lower(other.c.character_name) == func.lower(table.c.character_name),
+                other.c.spend_category == INGRAINED_CATEGORY,
+                func.lower(other.c.status) == 'approved',
+                other.c.id != table.c.id,
+                func.lower(func.trim(other.c.trait_name)) == trait_now,
+                func.lower(func.trim(other.c.power_name)) == func.lower(func.trim(table.c.power_name)),
+            )
+            .correlate(table)
+            .scalar_subquery()
+        )
+        values = {
+            'status': 'Approved', 'verified_cost': verified_cost, 'reviewed_by': reviewer,
+            'review_date': _now_str(), 'st_notes': notes,
+        }
+        if trait_name is not None:
+            values['trait_name'] = trait_name.strip()[:100]
+        stmt = (
+            table.update()
+            .where(
+                table.c.id == row.id,
+                func.lower(table.c.status) == 'pending',
+                approved_elsewhere + table.c.new_dots <= INGRAINED_MAX_LEVELS,
+                same_power_elsewhere == 0,
+            )
+            .values(**values)
+        )
+        result = db.session.execute(stmt)
+        if result.rowcount != 1:
+            db.session.rollback()
+            raise ValueError(
+                f'Cannot approve: the request is no longer pending, approving it would take '
+                f'the character past {INGRAINED_MAX_LEVELS} levels of Ingrained Discipline powers, '
+                f'or the character already has this power approved.'
+            )
+        db.session.commit()
+        db.session.refresh(row)
 
     def deny_spend(self, row_index: int, reviewer: str,
                    notes: str = '') -> None:
@@ -1004,6 +1086,17 @@ class DBService:
                 f'correct current rating.'
             )
 
+        if spend_category == INGRAINED_CATEGORY:
+            # Checked against the approved sheet, not the client (#530). A power
+            # bought through the flaw is a first purchase, so it starts at 0 (a
+            # stray current_dots would also read as a dependency in reverse_spend).
+            problem = ingrained_power_problem(character_name, trait_name, power_name, new_dots)
+            if problem:
+                raise ValueError(problem)
+            current_dots = 0
+            trait_name = canonical_discipline_name(trait_name)
+            power_name = canonical_power_name(trait_name, power_name)
+
         xp_cost = calculate_xp_cost(spend_category, current_dots, new_dots)
 
         row = DbSpendRequest(
@@ -1057,6 +1150,11 @@ class DBService:
         Raises ValueError if the cost calculation fails.
         """
         from app.xp_rules import calculate_xp_cost
+        if spend_category == INGRAINED_CATEGORY:
+            problem = ingrained_power_problem(character_name, trait_name, power_name, new_dots)
+            if problem:
+                raise ValueError(problem)
+            current_dots = 0
         xp_cost = calculate_xp_cost(spend_category, current_dots, new_dots)
         created_at = _now_str()
 

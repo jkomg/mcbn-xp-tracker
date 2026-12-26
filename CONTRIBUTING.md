@@ -106,8 +106,10 @@ REQUIRE_LORESHEET_CATALOG=1 ./venv/bin/pytest -q --cov=app --cov-report=term-mis
 
 CI runs the same checks from the repo root with `apps/web/`-prefixed paths, in
 this order: `ruff check`, `npm ci && npm run catalog` in `apps/character-app`
-(writes `apps/web/app/static/character-app/loresheet-catalog.json`), `pytest`
-with the coverage gate and `REQUIRE_LORESHEET_CATALOG=1` (from `apps/web`), then
+(writes `loresheet-catalog.json`, `merit-flaw-catalog.json` and
+`discipline-power-catalog.json` into
+`apps/web/app/static/character-app/`), `pytest` with the coverage gate
+and `REQUIRE_LORESHEET_CATALOG=1` (from `apps/web`), then
 `python -m compileall apps/web/app apps/web/tests`. CI installs
 `apps/web/requirements-lock.txt` plus `pytest-cov`, `mypy` and `types-requests`;
 local setup above uses `requirements.txt`, which also provides `pytest` and

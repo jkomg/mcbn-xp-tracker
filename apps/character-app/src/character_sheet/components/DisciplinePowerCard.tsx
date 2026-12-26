@@ -70,6 +70,11 @@ const DisciplinePowerCard = ({
             >
                 {power.name}
             </Text>
+            {power.source === "ingrained" ? (
+                <Badge size="xs" variant="light" color="gray" title="Bought with XP through Ingrained Discipline; adds no rating">
+                    Ingrained
+                </Badge>
+            ) : null}
             {power.summary ? (
                 <Text size="xs" c="dimmed" lineClamp={4}>
                     {power.summary}

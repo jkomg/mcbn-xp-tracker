@@ -262,7 +262,8 @@ def purchase_rows(character_data: dict) -> list[dict]:
     bought_powers = {_text(p.get('name')) for p in purchases if p.get('kind') == 'discipline'}
     ratings: dict[str, int] = {}
     for power in _dicts(character_data.get('disciplines')):
-        if _text(power.get('name')) not in bought_powers:
+        # Ingrained Discipline powers add no dot to the rating (#530).
+        if _text(power.get('name')) not in bought_powers and power.get('source') != 'ingrained':
             name = _text(power.get('discipline')).lower()
             ratings[name] = ratings.get(name, 0) + 1
 

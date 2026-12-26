@@ -18,7 +18,13 @@ import {
 import { useState } from "react"
 import { DisciplineName, KnownDisciplineName, knownDisciplineNameSchema } from "~/data/NameSchemas"
 import { upcase, updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "~/generator/utils"
-import { disciplines, Power, Ritual, sanitizeCustomDisciplineLogoUrl } from "~/data/Disciplines"
+import {
+    countsTowardRating,
+    disciplines,
+    Power,
+    Ritual,
+    sanitizeCustomDisciplineLogoUrl
+} from "~/data/Disciplines"
 import { Rituals } from "~/data/Rituals"
 import { Ceremony, Ceremonies, getCeremonyPrerequisiteLabel } from "~/data/Ceremonies"
 import { SheetOptions } from "../CharacterSheet"
@@ -77,10 +83,10 @@ const Disciplines = ({ options }: DisciplinesProps) => {
     const isClickable = diceModalOpened
     const paperBg = hexToRgba(theme.colors.dark[7], bgAlpha)
     const bloodSorceryLevel = character.disciplines.filter(
-        (power) => power.discipline === "blood sorcery"
+        (power) => power.discipline === "blood sorcery" && countsTowardRating(power)
     ).length
     const oblivionLevel = character.disciplines.filter(
-        (power) => power.discipline === "oblivion"
+        (power) => power.discipline === "oblivion" && countsTowardRating(power)
     ).length
     const canAddRituals = isEditable && bloodSorceryLevel > 0
     const canAddCeremonies = isEditable && oblivionLevel > 0

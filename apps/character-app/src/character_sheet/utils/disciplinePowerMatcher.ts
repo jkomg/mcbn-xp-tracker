@@ -1,7 +1,7 @@
 import type { AttributesKey } from "~/data/Attributes"
 import type { SkillsKey } from "~/data/Skills"
 import type { Character } from "~/data/Character"
-import { disciplines } from "~/data/Disciplines"
+import { countsTowardRating, disciplines } from "~/data/Disciplines"
 import type { Power } from "~/data/Disciplines"
 
 type ApplicablePower = {
@@ -120,7 +120,7 @@ export const getApplicableDisciplinePowers = (
         }
 
         const disciplinePowers = character.disciplines.filter(
-            (p) => p.discipline === rule.discipline
+            (p) => p.discipline === rule.discipline && countsTowardRating(p)
         )
         const disciplineRating = disciplinePowers.length
 

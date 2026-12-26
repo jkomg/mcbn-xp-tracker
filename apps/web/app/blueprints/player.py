@@ -15,6 +15,9 @@ from app.auth import (
     get_player_discord_id,
 )
 from app.cc_flaw_links import flaw_parent
+from app.cc_ingrained_powers import (
+    CATEGORY as INGRAINED_CATEGORY, ingrained_offer, ingrained_orphan_flags, reconcile_imported_sheet,
+)
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.cc_mystic_of_the_void import mystic_powers_display
@@ -312,7 +315,9 @@ def character(name):
         ledger=ledger,
         open_periods=open_periods,
         claimed_periods=claimed_periods,
-        spend_categories=SPEND_CATEGORIES,
+        spend_categories=_offered_spend_categories(name),
+        ingrained_offer=ingrained_offer(name),
+        ingrained_power_flags=ingrained_orphan_flags(sheet_data) if sheet_data else [],
         backgrounds=backgrounds,
         boons=boons,
         current_night=current_night,
@@ -325,6 +330,14 @@ def character(name):
         player_coterie_role=player_coterie_role,
         wish_list_items=db_service.get_wish_list_items(name),
     )
+
+
+def _offered_spend_categories(name):
+    """The spend categories a character's form lists: Ingrained Discipline power
+    only while they hold the flaw (#530). The server refuses it otherwise."""
+    if ingrained_offer(name):
+        return SPEND_CATEGORIES
+    return [c for c in SPEND_CATEGORIES if c != INGRAINED_CATEGORY]
 
 
 @bp.route('/<name>/backgrounds/set', methods=['POST'])
@@ -1231,6 +1244,9 @@ def import_sheet(name):
     try:
         age_category = (char_row.age_category or '').strip().lower()
         cc_data = _map_rod_to_cc(rod_data, age_category=age_category)
+        # The export knows nothing of Ingrained Discipline: keep the mark on powers an
+        # approved spend bought, or they would count toward the rating (#530).
+        reconcile_imported_sheet(cc_data, char_row.character_name)
     except Exception as exc:
         logger.warning('RoD sheet import mapping error for %s: %s', name, exc)
         flash('Could not parse the sheet data. Please contact staff for help.', 'danger')
@@ -1303,4 +1319,5 @@ def view_sheet(name):
                 sheet_data = None
 
     return render_template('player/sheet.html', char=char, sheet_data=sheet_data, draft=draft,
+                           ingrained_power_flags=ingrained_orphan_flags(sheet_data) if sheet_data else [],
                            chronicle_tenets=_get_chronicle_tenets())

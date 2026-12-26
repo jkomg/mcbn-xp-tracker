@@ -187,6 +187,10 @@ Then approve and check the roster row:
   that draft with `character_data: null` rather than 500.
 - Open a draft written before the current schema → the review screen shows an
   "older character-creator format" warning listing what it missed.
+- The web app also reads `merit-flaw-catalog.json` (restrictions) and
+  `discipline-power-catalog.json` (Ingrained Discipline powers, #530) from the
+  same folder; `npm run catalog` and the SPA build write all three. Without the
+  power catalogue an Ingrained power request is refused, not trusted.
 - Put a loresheet dot the clan cannot take into a draft (tamper as above) → the
   review screen warns about it and approval still works. If
   `loresheet-catalog.json` is missing, damaged, empty or built before #476, the

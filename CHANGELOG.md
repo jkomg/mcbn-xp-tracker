@@ -2,6 +2,55 @@
 
 ## Unreleased
 
+- **Ingrained Discipline powers can be bought with XP (#530).** A character
+  with the flaw can request up to three levels of extra powers in its chosen
+  Discipline: three level 1 powers, a 1 and a 2, or one level 3. Each costs
+  its level x 5 XP, the cost of a new level bought for the first time. The
+  spend is a new category, `Ingrained Discipline power` (added to
+  `packages/api-contract/spend_categories.json` and
+  `packages/rules/xp_costs.json`, so the bot's `/xp spend-cost` prices it
+  too). The player's spend form lists it only while the approved sheet holds
+  exactly one Ingrained Discipline flaw naming a Discipline, and fills in that
+  Discipline. The server enforces it for the form, the bot API and a
+  converted wish-list item alike, and checks again at approval and bulk
+  approval before any XP is charged: the power must exist in that Discipline
+  at the stated level (from a new `discipline-power-catalog.json`, written by
+  `npm run catalog` and the SPA build beside the loresheet catalogue), the
+  character must not already hold it, and the levels must total 3 or less.
+  At submit that total counts pending plus approved levels. At approval it
+  counts approved levels only, and the status change is a single conditional
+  UPDATE that also re-counts them, so two approvals cannot both land past 3.
+  Two submits made at the same moment can still both be accepted and leave
+  surplus pending requests; approval refuses whichever would exceed 3, with
+  no XP charged. On approval the power is added to the sheet's
+  `disciplines` marked `source: "ingrained"`; the Discipline's rating does not
+  change, because every place that counts powers as the rating (the next dot's
+  cost, dice pools, ceremony and ritual gates, the Foundry and Inconnu exports,
+  the PDF, the server's flaw checks) now skips marked powers. Reversing the
+  spend removes only that marked power. If the flaw is later removed or names
+  another Discipline the powers stay and the review page, the player's sheet
+  and the staff sheet show a warning. Audit entries for submit, approve and
+  reverse already existed; approve and reverse now name the power. The
+  creator's Starting XP purchases are unchanged.
+  - *Repair round 1.* Amalgam prerequisites are enforced (a power that
+    needs Obfuscate 2 needs two ordinary Obfuscate powers). A Realm of
+    Darkness import keeps the `ingrained` mark on powers an approved spend
+    bought, and the import review warns when it omits one. Bulk approval
+    goes oldest request first, so the one that fits is approved and the
+    surplus is the one refused. The creator's PDF,
+    dice pools, Mystic of the Void and Ingrained Discipline eligibility no
+    longer count ingrained powers; the PDF folds rows past the template into
+    the last one. Audit text for approve, deny, reverse and bulk approve
+    names the power in the Sheets mirror too, matching the database entry.
+  - *Repair round 2.* Approval of an Ingrained power is one conditional
+    UPDATE, so concurrent approvals cannot exceed 3 levels; a Realm of
+    Darkness import approval also removes a mark that no unreversed spend
+    backs (a purchase reversed after the import was made); the PDF sets the
+    folded overflow row small enough to fit its field, and rethrows any
+    error other than a missing field; Era XP no longer counts ingrained
+    powers in a Discipline's level.
+  - *Repair round 4.* The same conditional UPDATE also refuses a duplicate
+    power, so two racing requests for one power cannot both be approved.
 - **The staff draft editor can set a merit or flaw's detail (#531).** On
   `/st/draft/<id>` each merit, flaw and background that carries a detail now
   has the player's own control under it: Ingrained Discipline offers every

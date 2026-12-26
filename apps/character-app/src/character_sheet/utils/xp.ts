@@ -1,5 +1,6 @@
 import { Character } from "~/data/Character"
 import { DisciplineName } from "~/data/NameSchemas"
+import { countsTowardRating } from "~/data/Disciplines"
 
 export const getAvailableXP = (character: Character): number => {
     return character.experience - character.ephemeral.experienceSpent
@@ -22,7 +23,8 @@ export const getBloodPotencyCost = (newLevel: number): number => {
 }
 
 export const getDisciplineCost = (character: Character, disciplineName: DisciplineName): number => {
-    const newLevel = character.disciplines.filter((p) => p.discipline === disciplineName).length + 1
+    const newLevel = character.disciplines.filter((p) => p.discipline === disciplineName && countsTowardRating(p))
+        .length + 1
 
     if (character.clan === "Caitiff") {
         return newLevel * 6

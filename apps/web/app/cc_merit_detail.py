@@ -232,11 +232,18 @@ def _ingrained_flaws(char_data: Any) -> list[dict]:
     return [f for f in flaws or [] if isinstance(f, dict) and f.get('name') == INGRAINED_DISCIPLINE]
 
 
+def rating_power_count(char_data: Any, discipline_key: str) -> int:
+    """Powers that count toward a Discipline's rating, as the creator counts it
+    (ccPurchases.disciplineRating): those held in it, less any bought through
+    Ingrained Discipline (``source: "ingrained"``), which do not change the rating (#530)."""
+    held = char_data.get('disciplines') if isinstance(char_data, dict) else None
+    return sum(1 for p in held if isinstance(p, dict) and p.get('discipline') == discipline_key
+               and p.get('source') != 'ingrained') if isinstance(held, list) else 0
+
+
 def _held_dots(char_data: dict, discipline_key: str) -> int:
-    """Powers held in a Discipline: its rating, as the creator counts it (ccPurchases.disciplineRating)."""
-    held = char_data.get('disciplines')
-    return sum(1 for p in held if isinstance(p, dict) and p.get('discipline') == discipline_key) \
-        if isinstance(held, list) else 0
+    """Powers held in a Discipline: its rating, as the creator counts it."""
+    return rating_power_count(char_data, discipline_key)
 
 
 def _is_thin_blood(char_data: dict) -> bool:

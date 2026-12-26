@@ -1,7 +1,15 @@
 import { notifications } from "@mantine/notifications"
 import { loresheetGrantLists, loresheetSpecialties, supersededByGrants } from "../data/loresheetGrants"
 import fontkit from "@pdf-lib/fontkit"
-import { PDFBool, PDFDocument, PDFFont, PDFForm, PDFImage, PDFName } from "pdf-lib"
+import {
+    PDFBool,
+    PDFDocument,
+    PDFFont,
+    PDFForm,
+    PDFImage,
+    PDFName,
+    StandardFonts
+} from "pdf-lib"
 import { Character } from "../data/Character"
 import { clans } from "../data/Clans"
 import { PredatorTypes } from "../data/PredatorType"
@@ -9,7 +17,7 @@ import { SkillsKey, skillsKeySchema } from "../data/Skills"
 import checkPng from "../resources/CheckSolid.png"
 // import base64Pdf_renegade from '../resources/v5_charactersheet_fillable_v3.base64';
 import { attributesKeySchema } from "../data/Attributes"
-import { Power, Ritual, powerIsRitual } from "../data/Disciplines"
+import { Power, Ritual, countsTowardRating, powerIsRitual } from "../data/Disciplines"
 import { Ceremony } from "../data/Ceremonies"
 import { upcase } from "./utils"
 import { DisciplineName } from "~/data/NameSchemas"
@@ -153,6 +161,38 @@ export const setHumanityTracker = (
     }
 }
 
+const FOLD_MAX_SIZE = 8
+const FOLD_MIN_SIZE = 4
+const FOLD_PADDING = 4
+const FOLD_SEPARATOR = " // also: "
+
+/**
+ * The text and font size for a Discipline row that carries the names of powers
+ * the template has no row for (#530). The row is a single line, so a longer text
+ * is clipped: it is set smaller until it fits, down to a size still readable. If
+ * it does not fit even then the row's own description is dropped (its name and
+ * the note stay), and as a last resort the note is cut with "...".
+ */
+export const fitFoldedRow = (
+    text: string,
+    width: number,
+    font: { widthOfTextAtSize: (text: string, size: number) => number }
+): { text: string; fontSize: number } => {
+    const room = width - FOLD_PADDING
+    const sizeFor = (t: string) => room / font.widthOfTextAtSize(t, 1)
+    const fits = (t: string) => sizeFor(t) >= FOLD_MIN_SIZE
+    if (fits(text)) return { text, fontSize: Math.min(FOLD_MAX_SIZE, sizeFor(text)) }
+
+    const at = text.indexOf(FOLD_SEPARATOR)
+    const note = at >= 0 ? text.slice(at + FOLD_SEPARATOR.length) : ""
+    const own = (at >= 0 ? text.slice(0, at) : text).split(":")[0]
+    let shortened = `${own}${FOLD_SEPARATOR}${note}`
+    if (fits(shortened)) return { text: shortened, fontSize: Math.min(FOLD_MAX_SIZE, sizeFor(shortened)) }
+
+    while (shortened.length > 1 && !fits(`${shortened}...`)) shortened = shortened.slice(0, -1)
+    return { text: `${shortened}...`, fontSize: FOLD_MIN_SIZE }
+}
+
 export const createPdf_nerdbert = async (character: Character): Promise<Uint8Array> => {
     const bytes = base64ToArrayBuffer(await getNerdbertTemplate())
 
@@ -269,7 +309,7 @@ export const createPdf_nerdbert = async (character: Character): Promise<Uint8Arr
     let health = 3 + character.attributes["stamina"]
     if (character.disciplines.find((power) => power.name === "Resilience")) {
         const fortitudeLevel = character.disciplines.filter(
-            (power) => power.discipline === "fortitude"
+            (power) => power.discipline === "fortitude" && countsTowardRating(power)
         ).length
         health += fortitudeLevel
     }
@@ -385,21 +425,66 @@ export const createPdf_nerdbert = async (character: Character): Promise<Uint8Arr
         }
     }
 
+    // pdf-lib throws NoSuchFieldError ("... has no form field with the name ...") for a
+    // field the template lacks, which is how a missing row is told. It is matched by its
+    // message because pdf-lib's ES5 build of the class does not survive `instanceof`.
+    // Any other error (a field of the wrong type, say) is a real problem and is rethrown.
+    const exists = (get: () => unknown) => {
+        try {
+            get()
+            return true
+        } catch (error) {
+            if (error instanceof Error && /has no form field with the name/.test(error.message)) return false
+            throw error
+        }
+    }
+    // What the widths below are measured with: the font the fields are drawn in.
+    const measureFont = customFont ?? (await pdfDoc.embedFont(StandardFonts.Helvetica))
+    const MAX_POWER_ROWS = 30 // a bound, not the template's count (a form that has every name would never end)
+    const hasTextField = (name: string) => exists(() => form.getTextField(name))
+    const hasCheckBox = (name: string) => exists(() => form.getCheckBox(name))
     for (const [disciplineIndex, section] of disciplineSections.entries()) {
         if (!section) continue
 
         const di = disciplineIndex + 1
         form.getTextField(`Disc${di}`).setText(section.title)
-        for (const [powerIndex, power] of section.powers.entries()) {
-            const pi = powerIndex + 1
-            form.getTextField(`Disc${di}_Ability${pi}`).setText(getDisciplineText(power))
-            form.getTextField(`Disc${di}_Ability${pi}`).disableRichFormatting()
-            form.getCheckBox(`Disc${di}-${pi}`).check()
+        // The template has a fixed number of rows per Discipline, and the extras
+        // (rituals, ceremonies) and powers bought through Ingrained Discipline can
+        // take a Discipline past it (#530). Rows that do not exist are folded into
+        // the last one as a note, so an export never throws.
+        const rows: string[] = []
+        let rated = 0
+        for (const power of section.powers) {
+            rows.push(getDisciplineText(power))
+            // The dots are the Discipline's rating; Ingrained powers add none.
+            if (countsTowardRating(power)) {
+                rated += 1
+                if (hasCheckBox(`Disc${di}-${rated}`)) form.getCheckBox(`Disc${di}-${rated}`).check()
+            }
         }
-        for (const [extraIndex, extra] of section.extras.entries()) {
-            const ei = section.powers.length + extraIndex + 1
-            form.getTextField(`Disc${di}_Ability${ei}`).setText(getDisciplineText(extra))
-            form.getTextField(`Disc${di}_Ability${ei}`).disableRichFormatting()
+        for (const extra of section.extras) rows.push(getDisciplineText(extra))
+        let last = 0
+        while (last < MAX_POWER_ROWS && hasTextField(`Disc${di}_Ability${last + 1}`)) last += 1
+        const overflow = rows.splice(Math.max(last, 0))
+        let folded = -1
+        if (overflow.length > 0 && rows.length > 0) {
+            const names = overflow.map((text) => text.split(":")[0]).join(", ")
+            folded = rows.length - 1
+            rows[folded] += ` // also: ${names}`
+        }
+        for (const [rowIndex, text] of rows.entries()) {
+            const field = form.getTextField(`Disc${di}_Ability${rowIndex + 1}`)
+            if (rowIndex === folded) {
+                // A row is one line, 98pt wide: set the text so that all of it shows, at a
+                // size that fits (see fitFoldedRow), instead of leaving the note clipped.
+                const widget = field.acroField.getWidgets()[0]
+                const fitted = fitFoldedRow(text, widget.getRectangle().width, measureFont)
+                field.setText(fitted.text)
+                field.setFontSize(fitted.fontSize)
+            } else {
+                field.setText(text)
+            }
+            field.disableRichFormatting()
         }
     }
 

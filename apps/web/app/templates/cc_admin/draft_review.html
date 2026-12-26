@@ -63,6 +63,16 @@
   </div>
   {% endif %}
 
+  {% if ingrained_power_flags %}
+  <div class="alert alert-warning py-2 small" data-testid="ingrained-power-warning">
+      <strong>Ingrained Discipline powers without the flaw.</strong>
+      This is a warning only: the powers stay on the sheet.
+      <ul class="mb-0 mt-1">
+          {% for flag in ingrained_power_flags %}<li>{{ flag }}</li>{% endfor %}
+      </ul>
+  </div>
+  {% endif %}
+
   {# ── Merits and flaws that need a detail (#482): read-only, never blocks approval ── #}
   {% if detail_flags %}
   <div class="alert alert-warning py-2 small" data-testid="merit-detail-warning">
@@ -327,7 +337,7 @@
     <div class="card-body">
       <ul class="mb-0 ps-3">
         {% for power in disciplines %}
-          <li>{{ power.get('name', '?') }} <span class="text-muted small">({{ power.get('discipline', '') }} •{{ power.get('level', '') }})</span></li>
+          <li>{{ power.get('name', '?') }} <span class="text-muted small">({{ power.get('discipline', '') }} •{{ power.get('level', '') }})</span>{% if power.get('source') == 'ingrained' %} <span class="badge bg-secondary" title="Bought with XP through Ingrained Discipline; adds no rating">Ingrained</span>{% endif %}</li>
         {% endfor %}
       </ul>
     </div>

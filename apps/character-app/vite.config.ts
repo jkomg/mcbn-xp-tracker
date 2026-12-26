@@ -1,6 +1,7 @@
 import { defineConfig } from "vite"
 import react from "@vitejs/plugin-react"
 import * as path from "path"
+import { disciplinePowerCatalogPlugin } from "./src/vite/disciplinePowerCatalogPlugin"
 import { loresheetCatalogPlugin } from "./src/vite/loresheetCatalogPlugin"
 
 process.env.DOTENV_CONFIG_QUIET ??= "true"
@@ -43,6 +44,7 @@ export default defineConfig({
             }
         }),
         loresheetCatalogPlugin(),
+        disciplinePowerCatalogPlugin(),
     ],
     base: "/static/character-app/",
     resolve: {

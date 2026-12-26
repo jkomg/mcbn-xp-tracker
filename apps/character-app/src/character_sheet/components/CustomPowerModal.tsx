@@ -10,7 +10,7 @@ import {
     useMantineTheme
 } from "@mantine/core"
 import { useEffect, useState } from "react"
-import { Power } from "~/data/Disciplines"
+import { Power, countsTowardRating } from "~/data/Disciplines"
 import { DisciplineName } from "~/data/NameSchemas"
 import { dicePoolWarning as checkDicePool, updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "~/generator/utils"
 import { SheetOptions } from "../CharacterSheet"
@@ -55,7 +55,7 @@ const CustomPowerModal = ({
                 setDicePoolWarning(validateDicePool(editingPower.dicePool))
             } else {
                 const currentLevel = character.disciplines.filter(
-                    (p) => p.discipline === disciplineName
+                    (p) => p.discipline === disciplineName && countsTowardRating(p)
                 ).length
                 setName("")
                 setSummary("")

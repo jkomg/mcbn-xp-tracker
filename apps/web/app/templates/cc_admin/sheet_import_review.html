@@ -22,6 +22,15 @@
     <span class="badge bg-danger fs-6">Awaiting Review</span>
   </div>
 
+  {% if ingrained_missing_flags %}
+  <div class="alert alert-warning py-2 small" data-testid="ingrained-missing-warning">
+    <strong>Ingrained Discipline powers missing from this import.</strong>
+    <ul class="mb-0 mt-1">
+      {% for flag in ingrained_missing_flags %}<li>{{ flag }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
   {% if not current %}
   <div class="alert alert-info small mb-3">
     <i class="bi bi-info-circle"></i> This character has no prior approved sheet — this is a first-time import.
