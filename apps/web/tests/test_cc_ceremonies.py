@@ -1,11 +1,11 @@
 # ruff: noqa: F811  (the merit-restriction `app` fixture is imported, then named as an argument)
 """Oblivion Ceremony prerequisites enforced on the server (#545 item 2).
 
-A Ceremony names the Oblivion powers that open it; any one is enough, an empty list is
-no prerequisite, and Mystic of the Void picks count as known. A player's submit, and a
-player's save to a draft in review, are refused (``ceremony_prerequisite_missing``)
-while a Ceremony on the sheet has none of them; staff saves and approval are not held
-to it, and the review page warns. The race binding of a save is in
+A Ceremony names the Oblivion powers that open it; any one is enough, an empty
+list is no prerequisite, and Mystic of the Void picks count as known. A
+player's submit, and a player's save to a draft in review, are refused
+(``ceremony_prerequisite_missing``) while a Ceremony on the sheet has none of
+them; staff saves and approval are not held to it, and the review page warns. The race binding of a save is in
 test_cc_draft_atomic_save.py. Modelled on test_cc_loresheet_bans.
 """
 
@@ -25,6 +25,9 @@ from app.cc_ceremonies import (
 from app.cc_mystic_of_the_void import mystic_known_powers
 from app.db import CharacterDraft, DbAuditLog, db
 from tests.test_cc_draft_lifecycle import _real_player
+from tests.test_roster_skill_specialty_edit import _app as _roster_app
+from tests.test_roster_skill_specialty_edit import _seed as _roster_seed
+from tests.test_roster_skill_specialty_edit import _staff_client as _roster_staff
 from tests.test_cc_merit_restrictions import (  # noqa: F401  (app is a pytest fixture)
     _draft,
     _put,
@@ -78,8 +81,8 @@ def _parse_ceremonies_ts():
 
 
 def test_the_table_equals_the_creators_ceremonies():
-    """The character app's test compares the file to Ceremonies.ts too; this one fails
-    in the web suite as soon as the two drift."""
+    """The character app's test compares the file to Ceremonies.ts too; this one
+    fails in the web suite as soon as the two drift."""
     parsed = _parse_ceremonies_ts()
     assert len(parsed) > 20
     assert CEREMONY_PREREQUISITES == parsed
@@ -141,6 +144,17 @@ def test_a_mystic_pick_the_merit_could_not_make_does_not_count():
     assert ceremony_prerequisite_problems(sheet) == ['Summon Spirit needs The Binding Fetter.']
 
 
+def test_death_rattle_is_opened_by_fatal_prediction(app):
+    """Ceremonies.ts once named "Fatal Precognition", which no character can hold."""
+    assert CEREMONY_PREREQUISITES['Death Rattle'] == ('Fatal Prediction',)
+    sheet = _held('Death Rattle', powers=('Fatal Prediction',))
+    assert ceremony_prerequisite_problems(sheet) == []
+    draft_id, res = _submit(app, sheet)
+    assert res.status_code == 200 and _status(app, draft_id) == 'submitted'
+    assert ceremony_prerequisite_problems(_held('Death Rattle')) == [
+        'Death Rattle needs Fatal Prediction.']
+
+
 def test_ceremonies_bought_with_starting_xp_are_checked():
     sheet = _sheet(disciplines=[_power('Shadow Cloak')],
                    cc_xp_purchases=[{'kind': 'ceremony', 'name': GIFT, 'level': 1}])
@@ -172,8 +186,8 @@ def test_a_core_ceremony_is_judged_by_the_table_whatever_the_draft_says_of_it():
 
 
 def test_a_custom_ceremony_is_not_checked():
-    """Its prerequisite is free text the player wrote (CustomCeremonyModal); the server
-    cannot judge it, so a Storyteller's homebrew is not stranded."""
+    """Its prerequisite is free text the player wrote (CustomCeremonyModal); the
+    server cannot judge it, so a Storyteller's homebrew is not stranded."""
     sheet = _held('Homebrew Rite')
     sheet['ceremonies'][0].update(isCustom=True, prerequisitePowers=['Something Nobody Has'])
     assert ceremony_prerequisite_problems(sheet) == []
@@ -345,3 +359,26 @@ def test_staff_approval_is_not_blocked(app):
     draft_id = _draft(app, _held(GIFT), status='submitted')
     res = approve_post(_staff(app), f'/cc-admin/drafts/{draft_id}/approve')
     assert res.status_code == 302 and _status(app, draft_id) == 'approved'
+
+
+# ── Approved characters are left alone ───────────────────────────────────────
+
+def test_an_approved_draft_shows_no_warning_on_its_review_page(app):
+    """The warning is for drafts awaiting a decision; nothing runs on the roster."""
+    sheet = _held(GIFT)
+    assert 'ceremony-prerequisite-problems' in _review(app, sheet, status='submitted')
+    assert 'ceremony-prerequisite-problems' not in _review(app, sheet, status='approved')
+
+
+def test_a_staff_edit_of_an_approved_sheet_holding_one_is_not_refused():
+    """/roster/<name>/edit-sheet is the living-sheet editor for approved ones."""
+    app = _roster_app()
+    _roster_seed(app, _held(GIFT))
+    new = _held(GIFT, 'Summon Spirit', STONE)
+    res = _roster_staff(app).post('/roster/Specialized Sam/edit-sheet',
+                                  data={'sheet_json': json.dumps(new)})
+    assert res.status_code == 302
+    with app.app_context():
+        draft = CharacterDraft.query.filter_by(character_name='Specialized Sam').one()
+        assert draft.status == 'approved'
+        assert json.loads(draft.character_data) == new

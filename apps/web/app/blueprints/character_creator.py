@@ -319,8 +319,8 @@ def cc_update_draft(draft_id):
         mystic = mystic_submit_problem(body['character_data'])
         if mystic:
             return _mystic_response(mystic)
-        # Oblivion Ceremony prerequisites (#545): a later save must not add a Ceremony
-        # no known power opens. Same check and message as submit.
+        # Oblivion Ceremony prerequisites (#545): a later save must not add a
+        # Ceremony no known power opens. Same check and message as submit.
         ceremony = ceremony_prerequisite_submit_problem(body['character_data'])
         if ceremony:
             return _restricted_response(ceremony)
@@ -383,7 +383,8 @@ def _missing_detail_response(problem):
 
 def _restricted_response(problem):
     """The 422 for banned or over-cap merits and flaws (#485) and banned
-    loresheets (#540) and Ceremonies missing a prerequisite (#545), shared by submit and by saves to a draft in review."""
+    loresheets (#540) and Ceremonies missing a prerequisite (#545), shared by
+    submit and by saves to a draft in review."""
     code, message, problems = problem
     return jsonify({'error': message, 'code': code, 'problems': problems}), 422
 
@@ -610,8 +611,9 @@ def cc_submit_draft(draft_id):
     if mystic:
         return _mystic_response(mystic)
 
-    # Oblivion Ceremonies need a prerequisite power known, Mystic of the Void picks
-    # included (#545); the creator blocks the same. Staff submitting are held to it too.
+    # Oblivion Ceremonies need a prerequisite power known, Mystic of the Void
+    # picks included (#545); the creator blocks the same. Staff submitting are
+    # held to it too.
     ceremony = ceremony_prerequisite_submit_problem(char_data)
     if ceremony:
         return _restricted_response(ceremony)

@@ -733,9 +733,12 @@ def test_a_save_holding_a_purchase_only_mystic_of_the_void_is_bound_to_its_statu
 
 
 def test_a_save_holding_an_unqualified_ceremony_is_bound_to_the_status_it_was_checked_against():
-    """#545: a player's save to a plain draft is not Ceremony-checked (autosave). If a
-    submit lands before the write, that sheet (a Ceremony with no prerequisite power)
-    must not end up submitted, so an unconditioned save that breaks the rule conflicts."""
+    """#545: a player's save to a plain draft is not Ceremony-checked (autosave).
+
+    If a submit lands before the write, that sheet (a Ceremony with no
+    prerequisite power) must not end up submitted, so an unconditioned save
+    that breaks the rule conflicts.
+    """
     app = _app()
     draft_id = _create(app, status='draft')
     before = _row(app, draft_id)
@@ -752,8 +755,8 @@ def test_a_save_holding_an_unqualified_ceremony_is_bound_to_the_status_it_was_ch
 
 
 def test_a_save_holding_a_qualified_ceremony_is_not_bound():
-    """Only a sheet the submit check would refuse is bound; a qualified one still lands
-    when a submit slips in first, as any autosave does."""
+    """Only a sheet the submit check would refuse is bound; a qualified one
+    still lands when a submit slips in first, as any autosave does."""
     app = _app()
     draft_id = _create(app, status='draft')
     sheet = {**BASE_DATA, 'ceremonies': [{'name': 'The Gift of False Life', 'level': 1}],

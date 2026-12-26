@@ -611,7 +611,7 @@ def draft_review(draft_id):
                      else {'flags': [], 'violations': []}),
         # Banned loresheets the sheet holds (#540): a warning only, like the merit one.
         loresheet_ban_violations=(ban_problems(char_data) if draft.status in _DECIDABLE_STATUSES else []),
-        # Ceremonies with no prerequisite power known (#545): a warning only, like the bans.
+        # Ceremonies with no prerequisite power known (#545): a warning only.
         ceremony_prerequisite_problems=(ceremony_prerequisite_problems(char_data)
                                         if draft.status in _DECIDABLE_STATUSES else []),
         predator_picks=predator_pick_items(char_data),

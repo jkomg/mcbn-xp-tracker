@@ -25,8 +25,8 @@ Staff saving a sheet are not held to it, and approval never blocks on it; the
 review page shows the powers and flags any that no longer qualify. Replacing a
 power after approval is a Storyteller edit of the sheet.
 
-The chosen powers are shown on the sheets, the wiki stats block and the PDF (#545);
-mystic_powers_display is what those use. They also count as known for Ceremony
+The chosen powers are shown on the sheets, the wiki stats block and the PDF
+(#545); mystic_powers_display is what those use. They also count as known for Ceremony
 prerequisites, which the server checks at submit (#545 item 2, cc_ceremonies):
 mystic_known_powers is what that check uses.
 """
@@ -207,12 +207,12 @@ def _purchase_problems(char_data: dict, entry: dict) -> list[Problem]:
 
 
 def mystic_known_powers(char_data: Any) -> list[str]:
-    """The Oblivion powers the merit makes count as known for Ceremony prerequisites.
+    """The Oblivion powers the merit counts as known for Ceremony prerequisites.
 
-    Mirrors mysticKnownPowers in MysticOfTheVoid.ts: the distinct picks that stand
-    (see pick_problems), up to the number the rating and clan allow. A power already
-    known counts through the Discipline itself, so it is left out here. Any shape of
-    sheet is safe to pass.
+    Mirrors mysticKnownPowers in MysticOfTheVoid.ts: the distinct picks that
+    stand (see pick_problems), up to the number the rating and clan allow. A
+    power already known counts through the Discipline itself, so it is left out
+    here. Any shape of sheet is safe to pass.
     """
     entries = _entries(char_data)
     if not entries:

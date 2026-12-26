@@ -23,10 +23,14 @@
   is a copy of `Ceremonies.ts` in `app/cc_ceremonies.py`, held equal by a test
   in each app. Ceremonies are judged by name from that table, so a custom
   Ceremony (its prerequisite is free text) is not checked, and calling a core
-  Ceremony custom does not skip the check. Known gap: the creator's era XP
-  picker offers Ceremonies without checking prerequisites, and the table
-  lists *Fatal Precognition* (not an Oblivion power) for Death Rattle, so
-  nobody can qualify for it.
+  Ceremony custom does not skip the check. Ceremonies bought with In Memoriam
+  era XP need their prerequisite power too (the creator's era XP picker does
+  not yet enforce it, so a player can pick one that submit then refuses).
+  Two creator data fixes ride with it: Death Rattle named *Fatal Precognition*,
+  which is not an Oblivion power, so it could never be taken (it now names
+  *Fatal Prediction*), and an empty prerequisite list counted as unmet, so the
+  pickers never offered Maw of Ahriman (an empty list now means no
+  prerequisite, as the rule says).
 
 - **The Oblivion powers chosen for Mystic of the Void now show on the sheets,
   the PDF and the wiki (#545).** Only the staff review page listed them. The
