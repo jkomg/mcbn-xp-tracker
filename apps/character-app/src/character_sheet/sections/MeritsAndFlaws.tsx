@@ -25,13 +25,15 @@ import { PredatorTypes } from "~/data/PredatorType"
 import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
 import { heldBackgroundNames } from "~/data/backgroundFlawLinks"
 import { nameWithDetail } from "~/data/MeritFlawDetail"
+import { setCcPurchaseDetail } from "~/generator/ccPurchases"
+import StaffDetailEditor, { staffCanSetDetail } from "../components/StaffDetailEditor"
 
 type MeritsAndFlawsProps = {
     options: SheetOptions
 }
 
 const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
-    const { character, primaryColor, mode, setCharacter } = options
+    const { character, primaryColor, mode, setCharacter, canEditDetails } = options
     const theme = useMantineTheme()
     const paperBg = hexToRgba(theme.colors.dark[7], bgAlpha)
     const [meritModalOpened, setMeritModalOpened] = useState(false)
@@ -137,6 +139,44 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
         return null
     }
 
+    // Staff set a detail on an entry the sheet itself holds: its own merits, flaws and
+    // backgrounds, or what the player picked at the predator type (#531). Loresheet
+    // grants and what a predator type gives outright name their own subject.
+    const holdsEntry = (item: MeritFlaw) =>
+        !!character.predatorType?.pickedMeritsAndFlaws?.includes(item) ||
+        [character.merits, character.backgrounds ?? [], character.flaws].some((l) => l.includes(item))
+    const setDetail = (item: MeritFlaw, detail: string) => {
+        const next = detail ? { ...item, detail } : { ...item, detail: undefined }
+        const swap = (list: MeritFlaw[] | undefined) => list?.map((m) => (m === item ? next : m))
+        const picks = character.predatorType?.pickedMeritsAndFlaws
+        if (picks?.includes(item)) {
+            setCharacter({
+                ...character,
+                predatorType: { ...character.predatorType, pickedMeritsAndFlaws: swap(picks) ?? picks }
+            })
+            return
+        }
+        if (!holdsEntry(item)) return
+        // A merit bought with Starting XP keeps the detail on its purchase too.
+        const purchaseIndex = (character.cc_xp_purchases ?? []).findIndex(
+            (p) => p.name === item.name && (p.kind === "merit" || p.kind === "background")
+        )
+        if (purchaseIndex >= 0 && detail) {
+            setCharacter(setCcPurchaseDetail(character, purchaseIndex, detail))
+            return
+        }
+        setCharacter({
+            ...character,
+            merits: swap(character.merits) ?? [],
+            flaws: swap(character.flaws) ?? [],
+            ...(character.backgrounds ? { backgrounds: swap(character.backgrounds) } : {})
+        })
+    }
+    const staffDetailEditor = (item: MeritFlaw) =>
+        canEditDetails && holdsEntry(item) && staffCanSetDetail(item.name) ? (
+            <StaffDetailEditor name={item.name} value={item.detail} onChange={(d) => setDetail(item, d)} />
+        ) : null
+
     const handleDeleteMerit = (merit: MeritFlaw) => {
         setItemToDelete({ type: "merit", item: merit })
     }
@@ -187,6 +227,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                             <Text fw={700}>{nameWithDetail(bg)}</Text>
                                             <Badge color={primaryColor} circle>{bg.level}</Badge>
                                         </Group>
+                                        {staffDetailEditor(bg)}
                                         {bg.summary ? (
                                             <Text size="sm" c="dimmed" mt="xs">
                                                 {bg.summary.charAt(0).toUpperCase() + bg.summary.slice(1)}
@@ -261,6 +302,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                                     {merit.level}
                                                 </Badge>
                                             ) : null}
+                                            {staffDetailEditor(merit)}
                                             {merit.summary ? (
                                                 <Text size="sm" c="dimmed" mt="xs">
                                                     {merit.summary.charAt(0).toUpperCase() +
@@ -393,6 +435,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                                     {flaw.level}
                                                 </Badge>
                                             ) : null}
+                                            {staffDetailEditor(flaw)}
                                             {flaw.summary ? (
                                                 <Text size="sm" c="dimmed" mt="xs">
                                                     {flaw.summary.charAt(0).toUpperCase() +

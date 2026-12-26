@@ -351,3 +351,40 @@ def ingrained_review_flags(char_data: Any) -> list[str]:
                              f'for {char_data.get("clan") or "a character with no clan"}. '
                              'Approve only if you waive the limit.')
     return flags
+
+
+# ── Audit of detail changes (#531) ───────────────────────────────────────────
+
+def _details_by_name(char_data: Any) -> dict[str, list[str]]:
+    """Name -> the cleaned details held under it, sorted, for every merit, flaw
+    and background that carries one (a Discipline or free text) and every
+    predator-type pick. Only what is shown, so unknown values read as nothing."""
+    out: dict[str, list[str]] = {}
+    if not isinstance(char_data, dict):
+        return out
+    lists: list[Any] = [char_data.get(key) for key in ('backgrounds', 'merits', 'flaws')]
+    predator = char_data.get('predatorType')
+    if isinstance(predator, dict):
+        lists.append(predator.get('pickedMeritsAndFlaws'))
+    for lst in lists:
+        for item in lst if isinstance(lst, list) else []:
+            if not isinstance(item, dict) or not isinstance(item.get('name'), str):
+                continue
+            if needs_text_detail(item['name']) or item['name'] == INGRAINED_DISCIPLINE:
+                out.setdefault(item['name'], []).append(clean_detail(item))
+    return {name: sorted(details) for name, details in out.items()}
+
+
+def detail_changes(before: Any, after: Any) -> list[str]:
+    """One line per merit or flaw whose detail differs between two sheets, e.g.
+    ``Ingrained Discipline: Auspex -> Potence``, for the audit entry of a staff
+    save (#531). The details are the cleaned, length-capped ones the sheet shows,
+    never the sheet itself. [] when none changed."""
+    old, new = _details_by_name(before), _details_by_name(after)
+    changes = []
+    for name in sorted(set(old) | set(new)):
+        if old.get(name, []) != new.get(name, []):
+            was = ', '.join(old.get(name, [])) or 'none'
+            now = ', '.join(new.get(name, [])) or 'none'
+            changes.append(f'{name}: {was or "blank"} -> {now or "blank"}')
+    return changes

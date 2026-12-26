@@ -168,7 +168,10 @@ curl -X PUT "https://dev.mcbn.jkomg.us/api/cc/characters/<draft_id>" \
 
 Fetch the current JSON first with `GET /api/cc/characters/<draft_id>`, change
 one field, and PUT it back. The staff draft editor at `/st/draft/<draft_id>`
-works too if you would rather do it in the UI.
+works too if you would rather do it in the UI, and on its sheet view staff can
+set a merit or flaw's detail (#531), Ingrained Discipline's from every known
+Discipline, to waive the clan limit. A staff save that changes a detail adds
+`detail changes: ...` to its `cc_draft_save` audit entry.
 
 Then approve and check the roster row:
 

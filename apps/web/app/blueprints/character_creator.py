@@ -20,6 +20,7 @@ from app.cc_access import (
     require_character_creation_page,
 )
 from app.cc_merit_detail import (
+    detail_changes,
     detail_submit_problem,
     holds_detail_items,
     ingrained_consent_discipline,
@@ -364,6 +365,9 @@ def cc_update_draft(draft_id):
         or holds_ceremony_prerequisite_problem(incoming)
         or (isinstance(body, dict) and 'character_data' in body and holds_sect_problem(incoming))
         or (isinstance(incoming, dict) and bool(loresheet_open_choices(incoming))))
+    # What a staff save changes in a detail (#531), read before the write.
+    detail_diff = (detail_changes(_draft_character_data(draft), incoming)
+                   if is_staff() and isinstance(body, dict) and 'character_data' in body else [])
     conflict = _save_draft_if_status(
         draft_id,
         expected_status if conditional else (draft.status if bind_to_loaded else _EDITABLE_STATUSES),
@@ -373,7 +377,7 @@ def cc_update_draft(draft_id):
     # The UPDATE bypassed the loaded object; re-read what was committed.
     db.session.refresh(draft)
 
-    _log_draft_save(draft, conditional, expected_status)
+    _log_draft_save(draft, conditional, expected_status, detail_diff)
     return jsonify(_draft_to_dict(draft))
 
 
@@ -464,7 +468,7 @@ def _draft_status_conflict(current):
     }), 409
 
 
-def _log_draft_save(draft, conditional, expected_status):
+def _log_draft_save(draft, conditional, expected_status, detail_diff=()):
     """Audit one successful save, after its commit. Never the character itself.
 
     This is a second commit: if it fails the save has already landed, so the
@@ -476,6 +480,10 @@ def _log_draft_save(draft, conditional, expected_status):
     details = f'Saved character creation draft {draft.id}; status={draft.status}'
     if conditional:
         details += f'; expected_status={expected_status}'
+    if detail_diff:
+        # A staff change to a merit or flaw's detail (a waived Ingrained
+        # Discipline, #531): the details only, capped, never the sheet.
+        details += '; detail changes: ' + '; '.join(detail_diff)[:500]
     DBService().log_action(
         staff_user=actor,
         action_type=_DRAFT_SAVE_AUDIT,

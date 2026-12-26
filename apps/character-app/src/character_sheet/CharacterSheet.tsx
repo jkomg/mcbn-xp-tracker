@@ -40,14 +40,21 @@ export type SheetOptions = {
     diceModalOpened: boolean
     preferences: UserPreferences
     onUpdatePreferences: (partial: Partial<UserPreferences>) => void
+    /**
+     * Staff editing a draft (/st/draft/<id>, #531): each merit and flaw that
+     * carries a detail gets a control to set it, Ingrained Discipline's from
+     * every known Discipline. Off for a player's own sheet.
+     */
+    canEditDetails?: boolean
 }
 
 type CharacterSheetProps = {
     character: Character
     setCharacter: (character: Character) => void
+    canEditDetails?: boolean
 }
 
-const CharacterSheet = ({ character, setCharacter }: CharacterSheetProps) => {
+const CharacterSheet = ({ character, setCharacter, canEditDetails = false }: CharacterSheetProps) => {
     const isEmptyCharacter = useMemo(() => {
         const emptyChar = getEmptyCharacter()
         return (
@@ -80,7 +87,8 @@ const CharacterSheet = ({ character, setCharacter }: CharacterSheetProps) => {
             setCharacter,
             diceModalOpened,
             preferences,
-            onUpdatePreferences: updatePreferences
+            onUpdatePreferences: updatePreferences,
+            canEditDetails
         }),
         [
             mode,
@@ -89,7 +97,8 @@ const CharacterSheet = ({ character, setCharacter }: CharacterSheetProps) => {
             setCharacter,
             diceModalOpened,
             preferences,
-            updatePreferences
+            updatePreferences,
+            canEditDetails
         ]
     )
 

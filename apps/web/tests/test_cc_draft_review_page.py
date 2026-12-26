@@ -369,3 +369,28 @@ def test_staff_are_told_when_the_saved_trade_pick_no_longer_qualifies(app, monke
     assert 'no longer qualifies' in body
     assert 'until the player picks again' in body
     assert 'Animalism no longer qualifies' in body  # also listed as an open loresheet choice
+
+
+def test_a_choice_staff_waived_in_the_draft_editor_still_warns_and_asks_for_consent(app):
+    """#531: staff set an ineligible Discipline through the real save route; the
+    review page keeps its warning and the consent box."""
+    held = {'clan': 'Toreador', 'sect': 'Camarilla', 'age_category': 'neonate',
+            'disciplines': [_power('auspex')] * 3, 'flaws': [_flaw('Auspex')]}
+    with app.app_context():
+        draft = CharacterDraft(player_discord_id='111', character_name='Fiona Vale', status='submitted',
+                               character_data=json.dumps(held), submitted_at=datetime.now(timezone.utc))
+        db.session.add(draft)
+        db.session.commit()
+        draft_id = draft.id
+    staff = app.test_client()
+    with staff.session_transaction() as sess:
+        sess['authenticated'] = True
+        sess['discord_name'] = 'teststaff'
+    waived = {**held, 'disciplines': [_power('potence')] * 3, 'flaws': [_flaw('Potence')]}
+    res = staff.put(f'/api/cc/characters/{draft_id}', json={'character_data': waived})
+    assert res.status_code == 200
+    body = staff.get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+    assert 'data-testid="ingrained-discipline-warning"' in body
+    assert 'Potence, which is not a clan Discipline' in body
+    assert 'name="ingrained_consent"' in body
+    assert 'Storyteller consents to Ingrained Discipline (Potence)' in body

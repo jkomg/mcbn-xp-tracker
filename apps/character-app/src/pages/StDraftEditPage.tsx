@@ -135,7 +135,7 @@ export default function StDraftEditPage({ draftId }: Props) {
                     </Group>
                 </Group>
             </AppShell.Header>
-            <CharacterSheet character={character} setCharacter={handleSetCharacter} />
+            <CharacterSheet character={character} setCharacter={handleSetCharacter} canEditDetails />
         </AppShell>
     )
 }
