@@ -31,6 +31,9 @@
   *Fatal Prediction*), and an empty prerequisite list counted as unmet, so the
   pickers never offered Maw of Ahriman (an empty list now means no
   prerequisite, as the rule says).
+  A successful submit or resubmit now writes a `cc_draft_submitted` audit row
+  (actor, draft id, from and to status) in the same commit as the status change;
+  a refused submit writes none. Log-only: drafts have no Sheets mirror.
 
 - **The Oblivion powers chosen for Mystic of the Void now show on the sheets,
   the PDF and the wiki (#545).** Only the staff review page listed them. The

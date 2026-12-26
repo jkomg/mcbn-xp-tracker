@@ -5,8 +5,9 @@ A Ceremony names the Oblivion powers that open it; any one is enough, an empty
 list is no prerequisite, and Mystic of the Void picks count as known. A
 player's submit, and a player's save to a draft in review, are refused
 (``ceremony_prerequisite_missing``) while a Ceremony on the sheet has none of
-them; staff saves and approval are not held to it, and the review page warns. The race binding of a save is in
-test_cc_draft_atomic_save.py. Modelled on test_cc_loresheet_bans.
+them; staff saves and approval are not held to it, and the review page warns.
+The race binding of a save is in test_cc_draft_atomic_save.py. Modelled on
+test_cc_loresheet_bans.
 """
 
 import json

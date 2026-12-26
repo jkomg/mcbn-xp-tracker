@@ -64,6 +64,8 @@ _DRAFT_STATUSES = ('draft', 'submitted', 'revision_requested', 'approved')
 # Stable audit action type for a successful draft save (see cc_update_draft).
 _DRAFT_SAVE_AUDIT = 'cc_draft_save'
 _DRAFT_CREATE_AUDIT = 'cc_draft_create'
+# A successful submit or resubmit (see cc_submit_draft).
+_DRAFT_SUBMIT_AUDIT = 'cc_draft_submitted'
 
 
 def _discord_id():
@@ -623,9 +625,26 @@ def cc_submit_draft(draft_id):
     if sect_problem:
         return _sect_response(sect_problem)
 
-    draft.status = 'submitted'
-    draft.submitted_at = datetime.now(timezone.utc)
-    db.session.commit()
+    # The submit had no audit entry (AGENTS.md: a touched write path gets one).
+    # The row is staged in the same commit as the status change, so both land or
+    # neither does; a refusal above returns before anything is staged. Log-only:
+    # drafts have no Sheets representation, and reconciliation copies audit rows
+    # from the database regardless.
+    from_status = draft.status
+    try:
+        draft.status = 'submitted'
+        draft.submitted_at = datetime.now(timezone.utc)
+        DBService().stage_audit_row(
+            staff_user=session.get('discord_name') or _discord_id() or 'unknown',
+            action_type=_DRAFT_SUBMIT_AUDIT,
+            target=draft.character_name or draft.id,
+            details=(f'Submitted character creation draft {draft.id}; '
+                     f'status {from_status} -> submitted'),
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return jsonify(_draft_to_dict(draft))
 
 
