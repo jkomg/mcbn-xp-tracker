@@ -172,7 +172,11 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
             ...(character.cc_xp_purchases
                 ? {
                       cc_xp_purchases: character.cc_xp_purchases.map((p) =>
-                          p.name === item.name && (p.kind === "merit" || p.kind === "background")
+                          p.name === item.name &&
+                          (p.kind === "merit" || p.kind === "background") &&
+                          // Only a purchase that carried the entry's old detail follows it;
+                          // one bought for something else keeps its own.
+                          (p.detail ?? "") === (item.detail ?? "")
                               ? withDetail(p)
                               : p
                       )

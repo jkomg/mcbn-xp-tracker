@@ -1196,16 +1196,16 @@
   review) behave exactly as before. `expected_status` must be one of `draft`,
   `submitted`, `revision_requested` or `approved`, otherwise `400`.
 - Every successful save through `PUT /api/cc/characters/<id>` now writes one
-  `cc_draft_save` row to the audit log, after the save commits (this route logged
-  nothing before). That includes every autosave, so a player editing in the creator
+  `cc_draft_save` row to the audit log, in the save's own commit (this
+  route logged nothing before). That includes every autosave, so a player editing in the creator
   adds a row each time the 1.5 s save fires, and each staff edit of a draft adds one.
   This can crowd the audit page's newest 500 entries and grows the Sheets audit tab:
   drafts have no Sheets mirror of their own, but Sheets reconciliation copies
   audit-log rows from the database. Rejected saves (`400`, `403`, `404`, `409`,
   `422`) write nothing. The row holds the draft id, its status and whether a
-  condition was sent, never the character. It is a second commit: if it fails, the
-  save has already been committed and the request returns an error, so treat that
-  as an unknown outcome, not an unsaved draft.
+  condition was sent, never the character. The row is staged in the save's own
+  commit: if it cannot be written, the save rolls back and the request errors
+  with the draft unchanged.
 - `docs/TESTING_CHARACTER_CREATION.md` explains how to let a tester create
   characters on dev (the pilot Discord ID list) and what permissions a tester
   role needs in Discord: none server-wide. Creator access does not check role membership.

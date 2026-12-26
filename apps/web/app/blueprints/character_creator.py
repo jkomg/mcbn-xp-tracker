@@ -372,7 +372,8 @@ def cc_update_draft(draft_id):
         draft_id,
         expected_status if conditional else (draft.status if bind_to_loaded else _EDITABLE_STATUSES),
         body,
-        audit=_draft_save_audit(draft, body, conditional, expected_status, detail_diff))
+        audit=lambda status: _draft_save_audit(
+            draft, status, body, conditional, expected_status, detail_diff))
     if conflict is not None:
         return conflict
     # The UPDATE bypassed the loaded object; re-read what was committed.
@@ -451,7 +452,14 @@ def _save_draft_if_status(draft_id, expected_status, body, audit=None):
         # behind an error response (#531, as the submit route does).
         try:
             if audit is not None:
-                DBService().stage_audit_row(**audit)
+                # `audit` is called with the status the row holds after our
+                # UPDATE, read in this same transaction: an unconditioned save
+                # may land after a draft -> submitted move, and the row must
+                # say what was stored.
+                stored = db.session.execute(
+                    select(CharacterDraft.status).where(CharacterDraft.id == draft_id)
+                ).scalar_one()
+                DBService().stage_audit_row(**audit(stored))
             db.session.commit()
         except Exception:
             db.session.rollback()
@@ -477,7 +485,7 @@ def _draft_status_conflict(current):
     }), 409
 
 
-def _draft_save_audit(draft, body, conditional, expected_status, detail_diff=()):
+def _draft_save_audit(draft, status, body, conditional, expected_status, detail_diff=()):
     """The audit row for one save, as ``stage_audit_row`` arguments. Never the
     character itself. Drafts have no Sheets representation, so there is no
     explicit mirror call; Sheets reconciliation copies audit rows from the
@@ -485,7 +493,7 @@ def _draft_save_audit(draft, body, conditional, expected_status, detail_diff=())
     stored before they were refused, #555) so the insert cannot fail on it.
     """
     actor = session.get('discord_name') or _discord_id() or 'unknown'
-    details = f'Saved character creation draft {draft.id}; status={draft.status}'
+    details = f'Saved character creation draft {draft.id}; status={status}'
     if conditional:
         details += f'; expected_status={expected_status}'
     if detail_diff:
@@ -505,8 +513,9 @@ def _log_draft_create(draft):
     """Audit a new draft, after its commit. Never the character itself.
 
     The create route had no audit entry (AGENTS.md: a touched write path gets
-    one). Like ``_log_draft_save`` this is a second commit, log-only: drafts have
-    no Sheets representation, and reconciliation copies audit rows regardless.
+    one). Unlike a save (staged in the save's own commit) this is still a
+    separate, log-only commit: drafts have no Sheets representation, and
+    reconciliation copies audit rows regardless.
     """
     actor = session.get('discord_name') or _discord_id() or 'unknown'
     DBService().log_action(

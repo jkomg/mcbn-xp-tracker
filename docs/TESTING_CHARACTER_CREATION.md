@@ -272,8 +272,8 @@ is the signed-in Discord display name (the Discord ID if there is none), the
 target is the character name (or the draft id when unnamed), and the details are
 the draft id, its status, `expected_status=<status>` when a condition was
 sent and, for a staff save that changes a merit or flaw's detail (#531),
-`detail changes: ...`. They never contain the character. Rejected saves (`400`, `403`, `404`,
-`409`, `422`) write no row. Consequences to know about:
+`detail changes: ...`. They never contain the character. Rejected saves
+(`400`, `403`, `404`, `409`, `422`) write no row. Consequences to know about:
 
 - **Volume.** Autosaves count. The creator saves 1.5 seconds after the last edit,
   so an editing session adds a row per pause, and each staff edit adds one. The

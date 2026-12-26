@@ -168,6 +168,16 @@ describe("staff set a detail on the sheet view", () => {
             expect(latest.cc_xp_purchases?.[0].detail).toBeUndefined()
         })
 
+        it("leaves a purchase that carries a different detail alone", () => {
+            const c = bought()
+            const other = { kind: "merit" as const, name: "Object of Power", dots: 1, detail: "A ring" }
+            const two: Character = { ...c, cc_xp_purchases: [...(c.cc_xp_purchases ?? []), other] }
+            render(<Harness initial={two} canEditDetails />)
+            fireEvent.change(screen.getByTestId("staff-detail-Object of Power"), { target: { value: "A shield" } })
+            expect(latest.merits[0].detail).toBe("A shield")
+            expect(latest.cc_xp_purchases?.map((p) => p.detail)).toEqual(["A shield", "A ring"])
+        })
+
         it("keeps a rating staff changed by hand and every other field", () => {
             const c = bought()
             const adjusted: Character = { ...c, merits: c.merits.map((m) => ({ ...m, level: 2 })) }
