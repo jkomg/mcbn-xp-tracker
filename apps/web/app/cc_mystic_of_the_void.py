@@ -26,13 +26,16 @@ review page shows the powers and flags any that no longer qualify. Replacing a
 power after approval is a Storyteller edit of the sheet.
 
 This app has no ceremony-prerequisite check of its own (the creator enforces
-them), so there is nothing server-side that needs to count the chosen powers.
+them; the prerequisite data is only in Ceremonies.ts), so nothing server-side
+counts the chosen powers. They are shown on the sheets, the wiki stats block
+and the PDF (#545); mystic_powers_display is what those use.
 """
 from __future__ import annotations
 
 from typing import Any
 
 from .cc_merit_detail import clean_text_detail
+from .cc_normalize import scrub_unencodable_text
 
 MYSTIC_OF_THE_VOID = 'Mystic of the Void'
 TWO_DOT_CLANS = frozenset({'hecata', 'lasombra'})
@@ -260,7 +263,8 @@ def mystic_review(char_data: Any) -> dict | None:
     rows = []
     for i, pick in enumerate(picks):
         if isinstance(pick, str):
-            shown = clean_text_detail(pick) or '(blank)'
+            # Display only: a lone surrogate (a draft stored before they were refused) cannot be encoded.
+            shown = scrub_unencodable_text(clean_text_detail(pick)) or '(blank)'
         else:
             shown = '(not a power name)'
         problem = judged[i]
@@ -275,3 +279,16 @@ def mystic_review(char_data: Any) -> dict | None:
         'flags': [message for _, message in mystic_problems(char_data)],
         'notes': mystic_staff_notes(char_data),
     }
+
+
+def mystic_powers_display(char_data: Any) -> list[str]:
+    """The chosen powers as the sheets, the wiki stats and the PDF list them (#545).
+
+    ``['Shadow Cast (L2)', ...]``: each pick cleaned like the review page's, with the level
+    when it is a known Oblivion power. [] when the merit is not on the sheet or names nothing
+    (nothing is invented for a sheet that has none). Any shape of sheet is safe to pass.
+    """
+    review = mystic_review(char_data)
+    if not review:
+        return []
+    return [f'{p["name"]} (L{p["level"]})' if p['level'] else p['name'] for p in review['picks']]

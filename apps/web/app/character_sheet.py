@@ -12,6 +12,7 @@ import re
 from datetime import datetime, timezone
 
 from .cc_merit_detail import clean_detail
+from .cc_mystic_of_the_void import mystic_powers_display
 from .cc_normalize import scrub_unencodable_text, unencodable_text_problem
 
 logger = logging.getLogger(__name__)
@@ -780,9 +781,13 @@ def _generate_stats_markdown(data: dict) -> str:
     flaws = data.get('flaws', [])
     if merits:
         lines.append('**Merits & Backgrounds:** ' + ', '.join(f'{m["name"]}{_detail_str(m)} {_dots_str(m.get("level", 0))}'.rstrip() for m in merits))
+    mystic = mystic_powers_display(data)
+    if mystic:
+        # The Oblivion powers the merit counts as known for Ceremony prerequisites (#545).
+        lines.append('**Mystic of the Void:** ' + ', '.join(mystic))
     if flaws:
         lines.append('**Flaws:** ' + ', '.join(f'{f["name"]}{_detail_str(f)} {_dots_str(f.get("level", 0))}'.rstrip() for f in flaws))
-    if merits or flaws:
+    if merits or flaws or mystic:
         lines.append('')
 
     return '\n'.join(lines).rstrip()

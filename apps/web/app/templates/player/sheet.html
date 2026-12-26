@@ -132,6 +132,10 @@
             </span>
         </div>
         {% endfor %}
+        {% set _mp = sheet_data|mystic_powers %}
+        {% if _mp %}
+        <div class="small text-muted mt-1" data-testid="mystic-sheet-powers">Mystic of the Void powers: {{ _mp|join(', ') }}</div>
+        {% endif %}
         {% endif %}
         {% if _ls %}
         <div class="sheet-group-label {% if _m %}mt-3{% endif %}">Loresheets</div>

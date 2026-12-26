@@ -38,7 +38,7 @@ from app.cc_merit_detail import (
     predator_pick_items,
     with_detail,
 )
-from app.cc_mystic_of_the_void import mystic_review
+from app.cc_mystic_of_the_void import mystic_powers_display, mystic_review
 from app.cc_schema import (
     CURRENT_SCHEMA_VERSION,
     draft_schema_version,
@@ -245,6 +245,7 @@ def _ingrained_consent_note(consent_to):
 # Ingrained Discipline warnings show for exactly these, so they cannot drift.
 _DECIDABLE_STATUSES = ('submitted', 'revision_requested')
 bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
+bp.add_app_template_filter(mystic_powers_display, 'mystic_powers')  # Mystic of the Void picks on the sheets (#545)
 
 COMPONENT_TYPE_LORESHEET = 'loresheet'
 

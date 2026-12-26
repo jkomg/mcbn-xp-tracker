@@ -1,5 +1,6 @@
 import { disciplines } from "./Disciplines"
 import type { Character } from "./Character"
+import { cleanTextDetail } from "./MeritFlawDetail"
 
 /**
  * Mystic of the Void (#481). Book text (owner-supplied):
@@ -152,3 +153,13 @@ export const withFinalMysticLevel = <T extends { name: string; level: number }>(
     finalLevel === undefined
         ? merits
         : merits.map((m) => (isMysticOfTheVoid(m.name) ? { ...m, level: Math.max(m.level, finalLevel) } : m))
+
+/**
+ * The chosen powers as the PDF lists them beside the merit (#545): each name cleaned like
+ * any displayed free text, anything that is not a non-blank string left out. The sheet is
+ * client-authored, so nothing about it is trusted.
+ */
+export const mysticPickLabels = (entry: { powers?: unknown } | undefined): string[] =>
+    mysticPicks(entry)
+        .map((pick) => (typeof pick === "string" ? cleanTextDetail(pick) : ""))
+        .filter((label) => label !== "")
