@@ -20,9 +20,9 @@
   UPDATE on the import still being pending with the sheet that was loaded, so
   an approval landing in between is not overwritten and leaves no audit
   entry. The detail form carries the review fingerprint, like the Approve
-  form, and a save from a page opened before another save (or an approval)
-  is refused with nothing written, so it cannot silently overwrite that
-  save. Saving changes the import's stored sheet, so a review page opened
+  form: a save from a page opened before another save is refused with
+  nothing written, so it cannot silently overwrite that save, and a save
+  after the import was decided returns not-found. Saving changes the import's stored sheet, so a review page opened
   earlier can no longer approve it. The consent label, the review summary and
   the approved sheet then read "Ingrained Discipline (Auspex)". No migration,
   no `packages/` change.
