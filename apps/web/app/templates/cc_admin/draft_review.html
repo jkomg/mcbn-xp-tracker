@@ -106,6 +106,16 @@
     </ul>
   </div>
   {% endif %}
+  {% if loresheet_ban_violations %}
+  <div class="alert alert-danger py-2 small" data-testid="loresheet-ban-violations">
+    <strong>This draft holds loresheets that staff have banned.</strong>
+    A player's submission is refused for these, so this draft predates the ban or was edited
+    by staff. This is a warning only: it does not block approval or change the draft.
+    <ul class="mb-0 mt-1">
+      {% for line in loresheet_ban_violations %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
   {% if merit_notes.flags %}
   <div class="alert alert-info py-2 small" data-testid="merit-restriction-flags">
     <strong>Flagged for staff review.</strong>

@@ -376,6 +376,46 @@ def test_a_save_within_the_rules_is_not_bound_by_the_merit_check_and_still_lands
     assert json.loads(_row(app, draft_id)['data'])['merits'] == [ok]
 
 
+def _ban_loresheet(app, loresheet_id):
+    """A staff loresheet ban as /cc-admin/loresheets stores it (test_cc_loresheet_bans.py drives that route)."""
+    with app.app_context():
+        db.session.add(CcRestriction(component_type='loresheet', component_id=loresheet_id,
+                                     reason='', updated_by='staff'))
+        db.session.commit()
+
+
+def test_a_save_holding_a_banned_loresheet_is_bound_to_the_status_it_was_checked_against():
+    """#540: as for a banned merit, a plain draft's autosave is not ban-checked, so a submit
+    landing before the write must conflict instead of leaving the sheet submitted."""
+    app, draft_id = _create_app_and_draft()
+    _ban_loresheet(app, 'a')
+    before = _row(app, draft_id)
+    fired, remove = _flip_status_before_the_update(app, draft_id)
+    held = {**BASE_DATA, 'loresheet_purchases': [{'loresheet_id': 'a', 'dot': 1}]}
+    try:
+        res = _put(_player(app), draft_id, character_data=held)
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 409
+    assert res.get_json()['code'] == 'draft_status_conflict'
+    assert _row(app, draft_id)['data'] == before['data']
+
+
+def test_a_save_with_only_an_allowed_loresheet_is_not_bound_and_still_lands_in_the_race():
+    app, draft_id = _create_app_and_draft()
+    _ban_loresheet(app, 'a')
+    fired, remove = _flip_status_before_the_update(app, draft_id)
+    ok = {**BASE_DATA, 'loresheet_purchases': [{'loresheet_id': 'b', 'dot': 1}]}
+    try:
+        res = _put(_player(app), draft_id, character_data=ok)
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 200
+    assert json.loads(_row(app, draft_id)['data'])['loresheet_purchases'] == ok['loresheet_purchases']
+
+
 def _create_app_and_draft():
     app = _app()
     return app, _create(app, status='draft')

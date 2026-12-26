@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- **The server now enforces loresheet bans and audits ban changes (#540).** A
+  staff ban at CC Admin → Loresheets only hid the loresheet in the creator, so
+  a hand-edited draft could still submit a banned dot. Submit now refuses a
+  draft holding a dot of a banned loresheet, found as a Freebies merit or a
+  Starting XP purchase, with `422` and the code `loresheet_banned`, the staff
+  reason and the lines in `problems`. A player's save to a submitted or
+  revision-requested draft is refused the same way before anything is written,
+  and a save that holds a banned loresheet is bound to the status it was
+  checked against, as for merit bans (#485), so a submit landing first
+  conflicts. The ban is on the whole loresheet, not a dot. Whoever submits is
+  held to it, a staff member's own character included; staff saves in the
+  draft editor and staff approval are exempt, and the draft review page shows
+  a red warning listing a banned loresheet the draft holds, without blocking
+  approval. A draft that picked a loresheet before it was banned can neither
+  submit nor take a player's save until the dot is taken off, which the
+  player's save may do, exactly as for a merit banned after it was picked. A
+  pick saved under the dot's bare older name (`Peacock` for High Clan) and an
+  id spelled with odd case or spacing count as the loresheet too, and so does
+  a dot in the sheet's `predator_type_grants`, which the browser writes and
+  the server stores as sent (`loresheet_grants` is ignored by the server and
+  not scanned). A name is held whatever id comes with it: an empty or
+  conflicting `loresheet_id` on a grant or Freebies merit does not hide it.
+  The exception is a valid id whose own dot has that name, which is trusted
+  alone, so the two Book of Nod sheets that share dot names are told apart;
+  the ban is checked before the catalogue check, so a banned id never gets the
+  catalogue error. Banning and unbanning are now audit-logged, in the same
+  commit as the change, as `cc_loresheet_restriction_set` (every ban save, a
+  repeat included, with the reason) and `cc_loresheet_restriction_removed`
+  (nothing is logged for an unban of a loresheet that was not banned).
+  Log-only: no Sheets-mirror row, as for the merit restriction audit. No
+  migration and no creator change; the creator still hides banned loresheets,
+  and the server's message reaches the player through its generic API error
+  handling, as the merit refusals do.
+
 - **Follow-ups from #562 and #563 (#564, #565).**
   - A non-object element inside a list no longer raises a 500.
     `POST /api/discord-activity/record` and
