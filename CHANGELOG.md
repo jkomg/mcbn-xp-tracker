@@ -19,8 +19,10 @@
   a player's save until the dot is taken off, which the player's save may do,
   exactly as for a merit banned after it was picked. A pick saved under the
   dot's bare older name (`Peacock` for High Clan) and an id spelled with odd
-  case or spacing count as the loresheet too; the ban is checked before the
-  catalogue check, so a banned id never gets the catalogue error. Banning and
+  case or spacing count as the loresheet too, and so does a dot in the sheet's
+  `predator_type_grants`, which the browser writes and the server stores as
+  sent (`loresheet_grants` is ignored by the server and not scanned); the ban
+  is checked before the catalogue check, so a banned id never gets the catalogue error. Banning and
   unbanning are now audit-logged, in the same commit as the change, as
   `cc_loresheet_restriction_set` (every ban save, a repeat included, with the
   reason) and `cc_loresheet_restriction_removed` (nothing is logged for an

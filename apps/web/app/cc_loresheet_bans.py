@@ -41,15 +41,29 @@ def banned_rows() -> dict[str, Any]:
             if _key(r.component_id)}
 
 
+def _predator_grants(char_data: Any) -> list[dict]:
+    """The sheet's ``predator_type_grants`` entries that are objects.
+
+    The browser writes this list and the server stores it as sent (nothing recomputes
+    it), so for a ban it counts as held: a forged entry must not carry a banned
+    loresheet's dot past the check. ``loresheet_grants`` is not scanned: the server
+    ignores the stored copy and works the grants out from the dots held.
+    """
+    grants = char_data.get('predator_type_grants') if isinstance(char_data, dict) else None
+    return [g for g in grants if isinstance(g, dict)] if isinstance(grants, list) else []
+
+
 def _mentioned(char_data: Any) -> list[str]:
-    """Loresheet ids a sheet names directly: Starting XP purchases and Freebies merits."""
+    """Loresheet ids a sheet names directly: Starting XP purchases, Freebies merits and
+    predator-type grants."""
     if not isinstance(char_data, dict):
         return []
     purchases = char_data.get('loresheet_purchases')
     merits = char_data.get('merits')
     out = []
     for item in [*(purchases if isinstance(purchases, list) else []),
-                 *(merits if isinstance(merits, list) else [])]:
+                 *(merits if isinstance(merits, list) else []),
+                 *_predator_grants(char_data)]:
         if isinstance(item, dict) and isinstance(item.get('loresheet_id'), str):
             out.append(item['loresheet_id'])
     return out
@@ -64,7 +78,7 @@ def held_loresheets(char_data: Any) -> dict[str, str]:
     names such as "Peacock"), resolved as cc_loresheets.loresheet_clan_check does.
     """
     from app.cc_background_stories import _read_catalog
-    from app.cc_loresheet_effects import held_dots
+    from app.cc_loresheet_effects import dot_merit_names, held_dots
     from app.cc_loresheets import _legacy_dots
 
     entries, _problem = _read_catalog()
@@ -75,7 +89,15 @@ def held_loresheets(char_data: Any) -> dict[str, str]:
             held.setdefault(_key(entry['id']), entry.get('name') or entry['id'])
         merits = char_data.get('merits')
         legacy = _legacy_dots(entries, lambda _ls_id, _number: True)
-        for m in merits if isinstance(merits, list) else []:
+        by_name = {n: e for e in entries for d in e.get('dots') or [] if isinstance(d, dict)
+                   for n in dot_merit_names(e, d) if isinstance(n, str)}
+        # Predator-type grants name a dot as "<Loresheet>: <Dot>" (or a legacy bare name).
+        for g in _predator_grants(char_data):
+            name = g.get('name')
+            if isinstance(name, str) and name in by_name and not isinstance(g.get('loresheet_id'), str):
+                entry = by_name[name]
+                held.setdefault(_key(entry['id']), entry.get('name') or entry['id'])
+        for m in [*(merits if isinstance(merits, list) else []), *_predator_grants(char_data)]:
             name = m.get('name') if isinstance(m, dict) else None
             # A merit naming its sheet is resolved by that id above, not by its name.
             if isinstance(name, str) and name in legacy and not isinstance(m.get('loresheet_id'), str):

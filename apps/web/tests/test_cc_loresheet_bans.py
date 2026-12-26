@@ -307,3 +307,62 @@ def test_a_banned_id_is_refused_even_with_no_catalogue_to_read(app, monkeypatch)
     _ban(_staff(app), 'a')
     draft_id, res = _submit(app, _sheet(**HELD_A))
     assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+
+
+# ── Predator-type grants: the browser writes them and the server stores them as sent ──
+
+PEACOCK_GRANT = {'loresheet_id': 'high-clan', 'name': 'High Clan: Peacock', 'kind': 'merit', 'level': 1}
+NAMED_GRANT = {'name': 'High Clan: Peacock', 'kind': 'merit', 'level': 1}
+LEGACY_GRANT = {'name': 'Peacock', 'kind': 'merit', 'level': 1}
+
+
+@pytest.mark.parametrize('grant', [PEACOCK_GRANT, NAMED_GRANT, LEGACY_GRANT, {**PEACOCK_GRANT, 'loresheet_id': ' HIGH-CLAN '}],
+                         ids=['by-id', 'by-name', 'legacy-name', 'odd-id'])
+def test_submit_refuses_a_banned_loresheet_dot_in_predator_type_grants(app, real_loresheets, grant):
+    _ban(_staff(app), 'high-clan', 'Closed')
+    draft_id, res = _submit(app, _sheet(predator_type_grants=[grant]))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+    assert _status(app, draft_id) == 'draft'
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+def test_a_players_save_cannot_add_a_banned_dot_through_predator_type_grants(app, real_loresheets, status):
+    _ban(_staff(app), 'high-clan')
+    stored = _sheet()
+    draft_id = _draft(app, stored, status=status)
+    res = _put(_real_player(app), draft_id, _sheet(predator_type_grants=[PEACOCK_GRANT]))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+    assert _stored(app, draft_id) == stored
+
+
+def test_the_review_page_warns_about_a_banned_dot_in_predator_type_grants(app, real_loresheets):
+    draft_id = _draft(app, _sheet(predator_type_grants=[PEACOCK_GRANT]), status='submitted')
+    _ban(_staff(app), 'high-clan')
+    body = _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+    assert 'loresheet-ban-violations' in body
+
+
+def test_predator_type_grants_of_an_unbanned_loresheet_or_a_plain_merit_are_not_flagged(app, real_loresheets):
+    _ban(_staff(app), 'the-nictuku')
+    grants = [PEACOCK_GRANT, {'name': 'Resources', 'kind': 'background', 'level': 2}]
+    with app.app_context():
+        assert ban_problems(_sheet(predator_type_grants=grants)) == []
+
+
+@pytest.mark.parametrize('grants', [
+    'high-clan', {'loresheet_id': 'high-clan'}, [None, 5, 'x', ['high-clan'], {'loresheet_id': 7},
+                                                  {'name': None}, {'loresheet_id': ['high-clan']}],
+])
+def test_malformed_predator_type_grants_do_not_crash_the_check(app, real_loresheets, grants):
+    _ban(_staff(app), 'high-clan')
+    with app.app_context():
+        assert ban_problems(_sheet(predator_type_grants=grants)) == []
+
+
+def test_a_forged_loresheet_grants_array_is_not_a_held_dot(app, real_loresheets):
+    """loresheet_grants is stored but the server works the grants out from the dots held,
+    so it is not scanned for bans."""
+    _ban(_staff(app), 'high-clan')
+    forged = [{'loresheet_id': 'high-clan', 'kind': 'merit', 'name': 'Peacock', 'level': 1}]
+    with app.app_context():
+        assert ban_problems(_sheet(loresheet_grants=forged)) == []

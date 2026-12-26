@@ -339,11 +339,12 @@ def cc_update_draft(draft_id):
     # loresheet staff ban (#540), Mystic of the Void with its powers wrong
     # (#481), or no recognised sect (#483), must be bound to it: the player
     # check above ran for that status, and a submit landing in between must
-    # not leave an unchecked sheet submitted (#475). The same holds for a save with an open loresheet choice (#480): a
-    # plain-draft autosave skips that check, so a submit landing first must not
-    # leave it submitted. Any other unconditioned save keeps tolerating a move
-    # between the editable statuses (autosave racing a submit still lands, as
-    # before); an approval is a conflict.
+    # not leave an unchecked sheet submitted (#475). The same holds for a
+    # save with an open loresheet choice (#480): a plain-draft autosave
+    # skips that check, so a submit landing first must not leave it
+    # submitted. Any other unconditioned save keeps tolerating a move
+    # between the editable statuses (autosave racing a submit still lands,
+    # as before); an approval is a conflict.
     incoming = body.get('character_data') if isinstance(body, dict) else None
     bind_to_loaded = (
         ingrained_consent_discipline(incoming) is not None
@@ -536,11 +537,11 @@ def cc_submit_draft(draft_id):
                 'code': 'over_xp_budget',
             }), 422
 
-    # Loresheets staff have banned (#540); the creator hides them, so this catches an
-    # edited or stale draft. Held to it as above, a staff member's own character
-    # included. Checked before the catalogue check below, which refuses a pick the
-    # catalogue does not list: a banned id spelled oddly is still a ban, and works
-    # without a readable catalogue.
+    # Loresheets staff have banned (#540); the creator hides them, so this
+    # catches an edited or stale draft. Held to it as above, a staff
+    # member's own character included. Checked before the catalogue check
+    # below, which refuses a pick the catalogue does not list: a banned id
+    # spelled oddly is still a ban, and works without a readable catalogue.
     banned = loresheet_ban_submit_problem(char_data)
     if banned:
         return _restricted_response(banned)
