@@ -127,6 +127,18 @@ export type PickedLoresheetDot = {
     via: "freebies" | "starting-xp"
 }
 
+/**
+ * A saved `pick` as an option index, or null when it is not one (#538). The web
+ * app takes only a whole number that is not a boolean (`_int` in
+ * cc_loresheet_effects.py) and treats anything else, 1.5 or "1" or true, as no
+ * choice. Matching that here means the creator never reads a fractional or
+ * negative index as a pick the server would refuse. A JSON `1.0` reads as `1`
+ * once parsed, so that one case cannot be told apart here (the server still
+ * refuses it, which fails safe: the choice is open and gets no discount).
+ */
+export const savedPickIndex = (picked: unknown): number | null =>
+    typeof picked === "number" && Number.isInteger(picked) && picked >= 0 ? picked : null
+
 /** Key for one effect's choice. `path` is the effect's index, nested through picks as "2/1/0". */
 export const choiceKey = (loresheetId: string, dot: number, path: string) =>
     `${loresheetId}:${dot}:${path}`
@@ -383,8 +395,8 @@ export const loresheetEffects = (
                         break
                     }
                     case "pick": {
-                        const picked = choice?.pick
-                        if (typeof picked !== "number" || !effect.options[picked]) {
+                        const picked = savedPickIndex(choice?.pick)
+                        if (picked === null || !effect.options[picked]) {
                             open.push({ key, loresheet_id: loresheet.id, dot: dot.dot, label: `${label}: choose ${effect.prompt.toLowerCase()}` })
                             break
                         }

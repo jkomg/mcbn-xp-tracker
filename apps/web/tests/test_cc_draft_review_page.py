@@ -341,6 +341,15 @@ def test_sheet_import_review_page_shows_the_consent_box_only_with_the_flaw(app):
     assert 'ingrained_consent' not in _import_review_page(app, {'clan': 'Toreador'})
 
 
+def test_sheet_import_review_page_shows_a_background_detail(app):
+    # #538: the background row read "Banned From..." with the city dropped.
+    body = _import_review_page(app, {'clan': 'Toreador', 'backgrounds': [
+        {'name': 'Banned From...', 'level': 1, 'detail': 'Prague'},
+        {'name': 'Banned From...', 'level': 1, 'detail': ['odd']}, 'junk']})
+    assert 'Banned From... (Prague)' in body
+    assert body.count('Banned From...') >= 2
+
+
 def test_both_review_pages_carry_the_fingerprint_of_what_they_show(app):
     from app.blueprints.cc_admin import review_fingerprint
     body = _review_page(app, {'clan': 'Toreador'})

@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .cc_normalize import scrub_unencodable_text
 from .shared_contract import load_json
 
 _DISCIPLINE_NAMES: frozenset[str] = frozenset(load_json('packages/rules/discipline_names.json')['names'])
@@ -61,10 +62,14 @@ def clean_detail(item: Any) -> str:
 
 
 def with_detail(item: Any) -> str:
-    """'Name (Detail)' for display, or just the name; the name is returned as saved."""
+    """'Name (Detail)' for display, or just the name; the name is returned as saved.
+
+    Lone surrogates (a sheet stored before they were refused, #555) become U+FFFD,
+    so a page that shows the row still encodes. For display only.
+    """
     name = item.get('name', '?') if isinstance(item, dict) else '?'
     detail = clean_detail(item)
-    return f'{name} ({detail})' if detail else str(name)
+    return scrub_unencodable_text(f'{name} ({detail})' if detail else str(name))
 
 
 # ── Details a submission needs (#482) ────────────────────────────────────────

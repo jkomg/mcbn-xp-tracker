@@ -4,7 +4,7 @@ import { useState } from "react"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { MeritFlaw, Character } from "~/data/Character"
 import { advancedMeritsAndFlaws } from "~/data/MeritsAndFlawsAdvanced"
-import { essentialMeritsAndFlaws } from "~/data/MeritsAndFlawsEssentials"
+import { essentialMeritsAndFlaws, thinbloodMeritsAndFlaws } from "~/data/MeritsAndFlawsEssentials"
 import { MeritOrFlaw } from "~/data/MeritsAndFlaws"
 import { PredatorTypes } from "~/data/PredatorType"
 import {
@@ -66,7 +66,7 @@ beforeAll(() => {
 
 afterEach(cleanup)
 
-const catalogue = [...essentialMeritsAndFlaws, ...advancedMeritsAndFlaws].flatMap((c) => [
+const catalogue = [thinbloodMeritsAndFlaws, ...essentialMeritsAndFlaws, ...advancedMeritsAndFlaws].flatMap((c) => [
     ...c.merits.map((m) => ({ ...m, kind: "merit" as const })),
     ...c.flaws.map((f) => ({ ...f, kind: "flaw" as const }))
 ])
@@ -445,7 +445,7 @@ describe("the Freebies step", () => {
 })
 
 describe("the list is pinned", () => {
-    it("holds exactly these 21 merits and flaws, with these prompts", () => {
+    it("holds exactly these 23 merits and flaws, with these prompts", () => {
         expect(detailRules.items).toEqual([
             { name: "Grief Phobia", prompt: "What is the phobic stimulus?" },
             { name: "Folkloric Bane", prompt: "What is the bane?" },
@@ -476,7 +476,9 @@ describe("the list is pinned", () => {
             {
                 name: "Baneful Blood",
                 prompt: "Which domitor's clan? (Lasombra, Malkavian, Ministry, Nosferatu, Ravnos, Salubri or Toreador)"
-            }
+            },
+            { name: "Clan Curse", prompt: "Which clan's bane?" },
+            { name: "Discipline Affinity", prompt: "Which Discipline?" }
         ])
     })
 

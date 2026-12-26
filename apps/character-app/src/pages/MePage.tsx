@@ -2652,7 +2652,7 @@ const CharacterSummaryContent = ({
                                     {(character.backgrounds ?? []).map((bg, idx) => (
                                         <Paper key={idx} p="xs" withBorder radius="sm">
                                             <Group justify="space-between" mb={2}>
-                                                <Text fw={500} size="sm">{bg.name}</Text>
+                                                <Text fw={500} size="sm">{nameWithDetail(bg)}</Text>
                                                 <Badge size="xs" color="blue" variant="light">{bg.level}</Badge>
                                             </Group>
                                             <Text size="xs" c="dimmed">{bg.summary}</Text>

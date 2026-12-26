@@ -1,5 +1,5 @@
 {
-  "_comment": "Merits and flaws that mean nothing without a player-written detail (#482), each with the prompt the creator shows. The creator (apps/character-app/src/data/MeritFlawDetail.ts) and the web app (apps/web/app/cc_merit_detail.py) both read this file: a submission is refused while one on this list has no detail. `max_length` bounds the detail, counted in code points on both sides; `strip_characters` are removed from it wherever it is shown or exported, so a client-authored detail cannot inject markdown, Discord mentions or the wiki sheet's section markers. Names must match the merit/flaw catalogue exactly (a character-app test checks that); `background: true` marks items the creator keeps under backgrounds rather than merits (another test checks the flag); a third test pins the full list. Ingrained Discipline is not here: it has its own Discipline picker (#475). Discipline Affinity and Clan Curse (pick from a fixed list) are left out for a picker. Inherited Bane and Baneful Blood are also a choice of clan, and are free text only until a clan picker exists.",
+  "_comment": "Merits and flaws that mean nothing without a player-written detail (#482), each with the prompt the creator shows. The creator (apps/character-app/src/data/MeritFlawDetail.ts) and the web app (apps/web/app/cc_merit_detail.py) both read this file: a submission is refused while one on this list has no detail. `max_length` bounds the detail, counted in code points on both sides; `strip_characters` are removed from it wherever it is shown or exported, so a client-authored detail cannot inject markdown, Discord mentions or the wiki sheet's section markers. Names must match the merit/flaw catalogue exactly (a character-app test checks that); `background: true` marks items the creator keeps under backgrounds rather than merits (another test checks the flag); a third test pins the full list. Ingrained Discipline is not here: it has its own Discipline picker (#475). Discipline Affinity, Clan Curse, Inherited Bane and Baneful Blood are a choice from a list (a Discipline or a clan): the creator offers a picker for each (#538) and still accepts older free text, which the server cleans like any other detail.",
   "max_length": 120,
   "strip_characters": "\\`*_~|[]<>#@",
   "items": [
@@ -87,6 +87,14 @@
     {
       "name": "Baneful Blood",
       "prompt": "Which domitor's clan? (Lasombra, Malkavian, Ministry, Nosferatu, Ravnos, Salubri or Toreador)"
+    },
+    {
+      "name": "Clan Curse",
+      "prompt": "Which clan's bane?"
+    },
+    {
+      "name": "Discipline Affinity",
+      "prompt": "Which Discipline?"
     }
   ]
 }

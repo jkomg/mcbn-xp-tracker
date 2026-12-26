@@ -5,12 +5,8 @@ import { Ceremonies } from "~/data/Ceremonies"
 import { disciplines } from "~/data/Disciplines"
 import { Rituals } from "~/data/Rituals"
 import { allSkills } from "~/data/Skills"
-import {
-    capDetail,
-    cleanTextDetail,
-    needsTextDetail,
-    textDetailPrompt,
-} from "~/data/MeritFlawDetail"
+import { asksDetail, cleanTextDetail, needsTextDetail, textDetailPrompt } from "~/data/MeritFlawDetail"
+import MeritFlawDetailInput from "~/components/MeritFlawDetailInput"
 import { isMysticOfTheVoid, mysticEntry } from "~/data/MysticOfTheVoid"
 import { capFor, isBanned, isFlagged, restrictionBlock, restrictionNote } from "~/data/meritRestrictions"
 import { useMeritRestrictions } from "~/hooks/useMeritRestrictions"
@@ -176,17 +172,13 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
             {bought.map(({ purchase, cost, index }) => (
                 <ItemRow key={index} title={purchaseLabel(purchase)} detail={`${cost} XP`}>
                     {/* A merit this purchase brought onto the sheet (not one raised from Freebies) keeps its detail here. */}
-                    {needsTextDetail(purchase.name) && (purchase.from ?? 0) === 0 ? (
-                        <TextInput
-                            size="xs"
+                    {asksDetail(purchase.name) && (purchase.from ?? 0) === 0 ? (
+                        <MeritFlawDetailInput
                             data-testid={`starting-xp-detail-${slug(purchase.name)}`}
-                            aria-label={`${purchase.name}: ${textDetailPrompt(purchase.name)}`}
-                            placeholder={textDetailPrompt(purchase.name)}
-                            value={purchase.detail ?? ""}
-                            error={cleanTextDetail(purchase.detail) ? undefined : "Required"}
-                            onChange={(e) =>
-                                onChange(setCcPurchaseDetail(character, index, capDetail(e.currentTarget.value)))
-                            }
+                            name={purchase.name}
+                            value={purchase.detail}
+                            requiredMessage="Required"
+                            onChange={(value) => onChange(setCcPurchaseDetail(character, index, value))}
                         />
                     ) : null}
                     <Button
@@ -423,12 +415,12 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                         )
                     }
                     // Not yet on the sheet: ask what it is for before it can be bought.
-                    const askDetail = needsTextDetail(m.name) && level === 0
+                    const askDetail = asksDetail(m.name) && level === 0
                     const typed = cleanTextDetail(details[m.name])
                     // Per rating: Mystic of the Void's second dot is for two clans only (#481).
                     const problemFor = (target: number) =>
                         advantageProblem(character, m, target - level) ??
-                        (askDetail && !typed ? `Answer "${textDetailPrompt(m.name)}" to buy it` : null)
+                        (askDetail && needsTextDetail(m.name) && !typed ? `Answer "${textDetailPrompt(m.name)}" to buy it` : null)
                     const problem = choices.map(problemFor).find((p) => p !== null) ?? null
                     // Not blocking: a cap says how far it goes, a flag that staff will look.
                     const note = cap !== null || isFlagged(restrictions, m.name)
@@ -442,16 +434,12 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                             problem={problem}
                         >
                             {askDetail ? (
-                                <TextInput
-                                    size="xs"
+                                <MeritFlawDetailInput
                                     data-testid={`starting-xp-detail-input-${slug(m.name)}`}
-                                    aria-label={`${m.name}: ${textDetailPrompt(m.name)}`}
-                                    placeholder={textDetailPrompt(m.name)}
-                                    value={details[m.name] ?? ""}
-                                    onChange={(e) => {
-                                        const value = capDetail(e.currentTarget.value)
-                                        setDetails((prev) => ({ ...prev, [m.name]: value }))
-                                    }}
+                                    name={m.name}
+                                    value={details[m.name]}
+                                    requiredMessage={null}
+                                    onChange={(value) => setDetails((prev) => ({ ...prev, [m.name]: value }))}
                                 />
                             ) : null}
                             {choices.map((target) =>

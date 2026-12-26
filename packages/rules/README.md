@@ -14,6 +14,10 @@ Shared rule artifacts used by both `apps/web` and `apps/bot`.
   asks, plus the length limit and the characters stripped from a detail wherever
   it is shown (#482). Read by the creator (`MeritFlawDetail.ts`) and by
   `apps/web/app/cc_merit_detail.py`, which refuses a submission with one missing.
+  Four of its items are a choice from a list, not free text (Inherited Bane,
+  Baneful Blood, Clan Curse: a clan; Discipline Affinity: a Discipline). The
+  creator offers a picker for each (#538); the server only checks that the
+  detail is present and cleans it, so older free text keeps working.
   An item may carry `background: true` when the creator keeps it under the sheet's
   backgrounds rather than merits (a Starting XP purchase of it is rebuilt there).
 - `merit_restrictions.json`: the default ban/cap/flag restrictions on merits and

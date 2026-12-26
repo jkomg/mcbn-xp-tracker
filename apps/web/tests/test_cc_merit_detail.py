@@ -80,8 +80,8 @@ def test_the_list_is_pinned_so_dropping_one_fails():
         'Cursed Object', 'Prey Exclusion', 'Prey Exclusion (another scene)', 'Outdated Preference',
         'Addiction', 'Hopeless Addiction', 'High-functioning addict', 'Knowledge Hungry', 'Soothed Beast',
         'False Love', 'Custodian of History', 'Bull-Slayer', 'Linguistics', 'Banned From...',
-        'Inherited Bane', 'Baneful Blood'])
-    assert len(DETAIL_PROMPTS) == 21
+        'Inherited Bane', 'Baneful Blood', 'Clan Curse', 'Discipline Affinity'])
+    assert len(DETAIL_PROMPTS) == 23
     assert 'staff will confirm or create' in DETAIL_PROMPTS['Soothed Beast']
     assert 'Salubri' in DETAIL_PROMPTS['Baneful Blood']
 
@@ -719,3 +719,142 @@ def test_stats_markdown_cannot_be_injected_through_a_detail(detail):
     markdown = _generate_stats_markdown({'flaws': [_item(detail=detail)]})
     for bad in ('<', '>', '@', '`', '*', '[', ']', '\n##', 'CHARACTER_SHEET'):
         assert bad not in markdown.replace('**Flaws:**', '').replace('**Merits', '')
+
+
+# ── Gaps left from #482 (#538) ───────────────────────────────────────────────
+
+def _banned(detail='Prague', level=1):
+    return {'name': 'Banned From...', 'level': level, 'summary': 's', 'excludes': [],
+            'type': 'merit', 'detail': detail}
+
+
+def test_review_page_shows_the_detail_of_a_background_row(review_app):
+    body = _review(review_app, _sheet(backgrounds=[_banned('Prague', 1)]))
+    assert 'Banned From... (Prague) (•1)' in body
+
+
+def test_review_page_escapes_and_survives_odd_background_rows(review_app):
+    body = _review(review_app, _sheet(backgrounds=[
+        _banned(HOSTILE),
+        _banned('Lone \ud800 surrogate'),   # stored before surrogates were refused
+        {'name': 'Banned From...', 'level': 1, 'detail': ['not', 'text']},
+        {'name': 'Banned From...', 'level': 1},
+        {'name': 5, 'level': 1, 'detail': 'x'},
+        {'level': 1},
+        'not a dict',
+    ]))
+    assert '<script>alert' not in re.sub(r'<script\b.*?</script>', '', body, flags=re.DOTALL)
+    assert '@everyone' not in body and '[x](' not in body
+    assert 'Banned From... (script alert(1) /script bold x' in body
+    assert 'Banned From... (Lone \ufffd surrogate) (•1)' in body
+
+
+def test_with_detail_scrubs_lone_surrogates():
+    assert with_detail(_banned('a\ud800b')) == 'Banned From... (a\ufffdb)'
+    assert with_detail({'name': 'x\udfffy'}) == 'x\ufffdy'
+    assert with_detail('not a dict') == '?'
+
+
+# Clan Curse and Discipline Affinity are on the list since #538: required, free text cleaned.
+def test_clan_curse_and_discipline_affinity_are_on_the_list():
+    assert DETAIL_PROMPTS['Clan Curse'] == "Which clan's bane?"
+    assert DETAIL_PROMPTS['Discipline Affinity'] == 'Which Discipline?'
+
+
+def test_clan_curse_and_affinity_show_their_pick_and_older_text():
+    assert with_detail({'name': 'Clan Curse', 'level': 1, 'detail': 'Banu Haqim'}) == 'Clan Curse (Banu Haqim)'
+    assert with_detail({'name': 'Clan Curse', 'level': 1, 'detail': 'Thin-blood'}) == 'Clan Curse (Thin-blood)'
+    assert with_detail({'name': 'Discipline Affinity', 'level': 1, 'detail': 'Auspex'}) \
+        == 'Discipline Affinity (Auspex)'
+    # Older or hand-edited text is cleaned, as for any other detail.
+    assert with_detail({'name': 'Clan Curse', 'level': 1, 'detail': '**Brujah**'}) == 'Clan Curse (Brujah)'
+    assert with_detail({'name': 'Clan Curse', 'level': 1}) == 'Clan Curse'
+
+
+def test_the_pickers_clans_are_the_creators_clan_list_less_caitiff_and_thin_blood():
+    # Clans.ts lists these sixteen; the pickers offer 14 (owner decision, #538). The web app
+    # reads packages/rules/clan_disciplines.json, which names the same sixteen.
+    from app.shared_contract import load_json
+    ts = open(os.path.join(os.path.dirname(__file__), '..', '..', 'character-app', 'src', 'data',
+                           'Clans.ts'), encoding='utf-8').read()
+    in_ts = re.findall(r'^    (?:"([^"]+)"|([A-Za-z]+)): \{\n        name:', ts, flags=re.M)
+    names = {a or b for a, b in in_ts}
+    rules = set(load_json('packages/rules/clan_disciplines.json')['clans'])
+    assert names == rules and len(names) == 16
+    assert len(rules - {'Caitiff', 'Thin-blood'}) == 14
+
+
+def _legacy(name):
+    kind = 'flaw' if name == 'Clan Curse' else 'merit'
+    item = {'name': name, 'level': 1, 'summary': '', 'excludes': [], 'type': kind}
+    return _sheet(flaws=[item]) if kind == 'flaw' else _sheet(merits=[item])
+
+
+@pytest.mark.parametrize('name', ['Clan Curse', 'Discipline Affinity'])
+def test_a_legacy_draft_with_no_detail_is_refused_at_submit(name):
+    # As for every other required-detail item: Submit refuses it, 422 missing_merit_detail.
+    res, _app_, _id = _submit(_legacy(name))
+    assert res.status_code == 422 and res.get_json()['code'] == 'missing_merit_detail'
+
+
+@pytest.mark.parametrize('name', ['Clan Curse', 'Discipline Affinity'])
+def test_a_legacy_draft_with_no_detail_still_reviews_and_approves(review_app, name):
+    from tests.approve_helpers import approve_post
+    body = _review(review_app, _legacy(name))
+    assert f'{name} needs an answer to' in body       # a warning, not a block
+    client = review_app.test_client()
+    with client.session_transaction() as sess:
+        sess['authenticated'] = True
+        sess['discord_name'] = 'teststaff'
+    with review_app.app_context():
+        draft_id = CharacterDraft.query.first().id
+    res = approve_post(client, f'/cc-admin/drafts/{draft_id}/approve')
+    assert res.status_code in (200, 302)
+    with review_app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'approved'
+
+
+@pytest.mark.parametrize('name', ['Inherited Bane', 'Baneful Blood'])
+def test_a_picked_clan_and_older_free_text_both_pass_detail_validation(name):
+    for detail in ('Lasombra', 'Banu Haqim', 'Thin-blood', 'my sire is Tremere-ish'):
+        flaw = {'name': name, 'level': 1, 'detail': detail}
+        assert detail_problems(_sheet([flaw])) == []
+        assert with_detail(flaw) == f'{name} ({detail})'
+    assert detail_problems(_sheet([{'name': name, 'level': 1}]))   # still required
+
+
+def test_stats_markdown_lists_what_the_predator_type_granted_and_let_the_player_pick():
+    markdown = _generate_stats_markdown({
+        'flaws': [_item('Grief Phobia', 'Fire')],
+        'merits': [],
+        'predator_type_grants': [
+            {'name': 'Resources', 'level': 2, 'type': 'merit', 'background': True},
+            {'name': 'Dark Secret', 'level': 1, 'type': 'flaw', 'background': False},
+        ],
+        'predatorType': {'name': 'Osiris', 'pickedMeritsAndFlaws': [
+            _item('Folkloric Block', 'Running water'),
+            _item('Remarkable Feature', 'Gold teeth', 'merit', 1),
+        ]},
+    })
+    merits_line = next(line for line in markdown.splitlines() if line.startswith('**Merits'))
+    flaws_line = next(line for line in markdown.splitlines() if line.startswith('**Flaws'))
+    assert 'Resources ●●○○○' in merits_line and 'Remarkable Feature (Gold teeth)' in merits_line
+    assert 'Dark Secret' in flaws_line and 'Folkloric Block (Running water)' in flaws_line
+    assert 'Grief Phobia (Fire)' in flaws_line
+
+
+def test_stats_markdown_does_not_list_a_predator_entry_twice_and_survives_odd_shapes():
+    markdown = _generate_stats_markdown({
+        'merits': [_item('Resources', None, 'merit', 1)],
+        'predator_type_grants': [{'name': 'Resources', 'level': 3, 'type': 'merit'},
+                                 {'name': 'Bad', 'level': 'x'}, 'junk', {'level': 1}],
+        'predatorType': {'pickedMeritsAndFlaws': [
+            _item('Remarkable Feature', 'a\ud800b', 'merit'), 'junk', {'detail': 'no name'},
+            _item('Remarkable Feature', 'Gold teeth', 'merit')]},
+    })
+    merits_line = next(line for line in markdown.splitlines() if line.startswith('**Merits'))
+    assert merits_line.count('Resources') == 1 and 'Resources ●●●○○' in merits_line
+    # The first pick's detail has a lone surrogate (scrubbed); the second repeats the name.
+    assert merits_line.count('Remarkable Feature') == 1 and 'a\ufffdb' in merits_line
+    assert 'no name' not in markdown and 'junk' not in markdown
+    markdown.encode('utf-8')   # no lone surrogate survives

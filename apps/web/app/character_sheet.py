@@ -11,6 +11,7 @@ import logging
 import re
 from datetime import datetime, timezone
 
+from .cc_background_stories import predator_type_grants
 from .cc_merit_detail import clean_detail
 from .cc_mystic_of_the_void import mystic_powers_display
 from .cc_normalize import scrub_unencodable_text, unencodable_text_problem
@@ -703,6 +704,33 @@ def _dots_str(n: int, max_dots: int = 5) -> str:
     return _DOT * n + _EMPTY * (max_dots - n)
 
 
+def _with_predator_entries(data: dict, merits: list, flaws: list) -> tuple[list, list]:
+    """The sheet's merits and flaws with the predator type's folded in (#538).
+
+    The creator keeps a predator type's grants (``predator_type_grants``: Sandman's
+    Resources, say) and the merits and flaws the player picked there
+    (``predatorType.pickedMeritsAndFlaws``, with their detail) out of the sheet's own
+    lists, so the stats block never showed them. As on the playable sheet, an entry
+    the sheet also holds under its name is not listed twice: the sheet's is kept,
+    at the higher rating. Malformed entries are skipped.
+    """
+    merits, flaws = list(merits), list(flaws)
+    predator = data.get('predatorType')
+    picks = predator.get('pickedMeritsAndFlaws') if isinstance(predator, dict) else None
+    extra = [dict(g) for g in predator_type_grants(data)]
+    extra += [p for p in picks if isinstance(p, dict) and isinstance(p.get('name'), str)] \
+        if isinstance(picks, list) else []
+    for item in extra:
+        target = flaws if item.get('type') == 'flaw' else merits
+        level = item.get('level') if type(item.get('level')) is int else 0
+        held = next((i for i, m in enumerate(target) if isinstance(m, dict) and m.get('name') == item['name']), None)
+        if held is None:
+            target.append({**item, 'level': level})
+        elif (target[held].get('level') if type(target[held].get('level')) is int else 0) < level:
+            target[held] = {**target[held], 'level': level}
+    return merits, flaws
+
+
 def _generate_stats_markdown(data: dict) -> str:
     # Display output only: a sheet stored before surrogates were refused (#555)
     # must not poison the wiki body. The sheet itself is never rewritten.
@@ -779,6 +807,8 @@ def _generate_stats_markdown(data: dict) -> str:
     # Merits & Flaws (schema v7+ keeps Backgrounds in a separate array)
     merits = data.get('merits', []) + data.get('backgrounds', [])
     flaws = data.get('flaws', [])
+    # What the predator type gave or let the player pick is not in those lists (#538).
+    merits, flaws = _with_predator_entries(data, merits, flaws)
     if merits:
         lines.append('**Merits & Backgrounds:** ' + ', '.join(f'{m["name"]}{_detail_str(m)} {_dots_str(m.get("level", 0))}'.rstrip() for m in merits))
     mystic = mystic_powers_display(data)
