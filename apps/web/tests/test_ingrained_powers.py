@@ -302,6 +302,25 @@ def test_the_form_offers_the_category_only_with_the_flaw():
     assert 'const INGRAINED_DISCIPLINE = null' in page
 
 
+def test_a_wish_list_item_is_held_to_the_rules_and_converts_into_a_checked_spend():
+    app = _app()
+    _seed(app)
+    client = _player(app)
+    resp = client.post(f'/player/{NAME}/wishlist/add', data=_form(power='Not A Power'), follow_redirects=True)
+    with app.app_context():
+        from app.db import DbWishListItem
+        assert DbWishListItem.query.count() == 0
+    assert b'is not a Dominate power' in resp.data
+    client.post(f'/player/{NAME}/wishlist/add', data=_form(power='Compel'), follow_redirects=True)
+    with app.app_context():
+        from app.db import DbWishListItem
+        item = DbWishListItem.query.one()
+        assert (item.xp_cost, item.current_dots) == (5, 0)
+        item_id = item.id
+    client.post(f'/player/{NAME}/wishlist/{item_id}/spend', follow_redirects=True)
+    assert _rows(app)[0][1:5] == ('Compel', 1, 5, 'Pending')
+
+
 # ── approval, the sheet and reversal ─────────────────────────────────────────
 
 def _approve(app, row_id, cost):
@@ -360,8 +379,18 @@ def test_bulk_approve_skips_one_the_rules_no_longer_allow():
         draft = CharacterDraft.query.filter_by(character_name=NAME).first()
         draft.character_data = json.dumps(_sheet(flaws=[]))
         db.session.commit()
-    _staff(app).post('/spends/bulk-approve', data={'row_ids': ['1'], 'verified_cost_1': '5'})
+    _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1']})
     assert _rows(app)[0][4] == 'Pending'
+    assert not any(p.get('source') for p in _sheet_powers(app)['disciplines'])
+
+
+def test_bulk_approve_approves_a_valid_one_and_patches_the_sheet():
+    app = _app()
+    _seed(app)
+    _submit(_player(app), power='Compel')
+    _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1']})
+    assert _rows(app)[0][4] == 'Approved'
+    assert [p['name'] for p in _sheet_powers(app)['disciplines'] if p.get('source') == 'ingrained'] == ['Compel']
 
 
 def test_reversal_removes_only_the_power_and_the_rating_is_untouched():
