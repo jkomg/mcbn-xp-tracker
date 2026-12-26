@@ -8,12 +8,18 @@
   known Discipline, not only the eligible ones, so a Storyteller can waive the
   clan-Discipline limit before approval; the required-detail merits and flaws
   use the same text box or clan/Discipline list as the creator. The server
-  already let staff save what a player's save is refused (no change there), and
-  the review page's warning and consent box still show for a waived choice. A
-  staff save that changes a detail now records it in its `cc_draft_save` audit
-  entry (`detail changes: Ingrained Discipline: Auspex -> Potence`); the
-  sheet itself is never logged. A merit bought with Starting XP changes its
-  purchase's detail with the sheet's. A player's sheet has no such control.
+  already let staff save what a player's save is refused (no change there),
+  and the review page's warning and consent box still show for a waived
+  choice. A staff save that changes a detail records it in its `cc_draft_save`
+  audit entry (`detail changes: Ingrained Discipline: Auspex -> Potence`); the
+  sheet itself is never logged. That audit row is now staged in the save's own
+  commit for every draft save, so a failing audit rolls the save back instead
+  of leaving it committed behind a 500, and text with a legacy lone surrogate
+  is scrubbed so it cannot fail the insert. A detail edit changes only the
+  detail fields: on a merit bought with Starting XP the purchase's detail
+  follows (clearing included) and nothing else is rebuilt, so a rating staff
+  set by hand stays. The controls show only when the session is staff; a
+  player who opens their own draft at `/st/draft/<id>` gets none.
 - **Merit and flaw detail gaps from #482 closed (#538).** Five follow-ups:
   - *Background rows show their detail.* A `backgrounds` entry such as
     `Banned From... (Prague)` now reads that way on the CC Admin review page,

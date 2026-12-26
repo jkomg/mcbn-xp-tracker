@@ -171,7 +171,8 @@ one field, and PUT it back. The staff draft editor at `/st/draft/<draft_id>`
 works too if you would rather do it in the UI, and on its sheet view staff can
 set a merit or flaw's detail (#531), Ingrained Discipline's from every known
 Discipline, to waive the clan limit. A staff save that changes a detail adds
-`detail changes: ...` to its `cc_draft_save` audit entry.
+`detail changes: ...` to its `cc_draft_save` audit entry, which is staged in
+the save's own commit.
 
 Then approve and check the roster row:
 
@@ -266,11 +267,12 @@ curl -X PUT "https://dev.mcbn.jkomg.us/api/cc/characters/<draft_id>" \
 ```
 
 **Audit log.** Every successful save through this route writes one `audit_log`
-row with action type `cc_draft_save`, written after the save commits: the actor
+row with action type `cc_draft_save`, staged in the save's own commit: the actor
 is the signed-in Discord display name (the Discord ID if there is none), the
 target is the character name (or the draft id when unnamed), and the details are
-the draft id, its status and `expected_status=<status>` when a condition was
-sent. They never contain the character. Rejected saves (`400`, `403`, `404`,
+the draft id, its status, `expected_status=<status>` when a condition was
+sent and, for a staff save that changes a merit or flaw's detail (#531),
+`detail changes: ...`. They never contain the character. Rejected saves (`400`, `403`, `404`,
 `409`, `422`) write no row. Consequences to know about:
 
 - **Volume.** Autosaves count. The creator saves 1.5 seconds after the last edit,
@@ -280,9 +282,9 @@ sent. They never contain the character. Rejected saves (`400`, `403`, `404`,
 - **Sheets.** Drafts have no Sheets representation, so the route makes no mirror
   call. Sheets reconciliation still copies audit-log rows from the database into
   the Sheets audit tab, so these rows grow that tab too.
-- **Uncertain outcome.** The audit row is a second commit. If it fails after the
-  save committed, the request returns an error although the draft was saved:
-  treat that as unknown, not as an unsaved draft.
+- **All or nothing.** The audit row and the save share one commit. If the row
+  cannot be written the save is rolled back and the request returns an error,
+  with the draft unchanged.
 
 Automated coverage: `apps/web/tests/test_cc_draft_atomic_save.py` builds drafts
 through the real routes and, for the race, changes the row's status after the

@@ -25,7 +25,6 @@ import { PredatorTypes } from "~/data/PredatorType"
 import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
 import { heldBackgroundNames } from "~/data/backgroundFlawLinks"
 import { nameWithDetail } from "~/data/MeritFlawDetail"
-import { setCcPurchaseDetail } from "~/generator/ccPurchases"
 import StaffDetailEditor, { staffCanSetDetail } from "../components/StaffDetailEditor"
 
 type MeritsAndFlawsProps = {
@@ -146,7 +145,8 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
         !!character.predatorType?.pickedMeritsAndFlaws?.includes(item) ||
         [character.merits, character.backgrounds ?? [], character.flaws].some((l) => l.includes(item))
     const setDetail = (item: MeritFlaw, detail: string) => {
-        const next = detail ? { ...item, detail } : { ...item, detail: undefined }
+        const { detail: _was, ...bare } = item
+        const next: MeritFlaw = detail ? { ...bare, detail } : bare
         const swap = (list: MeritFlaw[] | undefined) => list?.map((m) => (m === item ? next : m))
         const picks = character.predatorType?.pickedMeritsAndFlaws
         if (picks?.includes(item)) {
@@ -157,19 +157,27 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
             return
         }
         if (!holdsEntry(item)) return
-        // A merit bought with Starting XP keeps the detail on its purchase too.
-        const purchaseIndex = (character.cc_xp_purchases ?? []).findIndex(
-            (p) => p.name === item.name && (p.kind === "merit" || p.kind === "background")
-        )
-        if (purchaseIndex >= 0 && detail) {
-            setCharacter(setCcPurchaseDetail(character, purchaseIndex, detail))
-            return
+        // A merit bought with Starting XP keeps the detail on its purchase too, and the
+        // server wants the two equal. Only the detail fields change (no replay, which
+        // would rebuild ratings staff adjusted by hand), clearing included.
+        const withDetail = <T extends { detail?: string }>(x: T): T => {
+            const { detail: _old, ...rest } = x
+            return (detail ? { ...rest, detail } : rest) as T
         }
         setCharacter({
             ...character,
             merits: swap(character.merits) ?? [],
             flaws: swap(character.flaws) ?? [],
-            ...(character.backgrounds ? { backgrounds: swap(character.backgrounds) } : {})
+            ...(character.backgrounds ? { backgrounds: swap(character.backgrounds) } : {}),
+            ...(character.cc_xp_purchases
+                ? {
+                      cc_xp_purchases: character.cc_xp_purchases.map((p) =>
+                          p.name === item.name && (p.kind === "merit" || p.kind === "background")
+                              ? withDetail(p)
+                              : p
+                      )
+                  }
+                : {})
         })
     }
     const staffDetailEditor = (item: MeritFlaw) =>

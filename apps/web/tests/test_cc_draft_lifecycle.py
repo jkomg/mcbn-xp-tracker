@@ -1260,6 +1260,23 @@ def test_a_staff_detail_change_lands_in_the_save_audit_and_a_plain_save_does_not
     assert 'character_data' not in saves[0] and 'disciplines' not in saves[0]
 
 
+def test_a_legacy_surrogate_in_the_old_detail_does_not_break_the_save_or_audit():
+    app = _app()
+    old = {**_FOLKLORIC, 'detail': 'Sil\ud800ver'}
+    with app.app_context():
+        draft = CharacterDraft(player_discord_id='111', character_name='Fiona Vale', status='submitted',
+                               character_data=json.dumps(_sheet([old], []), ensure_ascii=True),
+                               submitted_at=datetime.now(timezone.utc))
+        db.session.add(draft)
+        db.session.commit()
+        draft_id = draft.id
+    changed = _sheet([{**_FOLKLORIC, 'detail': 'Silver'}], [])
+    assert _put(_staff_client(app), draft_id, changed).status_code == 200
+    assert _stored(app, draft_id)['flaws'][0]['detail'] == 'Silver'
+    saves = _saves(app)
+    assert len(saves) == 1 and 'Folkloric Bane:' in saves[0] and '-> Silver' in saves[0]
+
+
 def test_a_staff_text_detail_change_is_audited():
     app = _app()
     draft_id = _seed_draft(app, character_data=json.dumps(_sheet([_FOLKLORIC], [])))

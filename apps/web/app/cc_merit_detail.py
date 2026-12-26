@@ -386,5 +386,5 @@ def detail_changes(before: Any, after: Any) -> list[str]:
         if old.get(name, []) != new.get(name, []):
             was = ', '.join(old.get(name, [])) or 'none'
             now = ', '.join(new.get(name, [])) or 'none'
-            changes.append(f'{name}: {was or "blank"} -> {now or "blank"}')
+            changes.append(f'{name}: {was} -> {now}')
     return changes

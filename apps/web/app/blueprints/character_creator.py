@@ -38,7 +38,7 @@ from app.cc_background_stories import (
     loresheet_open_choices,
     missing_stories,
 )
-from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, unencodable_text_problem
+from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.cc_xp import compute_budget, compute_spent
 from app.date_utils import parse_date_added
 from app.db import CharacterDraft, DbCharacter, db
@@ -371,13 +371,13 @@ def cc_update_draft(draft_id):
     conflict = _save_draft_if_status(
         draft_id,
         expected_status if conditional else (draft.status if bind_to_loaded else _EDITABLE_STATUSES),
-        body)
+        body,
+        audit=_draft_save_audit(draft, body, conditional, expected_status, detail_diff))
     if conflict is not None:
         return conflict
     # The UPDATE bypassed the loaded object; re-read what was committed.
     db.session.refresh(draft)
 
-    _log_draft_save(draft, conditional, expected_status, detail_diff)
     return jsonify(_draft_to_dict(draft))
 
 
@@ -418,7 +418,7 @@ def _open_choices_response(open_choices):
     }), 422
 
 
-def _save_draft_if_status(draft_id, expected_status, body):
+def _save_draft_if_status(draft_id, expected_status, body, audit=None):
     """Apply a save only if the row still has `expected_status`; else a 409.
 
     One UPDATE whose WHERE clause carries the status, so the database decides
@@ -446,7 +446,16 @@ def _save_draft_if_status(draft_id, expected_status, body):
         .execution_options(synchronize_session=False)
     )
     if result.rowcount == 1:
-        db.session.commit()
+        # The audit row is staged in the same commit as the save, so both land
+        # or neither does: a failing audit can no longer leave a committed save
+        # behind an error response (#531, as the submit route does).
+        try:
+            if audit is not None:
+                DBService().stage_audit_row(**audit)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
         return None
 
     db.session.rollback()
@@ -468,13 +477,12 @@ def _draft_status_conflict(current):
     }), 409
 
 
-def _log_draft_save(draft, conditional, expected_status, detail_diff=()):
-    """Audit one successful save, after its commit. Never the character itself.
-
-    This is a second commit: if it fails the save has already landed, so the
-    request ends in an uncertain-outcome 500 rather than an unsaved draft.
-    Drafts have no Sheets representation, so there is no explicit mirror call;
-    Sheets reconciliation copies audit rows from the database regardless.
+def _draft_save_audit(draft, body, conditional, expected_status, detail_diff=()):
+    """The audit row for one save, as ``stage_audit_row`` arguments. Never the
+    character itself. Drafts have no Sheets representation, so there is no
+    explicit mirror call; Sheets reconciliation copies audit rows from the
+    database regardless. Text is scrubbed of lone surrogates (a legacy detail
+    stored before they were refused, #555) so the insert cannot fail on it.
     """
     actor = session.get('discord_name') or _discord_id() or 'unknown'
     details = f'Saved character creation draft {draft.id}; status={draft.status}'
@@ -484,12 +492,13 @@ def _log_draft_save(draft, conditional, expected_status, detail_diff=()):
         # A staff change to a merit or flaw's detail (a waived Ingrained
         # Discipline, #531): the details only, capped, never the sheet.
         details += '; detail changes: ' + '; '.join(detail_diff)[:500]
-    DBService().log_action(
-        staff_user=actor,
-        action_type=_DRAFT_SAVE_AUDIT,
-        target=draft.character_name or draft.id,
-        details=details,
-    )
+    name = (body.get('character_name') or '') if 'character_name' in body else draft.character_name
+    return {
+        'staff_user': scrub_unencodable_text(actor),
+        'action_type': _DRAFT_SAVE_AUDIT,
+        'target': scrub_unencodable_text(name or draft.id),
+        'details': scrub_unencodable_text(details),
+    }
 
 
 def _log_draft_create(draft):

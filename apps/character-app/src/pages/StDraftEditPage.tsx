@@ -5,6 +5,7 @@ import { applyCharacterCompatibilityPatches, characterSchema, type Character } f
 import CharacterSheet from "~/character_sheet/CharacterSheet"
 import { forgetMissingPurchases } from "~/generator/ccPurchases"
 import { cc } from "~/utils/api"
+import { useAuth } from "~/hooks/useAuth"
 import { RAW_GOLD, rgba } from "~/theme/colors"
 
 type Props = {
@@ -18,6 +19,11 @@ export default function StDraftEditPage({ draftId }: Props) {
     const [error, setError] = useState<string | null>(null)
     const [saving, setSaving] = useState(false)
     const [dirty, setDirty] = useState(false)
+    // The route has no guard and the draft's owner may load it, so the detail
+    // controls follow the session's role, not the route (#531). The server
+    // still decides what a save may hold.
+    const { user } = useAuth()
+    const isStaff = user?.is_staff === true
 
     useEffect(() => {
         cc.getDraft(draftId)
@@ -135,7 +141,7 @@ export default function StDraftEditPage({ draftId }: Props) {
                     </Group>
                 </Group>
             </AppShell.Header>
-            <CharacterSheet character={character} setCharacter={handleSetCharacter} canEditDetails />
+            <CharacterSheet character={character} setCharacter={handleSetCharacter} canEditDetails={isStaff} />
         </AppShell>
     )
 }

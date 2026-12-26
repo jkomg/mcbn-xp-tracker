@@ -25,6 +25,9 @@ vi.mock("~/utils/api", () => ({
     }
 }))
 
+const auth = vi.hoisted(() => ({ user: { is_staff: true } as { is_staff: boolean } | null }))
+vi.mock("~/hooks/useAuth", () => ({ useAuth: () => ({ user: auth.user }) }))
+
 import StDraftEditPage from "~/pages/StDraftEditPage"
 
 beforeAll(() => {
@@ -47,14 +50,28 @@ beforeAll(() => {
 
 afterEach(cleanup)
 
+const open = async () => {
+    render(
+        <MantineProvider>
+            <StDraftEditPage draftId="d1" />
+        </MantineProvider>
+    )
+    await waitFor(() => expect(screen.getByTestId("sheet")).toBeInTheDocument())
+}
+
 describe("StDraftEditPage", () => {
     it("lets staff set merit and flaw details on the sheet", async () => {
-        render(
-            <MantineProvider>
-                <StDraftEditPage draftId="d1" />
-            </MantineProvider>
-        )
-        await waitFor(() => expect(screen.getByTestId("sheet")).toBeInTheDocument())
+        auth.user = { is_staff: true }
+        await open()
         expect(sheetProps.latest?.canEditDetails).toBe(true)
+    })
+
+    it.each([
+        ["a player who owns the draft", { is_staff: false }],
+        ["a session not yet loaded or signed out", null]
+    ])("gives %s no detail controls", async (_who, user) => {
+        auth.user = user
+        await open()
+        expect(sheetProps.latest?.canEditDetails).toBe(false)
     })
 })

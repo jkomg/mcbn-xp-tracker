@@ -135,25 +135,47 @@ describe("staff set a detail on the sheet view", () => {
         expect(screen.queryByTestId("staff-detail-Folkloric Bane")).toBeNull()
     })
 
-    it("changes a detail a Starting XP purchase also holds, so the two agree", () => {
-        const bought = addCcPurchase(
-            {
-                ...sheet([]),
-                age_category: "neonate",
-                cc_xp_budget: 15,
-                predatorType: { name: "Osiris", pickedDiscipline: "presence", pickedSpecialties: [], pickedMeritsAndFlaws: [] },
-                rituals: [],
-                ceremonies: [],
-                skillSpecialties: [],
-                loresheet_purchases: []
-            },
-            { kind: "merit", name: "Object of Power", dots: 1, detail: "A sword" }
-        )
-        expect(bought.merits[0].detail).toBe("A sword")
-        render(<Harness initial={bought} canEditDetails />)
-        fireEvent.change(screen.getByTestId("staff-detail-Object of Power"), { target: { value: "A shield" } })
-        expect(latest.merits[0].detail).toBe("A shield")
-        expect(latest.cc_xp_purchases?.[0].detail).toBe("A shield")
-        expect(textDetailProblems(latest)).toEqual([])
+    describe("an item bought with Starting XP", () => {
+        const bought = (): Character =>
+            addCcPurchase(
+                {
+                    ...sheet([]),
+                    age_category: "neonate",
+                    cc_xp_budget: 15,
+                    predatorType: { name: "Osiris", pickedDiscipline: "presence", pickedSpecialties: [], pickedMeritsAndFlaws: [] },
+                    rituals: [],
+                    ceremonies: [],
+                    skillSpecialties: [],
+                    loresheet_purchases: []
+                },
+                { kind: "merit", name: "Object of Power", dots: 1, detail: "A sword" }
+            )
+
+        it("changes the sheet's detail and the purchase's together", () => {
+            const c = bought()
+            expect(c.merits[0].detail).toBe("A sword")
+            render(<Harness initial={c} canEditDetails />)
+            fireEvent.change(screen.getByTestId("staff-detail-Object of Power"), { target: { value: "A shield" } })
+            expect(latest.merits[0].detail).toBe("A shield")
+            expect(latest.cc_xp_purchases?.[0].detail).toBe("A shield")
+            expect(textDetailProblems(latest)).toEqual([])
+        })
+
+        it("clears the purchase's detail when the field is cleared", () => {
+            render(<Harness initial={bought()} canEditDetails />)
+            fireEvent.change(screen.getByTestId("staff-detail-Object of Power"), { target: { value: "" } })
+            expect(latest.merits[0].detail).toBeUndefined()
+            expect(latest.cc_xp_purchases?.[0].detail).toBeUndefined()
+        })
+
+        it("keeps a rating staff changed by hand and every other field", () => {
+            const c = bought()
+            const adjusted: Character = { ...c, merits: c.merits.map((m) => ({ ...m, level: 2 })) }
+            render(<Harness initial={adjusted} canEditDetails />)
+            fireEvent.change(screen.getByTestId("staff-detail-Object of Power"), { target: { value: "A shield" } })
+            expect(latest.merits[0]).toMatchObject({ level: 2, detail: "A shield" })
+            expect(latest.cc_xp_purchases?.[0]).toMatchObject({ dots: 1, detail: "A shield" })
+            expect({ ...latest, merits: [], cc_xp_purchases: [] }).toEqual({ ...adjusted, merits: [], cc_xp_purchases: [] })
+        })
     })
 })
