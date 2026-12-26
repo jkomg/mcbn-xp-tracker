@@ -2,6 +2,65 @@
 
 ## Unreleased
 
+- **Follow-ups from #560 (#562).**
+  - These bot routes now refuse a lone surrogate with a 400 and the code
+    `unencodable_text`, checked before anything is written (on the replay-protected routes among
+    them a refused request still uses up its nonce): the scene-request `queue-message`,
+    `claim-action` and `reject-action`; the rumor `cubby-message`,
+    `approve-action`, `reject-action`, `posted-message` and `expire-action`;
+    `POST /api/backgrounds/blank`; `PUT /api/character/{name}/status`;
+    `POST /api/retirement-automation/{id}/discord-complete`;
+    `POST /api/coteries/activate`; and `DELETE /api/roster/character/{name}`.
+  - Six routes scrub instead: a lone surrogate becomes U+FFFD and the call
+    succeeds, because the call is a record that refusing would lose.
+    `POST /api/bot-log`, `POST /api/wiki-sync-ack` and
+    `POST /api/retirement-automation/{id}/discord-failed` keep the failure they
+    report. The display names on `POST /api/discord-activity/record`,
+    `POST /api/discord-member-events/record` and `POST /api/staff/sync` are
+    scrubbed so the counts or the role sync are not refused over a cosmetic
+    field; an id or date with a lone surrogate there is skipped (a 400 on
+    `staff/sync`).
+  - `POST /api/boons/{id}/repay-action` was checked and needs no guard: it
+    stores nothing from the body.
+  - Every route in `api.py` that reads a JSON object body, except
+    `POST /api/bot-log` (which takes an array and is unchanged), now answers a
+    body that is not an object with `400 {"code": "invalid_body"}`. `[1]`, `7`,
+    `true` and `"x"` used to raise a 500 (on `POST /api/wiki/page` and the
+    rest). Behaviour change: `[]`, `0` and `false` used to be read as an empty
+    body and are now refused too. A missing, empty or `null` body behaves as
+    before. On `POST /api/bot-heartbeat` and `DELETE /api/roster/character/{name}`
+    the check runs before any write, and `DELETE` still answers 404 and 409 first.
+    A non-object element inside a list (such as `entries: [1]`) and a non-string
+    `status` on `PUT /api/character/{name}/status` still raise a 500, as before.
+  - Audit log: `PUT /api/character/{name}/status` now records who changed a
+    character's status and the transition (`active -> retired`), with a note when
+    a retirement job was queued or donated backgrounds were orphaned or
+    reclaimed, in the same commit as the change. A repeat of the current status
+    that moves nothing writes no entry. Also newly audited, log-only: staff
+    sync (`POST /api/staff/sync`, one summary entry, and none when nothing
+    changed), `POST /api/wiki/page` (one entry per page created or whose content
+    changed, naming the slug, source, changed fields and previous owner but
+    never the body; a repeat upsert now writes nothing at all, so it no longer
+    overwrites a person's `updated_by` or `updated_at`), boon create and repay,
+    scene-request create, claim and reject, rumor create, approve and reject,
+    and `#kindred-contact` thread create and reply (metadata only, never the
+    message text). Entries about a character target that character (scene
+    request decisions the requester's character, with the SPC in the details),
+    and follow a character rename. Not audited, on purpose: bot-log, heartbeat,
+    wiki-sync-ack and the activity and member-event counters (telemetry); the
+    retirement discord-complete and discord-failed calls and the queue, cubby and
+    posted message records (bookkeeping); reminder preferences; and rumor
+    expiry. No Sheets mirror for any of these.
+  - `POST /api/wiki/page` now refuses a non-text `title`, `body_markdown`,
+    `category`, `cover_image_url`, `source` or `updated_by` (a number, boolean,
+    list or object) with `400` and the code `invalid_field`; `null` or absent is
+    still fine. Main used to store such values as text, which made a repeat
+    indistinguishable from a change. The bot's wiki sync sends strings only.
+  - `docs/API_ENDPOINTS.md` now documents `POST /api/rumors` in full (body,
+    201 example, the `discovery` and `kind` values) and the other rumor routes,
+    the three batch routes above, and each new 400 or scrub.
+  No database change.
+
 - **Follow-ups from #557 (#560).**
   - Approving a spend now warns staff when the character sheet was not updated
     (no approved sheet, nothing the patch handles, or the patch failed). The

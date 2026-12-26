@@ -45,6 +45,31 @@ Replay detected → `409`.
 
 Same fields as above but in the JSON body.
 
+## JSON bodies and lone surrogates (every write endpoint)
+
+- **Body must be a JSON object.** Every write endpoint that reads a JSON body
+  answers a body that is valid JSON but not an object (`[1]`, `7`, `true`,
+  `"text"`, `[]`, `0`, `false`) with `400 {"error": "Request body must be a JSON
+  object", "code": "invalid_body"}`. A missing, empty, unparseable or `null`
+  body is still treated as `{}`, so the route's own required-field error answers
+  as before. Exception: `POST /api/bot-log` takes an array, and keeps its own
+  `expected a JSON array` 400 for anything else.
+- **Lone UTF-16 surrogates.** JSON allows `"\ud800"` but the string cannot be
+  stored. Routes that store text from the body either **refuse** it with `400
+  {"code": "unencodable_text"}` before any write (each route's entry says so), or,
+  where the call is itself a record of what happened and refusing would lose that
+  record, **scrub** it: the lone surrogate becomes U+FFFD (`\ufffd`) and the call
+  succeeds. The scrubbing routes are `POST /api/bot-log`,
+  `POST /api/wiki-sync-ack`, `POST /api/retirement-automation/{id}/discord-failed`,
+  and the display names on `POST /api/discord-activity/record`,
+  `POST /api/discord-member-events/record` and `POST /api/staff/sync`.
+- **Audit log.** Successful writes to character status, staff sync, wiki
+  pages, boons, scene requests, rumors and contact threads add a log-only audit
+  entry in the same commit. Refused, no-op and 409 requests add none, and a wiki
+  page entry never holds the page text. Telemetry and bookkeeping routes do not
+  audit.
+- On replay-protected routes, a refused request still uses up its nonce; send a fresh one when retrying. Routes marked replay-exempt (for example `PUT /api/character/{name}/status`) have no nonce to spend.
+
 ---
 
 ## Database unavailable (any endpoint)
@@ -186,6 +211,7 @@ Behavior notes:
 - `status=running` with `source=scheduled` **does not** clear `BOT_WIKI_SYNC_REQUESTED` (prevents scheduled runs from consuming staff-queued manual runs).
 - Web stores `BOT_WIKI_SYNC_SOURCE` for UI/operator context.
 - Each ack appends a row to `notion_sync_events` (bounded history) including `runId` when provided.
+- A lone UTF-16 surrogate in `error` or `warnings` is replaced with U+FFFD rather than refused, so a failure report is always recorded.
 
 **Response 200:**
 ```json
@@ -213,10 +239,14 @@ warn/error records to the web DB (`app_log_entries`) for review in the admin UI.
 ]
 ```
 
+A lone UTF-16 surrogate in any entry is replaced with U+FFFD and the entry is stored; the batch is not refused, so the error being reported is not lost. The replacement is the same on a resend, so `entryId` dedupe still works.
+
 **Response 200:**
 ```json
 { "ok": true }
 ```
+
+**Response 400:** Body is not a JSON array.
 
 ---
 
@@ -474,7 +504,7 @@ Blanks one or more dots of a tracked background for a character (e.g. hunting co
 
 `release_night_number` is when *this* blank returns. `next_release_night_number` is the earliest return across every outstanding blank on the background, this one included, and `outstanding_lots` counts them.
 
-**Response 400:** Missing/invalid fields, or background not tracked for this character. **Response 403:** Requester cannot access this character. **Response 404:** Character not found. **Response 409:** No active open night found.
+**Response 400:** Missing/invalid fields, or background not tracked for this character. A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored. **Response 403:** Requester cannot access this character. **Response 404:** Character not found. **Response 409:** No active open night found.
 
 ---
 
@@ -872,7 +902,9 @@ Optional fields:
 }
 ```
 
-**Response 400:** `slug` or `title` missing. A lone UTF-16 surrogate in any field (for example `body_markdown: "bad\ud800"`) also returns 400 with `code: "unencodable_text"`, checked before the page is looked up or written, so nothing is stored.
+An upsert that matches what is stored changes nothing: no audit entry, and `updated_by` and `updated_at` are left alone. A page that is created, or whose title, body, category, cover, status or source changes, gets one log-only audit entry (`bot_wiki_page_create` or `bot_wiki_page_update`) in the same commit. It names the slug, source, changed fields and previous `updated_by`, never the body text.
+
+**Response 400:** `slug` or `title` missing. `title`, `body_markdown`, `category`, `cover_image_url`, `source` and `updated_by` must each be a string (or `null`/absent); a number, boolean, list or object returns `{"error": "<field> must be a string", "code": "invalid_field"}` before anything is written or audited. (Earlier versions stored such values as text.) A lone UTF-16 surrogate in any field (for example `body_markdown: "bad\ud800"`) also returns 400 with `code: "unencodable_text"`, checked before the page is looked up or written, so nothing is stored.
 
 ---
 
@@ -916,6 +948,8 @@ When the status transitions into `retired`, the web app also enqueues a retireme
 { "status": "retired" }
 ```
 
+`requesterDiscordName` is optional and is recorded as who queued the retirement job.
+
 **Response 200:**
 ```json
 {
@@ -924,6 +958,9 @@ When the status transitions into `retired`, the web app also enqueues a retireme
   "new_status": "retired"
 }
 ```
+
+**Response 400:** `status` is not one of the three values. A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
+**Response 404:** Character not found.
 
 ---
 
@@ -972,6 +1009,9 @@ Marks the Discord-side retirement work complete after the bot moves the cubby ch
 { "ok": true }
 ```
 
+**Response 400:** A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
+**Response 404:** Retirement job not found.
+
 ---
 
 ## POST /api/retirement-automation/{id}/discord-failed
@@ -989,10 +1029,15 @@ Retry cadence is currently capped exponential backoff: 5 minutes, 10 minutes, 20
 }
 ```
 
+A lone UTF-16 surrogate in `error` is replaced with U+FFFD and the failure is recorded as usual (attempt counted, `last_error` set). It is scrubbed rather than refused because this call is the failure record: a 400 would leave the job looking untried.
+
 **Response 200:**
 ```json
 { "ok": true }
 ```
+
+**Response 400:** `error` missing or empty.
+**Response 404:** Retirement job not found.
 
 ---
 
@@ -1156,6 +1201,45 @@ configured on the web side.
 
 ---
 
+## POST /api/discord-activity/record
+
+**Scope:** write | **Rate limit:** 120/min | **Replay protection:** exempt
+
+Batched Discord post counts from the bot. Body: `entries` (up to 2000 of `{ discord_id, date, category: "ic"|"ooc"|"rolls"|"cubby", count }`), optional `mode` (`increment`, the default, or `replace`) and optional `names` (`{ discord_id: display_name }`). An entry that is invalid, or whose count is over 1000, is skipped.
+
+A lone UTF-16 surrogate in a `names` value is replaced with U+FFFD. An entry, or a `names` key, with one in an id, date or category is skipped like any other invalid one. The batch is never refused, so its counts are kept.
+
+**Response 200:** `{ "ok": true, "flushed": 12, "rejected": 0 }`
+**Response 400:** `entries` is not a list, or has over 2000 items.
+
+---
+
+## POST /api/discord-member-events/record
+
+**Scope:** write | **Rate limit:** 60/min | **Replay protection:** exempt
+
+Batched server joins and first-time Kindred/Ghoul/Mortal role gains. Body: `events` (up to 500 of `{ discord_id, event_type: "join"|"role_gain", role: ""|"kindred"|"ghoul"|"mortal", date }`) and optional `names`. Duplicates are ignored.
+
+Lone surrogates are handled as in `POST /api/discord-activity/record`: scrubbed from display names, and an event or `names` key carrying one in an id is skipped.
+
+**Response 200:** `{ "ok": true, "inserted": 3 }`
+**Response 400:** `events` is not a list, or has over 500 items.
+
+---
+
+## POST /api/staff/sync
+
+**Scope:** write | **Rate limit:** default
+
+Syncs staff role membership from Discord. Body: `operations` (a list of `{ "action": "upsert", "discord_id", "display_name", "role": "system_helper"|"storyteller"|"moderator"|"administrator" }` or `{ "action": "remove", "discord_id" }`) and optional `full_sync` (`true` removes stored staff missing from the upserts).
+
+A lone UTF-16 surrogate in `display_name` is replaced with U+FFFD, since refusing would block the whole role sync over a cosmetic field.
+
+**Response 200:** `{ "ok": true, "processed": 4 }`
+**Response 400:** `operations` is not a list, an operation has a missing `discord_id`, an unknown `action` or `role`, or a `discord_id` holding a lone surrogate. Nothing from the request is saved.
+
+---
+
 ## Error response format
 
 All error responses use this shape:
@@ -1198,6 +1282,7 @@ Called by the bot during `/lasombra delete` (staff-only, no-history characters o
 { "ok": true, "character_name": "Astrid" }
 ```
 
+**Response 400:** The body is not a JSON object (`invalid_body`), or a lone UTF-16 surrogate in any field (`unencodable_text`). Both are checked after the 404 and 409 below and before anything is deleted, so a missing or history-bearing character answers 404 or 409 whatever the body.
 **Response 404:** Character not found.
 **Response 409:** Character has existing history — retire or mark deceased instead.
 
@@ -1263,6 +1348,8 @@ to `active` and the channel is stored.
   }
 }
 ```
+
+**Response 400:** `name` missing. A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
 
 **Response 404:** No coterie found with that name.
 
@@ -1430,6 +1517,8 @@ Two-step boon repayment. The debtor's player calls this to propose repayment (`o
 }
 ```
 
+This route stores no text from the body (it only changes the boon's status), so it has no `unencodable_text` refusal.
+
 **Response 200:** Same `boon` shape as `POST /api/boons`, with the updated `status`.
 **Response 404:** Boon not found.
 **Response 409:** Wrong role for the boon's current status (e.g. the creditor tries to propose, or the debtor tries to confirm their own proposal), or the boon is already `repaid`. The error message explains exactly which case.
@@ -1497,6 +1586,7 @@ Records where the bot posted the queue embed, so it can be edited in place on cl
 ```
 
 **Response 200:** `{ "ok": true }`
+**Response 400:** A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 404:** Scene request not found.
 
 ---
@@ -1513,6 +1603,7 @@ An ST claims a `pending` scene request. Called by the bot when a Storyteller cli
 ```
 
 **Response 200:** Same `request` shape as `POST /api/scene-requests`, with `status: "claimed"`, `claimed_by_discord_id`, and `claimed_by_name` set.
+**Response 400:** Missing or non-snowflake `requesterDiscordId`. A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
 **Response 404:** Scene request not found.
 **Response 409:** Already `claimed` or `rejected` by someone else. Body includes the current `request` state so the caller can show who got there first.
 
@@ -1532,6 +1623,7 @@ An ST rejects a `pending` scene request. Called by the bot when a Storyteller su
 `reason` is optional.
 
 **Response 200:** Same `request` shape as `POST /api/scene-requests`, with `status: "rejected"` and `rejected_reason` set.
+**Response 400:** Missing or non-snowflake `requesterDiscordId`. A lone UTF-16 surrogate in `reason` or any other field also returns 400 with `code: "unencodable_text"` and the request stays `pending`; the ST can retype the reason.
 **Response 404:** Scene request not found.
 **Response 409:** Already `claimed` or `rejected`. Body includes the current `request` state.
 
@@ -1809,6 +1901,171 @@ Replies to an existing `#kindred-contact` conversation. Called by the bot's `/co
 
 **Scope:** write (replay-protected) | **Rate limit:** 20/min
 
-Queues a player-submitted rumor for ST approval. Body: `discovery`, `rumorText`, `roll`, `kind`, `requesterCharacterName`, optional `location`, `pointOfContact`, `icNightKey`, plus `requesterDiscordId` / `requesterDiscordName`. **Response 201:** `{ "ok": true, "rumor": { … } }`.
+Queues a player-submitted rumor for ST approval. Called by the bot's rumor command. The rumor starts `pending`.
 
-**Response 400:** Missing or invalid fields. A lone UTF-16 surrogate anywhere in the body also returns 400 with `code: "unencodable_text"` and nothing is stored.
+**Body:**
+```json
+{
+  "discovery": "Kindred",
+  "rumorText": "The Prince was seen leaving the Elysium in a hurry.",
+  "location": "Elysium",
+  "pointOfContact": "DC 6",
+  "roll": "Intelligence + Streetwise DC 6",
+  "kind": "ephemeral",
+  "icNightKey": "<key stamped by the bot>",
+  "requesterCharacterName": "Alice",
+  "requesterDiscordId": "111111111111111111",
+  "requesterDiscordName": "playerhandle"
+}
+```
+
+| Field | Required | Values | Notes |
+|-------|----------|--------|-------|
+| `discovery` | Yes | `Kindred`, `Underworld`, `High Society`, `Streets` | Exact, case-sensitive match |
+| `rumorText` | Yes | string | The rumor itself |
+| `roll` | Yes | string | The roll the player made, shown to the ST |
+| `kind` | Yes | `permanent`, `ephemeral` | Lower-cased before checking. An `ephemeral` rumor expires when its IC night ends |
+| `requesterCharacterName` | Yes | string | Not checked against the roster |
+| `location` | No | string | |
+| `pointOfContact` | No | string | |
+| `icNightKey` | No | string | An opaque night key (up to 32 characters) that the bot stamps; the web app only stores it. Kept only when `kind` is `ephemeral`, stored empty otherwise. The bot's expiry worker compares it to the current night |
+| `requesterDiscordId` | Yes | snowflake | See [common requester body fields](#common-requester-body-fields-write-endpoints) |
+
+**Response 201:**
+```json
+{
+  "ok": true,
+  "rumor": {
+    "id": 12,
+    "discovery": "Kindred",
+    "rumor_text": "The Prince was seen leaving the Elysium in a hurry.",
+    "location": "Elysium",
+    "point_of_contact": "DC 6",
+    "roll": "Intelligence + Streetwise DC 6",
+    "kind": "ephemeral",
+    "ic_night_key": "<key stamped by the bot>",
+    "status": "pending",
+    "requester_discord_id": "111111111111111111",
+    "requester_character_name": "Alice",
+    "cubby_channel_id": null,
+    "cubby_message_id": null,
+    "posted_channel_id": null,
+    "posted_message_id": null,
+    "approved_by_discord_id": "",
+    "approved_by_name": "",
+    "rejected_by_discord_id": "",
+    "rejected_by_name": "",
+    "rejected_reason": "",
+    "created_at": "2027-01-04T18:00:00+00:00",
+    "resolved_at": null
+  }
+}
+```
+
+Every other rumor route returns this same `rumor` shape.
+
+**Response 400:** `discovery` or `kind` not one of the values above, `rumorText`, `roll` or `requesterCharacterName` missing, or a missing or non-snowflake `requesterDiscordId`. A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
+
+---
+
+## POST /api/rumors/{rumor_id}/cubby-message
+
+**Scope:** write (replay-protected) | **Rate limit:** 20/min
+
+Records where the bot posted the approval-request message in the staff cubby, so it can be edited in place once the rumor is approved or rejected. Best-effort, called right after posting.
+
+**Body:**
+```json
+{ "channelId": "999999999999999999", "messageId": "888888888888888888" }
+```
+
+An empty or missing id is stored as `null`.
+
+**Response 200:** `{ "ok": true }`
+**Response 400:** A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
+**Response 404:** Rumor not found.
+
+---
+
+## POST /api/rumors/{rumor_id}/approve-action
+
+**Scope:** write (replay-protected) | **Rate limit:** 20/min
+
+An ST approves a `pending` rumor. Called when a Storyteller clicks **Approve**; role-gating happens bot-side. The change is one `UPDATE ... WHERE status = 'pending'`, so two simultaneous clicks cannot both win.
+
+**Body:**
+```json
+{ "requesterDiscordId": "222222222222222222", "requesterDiscordName": "stormteller" }
+```
+
+**Response 200:** `{ "ok": true, "rumor": { … } }` with `status: "approved"`, `approved_by_discord_id`, `approved_by_name` (falls back to the Discord ID when no name is sent) and `resolved_at` set.
+**Response 400:** Missing or non-snowflake `requesterDiscordId`. A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
+**Response 404:** Rumor not found.
+**Response 409:** The rumor is no longer `pending`. The body carries the current `rumor`.
+
+---
+
+## POST /api/rumors/{rumor_id}/reject-action
+
+**Scope:** write (replay-protected) | **Rate limit:** 20/min
+
+An ST rejects a `pending` rumor. Called when a Storyteller submits the reject-reason modal.
+
+**Body:**
+```json
+{ "requesterDiscordId": "222222222222222222", "requesterDiscordName": "stormteller", "reason": "Contradicts the current plot" }
+```
+
+`reason` is optional.
+
+**Response 200:** `{ "ok": true, "rumor": { … } }` with `status: "rejected"`, `rejected_by_discord_id`, `rejected_by_name`, `rejected_reason` and `resolved_at` set.
+**Response 400:** Missing or non-snowflake `requesterDiscordId`. A lone UTF-16 surrogate in `reason` or any other field also returns 400 with `code: "unencodable_text"` and the rumor stays `pending`; the ST can retype the reason.
+**Response 404:** Rumor not found.
+**Response 409:** The rumor is no longer `pending`. The body carries the current `rumor`.
+
+---
+
+## POST /api/rumors/{rumor_id}/posted-message
+
+**Scope:** write (replay-protected) | **Rate limit:** 20/min
+
+Records where an approved rumor was posted in `#rumors`, so an ephemeral rumor's message can be found and deleted once its IC night ends.
+
+**Body:**
+```json
+{ "channelId": "999999999999999999", "messageId": "888888888888888888" }
+```
+
+An empty or missing id is stored as `null`.
+
+**Response 200:** `{ "ok": true }`
+**Response 400:** A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
+**Response 404:** Rumor not found.
+
+---
+
+## GET /api/rumors/ephemeral-active
+
+**Scope:** read | **Rate limit:** 60/min
+
+Approved `ephemeral` rumors that have not expired yet, for the bot's expiry worker to compare each `ic_night_key` with the current night.
+
+**Response 200:** `{ "rumors": [ { … } ] }`, each entry in the `rumor` shape above.
+
+---
+
+## POST /api/rumors/{rumor_id}/expire-action
+
+**Scope:** write (replay-protected) | **Rate limit:** 60/min
+
+The bot's expiry worker marks an `approved` rumor `expired` once its IC night has ended. Same body and error shape as `approve-action`, but the rumor must be `approved` (not `pending`) and only `status` and `resolved_at` change.
+
+**Body:**
+```json
+{ "requesterDiscordId": "222222222222222222", "requesterDiscordName": "bot" }
+```
+
+**Response 200:** `{ "ok": true, "rumor": { … } }` with `status: "expired"`.
+**Response 400:** Missing or non-snowflake `requesterDiscordId`. A lone UTF-16 surrogate in any field also returns 400 with `code: "unencodable_text"` and nothing is stored.
+**Response 404:** Rumor not found.
+**Response 409:** The rumor is not `approved`. The body carries the current `rumor`.
