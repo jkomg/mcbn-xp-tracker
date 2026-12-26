@@ -1194,6 +1194,97 @@ def test_staff_save_of_a_draft_in_review_is_not_held_to_the_check():
     assert _put(_staff_client(app), draft_id, waived).status_code == 200
 
 
+# ── The staff draft editor sets a detail (#531) ─────────────────────────────
+
+_WAIVED = _sheet([_ingrained('Potence')], _powers('potence', 3))  # Toreador: not a clan Discipline
+_FOLKLORIC = {'name': 'Folkloric Bane', 'level': 1, 'summary': 's', 'excludes': [],
+              'type': 'flaw', 'detail': 'Silver'}
+
+
+def _stored(app, draft_id):
+    with app.app_context():
+        return json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+
+
+def _saves(app):
+    with app.app_context():
+        return [r.details for r in DbAuditLog.query.filter_by(action_type='cc_draft_save')]
+
+
+@pytest.mark.parametrize('status', ['draft', 'submitted', 'revision_requested'])
+def test_staff_may_save_a_waived_ingrained_discipline_the_player_may_not(status):
+    app = _app()
+    draft_id = _seed_draft(app, status=status, character_data=json.dumps(_QUALIFYING))
+    assert _put(_staff_client(app), draft_id, _WAIVED).status_code == 200
+    assert _stored(app, draft_id)['flaws'][0]['detail'] == 'Potence'
+    if status != 'draft':
+        # The same sheet from the player is still refused, and changes nothing.
+        other = _seed_draft(app, status=status, character_data=json.dumps(_QUALIFYING))
+        res = _put(_real_player(app), other, _WAIVED)
+        assert res.status_code == 422
+        assert res.get_json()['code'] == 'ingrained_discipline_not_clan'
+        assert _stored(app, other)['flaws'][0]['detail'] == 'Auspex'
+
+
+def test_staff_may_save_a_discipline_held_under_three_dots():
+    app = _app()
+    draft_id = _seed_draft(app, character_data=json.dumps(_QUALIFYING))
+    low = _sheet([_ingrained('Celerity')], _powers('celerity', 1))
+    assert _put(_staff_client(app), draft_id, low).status_code == 200
+    assert _stored(app, draft_id)['flaws'][0]['detail'] == 'Celerity'
+
+
+def test_a_staff_set_detail_on_another_merit_is_kept_and_a_players_blank_is_refused():
+    app = _app()
+    first = _sheet([_FOLKLORIC], [])
+    draft_id = _seed_draft(app, character_data=json.dumps(first))
+    changed = _sheet([{**_FOLKLORIC, 'detail': 'Running water'}], [])
+    assert _put(_staff_client(app), draft_id, changed).status_code == 200
+    assert _stored(app, draft_id)['flaws'][0]['detail'] == 'Running water'
+    blank = _sheet([{**_FOLKLORIC, 'detail': ''}], [])
+    res = _put(_real_player(app), draft_id, blank)
+    assert res.status_code == 422 and res.get_json()['code'] == 'missing_merit_detail'
+
+
+def test_a_staff_detail_change_lands_in_the_save_audit_and_a_plain_save_does_not():
+    app = _app()
+    draft_id = _seed_draft(app, character_data=json.dumps(_QUALIFYING))
+    staff = _staff_client(app)
+    assert _put(staff, draft_id, _WAIVED).status_code == 200
+    assert _put(staff, draft_id, _WAIVED).status_code == 200  # nothing changed this time
+    saves = _saves(app)
+    assert len(saves) == 2
+    assert 'detail changes: Ingrained Discipline: Auspex -> Potence' in saves[0]
+    assert 'detail changes' not in saves[1]
+    # The audit names details, never the sheet.
+    assert 'character_data' not in saves[0] and 'disciplines' not in saves[0]
+
+
+def test_a_legacy_surrogate_in_the_old_detail_does_not_break_the_save_or_audit():
+    app = _app()
+    old = {**_FOLKLORIC, 'detail': 'Sil\ud800ver'}
+    with app.app_context():
+        draft = CharacterDraft(player_discord_id='111', character_name='Fiona Vale', status='submitted',
+                               character_data=json.dumps(_sheet([old], []), ensure_ascii=True),
+                               submitted_at=datetime.now(timezone.utc))
+        db.session.add(draft)
+        db.session.commit()
+        draft_id = draft.id
+    changed = _sheet([{**_FOLKLORIC, 'detail': 'Silver'}], [])
+    assert _put(_staff_client(app), draft_id, changed).status_code == 200
+    assert _stored(app, draft_id)['flaws'][0]['detail'] == 'Silver'
+    saves = _saves(app)
+    assert len(saves) == 1 and 'Folkloric Bane:' in saves[0] and '-> Silver' in saves[0]
+
+
+def test_a_staff_text_detail_change_is_audited():
+    app = _app()
+    draft_id = _seed_draft(app, character_data=json.dumps(_sheet([_FOLKLORIC], [])))
+    changed = _sheet([{**_FOLKLORIC, 'detail': 'Running water'}], [])
+    assert _put(_staff_client(app), draft_id, changed).status_code == 200
+    assert 'detail changes: Folkloric Bane: Silver -> Running water' in _saves(app)[0]
+
+
 # ── Approval is of the data staff reviewed (#475) ───────────────────────────
 
 def _fingerprint(app, draft_id):

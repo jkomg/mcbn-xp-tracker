@@ -436,6 +436,21 @@ def test_the_unconditioned_save_is_unchanged_by_the_same_race():
     assert _row(app, draft_id)['name'] == 'Edited'
 
 
+def test_the_audit_names_the_status_the_save_stored_when_a_submit_lands_first():
+    """An unconditioned save accepted after a draft -> submitted move (#531): the
+    row says what was stored, not what was loaded."""
+    app = _app()
+    draft_id = _create(app, status='draft')
+    fired, remove = _flip_status_before_the_update(app, draft_id)
+    try:
+        res = _put(_player(app), draft_id, **EDIT)
+    finally:
+        remove()
+    assert fired and res.status_code == 200
+    assert _row(app, draft_id)['status'] == 'submitted'
+    assert 'status=submitted' in _save_audits(app)[0]['details']
+
+
 # ── Validation: 400 before any write, existing check order kept ─────────────
 
 @pytest.mark.parametrize('bad', [None, 5, True, '', 'bogus', 'DRAFT', ['draft'], {'a': 1}])
@@ -625,25 +640,28 @@ def test_audit_actor_falls_back_to_the_discord_id():
     assert _save_audits(app)[0]['actor'] == '111'
 
 
-def test_a_failed_audit_write_leaves_the_save_committed():
-    """The audit row is written after the save commits, so a failure there is an
-    uncertain 500 with the draft already saved, never a silently unsaved draft."""
+def test_a_failed_audit_write_rolls_the_save_back():
+    """The audit row is staged in the save's own commit (#531), so a failure
+    there is a 500 with the draft unchanged, never a committed save behind an
+    error response."""
     app = _app()
     draft_id = _create(app)
+    before = _row(app, draft_id)
     # TESTING makes Flask re-raise; production answers an unhandled error with a 500.
     app.config['PROPAGATE_EXCEPTIONS'] = False
-    original = DBService.log_action
+    original = DBService.stage_audit_row
 
     def boom(self, *args, **kwargs):
         raise RuntimeError('audit unavailable')
 
-    DBService.log_action = boom
+    DBService.stage_audit_row = boom
     try:
         res = _put(_player(app), draft_id, **EDIT)
     finally:
-        DBService.log_action = original
+        DBService.stage_audit_row = original
     assert res.status_code == 500
-    assert _row(app, draft_id)['name'] == 'Edited'
+    assert _row(app, draft_id) == before
+    assert _save_audits(app) == []
 
 
 @pytest.mark.parametrize('case', ['stale', 'bad', 'forbidden', 'missing', 'closed'])

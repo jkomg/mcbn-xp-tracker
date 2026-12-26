@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **The staff draft editor can set a merit or flaw's detail (#531).** On
+  `/st/draft/<id>` each merit, flaw and background that carries a detail now
+  has the player's own control under it: Ingrained Discipline offers every
+  known Discipline, not only the eligible ones, so a Storyteller can waive the
+  clan-Discipline limit before approval; the required-detail merits and flaws
+  use the same text box or clan/Discipline list as the creator. The server
+  already let staff save what a player's save is refused (no change there),
+  and the review page's warning and consent box still show for a waived
+  choice. A staff save that changes a detail records it in its `cc_draft_save`
+  audit entry (`detail changes: Ingrained Discipline: Auspex -> Potence`); the
+  sheet itself is never logged. That audit row is now staged in the save's own
+  commit for every draft save, so a failing audit rolls the save back instead
+  of leaving it committed behind a 500, and text with a legacy lone surrogate
+  is scrubbed so it cannot fail the insert. A detail edit changes only the
+  detail fields: on a merit bought with Starting XP the purchase's detail
+  follows (clearing included) and nothing else is rebuilt, so a rating staff
+  set by hand stays. The controls show only when the session is staff; a
+  player who opens their own draft at `/st/draft/<id>` gets none.
 - **Merit and flaw detail gaps from #482 closed (#538).** Five follow-ups:
   - *Background rows show their detail.* A `backgrounds` entry such as
     `Banned From... (Prague)` now reads that way on the CC Admin review page,
@@ -1178,16 +1196,16 @@
   review) behave exactly as before. `expected_status` must be one of `draft`,
   `submitted`, `revision_requested` or `approved`, otherwise `400`.
 - Every successful save through `PUT /api/cc/characters/<id>` now writes one
-  `cc_draft_save` row to the audit log, after the save commits (this route logged
-  nothing before). That includes every autosave, so a player editing in the creator
+  `cc_draft_save` row to the audit log, in the save's own commit (this
+  route logged nothing before). That includes every autosave, so a player editing in the creator
   adds a row each time the 1.5 s save fires, and each staff edit of a draft adds one.
   This can crowd the audit page's newest 500 entries and grows the Sheets audit tab:
   drafts have no Sheets mirror of their own, but Sheets reconciliation copies
   audit-log rows from the database. Rejected saves (`400`, `403`, `404`, `409`,
   `422`) write nothing. The row holds the draft id, its status and whether a
-  condition was sent, never the character. It is a second commit: if it fails, the
-  save has already been committed and the request returns an error, so treat that
-  as an unknown outcome, not an unsaved draft.
+  condition was sent, never the character. The row is staged in the save's own
+  commit: if it cannot be written, the save rolls back and the request errors
+  with the draft unchanged.
 - `docs/TESTING_CHARACTER_CREATION.md` explains how to let a tester create
   characters on dev (the pilot Discord ID list) and what permissions a tester
   role needs in Discord: none server-wide. Creator access does not check role membership.
