@@ -180,6 +180,7 @@
       {% endif %}
       <form method="post" action="{{ url_for('cc_admin.sheet_import_set_details', draft_id=draft.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="reviewed_fingerprint" value="{{ reviewed_fingerprint }}">
         {% for slot in detail_slots %}
         <div class="row g-2 align-items-center mb-2" data-testid="import-detail-row">
           <label class="col-md-4 col-form-label small" for="{{ slot.field }}">

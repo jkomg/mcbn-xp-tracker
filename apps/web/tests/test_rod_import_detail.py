@@ -9,6 +9,7 @@ player's import, the review page, the staff form and the approval.
 import json
 import re
 
+from app.blueprints.cc_admin import review_fingerprint
 from app.db import CharacterDraft, DbAuditLog, db
 from tests.approve_helpers import approve_post
 from tests.test_ingrained_powers import NAME, _app, _player, _seed, _staff
@@ -49,7 +50,17 @@ def _audit(app):
         return [r.details for r in DbAuditLog.query.filter_by(action_type='sheet_import_detail_set')]
 
 
-def _set(app, draft_id, data):
+def _fingerprint(page):
+    return re.search(r'name="reviewed_fingerprint" value="([0-9a-f]+)"', page).group(1)
+
+
+def _set(app, draft_id, data, fingerprint=None):
+    """Post the detail form as the page for the sheet stored now would."""
+    data = dict(data)
+    if fingerprint is None:
+        with app.app_context():
+            fingerprint = review_fingerprint(db.session.get(CharacterDraft, draft_id))
+    data['reviewed_fingerprint'] = fingerprint
     return _staff(app).post(f'/cc-admin/sheet-imports/{draft_id}/detail', data=data)
 
 
@@ -251,3 +262,36 @@ def test_a_post_without_a_csrf_token_is_refused_when_csrf_is_on():
     resp = _set(app, draft_id, {'detail_flaws_0': 'Auspex'})
     assert resp.status_code == 400
     assert 'detail' not in _stored(app, draft_id)['flaws'][0]
+
+
+def test_a_form_from_a_page_opened_before_another_save_is_refused():
+    app = _app()
+    _seed(app)
+    draft_id = _import(app)
+    first, second = _fingerprint(_page(app, draft_id)), _fingerprint(_page(app, draft_id))
+    assert first == second
+    assert _set(app, draft_id, {'detail_flaws_0': 'Auspex'}, fingerprint=first).status_code == 302
+    assert _stored(app, draft_id)['flaws'][0]['detail'] == 'Auspex'
+    _set(app, draft_id, {'detail_flaws_0': 'Potence'}, fingerprint=second)    # the stale page
+    assert _stored(app, draft_id)['flaws'][0]['detail'] == 'Auspex'
+    assert len(_audit(app)) == 1
+
+
+def test_a_post_without_the_fingerprint_is_refused():
+    app = _app()
+    _seed(app)
+    draft_id = _import(app)
+    resp = _staff(app).post(f'/cc-admin/sheet-imports/{draft_id}/detail', data={'detail_flaws_0': 'Auspex'})
+    assert resp.status_code == 302
+    assert 'detail' not in _stored(app, draft_id)['flaws'][0]
+    assert _audit(app) == []
+
+
+def test_the_detail_form_carries_the_fingerprint_of_the_sheet_shown():
+    app = _app()
+    _seed(app)
+    draft_id = _import(app)
+    page = _page(app, draft_id)
+    start = page.index('/detail"')
+    form = page[start:page.index('</form>', start)]       # the detail form alone
+    assert f'name="reviewed_fingerprint" value="{_fingerprint(page)}"' in form

@@ -1021,6 +1021,12 @@ def sheet_import_set_details(draft_id):
     if not isinstance(char_data, dict):
         flash('This import has no readable sheet to add details to.', 'danger')
         return back
+    # The form must be the one for the sheet as stored now: a page opened before
+    # another save would otherwise overwrite that save without its author seeing
+    # it. The conditional UPDATE below covers a change landing mid-request.
+    if _review_is_stale(draft):
+        flash(_STALE_REVIEW.replace('Approval aborted.', 'Details not saved.'), 'danger')
+        return back
     loaded = draft.character_data
     errors, changes = apply_import_details(char_data, request.form)
     if errors:
