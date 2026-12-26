@@ -17,6 +17,7 @@ from app.auth import (
 from app.cc_flaw_links import flaw_parent
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.cc_merit_detail import predator_pick_items, with_detail
+from app.cc_mystic_of_the_void import mystic_powers_display
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
 from app.models import AGE_CATEGORIES, SPEND_CATEGORIES
 from app.game_calendar import get_calendar
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 bp = Blueprint('player', __name__)
 bp.add_app_template_filter(flaw_parent, 'flaw_parent')  # background a flaw modifies (#264)
 bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
+bp.add_app_template_filter(mystic_powers_display, 'mystic_powers')  # Mystic of the Void picks on the sheets (#545)
 bp.add_app_template_filter(predator_pick_items, 'predator_picks')  # what the predator type let the player pick (#482)
 
 _CSV_INJECTION_PREFIXES = ('=', '+', '-', '@', '\t', '\r')

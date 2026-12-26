@@ -271,6 +271,38 @@ describe("createPdf_nerdbert", () => {
         })
     })
 
+    describe("Mystic of the Void (#545)", () => {
+        const meritText = async (character: ReturnType<typeof getBasicTestCharacter>) => {
+            const form = (await PDFDocument.load(await createPdf_nerdbert(character))).getForm()
+            return form
+                .getFields()
+                .filter((f) => /^Merit\d+$/.test(f.getName()))
+                .map((f) => (f as PDFTextField).getText() ?? "")
+                .join(" | ")
+        }
+        const withMystic = (powers: unknown) => {
+            const character = getBasicTestCharacter()
+            character.merits = [
+                { name: "Mystic of the Void", level: 1, summary: "s", excludes: [], type: "merit", powers } as never
+            ]
+            return character
+        }
+
+        it("lists the chosen Oblivion powers beside the merit", async () => {
+            const text = await meritText(withMystic(["Ashes to Ashes", "Shadow Cast"]))
+            expect(text).toContain("Mystic of the Void (Ashes to Ashes, Shadow Cast): s")
+        })
+
+        it("cleans the names and survives odd shapes", async () => {
+            expect(await meritText(withMystic(["**Ashes** @everyone", 7, null, { x: 1 }, ""]))).toContain(
+                "Mystic of the Void (Ashes everyone): s"
+            )
+            for (const odd of [undefined, "Ashes to Ashes", { 0: "x" }, [], [null]]) {
+                expect(await meritText(withMystic(odd))).toContain("Mystic of the Void: s")
+            }
+        })
+    })
+
     it("lists a loresheet's Stunning in place of the Beautiful it upgrades", async () => {
         const meritNames = async (character: ReturnType<typeof getBasicTestCharacter>) => {
             const form = (await PDFDocument.load(await createPdf_nerdbert(character))).getForm()

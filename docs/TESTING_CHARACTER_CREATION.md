@@ -184,6 +184,13 @@ Then approve and check the roster row:
   review screen warns about it and approval still works. If
   `loresheet-catalog.json` is missing, damaged, empty or built before #476, the
   screen says the loresheet picks could not be checked instead of saying nothing.
+- Edit an approved draft so the Mystic of the Void merit's `powers` is a string,
+  a number, an object, or a list holding `null`, `3` and `<script>x</script>`
+  (#545) → the player's character page and `/sheet`, the staff views, the
+  pending-import review and the wiki stats block still render, show only the
+  valid names cleaned of markup and mentions, and the PDF still downloads. A
+  sheet whose merit names powers shows *Mystic of the Void powers:* with each
+  level on the web pages, and the PDF's merit row lists them in brackets.
 
 ## Saving drafts: the conditional PUT and its audit row
 

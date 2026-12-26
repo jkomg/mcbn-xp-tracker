@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **The Oblivion powers chosen for Mystic of the Void now show on the sheets,
+  the PDF and the wiki (#545).** Only the staff review page listed them. The
+  player's character page and `/sheet`, and the staff pending sheet-import
+  review, now show *Mystic of the Void powers:* under the merits, each with its
+  level. The creator's PDF writes them in brackets on the merit's row (*Mystic
+  of the Void (Ashes to Ashes): ...*), and the Chronicle Wiki stats block gets
+  a *Mystic of the Void:* line after Merits & Backgrounds. Names are cleaned
+  like other free text (markup, mentions and control characters removed, lone
+  surrogates replaced), and a `powers` field of any shape (a string, a number,
+  an object, non-string entries) is skipped or shown as *(not a power name)*,
+  never an error. Nothing is stored or changed, so no audit entry or Sheets
+  mirror applies. Not done: the server still has no Ceremony prerequisite
+  check, because the prerequisite data exists only in the character app's
+  `Ceremonies.ts` and the web app has no copy of it (see the issue).
+
 - **The server now enforces loresheet bans and audits ban changes (#540).** A
   staff ban at CC Admin → Loresheets only hid the loresheet in the creator, so
   a hand-edited draft could still submit a banned dot. Submit now refuses a

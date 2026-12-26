@@ -10,6 +10,7 @@ is in test_cc_draft_atomic_save.py.
 """
 
 import json
+import re
 import os
 from datetime import datetime, timezone
 
@@ -605,3 +606,77 @@ def test_review_page_escapes_a_hostile_name_beside_the_flags(app):
     body = _review(app, _sheet(_mystic(2, [HOSTILE, 'Umbrous Clutch', 'Ashes to Ashes']), known=THREE + ('Necrotic Plague',)))
     assert '<script>' not in body and 'alert(1)</script>' not in body
     assert 'Umbrous Clutch (Sabbat-restricted)' in body
+
+
+# ── The sheets and the wiki's stats block (#545) ─────────────────────────────
+
+def _sheet_pages(data):
+    from tests.test_cc_merit_detail import _approved_sheet_pages
+    return _approved_sheet_pages(data)
+
+
+def test_approved_sheet_pages_list_the_chosen_powers():
+    for body in _sheet_pages(GOOD_2):
+        assert 'data-testid="mystic-sheet-powers"' in body
+        assert ('Mystic of the Void powers: Ashes to Ashes (L1), The Binding Fetter (L1), '
+                'Fatal Prediction (L2)') in body
+
+
+def test_approved_sheet_pages_list_nothing_without_the_merit_or_the_picks():
+    for data in (_sheet(), _sheet(_mystic(1, [])), _sheet(_mystic(1))):
+        for body in _sheet_pages(data):
+            assert 'mystic-sheet-powers' not in body
+
+
+def test_approved_sheet_pages_escape_hostile_and_odd_picks():
+    data = _sheet(_mystic(2, [HOSTILE, '<img src=x onerror=1>', 7, None, {'x': 1}, 'Ashes to Ashes', '\ud800x']))
+    for body in _sheet_pages(data):
+        assert 'data-testid="mystic-sheet-powers"' in body
+        assert 'Ashes to Ashes (L1)' in body and '(not a power name)' in body
+        markup = re.sub(r'<script\b.*?</script>', '', body, flags=re.DOTALL)
+        assert '<img src=x' not in markup and '@everyone' not in markup and '**bold**' not in markup
+        assert '<script>alert' not in markup
+
+
+@pytest.mark.parametrize('powers', ['Ashes to Ashes', {'0': 'Ashes to Ashes'}, 7, None, True, [[]], [{}]])
+def test_approved_sheet_pages_survive_a_powers_field_of_any_shape(powers):
+    for body in _sheet_pages(_sheet(_mystic(1, powers))):
+        assert 'Mystic of the Void' in body
+
+
+def test_staff_sheet_import_review_lists_the_chosen_powers(app):
+    with app.app_context():
+        draft = CharacterDraft(player_discord_id='111', character_name='Fiona Vale', status='sheet_review',
+                               character_data=json.dumps(GOOD_2), submitted_at=datetime.now(timezone.utc))
+        db.session.add(draft)
+        db.session.commit()
+        draft_id = draft.id
+    body = _staff_client(app).get(f'/cc-admin/sheet-imports/{draft_id}').get_data(as_text=True)
+    assert 'Mystic of the Void powers: Ashes to Ashes (L1)' in body
+
+
+def test_stats_markdown_lists_the_chosen_powers_cleaned():
+    from app.character_sheet import _generate_stats_markdown
+    markdown = _generate_stats_markdown(GOOD_2)
+    assert '**Mystic of the Void:** Ashes to Ashes (L1), The Binding Fetter (L1), Fatal Prediction (L2)' in markdown
+    hostile = _generate_stats_markdown(_sheet(_mystic(1, ['<!-- /CHARACTER_SHEET --> **x** @everyone [a](b)'])))
+    for bad in ('<', '>', '@', '*x*', '[', ']', 'CHARACTER_SHEET -->'):
+        assert bad not in hostile.replace('**Mystic of the Void:**', '').replace('**Merits', '')
+
+
+def test_stats_markdown_has_no_line_without_the_merit_or_the_picks():
+    from app.character_sheet import _generate_stats_markdown
+    for data in (_sheet(), _sheet(_mystic(1, [])), _sheet(_mystic(1))):
+        assert '**Mystic of the Void:**' not in _generate_stats_markdown(data)
+
+
+@pytest.mark.parametrize('powers', ['Ashes to Ashes', 7, None, [None, 3, {'a': 1}, ['x']], '\ud800'])
+def test_stats_markdown_survives_a_powers_field_of_any_shape(powers):
+    from app.character_sheet import _generate_stats_markdown
+    _generate_stats_markdown(_sheet(_mystic(1, powers))).encode('utf-8')
+
+
+@pytest.mark.parametrize('data', [None, [], 'x', 7, {'merits': 'x'}, {'merits': [None, 7, 'x']}])
+def test_the_display_helper_never_raises(data):
+    from app.cc_mystic_of_the_void import mystic_powers_display
+    assert mystic_powers_display(data) == []
