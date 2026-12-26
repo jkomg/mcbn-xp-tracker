@@ -219,6 +219,21 @@ def _stage_bot_audit(actor: str, action_type: str, target: str, details: str) ->
     db_service.stage_audit_row(f'bot:{actor}' if actor else 'bot', action_type, target, details)
 
 
+def _stored_text(value):
+    """What a text column holds after ``value`` is written to it.
+
+    The column coerces numbers on write (a bool is stored as 1 or 0), so a page
+    upsert compares this and not the raw JSON value, or a repeat of
+    ``{"category": 7}`` would read as a change every time (#562). ``None`` stays
+    ``None``; strings and anything else pass through unchanged.
+    """
+    if isinstance(value, bool):
+        return str(int(value))
+    if isinstance(value, (int, float)):
+        return str(value)
+    return value
+
+
 def _require_db():
     if db_service is None:
         return jsonify({'error': 'Database backend is not configured'}), 503
@@ -1639,13 +1654,13 @@ def upsert_wiki_page():
         changed = []
         if p.title != title:
             changed.append('title')
-        new_body = _resolve_body(data['body_markdown'], slug) if 'body_markdown' in data else p.body_markdown
+        new_body = _stored_text(_resolve_body(data['body_markdown'], slug)) if 'body_markdown' in data else p.body_markdown
         if new_body != p.body_markdown:
             changed.append('body')
-        new_category = data['category'] if 'category' in data else p.category
+        new_category = _stored_text(data['category']) if 'category' in data else p.category
         if new_category != p.category:
             changed.append('category')
-        new_cover = _resolve_cover(data['cover_image_url'], slug) if 'cover_image_url' in data else p.cover_image_url
+        new_cover = _stored_text(_resolve_cover(data['cover_image_url'], slug)) if 'cover_image_url' in data else p.cover_image_url
         if new_cover != p.cover_image_url:
             changed.append('cover')
         new_status = p.status
@@ -1657,7 +1672,7 @@ def upsert_wiki_page():
                 new_status = 'active' if data['published'] else 'draft'
         if new_status != p.status:
             changed.append('status')
-        new_source = data.get('source', p.source)
+        new_source = _stored_text(data.get('source', p.source))
         if new_source != p.source:
             changed.append('source')
         if not changed:

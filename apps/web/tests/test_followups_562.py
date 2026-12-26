@@ -521,3 +521,40 @@ def test_refused_wiki_page_writes_no_audit_entry(app_ctx):  # noqa: F811
         _refused(_send(client, '/api/wiki/page', {**_PAGE, 'body_markdown': _BAD}))
         assert _send(client, '/api/wiki/page', {'slug': 'x'}).status_code == 400
     assert DbAuditLog.query.count() == 0
+
+
+def test_numeric_page_fields_do_not_read_as_a_change_on_every_repeat(app_ctx):  # noqa: F811
+    body = {'slug': 'numeric', 'title': 'Numeric', 'category': 7, 'source': 8}
+    with app_ctx.test_client() as client:
+        assert _send(client, '/api/wiki/page', body).status_code == 201
+        page = WikiPage.query.filter_by(slug='numeric').one()
+        assert (page.category, page.source) == ('7', '8')
+        page.updated_by = 'a human'
+        db.session.commit()
+        stamp = WikiPage.query.filter_by(slug='numeric').one().updated_at
+        for _ in range(3):
+            assert _send(client, '/api/wiki/page', body).status_code == 200
+        # a real change to the number is still seen
+        assert _send(client, '/api/wiki/page', {**body, 'category': 9}).status_code == 200
+    db.session.expire_all()
+    page = WikiPage.query.filter_by(slug='numeric').one()
+    assert [r.action_type for r in _audit()] == ['bot_wiki_page_create', 'bot_wiki_page_update']
+    assert page.category == '9'
+    assert 'changed: category' in _audit()[1].details
+    assert stamp is not None
+
+
+def test_noop_and_refused_page_upserts_leave_the_row_and_timestamp_untouched(app_ctx):  # noqa: F811
+    with app_ctx.test_client() as client:
+        assert _send(client, '/api/wiki/page', _PAGE).status_code == 201
+        page = WikiPage.query.filter_by(slug='lore').one()
+        page.updated_by = 'a human'
+        db.session.commit()
+        before = (page.updated_at, page.updated_by, page.body_markdown)
+        assert _send(client, '/api/wiki/page', _PAGE).status_code == 200
+        _refused(_send(client, '/api/wiki/page', {**_PAGE, 'body_markdown': _BAD}))
+    db.session.rollback()
+    db.session.expire_all()
+    page = WikiPage.query.filter_by(slug='lore').one()
+    assert (page.updated_at, page.updated_by, page.body_markdown) == before
+    assert DbAuditLog.query.count() == 1
