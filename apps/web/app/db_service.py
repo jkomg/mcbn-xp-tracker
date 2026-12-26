@@ -37,7 +37,7 @@ from app.db import (
     DbWishListItem,
 )
 from app.cc_ingrained_powers import (
-    CATEGORY as INGRAINED_CATEGORY, canonical_discipline_name, canonical_power_name, ingrained_power_problem,
+    CATEGORY as INGRAINED_CATEGORY, MAX_TOTAL_LEVELS as INGRAINED_MAX_LEVELS, canonical_discipline_name, canonical_power_name, ingrained_power_problem,
 )
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.models import Character, PlayPeriod, XPClaim, SpendRequest, LedgerEntry, AuditEntry
@@ -887,6 +887,9 @@ class DBService:
         row = db.session.get(DbSpendRequest, row_index)
         if not row:
             raise ValueError(f'Spend request not found: {row_index}')
+        if row.spend_category == INGRAINED_CATEGORY:
+            self._approve_ingrained_spend(row, verified_cost, reviewer, notes, trait_name)
+            return
         if trait_name is not None:
             row.trait_name = trait_name.strip()[:100]
         row.status = 'Approved'
@@ -895,6 +898,57 @@ class DBService:
         row.review_date = _now_str()
         row.st_notes = notes
         db.session.commit()
+
+    def _approve_ingrained_spend(self, row: DbSpendRequest, verified_cost: int, reviewer: str,
+                                 notes: str, trait_name: str | None) -> None:
+        """Approve an Ingrained Discipline power, only if the levels stay within the limit.
+
+        The route's check (ingrained_power_problem) reads the other approved levels, and
+        another approval can land between that read and this write, so the check is
+        repeated here as part of the write itself: one UPDATE that sets the status only
+        where the request is still Pending and the character's other approved Ingrained
+        levels, counted by the same statement, plus this one total three or less. A
+        single statement is atomic on SQLite and on Turso (each statement runs alone,
+        and writes are serialised), so two approvals cannot both pass, and none of this
+        needs a transaction that spans requests. XP is spent only by an approved row, so
+        a refused approval charges nothing. Raises ValueError when it does not apply.
+        """
+        table = DbSpendRequest.__table__
+        other = table.alias('other_ingrained')
+        approved_elsewhere = (
+            select(func.coalesce(func.sum(other.c.new_dots), 0))
+            .where(
+                func.lower(other.c.character_name) == func.lower(row.character_name),
+                other.c.spend_category == INGRAINED_CATEGORY,
+                func.lower(other.c.status) == 'approved',
+                other.c.id != row.id,
+            )
+            .scalar_subquery()
+        )
+        values = {
+            'status': 'Approved', 'verified_cost': verified_cost, 'reviewed_by': reviewer,
+            'review_date': _now_str(), 'st_notes': notes,
+        }
+        if trait_name is not None:
+            values['trait_name'] = trait_name.strip()[:100]
+        stmt = (
+            table.update()
+            .where(
+                table.c.id == row.id,
+                func.lower(table.c.status) == 'pending',
+                approved_elsewhere + table.c.new_dots <= INGRAINED_MAX_LEVELS,
+            )
+            .values(**values)
+        )
+        result = db.session.execute(stmt)
+        if result.rowcount != 1:
+            db.session.rollback()
+            raise ValueError(
+                f'Cannot approve: the request is no longer pending, or approving it would take '
+                f'the character past {INGRAINED_MAX_LEVELS} levels of Ingrained Discipline powers.'
+            )
+        db.session.commit()
+        db.session.refresh(row)
 
     def deny_spend(self, row_index: int, reviewer: str,
                    notes: str = '') -> None:

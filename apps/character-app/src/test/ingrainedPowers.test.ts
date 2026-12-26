@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { countsTowardRating, disciplineRatingOf, disciplines, Power, powerSchema } from "~/data/Disciplines"
+import { effectiveDiscLevel } from "~/generator/components/EraXpPicker"
 import { oblivionDots } from "~/data/MysticOfTheVoid"
 import { eligibleIngrainedDisciplines } from "~/data/MeritFlawDetail"
 import { buildDisciplinePowerCatalog } from "~/data/disciplinePowerCatalog"
@@ -104,5 +105,16 @@ describe("every place the creator reads a Discipline's rating skips ingrained po
         expect(eligibleIngrainedDisciplines(character)).not.toContain("Dominate")
         character.disciplines = dominate(3)
         expect(eligibleIngrainedDisciplines(character)).toContain("Dominate")
+    })
+})
+
+describe("era XP", () => {
+    it("takes a Discipline's level from the powers that count, not the ingrained ones", () => {
+        const character = getBasicTestCharacter()
+        character.disciplines = [
+            ...dominate(2).map((p) => ({ ...p, level: 2 })),
+            ...dominate(1, "ingrained").map((p) => ({ ...p, name: "Bought", level: 3 }))
+        ]
+        expect(effectiveDiscLevel("dominate", character, [])).toBe(2)
     })
 })

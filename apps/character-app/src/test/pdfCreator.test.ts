@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import {
     createPdf_nerdbert,
+    fitFoldedRow,
     setButtonImageOverlay,
     setHumanityTracker
 } from "~/generator/pdfCreator"
@@ -8,7 +9,8 @@ import { getBasicTestCharacter } from "./testUtils"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { fileURLToPath } from "url"
-import { PDFDocument, PDFTextField } from "pdf-lib"
+import fontkit from "@pdf-lib/fontkit"
+import { PDFDocument, PDFForm, PDFTextField } from "pdf-lib"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = resolve(__filename, "..")
@@ -392,5 +394,75 @@ describe("the PDF with Ingrained Discipline powers (#530)", () => {
             discipline: "potence" as const
         }))
         expect(dots(await load(character))).toEqual([1, 2, 3])
+    })
+})
+
+describe("a Discipline row that carries the overflow (#530)", () => {
+    const sizeOf = (da: string) => Number(/([\d.]+)\s+Tf/.exec(da)?.[1])
+
+    it("measures to fit inside the field at the size it is set at", async () => {
+        const character = getBasicTestCharacter()
+        character.disciplines = [...ownPowers(4), ...ownPowers(2, true)].map((p, i) => ({
+            ...p,
+            name: `Power ${i + 1}`,
+            summary: "x".repeat(40)
+        }))
+        const pdfDoc = await PDFDocument.load(await createPdf_nerdbert(character))
+        pdfDoc.registerFontkit(fontkit)
+        const font = await pdfDoc.embedFont(getFontBytes())
+        const field = pdfDoc.getForm().getTextField("Disc1_Ability5")
+        const text = field.getText() ?? ""
+        const width = field.acroField.getWidgets()[0].getRectangle().width
+        const size = sizeOf(field.acroField.getDefaultAppearance() ?? "")
+
+        expect(text).toContain("also: Power 6")
+        expect(size).toBeGreaterThanOrEqual(4)
+        expect(font.widthOfTextAtSize(text, size)).toBeLessThanOrEqual(width)
+    })
+
+    it("keeps the power names when the row's own text is too long", () => {
+        const font = { widthOfTextAtSize: (t: string, size: number) => t.length * size * 0.5 }
+        const long = `Power 5: ${"word ".repeat(40)}// also: Power 6, Power 7`
+        const fitted = fitFoldedRow(long, 98, font)
+        expect(fitted.fontSize).toBeGreaterThanOrEqual(4)
+        expect(font.widthOfTextAtSize(fitted.text, fitted.fontSize)).toBeLessThanOrEqual(98)
+        expect(fitted.text).toContain("Power 5")
+        expect(fitted.text).toContain("also: Power 6, Power 7")
+    })
+
+    it("cuts the note with an ellipsis only as a last resort, still fitting", () => {
+        const font = { widthOfTextAtSize: (t: string, size: number) => t.length * size * 0.5 }
+        const names = Array.from({ length: 30 }, (_, i) => `Power ${i + 6}`).join(", ")
+        const fitted = fitFoldedRow(`Power 5: s // also: ${names}`, 98, font)
+        expect(fitted.text.endsWith("...")).toBe(true)
+        expect(font.widthOfTextAtSize(fitted.text, fitted.fontSize)).toBeLessThanOrEqual(98)
+    })
+
+    it("fills the rating dots in order when an ingrained power sits in the middle of the list", async () => {
+        const character = getBasicTestCharacter()
+        const [a, b, c] = ownPowers(3)
+        character.disciplines = [
+            { ...a, name: "First" },
+            { ...ownPowers(1, true)[0], name: "Bought" },
+            { ...b, name: "Second" },
+            { ...c, name: "Third" }
+        ]
+        const form = (await PDFDocument.load(await createPdf_nerdbert(character))).getForm()
+        expect([1, 2, 3, 4, 5].filter((n) => form.getCheckBox(`Disc1-${n}`).isChecked())).toEqual([1, 2, 3])
+        expect(form.getTextField("Disc1_Ability2").getText()).toContain("Bought")
+    })
+
+    it("rethrows an error that is not a missing field", async () => {
+        const character = getBasicTestCharacter()
+        const original = PDFForm.prototype.getTextField
+        PDFForm.prototype.getTextField = function (name: string) {
+            if (name === "Disc1_Ability2") throw new TypeError("boom")
+            return original.call(this, name)
+        }
+        try {
+            await expect(createPdf_nerdbert(character)).rejects.toThrow("boom")
+        } finally {
+            PDFForm.prototype.getTextField = original
+        }
     })
 })

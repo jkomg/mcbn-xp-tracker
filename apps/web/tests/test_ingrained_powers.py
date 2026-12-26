@@ -549,6 +549,65 @@ def test_single_approval_of_each_in_turn_approves_the_first_and_refuses_the_seco
     assert [r[4] for r in _rows(app)] == ['Pending', 'Approved']
 
 
+def test_two_approvals_that_pass_the_check_before_either_writes_cannot_both_land():
+    """The reviewer's interleaving: approval A validates, approval B runs to completion, then
+    A writes. A's check is stale by then, so the write itself must refuse."""
+    app = _app()
+    _seed(app)
+    _race(app, [(3, 'Rationalize'), (1, 'Compel')])
+    real = spends_module.ingrained_power_problem
+    nested = []
+
+    def validate_then_let_the_other_approval_run(*args, **kwargs):
+        problem = real(*args, **kwargs)
+        if args[2] == 'Rationalize' and not nested:
+            nested.append(_approve(app, 2, 5))
+        return problem
+
+    spends_module.ingrained_power_problem = validate_then_let_the_other_approval_run
+    try:
+        resp = _approve(app, 1, 15)
+    finally:
+        spends_module.ingrained_power_problem = real
+    assert nested and nested[0].status_code == 302
+    assert resp.status_code == 302
+    assert [(r[1], r[4]) for r in _rows(app)] == [('Rationalize', 'Pending'), ('Compel', 'Approved')]
+    with app.app_context():
+        assert app_module.db_service.get_xp_totals(NAME)['total_spends'] == 5     # nothing charged for A
+        assert db.session.get(DbSpendRequest, 1).verified_cost == 0
+    assert [p['name'] for p in _sheet_powers(app)['disciplines'] if p.get('source')] == ['Compel']
+
+
+def test_the_refusal_at_approval_says_why_and_the_request_stays_pending():
+    app = _app()
+    _seed(app)
+    _race(app, [(3, 'Rationalize'), (1, 'Compel')])
+    _approve(app, 2, 5)
+    page = _staff(app).post('/spends/1/approve', data={'verified_cost': '15'}, follow_redirects=True)
+    assert b'would make 4' in page.data
+    assert _rows(app)[0][4] == 'Pending'
+
+
+def test_the_stale_write_reports_the_limit():
+    app = _app()
+    _seed(app)
+    _race(app, [(3, 'Rationalize'), (1, 'Compel')])
+    _approve(app, 2, 5)
+    with app.app_context():
+        with pytest.raises(ValueError, match='past 3 levels'):
+            app_module.db_service.approve_spend(1, 15, 'Tester')   # past the route's own check
+
+
+def test_the_write_is_refused_for_a_request_no_longer_pending():
+    app = _app()
+    _seed(app)
+    _race(app, [(1, 'Compel')])
+    _approve(app, 1, 5)
+    with app.app_context():
+        with pytest.raises(ValueError):
+            app_module.db_service.approve_spend(1, 5, 'Tester')
+
+
 def test_two_that_fit_together_are_both_approved_in_bulk():
     app = _app()
     _seed(app)
@@ -683,6 +742,31 @@ def test_an_unreversed_spend_only_marks_powers_it_bought():
     with app.app_context():
         stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
     assert ('The Forgetful Mind', None) in _flags(stored)
+
+
+def test_an_import_approval_drops_the_mark_of_a_purchase_reversed_after_the_import_was_made():
+    app = _app()
+    _seed(app)
+    _submit(_player(app), power='The Forgetful Mind', level='3')
+    _approve(app, 1, 15)
+    draft_id = _import(app, _HELD_PLUS_BOUGHT)            # made while the purchase stood: marked
+    with app.app_context():
+        stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+    assert ('The Forgetful Mind', 'ingrained') in _flags(stored)
+    _staff(app).post('/spends/1/reverse', data={})        # then the purchase is reversed
+    _approve_import(app, draft_id)
+    sheet = _sheet_powers(app)
+    assert ('The Forgetful Mind', None) in _flags(sheet)  # an ordinary power now, with no stale mark
+    assert ingrained.rating_power_count(sheet, 'dominate') == 3
+
+
+def test_a_mark_nothing_backs_is_dropped_whatever_the_sheet_says():
+    app = _app()
+    _seed(app)
+    sheet = {'disciplines': [_power('The Forgetful Mind', 'dominate', 3, source='ingrained')]}
+    with app.app_context():
+        assert ingrained.reconcile_imported_sheet(sheet, NAME) == []
+    assert 'source' not in sheet['disciplines'][0]
 
 
 # ── the flaw is gone ─────────────────────────────────────────────────────────

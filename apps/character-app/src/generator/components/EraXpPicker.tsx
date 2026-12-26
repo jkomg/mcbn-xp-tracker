@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Button, Divider, ScrollArea, Select, Stack, Text, Title } from "@mantine/core"
 import { RAW_RED, rgba } from "~/theme/colors"
 import { Character, EraXpSpend, InMemoriamEraType, containsBloodSorcery, containsOblivion } from "~/data/Character"
-import { disciplines as DISCIPLINES, Power } from "~/data/Disciplines"
+import { countsTowardRating, disciplines as DISCIPLINES, Power } from "~/data/Disciplines"
 import { Rituals } from "~/data/Rituals"
 import { Ceremonies } from "~/data/Ceremonies"
 import { allSkills, SkillsKey } from "~/data/Skills"
@@ -106,8 +106,8 @@ function effectiveAttributeLevel(attrName: string, character: Character, spends:
     return relevant.length ? Math.max(base, ...relevant.map(s => s.to_level)) : base
 }
 
-function effectiveDiscLevel(discName: DisciplineName, character: Character, spends: EraXpSpend[]): number {
-    const basePowers = character.disciplines.filter(p => p.discipline === discName)
+export function effectiveDiscLevel(discName: DisciplineName, character: Character, spends: EraXpSpend[]): number {
+    const basePowers = character.disciplines.filter(p => p.discipline === discName && countsTowardRating(p))
     const base = basePowers.length ? Math.max(...basePowers.map(p => p.level)) : 0
     const relevant = spends.filter(s => s.category === "discipline" && s.discipline_name === discName)
     return relevant.length ? Math.max(base, ...relevant.map(s => s.to_level)) : base

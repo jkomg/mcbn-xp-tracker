@@ -246,18 +246,19 @@ def bought_powers(character_name: str) -> list[tuple[str, str]]:
 
 
 def reconcile_imported_sheet(char_data: Any, character_name: str) -> list[str]:
-    """Re-mark the powers an approved Ingrained spend bought, on a sheet that replaces the
-    living one (a Realm of Darkness import knows nothing of the mark).
+    """Make the marks on a sheet that replaces the living one match the spends (a Realm of
+    Darkness import knows nothing of the mark).
 
-    Mutates ``char_data`` in place and returns the bought powers the sheet does not hold
-    at all, as ``'Name (Discipline)'``, for staff to see. A marked entry that no spend
-    bought is left as it is.
+    Mutates ``char_data`` in place: a power an approved, unreversed Ingrained spend bought
+    gets the mark, and a mark that no such spend backs is removed. Returns the bought
+    powers the sheet does not hold at all, as ``'Name (Discipline)'``, for staff to see.
     """
     if not isinstance(char_data, dict):
         return []
     held = char_data.get('disciplines')
     held = held if isinstance(held, list) else []
     missing = []
+    backed: list[dict] = []
     for discipline, name in bought_powers(character_name):
         entry = next((p for p in held if isinstance(p, dict)
                       and str(p.get('name') or '').lower() == name.lower()
@@ -266,6 +267,12 @@ def reconcile_imported_sheet(char_data: Any, character_name: str) -> list[str]:
             missing.append(f'{name} ({discipline.title()})')
         else:
             entry['source'] = SOURCE
+            backed.append(entry)
+    # A mark nothing backs (the spend was reversed after the import was made, say) goes:
+    # left on, the power would stay out of the rating with no spend to reverse it by.
+    for p in held:
+        if isinstance(p, dict) and p.get('source') == SOURCE and not any(p is b for b in backed):
+            del p['source']
     return missing
 
 

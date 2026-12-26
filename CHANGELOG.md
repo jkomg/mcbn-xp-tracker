@@ -16,8 +16,13 @@
   approval before any XP is charged: the power must exist in that Discipline
   at the stated level (from a new `discipline-power-catalog.json`, written by
   `npm run catalog` and the SPA build beside the loresheet catalogue), the
-  levels pending plus approved must total 3 or less, and the character must
-  not already hold it. On approval the power is added to the sheet's
+  character must not already hold it, and the levels must total 3 or less.
+  At submit that total counts pending plus approved levels. At approval it
+  counts approved levels only, and the status change is a single conditional
+  UPDATE that also re-counts them, so two approvals cannot both land past 3.
+  Two submits made at the same moment can still both be accepted and leave
+  surplus pending requests; approval refuses whichever would exceed 3, with
+  no XP charged. On approval the power is added to the sheet's
   `disciplines` marked `source: "ingrained"`; the Discipline's rating does not
   change, because every place that counts powers as the rating (the next dot's
   cost, dice pools, ceremony and ritual gates, the Foundry and Inconnu exports,
@@ -30,13 +35,20 @@
   - *Repair round 1.* Amalgam prerequisites are enforced (a power that
     needs Obfuscate 2 needs two ordinary Obfuscate powers). A Realm of
     Darkness import keeps the `ingrained` mark on powers an approved spend
-    bought, and the import review warns when it omits one. Approval counts
-    only approved levels, oldest request first, so two requests that raced
-    past the submit check no longer block each other. The creator's PDF,
+    bought, and the import review warns when it omits one. Bulk approval
+    goes oldest request first, so the one that fits is approved and the
+    surplus is the one refused. The creator's PDF,
     dice pools, Mystic of the Void and Ingrained Discipline eligibility no
     longer count ingrained powers; the PDF folds rows past the template into
     the last one. Audit text for approve, deny, reverse and bulk approve
     names the power in the Sheets mirror too, matching the database entry.
+  - *Repair round 2.* Approval of an Ingrained power is one conditional
+    UPDATE, so concurrent approvals cannot exceed 3 levels; a Realm of
+    Darkness import approval also removes a mark that no unreversed spend
+    backs (a purchase reversed after the import was made); the PDF sets the
+    folded overflow row small enough to fit its field, and rethrows any
+    error other than a missing field; Era XP no longer counts ingrained
+    powers in a Discipline's level.
 - **The staff draft editor can set a merit or flaw's detail (#531).** On
   `/st/draft/<id>` each merit, flaw and background that carries a detail now
   has the player's own control under it: Ingrained Discipline offers every

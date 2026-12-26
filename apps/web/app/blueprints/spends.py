@@ -275,7 +275,13 @@ def approve(row_id):
     notes = request.form.get('notes', '')[:1000]
     staff = get_staff_user()
 
-    db_service.approve_spend(row_id, verified_cost, staff, notes, trait_name=corrected_trait_name)
+    try:
+        db_service.approve_spend(row_id, verified_cost, staff, notes, trait_name=corrected_trait_name)
+    except ValueError as exc:
+        # An Ingrained Discipline power another approval has just taken the levels for
+        # (#530). Nothing was written, so no XP is charged and the sheet is untouched.
+        flash(str(exc), 'danger')
+        return redirect(url_for('spends.review', row_id=row_id))
     sheet_patched = patch_character_draft(spend)
     # A purchase of a background whose donor left play also moves the coterie's
     # row to the buyer. The sheet patch above only adds the trait; this is what
@@ -545,7 +551,11 @@ def bulk_approve():
             )
             continue
 
-        db_service.approve_spend(row_id, verified_cost, staff, '')
+        try:
+            db_service.approve_spend(row_id, verified_cost, staff, '')
+        except ValueError as exc:
+            skipped.append(f'{spend.character_name} / {spend.trait_name} ({exc})')
+            continue
         if not patch_character_draft(spend):
             unpatched.append(f'{spend.character_name} / {spend.trait_name}')
         if claim_purchased_background(spend) is not None:
