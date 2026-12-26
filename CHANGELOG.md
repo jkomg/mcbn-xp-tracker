@@ -4,42 +4,53 @@
 
 - **Merit and flaw detail gaps from #482 closed (#538).** Five follow-ups:
   - *Background rows show their detail.* A `backgrounds` entry such as
-    `Banned From... (Prague)` now reads that way on the staff review page, the
-    sheet import review, the playable sheet and the character page, not
-    `Banned From... (•1)`. The text is cleaned and HTML-escaped as before,
-    and lone surrogates in a sheet stored before they were refused become
-    U+FFFD (`scrub_unencodable_text`) instead of failing the page. Odd shapes
-    (a detail that is a list, a nameless row, a row that is not an object) are
-    skipped or shown by name only.
-  - *Clan and Discipline pickers.* Inherited Bane, Baneful Blood, Clan Curse and
-    Discipline Affinity are picked from a list instead of typed. Baneful Blood
-    offers only the clans its catalogue text allows (read from that text:
-    Lasombra, Malkavian, Ministry, Nosferatu, Ravnos, Salubri, Toreador).
-    Inherited Bane and Clan Curse offer every clan in the creator's clan list
-    (the sixteen in `Clans.ts`, the same names as
-    `packages/rules/clan_disciplines.json`). Discipline Affinity offers every
-    Discipline but Thin-Blood Alchemy. Older free text still loads, shows and
-    stays selectable, and the server accepts it: details are still cleaned
-    text, and nothing about validation changed. Inherited Bane and Baneful Blood
-    remain required (they are on `merit_flaw_details.json`). Clan Curse and
-    Discipline Affinity are not on it, so their detail is optional; making them
-    required needs an edit to `packages/`, which this change did not make. The
-    staff pages and the wiki stats block now show Clan Curse's clan. Discipline
-    Affinity feeding Ingrained Discipline eligibility is not part of this.
+    `Banned From... (Prague)` now reads that way on the CC Admin review page,
+    the sheet import review, and the character app's playable sheet and Me
+    page, not `Banned From... (•1)`. (The Flask player pages did not list
+    these rows and are unchanged.) The text is cleaned and HTML-escaped as
+    before, and lone surrogates in a sheet stored before they were refused
+    become U+FFFD (`scrub_unencodable_text`) instead of failing the page. Odd
+    shapes (a detail that is a list, a nameless row, a row that is not an
+    object) are skipped or shown by name only.
+  - *Clan and Discipline pickers, and four required details.* Inherited Bane,
+    Baneful Blood, Clan Curse and Discipline Affinity are picked from a list
+    instead of typed. Baneful Blood offers only the clans its catalogue text
+    allows, read from that text (Lasombra, Malkavian, Ministry, Nosferatu,
+    Ravnos, Salubri, Toreador); if the text is ever misread the merit falls
+    back to free text. Inherited Bane and Clan Curse offer the 14 clans with a
+    clan bane: the clan list without Caitiff and Thin-blood. Discipline
+    Affinity offers every Discipline but Thin-Blood Alchemy. A saved value that
+    is not on a list (older free text, or Caitiff or Thin-blood) still loads,
+    shows and stays selectable, and the server accepts it. Clan Curse and
+    Discipline Affinity are now on `packages/rules/merit_flaw_details.json`
+    (owner-approved), so both are **required** like the other detail items:
+    Confirm and Review & Submit wait for one, and the server refuses a submit
+    with `422` `missing_merit_detail`. A draft that already holds either with
+    no detail loads, reviews (staff see the missing-detail warning) and
+    approves as before, but its player cannot submit it, or save it while it is
+    in review, until the detail is added; that matches the other required-detail
+    merits. Discipline Affinity feeding Ingrained Discipline eligibility is not
+    part of this.
   - *Merits and flaws added after approval ask for a detail.* The sheet's
     add-a-merit-or-flaw window shows the same box or list as Freebies, and
     **Add** waits until a required one is given. An item with a single rating
-    that asks for a detail now goes through that step instead of being added
-    at once. Ingrained Discipline asks for one of the Disciplines it allows.
+    that asks for a detail goes through that step, which shows the fixed
+    rating (not a pip to click) and saves it. Ingrained Discipline asks for one
+    of the Disciplines it allows. A Custom name that matches such an item in
+    any case (`linguistics`) asks for the detail too and is stored under the
+    catalogue's name.
   - *The wiki stats block lists predator-type entries.* What the predator type
     grants (`predator_type_grants`) and what the player picked there
     (`pickedMeritsAndFlaws`, with its detail) are added to the Merits and
     Flaws lines. An entry the sheet also holds is listed once, at the higher
     rating.
-  - *Trade Among Equals pick parity.* The creator reads a saved `pick` only
-    when it is a whole, non-negative number, as the server does. A JSON `1.0`
-    cannot be told from `1` once parsed in the browser, so the creator still
-    accepts that one value; the server refuses it, which fails safe.
+  - *Trade Among Equals pick (no behaviour change).* `savedPickIndex` is a
+    shared helper that states, in one place, that the creator reads a saved
+    `pick` only when it is a whole, non-negative number, as the server does.
+    Every value it rejects was already rejected, so nothing a player sees
+    changes. The gap the issue names is still open: a JSON `1.0` becomes `1`
+    when the browser parses the draft, so the creator cannot see it and still
+    accepts it, while the server refuses it and fails safe.
 
 - **The server now checks Ceremony prerequisites (#545, item 2).** The creator
   and the sheet's Ceremony picker checked them; a hand-edited draft could
@@ -547,8 +558,9 @@
   the predator type as a raw dict once the sheet came from the creator; it now
   shows the name. Drafts already submitted without a detail keep working until
   the player next saves them, which asks for it. Discipline Affinity and Clan
-  Curse ("pick a ...") are left for a picker, and Inherited Bane and Baneful
-  Blood are free text until there is a clan picker. A merit bought with Starting
+  Curse ("pick a ...") were left for a picker, and Inherited Bane and Baneful
+  Blood were free text until there was a clan picker (all four are pickers
+  now, and required: #538). A merit bought with Starting
   XP (Linguistics, say) asks on that step and keeps its answer through the
   replay of purchases. The playable sheet now lists what was picked at the
   predator type, with its answer. Length is counted in code points on both

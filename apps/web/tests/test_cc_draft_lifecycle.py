@@ -352,7 +352,9 @@ def test_submit_refuses_a_second_ingrained_discipline():
     _assert_ingrained_refused(_submit_with([_ingrained('Auspex'), _ingrained('Celerity')], held), 'multiple_ingrained_disciplines')
 
 
-_AFFINITY = {'name': 'Discipline Affinity', 'level': 1, 'summary': '', 'excludes': [], 'type': 'merit'}
+# Discipline Affinity needs a detail since #538: the Discipline it opens.
+_AFFINITY = {'name': 'Discipline Affinity', 'level': 1, 'summary': '', 'excludes': [], 'type': 'merit',
+             'detail': 'Auspex'}
 
 
 def _submit_thin_blood(flaw_detail, disciplines, merits):

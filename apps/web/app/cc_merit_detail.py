@@ -31,13 +31,6 @@ DETAIL_PROMPTS: dict[str, str] = {i['name']: i['prompt'] for i in _DETAIL_RULES[
 # Those the creator keeps under the sheet's ``backgrounds`` rather than ``merits``.
 _BACKGROUND_NAMES: frozenset[str] = frozenset(i['name'] for i in _DETAIL_RULES['items'] if i.get('background'))
 
-# The clans the creator's pickers offer (Clans.ts), as packages/rules names them (#538).
-# Clan Curse names one; it is not on the free-text list, so its detail is shown only
-# when it is one of these. Inherited Bane and Baneful Blood take a clan too but are on
-# the list, so a clan and any older free text are both just cleaned text.
-CLAN_CURSE = 'Clan Curse'
-_CLAN_NAMES: frozenset[str] = frozenset(load_json('packages/rules/clan_disciplines.json')['clans'])
-
 _CONTROL_OR_SPACE = re.compile(r'[\s\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+')
 
 
@@ -65,8 +58,6 @@ def clean_detail(item: Any) -> str:
     detail = item.get('detail')
     if needs_text_detail(item.get('name')):
         return clean_text_detail(detail)
-    if item.get('name') == CLAN_CURSE:
-        return detail if isinstance(detail, str) and detail in _CLAN_NAMES else ''
     return detail if isinstance(detail, str) and detail in _DISCIPLINE_NAMES else ''
 
 

@@ -80,8 +80,8 @@ def test_the_list_is_pinned_so_dropping_one_fails():
         'Cursed Object', 'Prey Exclusion', 'Prey Exclusion (another scene)', 'Outdated Preference',
         'Addiction', 'Hopeless Addiction', 'High-functioning addict', 'Knowledge Hungry', 'Soothed Beast',
         'False Love', 'Custodian of History', 'Bull-Slayer', 'Linguistics', 'Banned From...',
-        'Inherited Bane', 'Baneful Blood'])
-    assert len(DETAIL_PROMPTS) == 21
+        'Inherited Bane', 'Baneful Blood', 'Clan Curse', 'Discipline Affinity'])
+    assert len(DETAIL_PROMPTS) == 23
     assert 'staff will confirm or create' in DETAIL_PROMPTS['Soothed Beast']
     assert 'Salubri' in DETAIL_PROMPTS['Baneful Blood']
 
@@ -755,23 +755,63 @@ def test_with_detail_scrubs_lone_surrogates():
     assert with_detail('not a dict') == '?'
 
 
-# Clan Curse is not on the free-text list: its clan shows only when it is a clan.
-def test_clan_curse_shows_a_clan_and_nothing_else():
-    flaw = {'name': 'Clan Curse', 'level': 1}
-    assert with_detail({**flaw, 'detail': 'Banu Haqim'}) == 'Clan Curse (Banu Haqim)'
-    assert with_detail({**flaw, 'detail': 'Thin-blood'}) == 'Clan Curse (Thin-blood)'
-    for bad in ('Not a clan', '**Brujah**', 5, None):
-        assert with_detail({**flaw, 'detail': bad}) == 'Clan Curse'
+# Clan Curse and Discipline Affinity are on the list since #538: required, free text cleaned.
+def test_clan_curse_and_discipline_affinity_are_on_the_list():
+    assert DETAIL_PROMPTS['Clan Curse'] == "Which clan's bane?"
+    assert DETAIL_PROMPTS['Discipline Affinity'] == 'Which Discipline?'
 
 
-def test_the_pickers_clans_are_the_creators_clan_list():
-    # Clans.ts lists these sixteen; the web app reads the same names from packages/rules.
-    from app.cc_merit_detail import _CLAN_NAMES
+def test_clan_curse_and_affinity_show_their_pick_and_older_text():
+    assert with_detail({'name': 'Clan Curse', 'level': 1, 'detail': 'Banu Haqim'}) == 'Clan Curse (Banu Haqim)'
+    assert with_detail({'name': 'Clan Curse', 'level': 1, 'detail': 'Thin-blood'}) == 'Clan Curse (Thin-blood)'
+    assert with_detail({'name': 'Discipline Affinity', 'level': 1, 'detail': 'Auspex'}) \
+        == 'Discipline Affinity (Auspex)'
+    # Older or hand-edited text is cleaned, as for any other detail.
+    assert with_detail({'name': 'Clan Curse', 'level': 1, 'detail': '**Brujah**'}) == 'Clan Curse (Brujah)'
+    assert with_detail({'name': 'Clan Curse', 'level': 1}) == 'Clan Curse'
+
+
+def test_the_pickers_clans_are_the_creators_clan_list_less_caitiff_and_thin_blood():
+    # Clans.ts lists these sixteen; the pickers offer 14 (owner decision, #538). The web app
+    # reads packages/rules/clan_disciplines.json, which names the same sixteen.
+    from app.shared_contract import load_json
     ts = open(os.path.join(os.path.dirname(__file__), '..', '..', 'character-app', 'src', 'data',
                            'Clans.ts'), encoding='utf-8').read()
-    in_ts = set(re.findall(r'^    (?:"([^"]+)"|([A-Za-z]+)): \{\n        name:', ts, flags=re.M))
+    in_ts = re.findall(r'^    (?:"([^"]+)"|([A-Za-z]+)): \{\n        name:', ts, flags=re.M)
     names = {a or b for a, b in in_ts}
-    assert names == set(_CLAN_NAMES) and len(names) == 16
+    rules = set(load_json('packages/rules/clan_disciplines.json')['clans'])
+    assert names == rules and len(names) == 16
+    assert len(rules - {'Caitiff', 'Thin-blood'}) == 14
+
+
+def _legacy(name):
+    kind = 'flaw' if name == 'Clan Curse' else 'merit'
+    item = {'name': name, 'level': 1, 'summary': '', 'excludes': [], 'type': kind}
+    return _sheet(flaws=[item]) if kind == 'flaw' else _sheet(merits=[item])
+
+
+@pytest.mark.parametrize('name', ['Clan Curse', 'Discipline Affinity'])
+def test_a_legacy_draft_with_no_detail_is_refused_at_submit(name):
+    # As for every other required-detail item: Submit refuses it, 422 missing_merit_detail.
+    res, _app_, _id = _submit(_legacy(name))
+    assert res.status_code == 422 and res.get_json()['code'] == 'missing_merit_detail'
+
+
+@pytest.mark.parametrize('name', ['Clan Curse', 'Discipline Affinity'])
+def test_a_legacy_draft_with_no_detail_still_reviews_and_approves(review_app, name):
+    from tests.approve_helpers import approve_post
+    body = _review(review_app, _legacy(name))
+    assert f'{name} needs an answer to' in body       # a warning, not a block
+    client = review_app.test_client()
+    with client.session_transaction() as sess:
+        sess['authenticated'] = True
+        sess['discord_name'] = 'teststaff'
+    with review_app.app_context():
+        draft_id = CharacterDraft.query.first().id
+    res = approve_post(client, f'/cc-admin/drafts/{draft_id}/approve')
+    assert res.status_code in (200, 302)
+    with review_app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'approved'
 
 
 @pytest.mark.parametrize('name', ['Inherited Bane', 'Baneful Blood'])

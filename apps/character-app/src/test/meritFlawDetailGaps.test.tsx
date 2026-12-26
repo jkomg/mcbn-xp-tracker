@@ -15,7 +15,8 @@ import {
     clanDetailOptions,
     detailChoices,
     displayDetail,
-    nameWithDetail
+    nameWithDetail,
+    parseBanefulBloodClans
 } from "~/data/MeritFlawDetail"
 import { advancedMeritsAndFlaws } from "~/data/MeritsAndFlawsAdvanced"
 import { savedPickIndex } from "~/data/loresheetEffects"
@@ -116,13 +117,38 @@ describe("the pickers' lists come from repo data", () => {
         expect(detailChoices("Baneful Blood")).toEqual(banefulBloodClans())
     })
 
-    it("offers Inherited Bane and Clan Curse every clan in the clan list", () => {
-        expect(clanDetailOptions()).toEqual(Object.keys(clans).filter((key) => key !== ""))
-        // The web app reads packages/rules/clan_disciplines.json: the same sixteen.
-        expect([...clanDetailOptions()].sort()).toEqual(Object.keys(clanDisciplines.clans).sort())
-        expect(clanDetailOptions()).toHaveLength(16)
+    it("offers Inherited Bane and Clan Curse the 14 clans with a clan bane, not Caitiff or Thin-blood", () => {
+        expect(clanDetailOptions()).toEqual(Object.keys(clans).filter((k) => k !== "" && k !== "Caitiff" && k !== "Thin-blood"))
+        // The web app reads packages/rules/clan_disciplines.json: the same names, less those two.
+        const rules = Object.keys(clanDisciplines.clans).filter((k) => k !== "Caitiff" && k !== "Thin-blood")
+        expect([...clanDetailOptions()].sort()).toEqual([...rules].sort())
+        expect(clanDetailOptions()).toHaveLength(14)
+        expect(clanDetailOptions()).not.toContain("Caitiff")
+        expect(clanDetailOptions()).not.toContain("Thin-blood")
         expect(detailChoices("Inherited Bane")).toEqual(clanDetailOptions())
         expect(detailChoices("Clan Curse")).toEqual(clanDetailOptions())
+    })
+
+    it("reads exactly the seven Baneful Blood clans from the real catalogue text", () => {
+        const summary = advancedMeritsAndFlaws.flatMap((c) => c.flaws).find((f) => f.name === "Baneful Blood")!.summary
+        expect(parseBanefulBloodClans(summary)).toEqual([
+            "Lasombra",
+            "Malkavian",
+            "Ministry",
+            "Nosferatu",
+            "Ravnos",
+            "Salubri",
+            "Toreador"
+        ])
+    })
+
+    it("offers no Baneful Blood list, so free text, when the text is misread", () => {
+        // A partial match must never leave a list that silently lacks a clan.
+        expect(parseBanefulBloodClans("domitor must be Lasombra, Malkavian, or Toreador-ish folk;")).toEqual([])
+        expect(parseBanefulBloodClans("domitor must be Lasombra, Malkavian, Not A Clan;")).toEqual([])
+        expect(parseBanefulBloodClans("domitor may be anyone")).toEqual([])
+        expect(parseBanefulBloodClans("")).toEqual([])
+        expect(parseBanefulBloodClans("domitor must be Lasombra or Malkavian;")).toEqual([])
     })
 
     it("offers Discipline Affinity a Discipline, as its catalogue text says", () => {
@@ -179,25 +205,35 @@ describe("the detail box", () => {
         )
     })
 
-    it("still requires an answer for a required item and not for an optional one", () => {
-        renderInput("Baneful Blood", "")
-        expect(screen.getByText("Required: answer this to continue")).toBeTruthy()
-        cleanup()
-        renderInput("Clan Curse", "")
+    it("requires an answer for all four picked items, but not for an item with no detail", () => {
+        for (const name of ["Baneful Blood", "Inherited Bane", "Clan Curse", "Discipline Affinity"]) {
+            renderInput(name, "")
+            expect(screen.getByText("Required: answer this to continue"), name).toBeTruthy()
+            cleanup()
+        }
+        renderInput("Resources", "")
         expect(screen.queryByText("Required: answer this to continue")).toBeNull()
+    })
+
+    it("keeps a saved Thin-blood or Caitiff clan loading as a legacy option", () => {
+        renderInput("Clan Curse", "Thin-blood")
+        expect((screen.getByTestId("box") as HTMLInputElement).value).toBe("Thin-blood")
+        fireEvent.click(screen.getByTestId("box"))
+        expect(screen.getByRole("option", { name: "Thin-blood" })).toBeTruthy()
+        expect(screen.queryByRole("option", { name: "Caitiff" })).toBeNull()
+        expect(nameWithDetail(flaw("Clan Curse", 1, "Thin-blood"))).toBe("Clan Curse (Thin-blood)")
     })
 })
 
 describe("how a picked detail is shown", () => {
-    it("shows a clan for Clan Curse only when it is a clan", () => {
+    it("shows a clan for Clan Curse, and older free text as cleaned text", () => {
         expect(displayDetail(flaw("Clan Curse", 1, "Banu Haqim"))).toBe("Banu Haqim")
-        expect(displayDetail(flaw("Clan Curse", 1, "<b>nope</b>"))).toBe("")
+        expect(displayDetail(flaw("Clan Curse", 1, "<b>nope</b>"))).toBe("b nope /b")
         expect(nameWithDetail(flaw("Clan Curse", 1, "Ventrue"))).toBe("Clan Curse (Ventrue)")
     })
 
     it("shows a Discipline for Discipline Affinity", () => {
         expect(nameWithDetail(merit("Discipline Affinity", 1, "Auspex"))).toBe("Discipline Affinity (Auspex)")
-        expect(nameWithDetail(merit("Discipline Affinity", 1, "Not a discipline"))).toBe("Discipline Affinity")
     })
 })
 
@@ -240,11 +276,12 @@ describe("the sheet's add-a-merit-or-flaw window asks for a detail", () => {
         expect(saved.merits.find((m) => m.name === "Linguistics")?.detail).toBe("Latin")
     })
 
-    it("lets a clan be picked for Clan Curse, which does not require one", () => {
+    it("requires a clan for Clan Curse and stores the pick", () => {
         const setCharacter = setup("flaw", "Clan Curse", "Thin-blood")
-        expect(add().disabled).toBe(false)
+        expect(add().disabled).toBe(true)
         fireEvent.click(screen.getByTestId("select-modal-detail"))
         fireEvent.click(screen.getByRole("option", { name: "Nosferatu" }))
+        expect(add().disabled).toBe(false)
         fireEvent.click(add())
         const saved = setCharacter.mock.calls[0][0] as Character
         expect(saved.flaws.find((f) => f.name === "Clan Curse")?.detail).toBe("Nosferatu")
@@ -253,10 +290,31 @@ describe("the sheet's add-a-merit-or-flaw window asks for a detail", () => {
     it("lets a Discipline be picked for Discipline Affinity", () => {
         const setCharacter = setup("merit", "Discipline Affinity", "Thin-blood")
         fireEvent.click(screen.getByTestId("select-modal-detail"))
+        expect(add().disabled).toBe(true)
         fireEvent.click(screen.getByRole("option", { name: "Auspex" }))
         fireEvent.click(add())
         const saved = setCharacter.mock.calls[0][0] as Character
         expect(saved.merits.find((m) => m.name === "Discipline Affinity")?.detail).toBe("Auspex")
+    })
+
+    it("shows a single rating as that rating, not a pip, and saves it", () => {
+        // Hopeless Addiction costs [2]: one pip used to show while two dots were saved.
+        const setCharacter = setup("flaw", "Hopeless Addiction")
+        expect(screen.getByTestId("select-modal-fixed-rating").textContent).toBe("Rating: 2")
+        expect(screen.queryByText("Select Level:")).toBeNull()
+        expect(add().disabled).toBe(true)
+        fireEvent.change(screen.getByTestId("select-modal-detail"), { target: { value: "Heroin" } })
+        fireEvent.click(add())
+        const saved = setCharacter.mock.calls[0][0] as Character
+        const entry = saved.flaws.find((f) => f.name === "Hopeless Addiction")!
+        expect(entry.level).toBe(2)
+        expect(entry.detail).toBe("Heroin")
+    })
+
+    it("keeps the pips for an item with several ratings", () => {
+        setup("merit", "Haven")
+        expect(screen.queryByTestId("select-modal-fixed-rating")).toBeNull()
+        expect(screen.getByText("Select Level:")).toBeTruthy()
     })
 
     it("adds an item that asks for nothing straight away", () => {
@@ -264,6 +322,66 @@ describe("the sheet's add-a-merit-or-flaw window asks for a detail", () => {
         expect(within(document.body).queryByTestId("select-modal-detail")).toBeNull()
         const saved = setCharacter.mock.calls[0][0] as Character
         expect(saved.merits.find((m) => m.name === "Hidden Armory")?.detail).toBeUndefined()
+    })
+})
+
+describe("a Custom name that matches a catalogued item needing a detail", () => {
+    const customSetup = (type: "merit" | "flaw", typed: string) => {
+        const setCharacter = vi.fn()
+        const character = { ...getBasicTestCharacter(), merits: [], flaws: [] }
+        render(
+            <MantineProvider>
+                <MeritFlawSelectModal
+                    opened
+                    onClose={vi.fn()}
+                    type={type}
+                    options={{
+                        mode: "free",
+                        primaryColor: "red",
+                        character,
+                        setCharacter,
+                        diceModalOpened: false,
+                        preferences: {} as never,
+                        onUpdatePreferences: vi.fn()
+                    }}
+                />
+            </MantineProvider>
+        )
+        fireEvent.click(screen.getByRole("tab", { name: "Custom" }))
+        fireEvent.change(screen.getByPlaceholderText(`Enter ${type} name`), { target: { value: typed } })
+        return setCharacter
+    }
+    const add = () => screen.getByRole("button", { name: "Add" }) as HTMLButtonElement
+
+    it("requires the detail, whatever the case, and stores it under the catalogue's name", () => {
+        const setCharacter = customSetup("merit", "  linguistics ")
+        expect(add().disabled).toBe(true)
+        fireEvent.change(screen.getByTestId("select-modal-custom-detail"), { target: { value: "Greek" } })
+        expect(add().disabled).toBe(false)
+        fireEvent.click(add())
+        const saved = setCharacter.mock.calls[0][0] as Character
+        expect(saved.merits).toHaveLength(1)
+        expect(saved.merits[0].name).toBe("Linguistics")
+        expect(saved.merits[0].detail).toBe("Greek")
+    })
+
+    it("asks for a clan for a Custom Clan Curse", () => {
+        const setCharacter = customSetup("flaw", "CLAN CURSE")
+        expect(add().disabled).toBe(true)
+        fireEvent.click(screen.getByTestId("select-modal-custom-detail"))
+        fireEvent.click(screen.getByRole("option", { name: "Toreador" }))
+        fireEvent.click(add())
+        const saved = setCharacter.mock.calls[0][0] as Character
+        expect(saved.flaws[0]).toMatchObject({ name: "Clan Curse", detail: "Toreador" })
+    })
+
+    it("adds a name that is not catalogued as before, with no detail", () => {
+        const setCharacter = customSetup("merit", "Homebrew Boon")
+        expect(screen.queryByTestId("select-modal-custom-detail")).toBeNull()
+        fireEvent.click(add())
+        const saved = setCharacter.mock.calls[0][0] as Character
+        expect(saved.merits[0]).toMatchObject({ name: "Homebrew Boon" })
+        expect(saved.merits[0].detail).toBeUndefined()
     })
 })
 

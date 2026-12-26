@@ -136,33 +136,42 @@ export const disciplineDetailOptions = (): string[] =>
 
 // ─── Clan and Discipline pickers (#538) ─────────────────────────────────────
 // Four merits and flaws name a clan or a Discipline. They are picked from a
-// list, not typed. Inherited Bane and Baneful Blood are also on the free-text
-// list in packages/rules/merit_flaw_details.json (so a detail is required and
-// older free text still loads and shows); Clan Curse and Discipline Affinity
-// are not, so their detail is optional and shown only when it is on the list.
+// list, not typed, and all four are on the free-text list in
+// packages/rules/merit_flaw_details.json, so a detail is required and older
+// free text still loads, shows and is accepted by the server.
 
 const INHERITED_BANE = "Inherited Bane"
 const BANEFUL_BLOOD = "Baneful Blood"
-export const CLAN_CURSE = "Clan Curse"
+const CLAN_CURSE = "Clan Curse"
 
-/** Every clan in the clan list (Clans.ts), in its order. */
-export const clanDetailOptions = (): string[] => Object.keys(clans).filter((key) => key !== "")
+// Owner decision (#538): Caitiff and Thin-bloods have no clan bane of their own
+// to inherit or suffer, so the clan pickers leave them out. A saved value naming
+// one still loads and shows (see MeritFlawDetailInput).
+const NO_CLAN_BANE = new Set(["Caitiff", "Thin-blood"])
+
+/** The clans a clan picker offers: the clan list (Clans.ts) without Caitiff and Thin-blood. */
+export const clanDetailOptions = (): string[] =>
+  Object.keys(clans).filter((key) => key !== "" && !NO_CLAN_BANE.has(key))
 
 /**
  * The clans Baneful Blood allows, read from its catalogue text ("domitor must
  * be Lasombra, Malkavian, ..., or Toreador;"), never listed again here. Empty
  * if the text no longer says, in which case the merit falls back to free text.
  */
-export const banefulBloodClans = (): string[] => {
-  const summary =
-    advancedMeritsAndFlaws.flatMap((c) => c.flaws).find((f) => f.name === BANEFUL_BLOOD)?.summary ?? ""
-  const listed = summary.match(/domitor must be ([^;]+);/)?.[1] ?? ""
+export const parseBanefulBloodClans = (summary: string): string[] => {
+  const listed = summary.match(/domitor must be ([^;]+);/)?.[1]
+  if (!listed) return []
+  const names = listed.split(/,\s*(?:or\s+)?/).map((c) => c.trim())
   const known = new Set(clanDetailOptions())
-  return listed
-    .split(/,\s*(?:or\s+)?/)
-    .map((c) => c.trim())
-    .filter((c) => known.has(c))
+  // One name that is not a clan means the text was misread: offer none, so the
+  // merit falls back to free text instead of a list that silently lacks a clan.
+  return names.every((c) => known.has(c)) ? names : []
 }
+
+export const banefulBloodClans = (): string[] =>
+  parseBanefulBloodClans(
+    advancedMeritsAndFlaws.flatMap((c) => c.flaws).find((f) => f.name === BANEFUL_BLOOD)?.summary ?? ""
+  )
 
 /**
  * The list a merit or flaw's detail is picked from, or null when it is not a
@@ -185,15 +194,14 @@ export const asksDetail = (name: string): boolean => needsTextDetail(name) || de
 
 /**
  * The detail to show for a saved merit or flaw: cleaned free text for one on the
- * detail list (a clan picked for Inherited Bane is such text, and so is any
- * older free text), a clan for Clan Curse, or a known Discipline name (the list
+ * detail list (a clan picked for Inherited Bane or Clan Curse is such text, and
+ * so is any older free text), or a known Discipline name (the list
  * a test ties to packages/rules/discipline_names.json); else "". A saved sheet is
  * client-authored, so nothing else is displayed; the web app applies the same
  * rules.
  */
 export const displayDetail = (item: { name?: string; detail?: string }): string => {
   if (item.name && needsTextDetail(item.name)) return cleanTextDetail(item.detail)
-  if (item.name === CLAN_CURSE) return item.detail && clanDetailOptions().includes(item.detail) ? item.detail : ""
   return item.detail && disciplineDetailOptions().includes(item.detail) ? item.detail : ""
 }
 
