@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
-from sqlalchemy import func
+from sqlalchemy import func, update
 from sqlalchemy.exc import OperationalError
 
 import logging
@@ -36,7 +36,6 @@ from app.cc_merit_detail import (
     DETAIL_MAX_LENGTH,
     DISCIPLINE_OPTIONS,
     apply_import_details,
-    detail_changes,
     detail_review_flags,
     import_detail_slots,
     ingrained_consent_discipline,
@@ -1022,25 +1021,40 @@ def sheet_import_set_details(draft_id):
     if not isinstance(char_data, dict):
         flash('This import has no readable sheet to add details to.', 'danger')
         return back
-    before = json.loads(draft.character_data)
-    errors = apply_import_details(char_data, request.form)
+    loaded = draft.character_data
+    errors, changes = apply_import_details(char_data, request.form)
     if errors:
         flash('Details not saved: ' + '; '.join(errors) + '.', 'danger')
         return back
-    changes = detail_changes(before, char_data)
     if not changes:
         flash('No detail was changed.', 'info')
         return back
     actor = session.get('staff_user') or session.get('discord_name') or 'unknown'
     roster_row = db.session.get(DbCharacter, draft.roster_character_id) if draft.roster_character_id else None
-    draft.character_data = json.dumps(char_data)
-    # Same commit as the change (all or nothing). Log-only: the import is not
-    # live yet and the Sheets mirror carries no draft rows.
+    target = (roster_row.character_name if roster_row else draft.character_name) or ''
+    # One UPDATE that also names the status and the sheet that was loaded, so an
+    # approval (or another save) landing since then is not overwritten: the
+    # approved sheet must never gain a detail nobody reviewed. The audit row is
+    # staged in the same transaction, so a refused save leaves none.
+    # Log-only: the import is not live yet and the Sheets mirror carries no
+    # draft rows.
+    result = db.session.execute(
+        update(CharacterDraft)
+        .where(CharacterDraft.id == draft_id,
+               CharacterDraft.status == 'sheet_review',
+               CharacterDraft.character_data == loaded)
+        .values(character_data=json.dumps(char_data)),
+    )
+    if result.rowcount != 1:
+        db.session.rollback()
+        flash('This import changed or was decided while you were editing; '
+              'details not saved. Review it again.', 'danger')
+        return back
     db_service.stage_audit_row(
         staff_user=actor,
         action_type='sheet_import_detail_set',
-        target=(roster_row.character_name if roster_row else draft.character_name) or '',
-        details=f'Sheet import {draft.id}: ' + '; '.join(changes),
+        target=target,
+        details=f'Sheet import {draft_id}: ' + '; '.join(changes),
     )
     db.session.commit()
     flash('Details saved.', 'success')

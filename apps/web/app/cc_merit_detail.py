@@ -434,17 +434,22 @@ def import_detail_slots(char_data: Any) -> list[dict]:
     return slots
 
 
-def apply_import_details(char_data: Any, form: Any) -> list[str]:
+def apply_import_details(char_data: Any, form: Any) -> tuple[list[str], list[str]]:
     """Set the details a staff member posted on an import's sheet, in place.
 
     ``form`` maps field names (see import_detail_slots) to text. A field that is
-    absent or blank leaves its entry alone. Ingrained Discipline takes only a
-    known Discipline name; any other takes free text of at most DETAIL_MAX_LENGTH
-    characters that is not empty once cleaned (clean_text_detail). Returns one
-    line per refused value; when that is not empty nothing has been changed.
+    absent or blank leaves its entry alone, and so does a field naming no entry.
+    Ingrained Discipline takes only a known Discipline name; any other takes free
+    text of at most DETAIL_MAX_LENGTH characters that is not empty once cleaned
+    (clean_text_detail).
+
+    Returns ``(errors, changes)``: one line per refused value, and one per entry
+    whose detail differs, naming the entry (``merits[2] Linguistics (rating 1):
+    French -> German``) so two entries of one name are told apart. When ``errors``
+    is not empty nothing has been changed.
     """
     errors: list[str] = []
-    pending: list[tuple[dict, str]] = []
+    pending: list[tuple[dict, str, str]] = []
     for slot in import_detail_slots(char_data):
         raw = form.get(slot['field'])
         if not isinstance(raw, str) or not raw.strip():
@@ -463,8 +468,13 @@ def apply_import_details(char_data: Any, form: Any) -> list[str]:
             if len(raw) > DETAIL_MAX_LENGTH:
                 errors.append(f'{slot["name"]} has a detail over {DETAIL_MAX_LENGTH} characters')
                 continue
-        pending.append((char_data[slot['list']][slot['index']], value))
-    if not errors:
-        for item, value in pending:
-            item['detail'] = value
-    return errors
+        if value == slot['current']:
+            continue
+        item = char_data[slot['list']][slot['index']]
+        label = f'{slot["list"]}[{slot["index"]}] {slot["name"]} (rating {item.get("level", 0)})'
+        pending.append((item, value, f'{label}: {slot["current"] or "none"} -> {value}'))
+    if errors:
+        return errors, []
+    for item, value, _ in pending:
+        item['detail'] = value
+    return [], [line for _, _, line in pending]
