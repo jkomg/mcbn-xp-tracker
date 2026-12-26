@@ -918,11 +918,15 @@ class DBService:
         approved_elsewhere = (
             select(func.coalesce(func.sum(other.c.new_dots), 0))
             .where(
-                func.lower(other.c.character_name) == func.lower(row.character_name),
+                # The target row's own current name, read by the database, not the one this
+                # process loaded: a rename can land between the load and this write, and a
+                # bound Python value would then count a name no spend row carries.
+                func.lower(other.c.character_name) == func.lower(table.c.character_name),
                 other.c.spend_category == INGRAINED_CATEGORY,
                 func.lower(other.c.status) == 'approved',
-                other.c.id != row.id,
+                other.c.id != table.c.id,
             )
+            .correlate(table)
             .scalar_subquery()
         )
         values = {

@@ -578,6 +578,28 @@ def test_two_approvals_that_pass_the_check_before_either_writes_cannot_both_land
     assert [p['name'] for p in _sheet_powers(app)['disciplines'] if p.get('source')] == ['Compel']
 
 
+def test_a_rename_between_the_load_and_the_write_cannot_slip_past_the_limit():
+    """Approval A loaded the pending level 3 row under the old name. Before it writes, the
+    character is renamed and a level 1 approved. A's write must count under the name the
+    database holds now, not the one A loaded."""
+    app = _app()
+    _seed(app)
+    _race(app, [(3, 'Rationalize'), (1, 'Compel')])
+    with app.app_context():
+        table = DbSpendRequest.__table__
+        loaded = db.session.get(DbSpendRequest, 1)
+        assert loaded.character_name == NAME          # A's view, now about to go stale
+        db.session.execute(table.update().values(character_name='Renamed Ivan'))
+        db.session.execute(table.update().where(table.c.id == 2).values(status='Approved'))
+        db.session.flush()
+        assert loaded.character_name == NAME          # still stale in A's session
+        with pytest.raises(ValueError, match='past 3 levels'):
+            app_module.db_service.approve_spend(1, 15, 'Tester')
+        db.session.rollback()
+        assert db.session.get(DbSpendRequest, 1).status == 'Pending'
+        assert db.session.get(DbSpendRequest, 1).verified_cost == 0
+
+
 def test_the_refusal_at_approval_says_why_and_the_request_stays_pending():
     app = _app()
     _seed(app)
