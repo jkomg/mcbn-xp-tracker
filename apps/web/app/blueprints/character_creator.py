@@ -25,6 +25,7 @@ from app.cc_merit_detail import (
     ingrained_consent_discipline,
     ingrained_submit_problem,
 )
+from app.cc_ceremonies import ceremony_prerequisite_submit_problem, holds_ceremony_prerequisite_problem
 from app.cc_loresheet_bans import holds_banned_loresheet, loresheet_ban_submit_problem
 from app.cc_merit_restrictions import holds_restriction_problems, restriction_submit_problem
 from app.cc_mystic_of_the_void import holds_mystic_problem, mystic_submit_problem
@@ -63,6 +64,8 @@ _DRAFT_STATUSES = ('draft', 'submitted', 'revision_requested', 'approved')
 # Stable audit action type for a successful draft save (see cc_update_draft).
 _DRAFT_SAVE_AUDIT = 'cc_draft_save'
 _DRAFT_CREATE_AUDIT = 'cc_draft_create'
+# A successful submit or resubmit (see cc_submit_draft).
+_DRAFT_SUBMIT_AUDIT = 'cc_draft_submitted'
 
 
 def _discord_id():
@@ -318,6 +321,11 @@ def cc_update_draft(draft_id):
         mystic = mystic_submit_problem(body['character_data'])
         if mystic:
             return _mystic_response(mystic)
+        # Oblivion Ceremony prerequisites (#545): a later save must not add a
+        # Ceremony no known power opens. Same check and message as submit.
+        ceremony = ceremony_prerequisite_submit_problem(body['character_data'])
+        if ceremony:
+            return _restricted_response(ceremony)
         # The sect (#483): a later save must not clear it or put an unrecognised one
         # there. A draft that never had one (submitted before the creator asked) is
         # not locked out. Same message as submit.
@@ -337,7 +345,8 @@ def cc_update_draft(draft_id):
     # existing 409 otherwise). A save holding Ingrained Discipline, a merit or
     # flaw that needs a detail (#482), one that staff ban or cap (#485), a
     # loresheet staff ban (#540), Mystic of the Void with its powers wrong
-    # (#481), or no recognised sect (#483), must be bound to it: the player
+    # (#481), a Ceremony whose prerequisite power is not known (#545), or no
+    # recognised sect (#483), must be bound to it: the player
     # check above ran for that status, and a submit landing in between must
     # not leave an unchecked sheet submitted (#475). The same holds for a
     # save with an open loresheet choice (#480): a plain-draft autosave
@@ -352,6 +361,7 @@ def cc_update_draft(draft_id):
         or holds_restriction_problems(incoming)
         or holds_banned_loresheet(incoming)
         or holds_mystic_problem(incoming)
+        or holds_ceremony_prerequisite_problem(incoming)
         or (isinstance(body, dict) and 'character_data' in body and holds_sect_problem(incoming))
         or (isinstance(incoming, dict) and bool(loresheet_open_choices(incoming))))
     conflict = _save_draft_if_status(
@@ -375,7 +385,8 @@ def _missing_detail_response(problem):
 
 def _restricted_response(problem):
     """The 422 for banned or over-cap merits and flaws (#485) and banned
-    loresheets (#540), shared by submit and by saves to a draft in review."""
+    loresheets (#540) and Ceremonies missing a prerequisite (#545), shared by
+    submit and by saves to a draft in review."""
     code, message, problems = problem
     return jsonify({'error': message, 'code': code, 'problems': problems}), 422
 
@@ -602,14 +613,38 @@ def cc_submit_draft(draft_id):
     if mystic:
         return _mystic_response(mystic)
 
+    # Oblivion Ceremonies need a prerequisite power known, Mystic of the Void
+    # picks included (#545); the creator blocks the same. Staff submitting are
+    # held to it too.
+    ceremony = ceremony_prerequisite_submit_problem(char_data)
+    if ceremony:
+        return _restricted_response(ceremony)
+
     # The player's sect (#483). Autarkis is allowed here: staff decide at review.
     sect_problem = sect_submit_problem(char_data)
     if sect_problem:
         return _sect_response(sect_problem)
 
-    draft.status = 'submitted'
-    draft.submitted_at = datetime.now(timezone.utc)
-    db.session.commit()
+    # The submit had no audit entry (AGENTS.md: a touched write path gets one).
+    # The row is staged in the same commit as the status change, so both land or
+    # neither does; a refusal above returns before anything is staged. Log-only:
+    # drafts have no Sheets representation, and reconciliation copies audit rows
+    # from the database regardless.
+    from_status = draft.status
+    try:
+        draft.status = 'submitted'
+        draft.submitted_at = datetime.now(timezone.utc)
+        DBService().stage_audit_row(
+            staff_user=session.get('discord_name') or _discord_id() or 'unknown',
+            action_type=_DRAFT_SUBMIT_AUDIT,
+            target=draft.character_name or draft.id,
+            details=(f'Submitted character creation draft {draft.id}; '
+                     f'status {from_status} -> submitted'),
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return jsonify(_draft_to_dict(draft))
 
 

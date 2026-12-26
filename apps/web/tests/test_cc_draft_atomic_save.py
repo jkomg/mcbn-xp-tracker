@@ -730,3 +730,42 @@ def test_a_save_holding_a_purchase_only_mystic_of_the_void_is_bound_to_its_statu
     assert fired
     assert res.status_code == 409 and res.get_json()['code'] == 'draft_status_conflict'
     assert _row(app, draft_id)['data'] == before['data']
+
+
+def test_a_save_holding_an_unqualified_ceremony_is_bound_to_the_status_it_was_checked_against():
+    """#545: a player's save to a plain draft is not Ceremony-checked (autosave).
+
+    If a submit lands before the write, that sheet (a Ceremony with no
+    prerequisite power) must not end up submitted, so an unconditioned save
+    that breaks the rule conflicts.
+    """
+    app = _app()
+    draft_id = _create(app, status='draft')
+    before = _row(app, draft_id)
+    sheet = {**BASE_DATA, 'disciplines': [], 'ceremonies': [{'name': 'The Gift of False Life', 'level': 1}]}
+    fired, remove = _flip_status_before_the_update(app, draft_id)
+    try:
+        res = _put(_player(app), draft_id, character_data=sheet)
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 409
+    assert res.get_json()['code'] == 'draft_status_conflict'
+    assert _row(app, draft_id)['data'] == before['data']
+
+
+def test_a_save_holding_a_qualified_ceremony_is_not_bound():
+    """Only a sheet the submit check would refuse is bound; a qualified one
+    still lands when a submit slips in first, as any autosave does."""
+    app = _app()
+    draft_id = _create(app, status='draft')
+    sheet = {**BASE_DATA, 'ceremonies': [{'name': 'The Gift of False Life', 'level': 1}],
+             'disciplines': [{'name': 'Ashes to Ashes', 'level': 1, 'discipline': 'oblivion'}]}
+    fired, remove = _flip_status_before_the_update(app, draft_id)
+    try:
+        res = _put(_player(app), draft_id, character_data=sheet)
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 200
+    assert _row(app, draft_id)['status'] == 'submitted'

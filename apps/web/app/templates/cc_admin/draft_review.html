@@ -116,6 +116,16 @@
     </ul>
   </div>
   {% endif %}
+  {% if ceremony_prerequisite_problems %}
+  <div class="alert alert-danger py-2 small" data-testid="ceremony-prerequisite-problems">
+    <strong>This draft holds Ceremonies whose prerequisite power it does not know.</strong>
+    A player's submission is refused for these, so this draft predates the rule or was edited
+    by staff. This is a warning only: it does not block approval or change the draft.
+    <ul class="mb-0 mt-1">
+      {% for line in ceremony_prerequisite_problems %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
   {% if merit_notes.flags %}
   <div class="alert alert-info py-2 small" data-testid="merit-restriction-flags">
     <strong>Flagged for staff review.</strong>

@@ -279,7 +279,7 @@ export const Ceremonies: Ceremony[] = [
         ingredients: "A wraith's fetter, target keepsake, vitae, overproof rum, candle, and bowl",
         level: 4,
         discipline: "oblivion",
-        prerequisitePowers: ["Fatal Precognition"]
+        prerequisitePowers: ["Fatal Prediction"]
     },
     {
         name: "Bind to Mortal Form",
@@ -355,6 +355,8 @@ export const characterHasCeremonyPrerequisite = (
     character: Pick<Character, "disciplines"> & Partial<Pick<Character, "clan" | "merits">>,
     ceremony: Ceremony
 ): boolean => {
+    // An empty list is no prerequisite (owner ruling, #545): Maw of Ahriman is open.
+    if (ceremony.prerequisitePowers.length === 0) return true
     const needs = (name: string) => ceremony.prerequisitePowers.includes(name)
     return (
         character.disciplines.some((power) => power.discipline === "oblivion" && needs(power.name)) ||
