@@ -8,6 +8,7 @@ Provides:
   POST /cc-admin/drafts/<id>/request-revision — staff: send draft back for revision
   GET  /cc-admin/sheet-imports            — staff UI: list pending RoD sheet imports
   GET  /cc-admin/sheet-imports/<id>       — staff UI: review a sheet import vs. current sheet
+  POST /cc-admin/sheet-imports/<id>/detail — staff: set merit/flaw details on an import (#532)
   POST /cc-admin/sheet-imports/<id>/approve — staff: approve a sheet import
   POST /cc-admin/sheet-imports/<id>/deny  — staff: deny a sheet import
   GET  /cc-admin/merit-restrictions       — staff UI: merit/flaw bans, caps and flags (#485)
@@ -25,14 +26,18 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
-from sqlalchemy import func
+from sqlalchemy import func, update
 from sqlalchemy.exc import OperationalError
 
 import logging
 
 from app.auth import require_staff
 from app.cc_merit_detail import (
+    DETAIL_MAX_LENGTH,
+    DISCIPLINE_OPTIONS,
+    apply_import_details,
     detail_review_flags,
+    import_detail_slots,
     ingrained_consent_discipline,
     ingrained_review_flags,
     predator_pick_items,
@@ -984,10 +989,82 @@ def sheet_import_review(draft_id):
         proposed=proposed,
         current=current,
         ingrained_consent=ingrained_consent_discipline(_safe_char_data(draft)),
+        # The RoD export carries no merit/flaw detail; staff set it here (#532).
+        detail_slots=import_detail_slots(_safe_char_data(draft)),
+        detail_flags=detail_review_flags(_safe_char_data(draft)),
+        discipline_options=DISCIPLINE_OPTIONS,
+        detail_max_length=DETAIL_MAX_LENGTH,
         # Powers bought through Ingrained Discipline that this import does not list (#530).
         ingrained_missing_flags=missing_bought_flags(_safe_char_data(draft), draft.character_name or ''),
         reviewed_fingerprint=review_fingerprint(draft),
     )
+
+
+@bp.route('/cc-admin/sheet-imports/<draft_id>/detail', methods=['POST'])
+@require_staff
+def sheet_import_set_details(draft_id):
+    """Set the detail of imported merits and flaws (#532).
+
+    A Realm of Darkness export has no field for one, so an imported Ingrained
+    Discipline or Folkloric Bane has none until staff give it here. Changes the
+    pending import only, and is audited; the fingerprint the review page posts
+    changes with it, so an open Approve form for the old sheet is refused.
+    """
+    draft = db.session.get(CharacterDraft, draft_id)
+    if draft is None or draft.status != 'sheet_review':
+        abort(404)
+    back = redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
+    try:
+        char_data = json.loads(draft.character_data or '')
+    except (json.JSONDecodeError, TypeError, ValueError):
+        char_data = None
+    if not isinstance(char_data, dict):
+        flash('This import has no readable sheet to add details to.', 'danger')
+        return back
+    # The form must be the one for the sheet as stored now: a page opened before
+    # another save would otherwise overwrite that save without its author seeing
+    # it. The conditional UPDATE below covers a change landing mid-request.
+    if _review_is_stale(draft):
+        flash(_STALE_REVIEW.replace('Approval aborted.', 'Details not saved.'), 'danger')
+        return back
+    loaded = draft.character_data
+    errors, changes = apply_import_details(char_data, request.form)
+    if errors:
+        flash('Details not saved: ' + '; '.join(errors) + '.', 'danger')
+        return back
+    if not changes:
+        flash('No detail was changed.', 'info')
+        return back
+    actor = session.get('staff_user') or session.get('discord_name') or 'unknown'
+    roster_row = db.session.get(DbCharacter, draft.roster_character_id) if draft.roster_character_id else None
+    target = (roster_row.character_name if roster_row else draft.character_name) or ''
+    # One UPDATE that also names the status and the sheet that was loaded, so an
+    # approval (or another save) landing since then is not overwritten: the
+    # approved sheet must never gain a detail nobody reviewed. The audit row is
+    # staged in the same transaction, so a refused save leaves none.
+    # Log-only: the import is not live yet and the Sheets mirror carries no
+    # draft rows.
+    result = db.session.execute(
+        update(CharacterDraft)
+        .where(CharacterDraft.id == draft_id,
+               CharacterDraft.status == 'sheet_review',
+               CharacterDraft.character_data == loaded)
+        .values(character_data=json.dumps(char_data)),
+    )
+    if result.rowcount != 1:
+        db.session.rollback()
+        flash('This import changed or was decided while you were editing; '
+              'details not saved. Review it again.', 'danger')
+        return back
+    db_service.stage_audit_row(
+        staff_user=actor,
+        action_type='sheet_import_detail_set',
+        target=target,
+        details=f'Sheet import {draft_id}: ' + '; '.join(changes),
+    )
+    db.session.commit()
+    flash('Details saved.', 'success')
+    return back
 
 
 @bp.route('/cc-admin/sheet-imports/<draft_id>/approve', methods=['POST'])

@@ -163,6 +163,48 @@
     </div>
   </div>
 
+  {% if detail_slots %}
+  <div class="card border-warning mb-3" data-testid="import-detail-card">
+    <div class="card-header bg-warning bg-opacity-10 py-2 fw-semibold">
+      Merit and flaw details
+    </div>
+    <div class="card-body">
+      <p class="small text-muted mb-2">
+        The Realm of Darkness export has no field for these, so an import arrives
+        without them. Set them before approving; a blank field leaves the entry as it is.
+      </p>
+      {% if detail_flags %}
+      <ul class="small text-warning-emphasis" data-testid="import-detail-flags">
+        {% for flag in detail_flags %}<li>{{ flag }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+      <form method="post" action="{{ url_for('cc_admin.sheet_import_set_details', draft_id=draft.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="reviewed_fingerprint" value="{{ reviewed_fingerprint }}">
+        {% for slot in detail_slots %}
+        <div class="row g-2 align-items-center mb-2" data-testid="import-detail-row">
+          <label class="col-md-4 col-form-label small" for="{{ slot.field }}">
+            {{ slot.name }}{% if slot.current %} <span class="text-muted">(now {{ slot.current }})</span>{% endif %}
+          </label>
+          <div class="col-md-8">
+            {% if slot.discipline %}
+            <select class="form-select form-select-sm" name="{{ slot.field }}" id="{{ slot.field }}">
+              <option value="">{% if slot.current %}Keep {{ slot.current }}{% else %}Choose a Discipline{% endif %}</option>
+              {% for option in discipline_options %}<option value="{{ option }}">{{ option }}</option>{% endfor %}
+            </select>
+            {% else %}
+            <input class="form-control form-control-sm" type="text" name="{{ slot.field }}" id="{{ slot.field }}"
+                   maxlength="{{ detail_max_length }}" placeholder="{{ slot.prompt }}">
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+        <button type="submit" class="btn btn-sm btn-outline-primary" data-loading-text="Saving…">Save details</button>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
   {# ── Actions ── #}
   <div class="row g-3">
     <div class="col-md-6">

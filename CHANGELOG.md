@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **Staff set merit and flaw details on a Realm of Darkness import (#532).**
+  The RoD export has no field for a merit or flaw's detail: the importer
+  reads only `name`, `rating`, `description` and `notes`, so an imported
+  Ingrained Discipline, Folkloric Bane or Linguistics arrived with none, and
+  the review's consent label read "Ingrained Discipline" with no Discipline
+  in brackets. The sheet import review page now has a "Merit and flaw
+  details" card, shown when the import holds an entry that takes one. Staff
+  pick the Discipline (from `packages/rules/discipline_names.json`) or type
+  the text (cleaned and capped like every other detail), then press Save.
+  A blank field leaves its entry alone, and one refused value saves
+  nothing. Saving is staff-only, works on a pending import only, and writes
+  a `sheet_import_detail_set` audit entry, one line per changed entry (for
+  example `flaws[0] Ingrained Discipline (rating 0): none -> Auspex`, so two
+  entries of one name, such as two Linguistics, are told apart and a swap of
+  their details is saved), in the same commit. The write is one conditional
+  UPDATE on the import still being pending with the sheet that was loaded, so
+  an approval landing in between is not overwritten and leaves no audit
+  entry. The detail form carries the review fingerprint, like the Approve
+  form: a save from a page opened before another save is refused with
+  nothing written, so it cannot silently overwrite that save, and a save
+  after the import was decided returns not-found. Saving changes the
+  import's stored sheet, so a review page opened earlier can no longer
+  approve it. The consent label, the review summary and the approved sheet
+  then read "Ingrained Discipline (Auspex)". No migration, no `packages/`
+  change.
 - **Ingrained Discipline powers can be bought with XP (#530).** A character
   with the flaw can request up to three levels of extra powers in its chosen
   Discipline: three level 1 powers, a 1 and a 2, or one level 3. Each costs
