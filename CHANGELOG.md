@@ -18,19 +18,18 @@
   price. The pending list loads the approved sheet only for Out-of-Clan and
   Caitiff Discipline rows. The row keeps the category the player filed, so
   the audit entries and the Sheets mirror carry it unchanged; the audit text
-  already states the price charged. The Sheets mirror still recomputes its own cost
-  from the filed category (a best-effort backup, never read), so it can show
-  the out-of-clan figure for that row. The player's cost preview matches. The
-  bot's `/xp spend-cost` preview (`apps/bot/src/commands/xp.ts`) still
-  computes locally and does not know the pick, so it can quote the
-  out-of-clan price; the submit it leads to is priced correctly by the server.
-  A malformed or out-of-range pick, a clan change that makes the pick the
-  clan's own, a sheet with neither a pick nor a purchase, or a Thin-blood gets
-  no discount. Also, a pick the draft stores as `1.0` was treated as
-  malformed by the server while the browser reads it as `1`; the server now
-  reads an integral float as that index (`pick_index`), and 1.5, negatives,
-  booleans and strings are still refused. No migration, no `packages/`
-  change.
+  already states the price charged. The Sheets mirror still recomputes its own
+  cost from the filed category (a best-effort backup, never read), so it can
+  show the out-of-clan figure for that row. The player's cost preview matches.
+  The bot's `/xp spend-cost` preview (`apps/bot/src/commands/xp.ts`) still
+  computes locally and does not know the pick, so it can quote the out-of-clan
+  price; the submit it leads to is priced correctly by the server. A malformed
+  or out-of-range pick, a clan change that makes the pick the clan's own, a
+  sheet with neither a pick nor a purchase, or a Thin-blood gets no discount.
+  Also, a pick the draft stores as `1.0` was treated as malformed by the
+  server while the browser reads it as `1`; the server now reads an integral
+  float as that index (`pick_index`), and 1.5, negatives, booleans and strings
+  are still refused. No migration, no `packages/` change.
 - **Staff set merit and flaw details on a Realm of Darkness import (#532).**
   The RoD export has no field for a merit or flaw's detail: the importer
   reads only `name`, `rating`, `description` and `notes`, so an imported
