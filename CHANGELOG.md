@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+- **A route that fails partway should no longer leave half its writes saved on
+  Turso (#533). Not yet tested against real Turso: a dev-database test is
+  pending, and the fix has only run against a fake that models Turso's
+  transaction rules on SQLite.** The Turso adapter committed every statement as
+  it ran, so a failure after a route's first write, such as draft approval's
+  roster row before its backgrounds, kept the earlier writes. Now the first
+  `INSERT`/`UPDATE`/`DELETE`/`REPLACE` opens a transaction (`BEGIN IMMEDIATE`,
+  sent with that write in one conditioned batch) that lasts until the request
+  commits or rolls back. Plain `SELECT`s before it, DDL and `PRAGMA` are
+  unchanged. What to know:
+  - **`BEGIN IMMEDIATE` holds the database's write lock for the rest of the
+    request**, so concurrent writers wait for each other until it commits
+    (before, each write held it for one statement).
+  - **A transaction that sits idle for about 10 seconds is dropped by Turso.** A
+    route that writes and then waits longer than that (for example on a Google
+    Sheets call) before committing now fails at the next statement or the commit
+    with `TursoTransactionLostError` and saves nothing, instead of half-saving.
+    It is an ordinary unhandled error: it is logged, and Discord is alerted only
+    from the fifth occurrence of the same error on the same route.
+  - **Every `WITH ...` statement opens a transaction, even a read**, costing one
+    extra round trip at commit. Telling a CTE read from a CTE write would mean
+    parsing SQL, and a wrong guess could retry a write.
+  - **Only an exact `COMMIT`, `END` or `ROLLBACK`** (optionally followed by
+    `TRANSACTION` and a `;`) ends a transaction. `ROLLBACK TO ...` and statements
+    written with comments or odd spacing run inside it. A plain `ROLLBACK`
+    written with comments is therefore not recognised and fails at the next
+    commit; it never loses data silently. SQLAlchemy and Alembic are unaffected.
+  - **A `SAVEPOINT` that is the first statement of a request** (nothing written
+    yet) is not inside a transaction, so a later `ROLLBACK TO` or `RELEASE`
+    fails with "no such savepoint". No application code uses savepoints today.
+  - **The unhandled-exception handler (`app/__init__.py`) now rolls the failed
+    request's session back before logging the error.** It used to log on the same
+    session and commit, which also committed the request's partial writes. If
+    the rollback itself fails, no error-log row is written for that failure.
+  Requesting a revision now checks the draft's status in the `UPDATE` itself, so
+  it can no longer turn an approved draft back into `revision_requested`.
+  Left for a cleanup: comments in `app/db.py:455`, `app/db_service.py:911` and
+  `:1745` and `scripts/archive_previous_nights.py:59` still say Turso commits
+  each statement on its own.
 - **The In-Memoriam era-XP picker shows which Ceremonies you cannot take
   yet (#572).** It offered every Ceremony up to your Oblivion level, and the
   server then refused the draft at submit (`ceremony_prerequisite_missing`). A
