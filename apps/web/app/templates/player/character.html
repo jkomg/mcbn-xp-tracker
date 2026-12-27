@@ -1196,6 +1196,17 @@
 
 {% block scripts %}
 <script>
+// The Discipline Trade Among Equals prices in-clan, or null (#480). The server
+// prices it the same way whatever category was filed. Shared by the spend form
+// (inside DOMContentLoaded) and the wish list (its own IIFE), so it lives here
+// at script scope, where both can see it.
+const TRADE_DISCIPLINE = {{ (trade_discipline or none) | tojson }};
+function pricedCategory(cat, trait) {
+    return (TRADE_DISCIPLINE && (cat === 'Discipline (Out-of-Clan)' || cat === 'Caitiff Discipline')
+            && (trait || '').trim().toLowerCase() === TRADE_DISCIPLINE)
+        ? 'Discipline (In-Clan)' : cat;
+}
+
 document.addEventListener('DOMContentLoaded', function() {
 
     // ═══ Bottom nav — expand + scroll ═══
@@ -1343,15 +1354,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // name always equals the category name). Trait Name is auto-filled and
     // made read-only for these. Mirrored by WL_FIXED_TRAIT_CATEGORIES below.
     const FIXED_TRAIT_CATEGORIES = ['Humanity', 'Blood Potency'];
-
-    // The Discipline Trade Among Equals prices in-clan, or null (#480). The
-    // server prices it the same way whatever category was filed.
-    const TRADE_DISCIPLINE = {{ (trade_discipline or none) | tojson }};
-    function pricedCategory(cat, trait) {
-        return (TRADE_DISCIPLINE && (cat === 'Discipline (Out-of-Clan)' || cat === 'Caitiff Discipline')
-                && (trait || '').trim().toLowerCase() === TRADE_DISCIPLINE)
-            ? 'Discipline (In-Clan)' : cat;
-    }
 
     function calcCost() {
         const cat = pricedCategory(spendCategory.value, traitNameInput ? traitNameInput.value : '');

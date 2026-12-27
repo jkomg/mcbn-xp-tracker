@@ -215,12 +215,12 @@ def trade_among_equals_spend_discipline(character_data: dict) -> str | None:
     buy it with XP after approval (#480), lowercase, or None.
 
     The same pick the creator prices (``_trade_pick``), read off the approved
-    sheet. Only a recorded, still-eligible pick counts: the legacy "first bought"
-    fallback needs ``cc_xp_purchases``, which a spend never adds to, so a sheet
-    with no recorded pick gets no discount.
+    sheet, including its saved Starting XP purchases: a sheet with no recorded
+    pick keeps the creation rule, the first eligible Discipline bought (#480). A
+    sheet with neither gets no discount.
     """
     clan = _text(character_data.get('clan')).lower()
-    return _trade_pick(character_data, [], clan, _CLAN_DISCIPLINES.get(clan, set()),
+    return _trade_pick(character_data, _dicts(character_data.get('cc_xp_purchases')), clan, _CLAN_DISCIPLINES.get(clan, set()),
                        _loresheet_disciplines(character_data))[0]
 
 

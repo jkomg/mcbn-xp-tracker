@@ -9,12 +9,15 @@ routes: the player spend form, the wish list, and staff (bulk) approval.
 
 import json
 import os
+import shutil
+import subprocess
 
 import pytest
 from flask import Blueprint, Flask
 from flask_wtf.csrf import CSRFProtect
 
 import app as app_module
+from app.blueprints import api as api_module
 from app.blueprints import cc_admin as cc_admin_module
 from app.blueprints import player as player_module
 from app.blueprints import spends as spends_module
@@ -73,6 +76,13 @@ def _app():
     app.register_blueprint(player_module.bp, url_prefix='/player')
     app.register_blueprint(spends_module.bp, url_prefix='/spends')
     app.register_blueprint(_fake_dashboard_bp)
+    # The bot's service-token API, on the same database.
+    app.config.update(WEB_APP_API_TOKEN='legacy-token', WEB_APP_API_READ_TOKEN='',
+                      WEB_APP_API_WRITE_TOKEN='', BOT_API_REPLAY_PROTECTION_ENABLED=False)
+    api_module.db_service = service
+    api_module.sheets_sync = None
+    api_module.limiter = None
+    app.register_blueprint(api_module.bp, url_prefix='/api')
     app.url_build_error_handlers.append(lambda error, endpoint, values: '#')
     with app.app_context():
         db.create_all()
@@ -291,3 +301,73 @@ def test_submit_is_audited_at_the_price_charged():
     with app.app_context():
         entry = DbAuditLog.query.filter_by(action_type='player_spend_submitted').one()
     assert 'Animalism (1→2) for 10 XP' in entry.details
+
+
+def test_a_sheet_with_no_recorded_pick_keeps_the_creation_fallback_first_bought():
+    # Creation prices the first eligible Discipline bought when no pick was recorded;
+    # the approved sheet keeps those purchases, so a spend does the same.
+    bought = [{'kind': 'discipline', 'discipline': 'animalism', 'name': 'Bonding'},
+              {'kind': 'discipline', 'discipline': 'obfuscate', 'name': 'Cloak of Shadows'}]
+    app = _app()
+    _seed(app, _sheet(named=None, cc_xp_purchases=bought))
+    assert _cost(app) == 10
+    assert _cost(app, trait='Obfuscate') == 14
+    # Nothing bought, nothing recorded: no discount.
+    app = _app()
+    _seed(app, _sheet(named=None, cc_xp_purchases=[]))
+    assert _cost(app) == 14
+    # A recorded pick still wins over the first bought.
+    app = _app()
+    _seed(app, _sheet(named='obfuscate', cc_xp_purchases=bought))
+    assert (_cost(app), _cost(app, trait='Obfuscate')) == (14, 10)
+
+
+def test_the_bot_submit_route_quotes_and_stores_the_pick_price():
+    app = _app()
+    _seed(app)
+    with app.app_context():  # the bot API wants a Discord snowflake
+        DbCharacter.query.one().player_discord = '111111111111111111'
+        db.session.commit()
+    resp = app.test_client().post('/api/spends', headers={'Authorization': 'Bearer legacy-token'}, json={
+        'characterName': NAME, 'spendCategory': 'Discipline (Out-of-Clan)', 'traitName': 'Animalism',
+        'powerName': 'Feral Whispers', 'currentDots': 1, 'newDots': 2, 'justification': 'Bot flow',
+        'isInClan': False, 'requesterDiscordId': '111111111111111111', 'requesterDiscordName': 'lucia'})
+    assert resp.status_code == 201, resp.get_data(as_text=True)
+    assert resp.get_json()['xpCost'] == 10
+    assert _rows(app)[0][1:4] == ('Discipline (Out-of-Clan)', 'Animalism', 10)
+    with app.app_context():
+        entry = DbAuditLog.query.filter_by(action_type='bot_spend_submitted').one()
+    assert 'for 10 XP' in entry.details
+
+
+def test_the_wish_list_script_can_reach_the_pricing_helper():
+    # The spend form lives in a DOMContentLoaded callback and the wish list in its own
+    # function; the helper both call must be defined outside both, or the wish list
+    # throws a ReferenceError on load and its Add button never enables.
+    app = _app()
+    _seed(app)
+    page = _player(app).get(f'/player/{NAME}').data.decode()
+    script = page[page.index('const TRADE_DISCIPLINE'):]
+    helper = script.index('function pricedCategory')
+    assert helper < script.index("document.addEventListener('DOMContentLoaded'")
+    assert helper < script.index('function wlCost')
+    # Every use of the helper is after its definition, at script scope.
+    assert page.count('function pricedCategory') == 1
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='needs node')
+def test_the_pricing_helper_runs_as_the_page_defines_it():
+    app = _app()
+    _seed(app)
+    page = _player(app).get(f'/player/{NAME}').data.decode()
+    start = page.index('const TRADE_DISCIPLINE')
+    code = page[start:page.index("document.addEventListener('DOMContentLoaded'", start)]
+    probe = code + (
+        "\nconsole.log(JSON.stringify(["
+        "pricedCategory('Discipline (Out-of-Clan)', ' Animalism '),"
+        "pricedCategory('Caitiff Discipline', 'animalism'),"
+        "pricedCategory('Discipline (Out-of-Clan)', 'Obfuscate'),"
+        "pricedCategory('Skill', 'Animalism')]));")
+    out = subprocess.run(['node', '-e', probe], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == ['Discipline (In-Clan)', 'Discipline (In-Clan)',
+                               'Discipline (Out-of-Clan)', 'Skill']
