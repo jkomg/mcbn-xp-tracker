@@ -20,7 +20,8 @@
   changed write path is submit's status change, described below (a
   conditional UPDATE and a 409); a successful submit already wrote its
   `cc_draft_submitted` audit row, and drafts are not mirrored. Not enforced,
-  because the repo's Discipline data cannot say: Descendant of the Ankou 2's "first Oblivion power must relate
+  because the repo's Discipline data cannot say: Descendant of the Ankou 2's
+  "first Oblivion power must relate
   to perception or gaining information" (two by the third dot, three by the
   fifth) and Vollgirre 2's fourth-dot "power with Vicissitude as a
   prerequisite". The data has no tag for either, and no power names
