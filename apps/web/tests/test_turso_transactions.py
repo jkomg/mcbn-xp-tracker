@@ -532,3 +532,197 @@ def test_an_approval_landing_after_the_checks_beats_the_revision_request(fake):
     assert _draft(app, draft_id) == ('approved', None)
     assert _revision_audits(app) == 0
     assert fake.open_streams == 0
+
+
+# ── Streams that name a node (HTTP v2 `base_url`) ────────────────────────────
+
+NODE = 'https://node.fake'
+
+
+def test_requests_on_an_open_stream_go_to_the_base_url_turso_named(fake):
+    fake.node_url = NODE
+    conn = fake.connect()
+    cur = conn.cursor()
+    cur.execute('INSERT INTO t (x) VALUES (?)', ('a',))      # opens the stream
+    cur.execute('SELECT x FROM t')
+    cur.execute('INSERT INTO t (x) VALUES (?)', ('b',))
+    conn.commit()
+
+    assert fake.urls[0] == 'https://fake.turso/v2/pipeline'
+    assert fake.urls[1:] == [f'{NODE}/v2/pipeline'] * 3, 'SELECT, INSERT and COMMIT follow the stream'
+    assert [r[1] for r in _rows(fake)] == ['a', 'b']
+    assert fake.open_streams == 0
+
+
+def test_the_base_url_is_forgotten_when_the_stream_closes(fake):
+    fake.node_url = NODE
+    conn = fake.connect()
+    conn.cursor().execute('INSERT INTO t (x) VALUES (?)', ('a',))
+    conn.commit()
+    fake.node_url = None
+    conn.cursor().execute('SELECT x FROM t')
+    assert fake.urls[-1] == 'https://fake.turso/v2/pipeline'
+
+
+def test_rollback_goes_to_the_base_url_too(fake):
+    fake.node_url = NODE
+    conn = fake.connect()
+    conn.cursor().execute('INSERT INTO t (x) VALUES (?)', ('a',))
+    conn.rollback()
+    assert fake.urls[-1] == f'{NODE}/v2/pipeline'
+    assert _rows(fake) == [] and fake.open_streams == 0
+
+
+def test_each_request_uses_the_baton_the_last_response_returned(fake):
+    conn = fake.connect()
+    cur = conn.cursor()
+    cur.execute('INSERT INTO t (x) VALUES (?)', ('a',))
+    cur.execute('INSERT INTO t (x) VALUES (?)', ('b',))
+    conn.commit()
+    batons = [c.get('baton') for c in fake.calls]
+    assert batons[0] is None and len(set(batons)) == 3, 'a fresh baton on every request'
+    conn.close()
+
+
+# ── A failed BEGIN does not leave its stream open ────────────────────────────
+
+def test_a_failed_begin_closes_its_stream(fake):
+    fake.fail_on = lambda sql: 'database is locked' if sql == 'BEGIN IMMEDIATE' else None
+    conn = fake.connect()
+    for _ in range(3):
+        with pytest.raises(sqlite3.OperationalError, match='BEGIN failed'):
+            conn.cursor().execute('INSERT INTO t (x) VALUES (?)', ('a',))
+        conn.rollback()
+        conn.close()
+    assert fake.open_streams == 0
+    assert conn._baton is None
+
+
+def test_a_failed_begin_closes_the_stream_at_the_node_that_holds_it(fake):
+    fake.node_url = NODE
+    fake.fail_on = lambda sql: 'database is locked' if sql == 'BEGIN IMMEDIATE' else None
+    with pytest.raises(sqlite3.OperationalError):
+        fake.connect().cursor().execute('INSERT INTO t (x) VALUES (?)', ('a',))
+    assert fake.open_streams == 0
+    assert fake.urls[-1] == f'{NODE}/v2/pipeline'
+
+
+def test_a_failing_cleanup_does_not_replace_the_begin_error(fake, monkeypatch):
+    fake.fail_on = lambda sql: 'database is locked' if sql == 'BEGIN IMMEDIATE' else None
+    real = turso_http.urllib.request.urlopen
+
+    def refuse_close(req, timeout=None):
+        if [r['type'] for r in json.loads(req.data)['requests']] == ['close']:
+            raise TimeoutError('The read operation timed out')
+        return real(req, timeout)
+
+    monkeypatch.setattr(turso_http.urllib.request, 'urlopen', refuse_close)
+    conn = fake.connect()
+    with pytest.raises(sqlite3.OperationalError, match='BEGIN failed: database is locked'):
+        conn.cursor().execute('INSERT INTO t (x) VALUES (?)', ('a',))
+    assert conn._baton is None
+
+
+# ── What counts as a write ───────────────────────────────────────────────────
+
+@pytest.mark.parametrize('sql,word', [
+    ('INSERT INTO t VALUES (1)', 'INSERT'),
+    ('  \n update t set x = 1', 'UPDATE'),
+    ('-- audit\nINSERT INTO t VALUES (1)', 'INSERT'),
+    ('/* a */ /* b */ DELETE FROM t', 'DELETE'),
+    ('/* unterminated', ''),
+    ('WITH c AS (SELECT 1) SELECT * FROM c', 'SELECT'),
+    ('WITH c AS (SELECT 1) INSERT INTO t SELECT * FROM c', 'INSERT'),
+    ('WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n < 3) UPDATE t SET x = 1', 'UPDATE'),
+    ("WITH c AS (SELECT 'delete (' AS q), d AS (SELECT 2) DELETE FROM t", 'DELETE'),
+    ('with c as (select 1) -- note\n replace into t values (1)', 'REPLACE'),
+    ('PRAGMA table_info(t)', 'PRAGMA'),
+    ('', ''),
+])
+def test_statement_word(sql, word):
+    assert turso_http._statement_word(sql) == word
+
+
+@pytest.mark.parametrize('sql', [
+    '-- note\nINSERT INTO t (x) VALUES (?)',
+    '/* note */ UPDATE t SET x = ?',
+    'WITH c AS (SELECT ? AS v) INSERT INTO t (x) SELECT v FROM c',
+])
+def test_a_comment_or_cte_prefixed_write_opens_a_transaction(fake, sql):
+    conn = fake.connect()
+    conn.cursor().execute(sql, ('a',))
+    assert conn._baton is not None
+    assert fake.sql_sent()[0] == 'BEGIN IMMEDIATE'
+    conn.rollback()
+    assert _rows(fake) == []
+
+
+def test_a_cte_prefixed_read_stays_an_autocommit_retryable_read(fake):
+    conn = fake.connect()
+    conn.cursor().execute('WITH c AS (SELECT 1 AS v) SELECT v FROM c')
+    assert [r['type'] for r in fake.calls[0]['requests']] == ['execute', 'close']
+    assert conn._baton is None
+
+
+# ── The application's own exception handler ─────────────────────────────────
+
+@pytest.fixture
+def handler_app(fake, monkeypatch):
+    """create_app() against the fake transport, with its real unhandled-exception handler."""
+    import importlib
+    from unittest.mock import patch
+
+    monkeypatch.setenv('FLASK_SECRET_KEY', 'test-key-for-create-app')
+    monkeypatch.setenv('RUN_DB_MIGRATIONS_ON_STARTUP', 'false')
+    monkeypatch.setenv('DATABASE_URL', 'libsql://fake.turso')
+    monkeypatch.setenv('TURSO_AUTH_TOKEN', 't')
+    import config
+
+    importlib.reload(config)
+    import app as app_pkg
+
+    importlib.reload(app_pkg)
+    with patch.object(app_pkg.db, 'create_all'), \
+         patch('flask_migrate.upgrade'), patch('flask_migrate.stamp'):
+        application = app_pkg.create_app()
+    application.config['PROPAGATE_EXCEPTIONS'] = False
+    application.testing = False
+    with application.app_context():
+        app_pkg.db.create_all()
+
+    @application.route('/_partial_then_crash')
+    def _partial_then_crash():
+        from app.db import AppSetting
+        db.session.add(AppSetting(key='partial', value='write', updated_by='test'))
+        db.session.flush()           # written inside the transaction, never committed
+        raise RuntimeError('crashed after the first write')
+
+    yield application
+    importlib.reload(config)
+
+
+def _business_and_log(app):
+    with app.app_context():
+        from app.db import AppLogEntry, AppSetting
+        return (AppSetting.query.filter_by(key='partial').count(),
+                AppLogEntry.query.filter_by(event='unhandled_exception').count())
+
+
+def test_the_exception_handler_does_not_commit_the_failed_requests_writes(handler_app, fake):
+    res = handler_app.test_client().get('/_partial_then_crash')
+    assert res.status_code == 500
+    assert _business_and_log(handler_app) == (0, 1), 'partial write gone, error still logged'
+    assert fake.open_streams == 0
+
+
+def test_the_exception_handler_saves_nothing_when_the_rollback_itself_fails(
+        handler_app, fake, monkeypatch):
+    def boom():
+        raise sqlite3.OperationalError('rollback failed')
+
+    with monkeypatch.context() as patched:
+        patched.setattr(db.session, 'rollback', boom)
+        res = handler_app.test_client().get('/_partial_then_crash')
+    assert res.status_code == 500
+    assert _business_and_log(handler_app) == (0, 0)
+    assert fake.open_streams == 0

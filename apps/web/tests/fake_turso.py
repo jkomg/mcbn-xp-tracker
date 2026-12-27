@@ -9,6 +9,9 @@ It answers `POST /v2/pipeline` the way Turso's does where the adapter depends on
 * a `batch` request runs its steps in order and answers `step_results` and
   `step_errors`, one entry each per step; a step whose `condition` is false is
   not run and has null in both (conditions: ok, error, not, and, or);
+* every response that leaves the stream open names a fresh baton, and, when
+  `node_url` is set, a `base_url`; a request on that stream sent anywhere else
+  is refused (HTTP 400), as a server that needs node affinity would;
 * a request without `close` answers a baton that threads the next request into
   the same stream and transaction; `close` ends the stream, and a stream closed
   with a transaction open rolls it back;
@@ -72,6 +75,8 @@ class FakeTurso:
         self.calls: list = []          # every request body, in order
         self._ids = itertools.count(1)
         self.sql_ran: list = []        # statements actually executed (a skipped step is absent)
+        self.urls: list = []           # the URL of every request, in order
+        self.node_url = None           # set to make streams sticky to one node (base_url)
         self.fail_on = None            # optional callable(sql) -> error message or None
 
     # ── wiring ────────────────────────────────────────────────────────────
@@ -110,9 +115,11 @@ class FakeTurso:
     def _urlopen(self, req, timeout=None):
         body = json.loads(req.data)
         self.calls.append(body)
+        self.urls.append(req.full_url)
         baton = body.get('baton')
         if baton is not None:
-            if baton not in self.streams:
+            wrong_node = self.node_url is not None and not req.full_url.startswith(self.node_url)
+            if baton not in self.streams or wrong_node:
                 raise urllib.error.HTTPError(
                     req.full_url, 400, 'Bad Request', {},
                     io.BytesIO(b'{"error":"The stream has expired due to inactivity"}'))
@@ -135,8 +142,13 @@ class FakeTurso:
             del self.streams[baton]
             out_baton = None
         else:
-            out_baton = baton
-        return _Resp(json.dumps({'baton': out_baton, 'results': results}).encode())
+            # Every response names a new baton for the stream (HTTP v2 spec).
+            del self.streams[baton]
+            out_baton = f'baton-{next(self._ids)}'
+            self.streams[out_baton] = conn
+        out = {'baton': out_baton, 'base_url': self.node_url if out_baton else None,
+               'results': results}
+        return _Resp(json.dumps(out).encode())
 
     def _batch(self, conn, batch):
         step_results, step_errors = [], []

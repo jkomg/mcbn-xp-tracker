@@ -334,20 +334,32 @@ def create_app():
         # event is constant ('unhandled_exception') for every web crash — dedupe on
         # exception type + route instead, so one noisy route can't hide an unrelated one.
         dedupe_key = f'web:unhandled_exception:{type(exc).__name__}:{path}'
+        # The failed request's session may hold writes that were flushed but never
+        # committed, and a Turso transaction carries them until the commit below.
+        # End that transaction first: the error log is its own unit of work and
+        # must not commit the failed operation's partial writes with it (#533).
+        # If the rollback itself fails (the usual sign of an outage) the session's
+        # state is unknown, so nothing is committed from it.
         try:
-            entry = AppLogEntry(
-                ts=datetime.now(timezone.utc).isoformat(),
-                source='web',
-                level='error',
-                event='unhandled_exception',
-                message=message,
-                details=f'{path}\n\n{tb}'[:4000],
-                dedupe_key=dedupe_key,
-            )
-            _db.session.add(entry)
-            _db.session.commit()
+            _db.session.rollback()
+            rolled_back = True
         except Exception:
-            pass
+            rolled_back = False
+        if rolled_back:
+            try:
+                entry = AppLogEntry(
+                    ts=datetime.now(timezone.utc).isoformat(),
+                    source='web',
+                    level='error',
+                    event='unhandled_exception',
+                    message=message,
+                    details=f'{path}\n\n{tb}'[:4000],
+                    dedupe_key=dedupe_key,
+                )
+                _db.session.add(entry)
+                _db.session.commit()
+            except Exception:
+                pass
         # Stays quiet below discord_alert.ESCALATION_THRESHOLD occurrences of
         # this exact exception+route — the AppLogEntry row above is already
         # visible to any staff on /audit/errors regardless.

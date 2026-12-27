@@ -8,6 +8,7 @@ closes it.
 """
 import http.client
 import json
+import re
 import sqlite3
 import urllib.error
 import urllib.request
@@ -60,6 +61,60 @@ class TursoTransactionLostError(sqlite3.OperationalError):
 _WRITE_WORDS = frozenset({'INSERT', 'UPDATE', 'DELETE', 'REPLACE'})
 
 
+_LEADING_NOISE = re.compile(r'(?:\s+|--[^\n]*(?:\n|\Z)|/\*.*?(?:\*/|\Z))+', re.DOTALL)
+_WORD = re.compile(r'[A-Za-z_]+')
+_CTE_BODY_WORDS = _WRITE_WORDS | {'SELECT'}
+
+
+def _statement_word(sql: str) -> str:
+    """The upper-cased keyword that says what a statement does.
+
+    The first word, after any leading comments. For `WITH ... <statement>` it is
+    the statement after the CTE list, found as the first INSERT/UPDATE/DELETE/
+    REPLACE/SELECT outside parentheses and quotes, so a CTE-prefixed write opens
+    a transaction and a CTE-prefixed read stays a retryable read. When the
+    statement cannot be read this way the first word (`WITH`) is returned, which
+    is treated as neither: the old, autocommit behaviour.
+    """
+    m = _LEADING_NOISE.match(sql)
+    rest = sql[m.end():] if m else sql
+    word = _WORD.match(rest)
+    if not word:
+        return ''
+    first = word.group().upper()
+    if first != 'WITH':
+        return first
+    depth, i, n = 0, word.end(), len(rest)
+    while i < n:
+        c = rest[i]
+        if c in '\'"`':
+            end = rest.find(c, i + 1)
+            if end < 0:
+                break
+            i = end + 1
+            continue
+        if rest.startswith('--', i):
+            end = rest.find('\n', i)
+            i = n if end < 0 else end + 1
+            continue
+        if rest.startswith('/*', i):
+            end = rest.find('*/', i + 2)
+            i = n if end < 0 else end + 2
+            continue
+        if c == '(':
+            depth += 1
+        elif c == ')':
+            depth -= 1
+        elif depth == 0 and (c.isalpha() or c == '_'):
+            w = _WORD.match(rest, i)
+            if w.group().upper() in _CTE_BODY_WORDS:
+                return w.group().upper()
+            i = w.end()
+            continue
+        i += 1
+    return first
+
+
 class TursoCursor:
     def __init__(self, conn: 'TursoConnection'):
         self._conn = conn
@@ -107,7 +162,7 @@ class TursoCursor:
 
     def execute(self, sql: str, parameters=None):
         stmt = self._build_stmt(sql, parameters)
-        first_word = sql.strip().split()[0].upper() if sql.strip() else ''
+        first_word = _statement_word(sql)
         in_tx = self._conn._baton is not None
 
         # The first write outside a transaction opens one, as stdlib sqlite3 does
@@ -185,10 +240,12 @@ class TursoCursor:
         step_results, step_errors = outcome['step_results'], outcome['step_errors']
         if step_errors[0] is not None:
             # BEGIN failed, so the write did not run and no transaction is open.
-            # The stream's baton is of no use: forget it so the next statement
-            # does not believe it is inside a transaction.
-            self._conn._baton = None
+            # The stream is still open on the server: close it with the baton it
+            # returned, then forget the baton so the next statement does not
+            # believe it is inside a transaction. A failing cleanup must not
+            # replace the BEGIN error.
             msg = step_errors[0].get('message', 'unknown error')
+            self._conn._close_stream()
             raise sqlite3.OperationalError(f'Turso: BEGIN failed: {msg}')
         if step_errors[1] is not None:
             return {'type': 'error', 'error': step_errors[1]}
@@ -224,12 +281,28 @@ class TursoCursor:
 
 class TursoConnection:
     def __init__(self, base_url: str, auth_token: str):
-        self._endpoint = f'{base_url}/v2/pipeline'
+        self._base_url = base_url
         self._headers = {
             'Authorization': f'Bearer {auth_token}',
             'Content-Type': 'application/json',
         }
         self._baton: Optional[str] = None
+        # Where the open stream's requests go, when Turso named a node for it.
+        self._stream_base: Optional[str] = None
+
+    def _forget_stream(self) -> None:
+        self._baton = None
+        self._stream_base = None
+
+    def _close_stream(self) -> None:
+        """End the open stream on the server, best effort, then forget it."""
+        try:
+            if self._baton is not None:
+                self._post([{'type': 'close'}], may_write=False)
+        except Exception:  # noqa: BLE001 - cleanup only; the caller reports its own error
+            pass
+        finally:
+            self._forget_stream()
 
     def _post(self, requests: list, retry_on_drop: bool = False, may_write: bool = True) -> list:
         try:
@@ -244,8 +317,10 @@ class TursoConnection:
         if self._baton:
             body['baton'] = self._baton
         payload = json.dumps(body).encode()
+        # Requests on an open stream go where Turso said (HTTP v2 spec, `base_url`).
+        base = self._stream_base if self._baton and self._stream_base else self._base_url
         req = urllib.request.Request(
-            self._endpoint,
+            f'{base}/v2/pipeline',
             data=payload,
             headers=self._headers,
             method='POST',
@@ -258,7 +333,7 @@ class TursoConnection:
             if self._baton and exc.code not in _UNAVAILABLE_HTTP_STATUSES:
                 # Turso refused a request that carried our baton: the stream is
                 # gone, and its uncommitted transaction went with it.
-                self._baton = None
+                self._forget_stream()
                 raise TursoTransactionLostError(
                     f'Turso transaction lost: its connection expired before this request '
                     f'(Turso HTTP {exc.code}: {detail}). Nothing written since the '
@@ -280,6 +355,16 @@ class TursoConnection:
             raise err from exc
         # Baton is present while a transaction is open; absent (or None) once closed.
         self._baton = resp_body.get('baton')
+        if not self._baton:
+            self._baton = None
+            self._stream_base = None
+        else:
+            # Absent or null means: keep using the URL this request went to.
+            named = resp_body.get('base_url')
+            if isinstance(named, str) and named.startswith(('http://', 'https://')):
+                self._stream_base = named.rstrip('/')
+            elif self._stream_base is None:
+                self._stream_base = base
         return resp_body['results']
 
     def cursor(self, *_a, **_kw) -> TursoCursor:
@@ -297,7 +382,7 @@ class TursoConnection:
             # transaction is still open, so the caller's rollback can end it.
             msg = results[0].get('error', {}).get('message', 'unknown error')
             raise sqlite3.OperationalError(f'Turso: COMMIT failed: {msg}')
-        self._baton = None
+        self._forget_stream()
 
     def rollback(self):
         if self._baton is None:
@@ -310,7 +395,7 @@ class TursoConnection:
         except TursoTransactionLostError:
             # Already gone, which is what a rollback wants.
             pass
-        self._baton = None
+        self._forget_stream()
 
     def close(self):
         if self._baton is not None:
