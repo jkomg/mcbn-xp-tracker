@@ -57,62 +57,33 @@ class TursoTransactionLostError(sqlite3.OperationalError):
     """
 
 
-# Statements that open a transaction when none is open, as stdlib sqlite3 does.
-_WRITE_WORDS = frozenset({'INSERT', 'UPDATE', 'DELETE', 'REPLACE'})
-
-
 _LEADING_NOISE = re.compile(r'(?:\s+|--[^\n]*(?:\n|\Z)|/\*.*?(?:\*/|\Z))+', re.DOTALL)
-_WORD = re.compile(r'[A-Za-z_]+')
-_CTE_BODY_WORDS = _WRITE_WORDS | {'SELECT'}
+_WORD = re.compile(r'[A-Za-z]+')
+
+# Statements that are not writes and keep their autocommit, single-request form:
+# reads, DDL, maintenance and transaction control. Anything else (INSERT, UPDATE,
+# DELETE, REPLACE, and every statement this list does not know) is treated as a
+# write: it opens a transaction and is never retried. That includes `WITH ...`,
+# whether it prefixes a read or a write. Telling the two apart means parsing the
+# CTE list, and a parser that guesses wrong sends a write down the retryable
+# read path, where a lost answer applies it twice. A CTE-prefixed read therefore
+# costs a transaction (one extra round trip, at commit); deliberate, and safe.
+_NOT_WRITES = frozenset({
+    'SELECT', 'PRAGMA', 'EXPLAIN',
+    'CREATE', 'DROP', 'ALTER', 'VACUUM', 'REINDEX', 'ANALYZE', 'ATTACH', 'DETACH',
+    'BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT', 'RELEASE',
+})
 
 
 def _statement_word(sql: str) -> str:
-    """The upper-cased keyword that says what a statement does.
+    """The upper-cased first keyword of a statement, after leading comments.
 
-    The first word, after any leading comments. For `WITH ... <statement>` it is
-    the statement after the CTE list, found as the first INSERT/UPDATE/DELETE/
-    REPLACE/SELECT outside parentheses and quotes, so a CTE-prefixed write opens
-    a transaction and a CTE-prefixed read stays a retryable read. When the
-    statement cannot be read this way the first word (`WITH`) is returned, which
-    is treated as neither: the old, autocommit behaviour.
+    Empty when the statement does not start with a word (a parenthesis, a quoted
+    identifier, an unterminated comment).
     """
     m = _LEADING_NOISE.match(sql)
-    rest = sql[m.end():] if m else sql
-    word = _WORD.match(rest)
-    if not word:
-        return ''
-    first = word.group().upper()
-    if first != 'WITH':
-        return first
-    depth, i, n = 0, word.end(), len(rest)
-    while i < n:
-        c = rest[i]
-        if c in '\'"`':
-            end = rest.find(c, i + 1)
-            if end < 0:
-                break
-            i = end + 1
-            continue
-        if rest.startswith('--', i):
-            end = rest.find('\n', i)
-            i = n if end < 0 else end + 1
-            continue
-        if rest.startswith('/*', i):
-            end = rest.find('*/', i + 2)
-            i = n if end < 0 else end + 2
-            continue
-        if c == '(':
-            depth += 1
-        elif c == ')':
-            depth -= 1
-        elif depth == 0 and (c.isalpha() or c == '_'):
-            w = _WORD.match(rest, i)
-            if w.group().upper() in _CTE_BODY_WORDS:
-                return w.group().upper()
-            i = w.end()
-            continue
-        i += 1
-    return first
+    word = _WORD.match(sql, m.end() if m else 0)
+    return word.group().upper() if word else ''
 
 
 class TursoCursor:
@@ -170,7 +141,7 @@ class TursoCursor:
         # sends BEGIN, so without this each write autocommits as it runs and a
         # route that fails partway leaves the earlier writes saved (#533). Reads
         # and DDL outside a transaction stay autocommit.
-        opens_tx = not in_tx and first_word in _WRITE_WORDS
+        opens_tx = not in_tx and first_word not in _NOT_WRITES
 
         if first_word == 'BEGIN':
             # Start a transaction — omit close so Turso returns a baton.

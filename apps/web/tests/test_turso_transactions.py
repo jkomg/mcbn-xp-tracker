@@ -630,12 +630,10 @@ def test_a_failing_cleanup_does_not_replace_the_begin_error(fake, monkeypatch):
     ('  \n update t set x = 1', 'UPDATE'),
     ('-- audit\nINSERT INTO t VALUES (1)', 'INSERT'),
     ('/* a */ /* b */ DELETE FROM t', 'DELETE'),
+    ('/* a */ -- b\n  select 1', 'SELECT'),
     ('/* unterminated', ''),
-    ('WITH c AS (SELECT 1) SELECT * FROM c', 'SELECT'),
-    ('WITH c AS (SELECT 1) INSERT INTO t SELECT * FROM c', 'INSERT'),
-    ('WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n < 3) UPDATE t SET x = 1', 'UPDATE'),
-    ("WITH c AS (SELECT 'delete (' AS q), d AS (SELECT 2) DELETE FROM t", 'DELETE'),
-    ('with c as (select 1) -- note\n replace into t values (1)', 'REPLACE'),
+    ('(SELECT 1)', ''),
+    ('WITH c AS (SELECT 1) SELECT * FROM c', 'WITH'),
     ('PRAGMA table_info(t)', 'PRAGMA'),
     ('', ''),
 ])
@@ -647,8 +645,14 @@ def test_statement_word(sql, word):
     '-- note\nINSERT INTO t (x) VALUES (?)',
     '/* note */ UPDATE t SET x = ?',
     'WITH c AS (SELECT ? AS v) INSERT INTO t (x) SELECT v FROM c',
+    'WITH c AS (SELECT ? AS v) SELECT v FROM c',                    # a read, treated as a write
+    'with [select] as (select ? as v) insert into t (x) select v from [select]',
+    'WITH select1 AS (SELECT ? AS v) UPDATE t SET x = (SELECT v FROM select1)',
+    'WITH "délete" AS (SELECT ? AS v), é AS (SELECT 2) DELETE FROM t WHERE x = (SELECT v FROM "délete")',
+    'VALUES (?) UNION ALL VALUES (1)',                              # not recognisable: a write
+    'VALUES (?)',
 ])
-def test_a_comment_or_cte_prefixed_write_opens_a_transaction(fake, sql):
+def test_a_write_or_anything_unrecognised_opens_a_transaction(fake, sql):
     conn = fake.connect()
     conn.cursor().execute(sql, ('a',))
     assert conn._baton is not None
@@ -657,9 +661,54 @@ def test_a_comment_or_cte_prefixed_write_opens_a_transaction(fake, sql):
     assert _rows(fake) == []
 
 
-def test_a_cte_prefixed_read_stays_an_autocommit_retryable_read(fake):
+@pytest.mark.parametrize('sql', [
+    'WITH c AS (SELECT ? AS v) INSERT INTO t (x) SELECT v FROM c',
+    'WITH c AS (SELECT ? AS v) SELECT v FROM c',
+    'with [select] as (select ? as v) insert into t (x) select v from [select]',
+    'WITH select1 AS (SELECT ? AS v) INSERT INTO t (x) SELECT v FROM select1',
+    'WITH é AS (SELECT ? AS v) INSERT INTO t (x) SELECT v FROM é',
+    '/* c */ WITH c AS (SELECT ? AS v) INSERT INTO t (x) SELECT v FROM c',
+])
+def test_a_with_statement_is_never_retried_after_a_lost_response(fake, monkeypatch, sql):
+    """A lost answer to a write must not send it again: the row would be added twice."""
+    attempts = []
+
+    def dropped(req, timeout=None):
+        attempts.append(json.loads(req.data))
+        raise http.client.RemoteDisconnected('Remote end closed connection without response')
+
+    monkeypatch.setattr(turso_http.urllib.request, 'urlopen', dropped)
+    with pytest.raises(turso_http.TursoUnavailableError) as info:
+        fake.connect().cursor().execute(sql, ('a',))
+    assert len(attempts) == 1
+    assert info.value.may_have_applied is True
+
+
+def test_a_plain_select_after_comments_is_still_a_retryable_autocommit_read(fake, monkeypatch):
     conn = fake.connect()
-    conn.cursor().execute('WITH c AS (SELECT 1 AS v) SELECT v FROM c')
+    conn.cursor().execute('-- who\n/* what */ select x FROM t')
+    assert [r['type'] for r in fake.calls[0]['requests']] == ['execute', 'close']
+    assert conn._baton is None
+
+    attempts = []
+    real = turso_http.urllib.request.urlopen
+
+    def flaky(req, timeout=None):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise http.client.RemoteDisconnected('Remote end closed connection without response')
+        return real(req, timeout)
+
+    monkeypatch.setattr(turso_http.urllib.request, 'urlopen', flaky)
+    conn.cursor().execute('/* c */ SELECT x FROM t')
+    assert len(attempts) == 2
+
+
+@pytest.mark.parametrize('sql', ['EXPLAIN SELECT 1', 'ALTER TABLE t ADD COLUMN y TEXT',
+                                 'DROP TABLE IF EXISTS gone', 'VACUUM'])
+def test_ddl_and_maintenance_stay_autocommit(fake, sql):
+    conn = fake.connect()
+    conn.cursor().execute(sql)
     assert [r['type'] for r in fake.calls[0]['requests']] == ['execute', 'close']
     assert conn._baton is None
 

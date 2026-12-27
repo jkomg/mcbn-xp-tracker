@@ -102,7 +102,16 @@ The adapter mirrors stdlib `sqlite3`: the first `INSERT`/`UPDATE`/`DELETE`/`REPL
 outside a transaction sends `BEGIN IMMEDIATE` in the same request, and every
 later statement, reads included, rides that transaction until the request's
 `commit()` or `rollback()`. So a route that fails after its first write saves
-none of its writes. Reads before the first write, and DDL, still autocommit.
+none of its writes. Plain `SELECT`s before the first write, and DDL and
+`PRAGMA`, still autocommit.
+
+What counts as a write is decided from the statement's first keyword after any
+leading comments: anything not on a short list of reads, DDL and transaction
+control opens a transaction and is never retried. That deliberately includes
+`WITH ...` statements, whether they prefix a read or a write: telling them apart
+means parsing the CTE list, and a wrong guess would send a write down the
+retryable read path, where a lost answer applies it twice. A `WITH ... SELECT`
+therefore costs one extra round trip, at commit.
 
 Turso expires a transaction's connection (baton) after about 10 seconds without
 a request. A route that writes, then waits longer than that (for example on a
