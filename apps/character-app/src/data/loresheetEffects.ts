@@ -52,9 +52,31 @@ export type LoresheetEffect =
      * Disciplines the dot lets the character learn without a Mawla or teacher
      * (#478), bought at the in-clan or the out-of-clan price. Starting XP
      * flags the purchase for ST review. Which powers they must take is not
-     * enforced.
+     * part of this effect: see requiresPower and staffPowerCheck.
      */
     | { kind: "discipline"; disciplines: string[]; price: DisciplinePrice; note?: string; noTeacher?: boolean }
+    /**
+     * A power the dot says the character must take (#478): once they know
+     * `atRating` powers of `discipline`, `power` (a power of that Discipline,
+     * by name) must be one of them. Only for a power the creator's own
+     * Discipline data names. Checked in the creator (loresheetPowers.ts) and
+     * on the server at submit (cc_loresheet_powers.py).
+     */
+    | { kind: "requiresPower"; discipline: string; atRating: number; power: string; note?: string }
+    /**
+     * A power rule the repo's Discipline data cannot check (which Oblivion
+     * powers "gather information", which Protean power has Vicissitude as a
+     * prerequisite). Nothing is enforced: the staff review page prints `text`
+     * with the powers the sheet holds in `discipline`.
+     */
+    | { kind: "staffPowerCheck"; discipline: string; text: string }
+    /**
+     * Powers of `discipline` take the rating in `use` in place of the rating
+     * in any of `instead` when they name it as an amalgam prerequisite
+     * (Descendant of Baron Vollgirre 2: Presence for Dominate or Blood
+     * Sorcery in Protean). Read by the Starting XP power check only.
+     */
+    | { kind: "amalgamSubstitute"; discipline: string; use: string; instead: string[] }
 
 /**
  * How a loresheet dot is treated on this server.
@@ -322,6 +344,12 @@ export const describeEffect = (effect: LoresheetEffect): string => {
             return effect.text
         case "discipline":
             return `Learn ${effect.disciplines.map(capitalize).join(" or ")} at the ${effect.price} price${effect.noTeacher ? ", no teacher" : ""}${note(effect.note)}`
+        case "requiresPower":
+            return `Must take ${effect.power} by ${capitalize(effect.discipline)} ${effect.atRating}${note(effect.note)}`
+        case "staffPowerCheck":
+            return `${effect.text} (staff check)`
+        case "amalgamSubstitute":
+            return `${capitalize(effect.use)} counts for ${effect.instead.map(capitalize).join(" or ")} in ${capitalize(effect.discipline)} amalgams`
     }
 }
 

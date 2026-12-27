@@ -466,6 +466,26 @@ def test_without_the_dot_the_price_and_the_mawla_rule_are_the_usual_ones(real_ca
 
 
 @needs_catalog
+@pytest.mark.parametrize('loresheet_id, dot, name, discipline, price, _other', _OPENS)
+def test_a_row_names_the_rate_it_was_charged_at(real_catalog, loresheet_id, dot, name, discipline, price, _other):
+    """#478 P3: the review page words its note from `price`, which must agree with `cost`."""
+    row = purchase_rows(_brujah([_power(discipline)], **_held_dot(loresheet_id, dot)))[0]
+    assert row['cost'] == price
+    assert row['price'] == ('in-clan' if price == 5 else 'out-of-clan')
+
+
+def test_a_row_price_is_the_rate_of_the_multiplier_used():
+    assert purchase_rows(_toreador([_power('celerity')]))[0]['price'] == 'in-clan'
+    assert purchase_rows(_toreador([_power('potence')]))[0]['price'] == 'out-of-clan'
+    assert purchase_rows({**_toreador([_power('potence')]), 'clan': 'Caitiff'})[0]['price'] == 'caitiff'
+    # Trade Among Equals charges its one Discipline in-clan.
+    held = _toreador([_power('potence')], merits=[{'name': 'Low Clan: Trade Among Equals', 'level': 4}])
+    assert purchase_rows(held)[0]['price'] == 'in-clan'
+    # Not a Discipline: no rate.
+    assert purchase_rows(_toreador([{'kind': 'specialty', 'skill': 'brawl', 'name': 'x'}]))[0]['price'] is None
+
+
+@needs_catalog
 def test_a_loresheet_opens_only_the_disciplines_it_names(real_catalog):
     row = purchase_rows(_brujah([_power('oblivion')], **_held_dot('tegyrius-the-vizier', 4)))[0]
     assert (row['teacher'], row['cost']) == (None, 7)

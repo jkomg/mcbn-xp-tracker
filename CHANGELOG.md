@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- **Descendant of Baron Vollgirre 2 must take Vicissitude; Presence stands in
+  for Dominate and Blood Sorcery in Protean; review notes follow the price
+  charged (#478, step 2).** The loresheet text says that on learning the
+  second dot of Protean the character must select Vicissitude, and that
+  Presence may be used in lieu of Dominate or Blood Sorcery for Protean
+  amalgams. Both are now loresheet effects (`requiresPower` and
+  `amalgamSubstitute` in `loresheetEffects.ts`), so the creator and the
+  server read one rule from the catalogue. The Review step blocks Submit
+  while a character with two Protean powers lacks Vicissitude, and the server
+  refuses the submit, and a player's save to a submitted or revision draft,
+  with 422 `loresheet_required_power_missing` (staff saves and approval are
+  exempt; the staff review page warns). Powers bought through Ingrained
+  Discipline add no dot, as everywhere. Starting XP lets Presence meet a
+  Dominate or Blood Sorcery amalgam of a Protean power while the dot is held;
+  Fortitude and Oblivion amalgams are unchanged. The new refusals are checks
+  only: no database write, audit entry or Sheets mirror is added or changed
+  (a successful submit already writes its `cc_draft_submitted` audit row;
+  drafts are not mirrored). Not enforced, because the repo's Discipline data
+  cannot say: Descendant of the Ankou 2's "first Oblivion power must relate
+  to perception or gaining information" (two by the third dot, three by the
+  fifth) and Vollgirre 2's fourth-dot "power with Vicissitude as a
+  prerequisite". The data has no tag for either, and no power names
+  Vicissitude as an amalgam prerequisite. They are `staffPowerCheck` effects:
+  the staff review page prints the rule beside the powers the sheet holds,
+  and nothing blocks. Tegyrius the Vizier 4 and Descendant of Kerwiya 1
+  require no power. Also fixes the P3 from step 1: the staff review labelled
+  every flagged Starting XP Discipline "Out-of-clan, allowed by ...", even
+  Tegyrius 4, Vollgirre 2 and Trade Among Equals picks, which are charged the
+  in-clan price. The note now follows the rate used for the cost (a new `price`
+  on each purchase row: in-clan, Caitiff or out-of-clan), and Starting XP
+  says "Opened by" for them too. No migration, no `packages/` change.
 - **Trade Among Equals prices the chosen Discipline in-clan when bought with
   XP after approval, and an integral float pick is accepted (#480).** The
   creator already priced the Low Clan Discipline the player named for Low Clan

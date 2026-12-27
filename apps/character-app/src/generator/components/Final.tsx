@@ -12,6 +12,7 @@ import { characterLoresheetEffects } from "../../data/loresheetGrants"
 import { heldSpecialtyConflicts, loresheetGrantProblems } from "~/data/loresheetClashes"
 import { ingrainedDisciplineProblems, textDetailProblems } from "~/data/MeritFlawDetail"
 import { mysticProblems } from "~/data/MysticOfTheVoid"
+import { loresheetPowerProblems } from "~/data/loresheetPowers"
 import { describeGrant } from "../../data/loresheetEffects"
 import { flaggedChoices, meritRestrictionProblems } from "~/data/meritRestrictions"
 import { useMeritRestrictions } from "~/hooks/useMeritRestrictions"
@@ -143,6 +144,9 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
     // Mystic of the Void needs its Oblivion powers chosen, and still choosable (#481).
     // The server refuses a submission with them wrong too.
     const mysticIssues = mysticProblems(character)
+    // A power a loresheet dot says must be taken (Descendant of Baron Vollgirre 2: Vicissitude
+    // by Protean 2, #478). The server refuses a submission without it too.
+    const requiredPowerProblems = loresheetPowerProblems(character)
     // Merits and flaws staff ban or cap (#485), wherever they were taken: Freebies, Starting
     // XP or a predator-type pick. The server refuses a submission with one too. A flagged
     // one is allowed; the note just says staff will look.
@@ -160,6 +164,7 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
         ingrainedProblems.length > 0 ||
         detailProblems.length > 0 ||
         mysticIssues.length > 0 ||
+        requiredPowerProblems.length > 0 ||
         restrictionProblems.length > 0 ||
         missingSect !== undefined
 
@@ -663,6 +668,19 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                             >
                                 {mysticIssues.join(" ")} Choose again on the Freebies or Starting XP step,
                                 then submit.
+                            </Alert>
+                        ) : null}
+
+                        {requiredPowerProblems.length > 0 ? (
+                            <Alert
+                                data-testid="final-loresheet-required-power-problems"
+                                color="yellow"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="A loresheet requires a power"
+                            >
+                                {requiredPowerProblems.join(" ")} Change your powers on the Starting XP
+                                step, then submit.
                             </Alert>
                         ) : null}
 

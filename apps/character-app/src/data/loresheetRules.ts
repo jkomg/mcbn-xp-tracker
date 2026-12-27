@@ -65,7 +65,8 @@ const bonus = (text: string): LoresheetEffect => ({ kind: "bonus", text })
 /**
  * A Discipline the dot lets the character learn (#478): Starting XP buys it at
  * the in-clan or the out-of-clan price, with no Mawla or teacher, and flags the
- * purchase for ST review. Which powers must be taken stays in a bonus note.
+ * purchase for ST review. Powers a dot says must be taken are requiresPower or
+ * staffPowerCheck effects.
  */
 const learns = (price: "in-clan" | "out-of-clan", disciplines: string[], note?: string, noTeacher?: boolean): LoresheetEffect => ({
     kind: "discipline",
@@ -73,6 +74,23 @@ const learns = (price: "in-clan" | "out-of-clan", disciplines: string[], note?: 
     price,
     note,
     ...(noTeacher ? { noTeacher: true } : {}),
+})
+/** A power the dot says must be taken once `atRating` powers of the Discipline are known (#478). */
+const requiresPower = (discipline: string, atRating: number, power: string, note?: string): LoresheetEffect => ({
+    kind: "requiresPower",
+    discipline,
+    atRating,
+    power,
+    note,
+})
+/** A power rule the Discipline data cannot check: shown to staff, never enforced (#478). */
+const staffPowerCheck = (discipline: string, text: string): LoresheetEffect => ({ kind: "staffPowerCheck", discipline, text })
+/** The dot lets `use` stand in for each Discipline in `instead` in `discipline`'s amalgam prerequisites (#478). */
+const amalgamSubstitute = (discipline: string, use: string, instead: string[]): LoresheetEffect => ({
+    kind: "amalgamSubstitute",
+    discipline,
+    use,
+    instead,
 })
 const merit = (name: string, level: number, note?: string): LoresheetEffect => ({ kind: "merit", name, level, note })
 const spec = (skill: SkillsKey, name?: string): LoresheetEffect => ({ kind: "specialty", skill, name })
@@ -579,7 +597,9 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: {
                 effects: [
                     learns("in-clan", ["protean"], "no Kindred Blood needed", true),
-                    bonus("Presence can stand in for Dominate or Blood Sorcery in Protean amalgams. Take Vicissitude (Players Guide, p. 81) at Protean 2 and a Vicissitude-based power by Protean 4 (not enforced yet)."),
+                    amalgamSubstitute("protean", "presence", ["dominate", "blood sorcery"]),
+                    requiresPower("protean", 2, "Vicissitude", "your second Protean dot"),
+                    staffPowerCheck("protean", "At Protean 4 the dot says to take a power that has Vicissitude as a prerequisite. The creator's Discipline data names no such power, so this is not checked."),
                     flaw("Dark Secret", 1, "Vicissitude; if exposed, the ST swaps it for another Flaw"),
                 ],
             },
@@ -1206,7 +1226,8 @@ export const LORESHEET_RULES: Record<string, LoresheetRule> = {
             2: {
                 effects: [
                     learns("in-clan", ["oblivion"], "no Kindred Blood needed", true),
-                    bonus("Your first Oblivion power must gather information or perception; you need two such powers by your third and three by your fifth (not enforced yet). When you learn your first Oblivion dot, take a 1-dot Folkloric Bane or Folkloric Block Flaw (staff add it then)."),
+                    staffPowerCheck("oblivion", "The first Oblivion power must relate to perception or gaining information (the book names Oblivion's Sight, Fatal Prediction and Shadow Perspective), with two such powers by the third dot and three by the fifth. The creator's Discipline data does not say which powers qualify, so this is not checked."),
+                    bonus("When you learn your first Oblivion dot, take a 1-dot Folkloric Bane or Folkloric Block Flaw (staff add it then)."),
                 ],
             },
             3: { effects: [bonus("+2 dice to Auspex pools, or to Occult pools for information Rituals or Ceremonies, if you spill two extra Rouse Checks' worth of human blood or kill an animal. That blood can't slake Hunger. Blood Surge still works.")] },

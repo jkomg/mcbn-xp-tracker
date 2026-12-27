@@ -28,6 +28,7 @@ from app.cc_merit_detail import (
 )
 from app.cc_ceremonies import ceremony_prerequisite_submit_problem, holds_ceremony_prerequisite_problem
 from app.cc_loresheet_bans import holds_banned_loresheet, loresheet_ban_submit_problem
+from app.cc_loresheet_powers import holds_required_power_problem, required_power_submit_problem
 from app.cc_merit_restrictions import holds_restriction_problems, restriction_submit_problem
 from app.cc_mystic_of_the_void import holds_mystic_problem, mystic_submit_problem
 from app.cc_coterie_plan import sanitise_character_data as sanitise_coterie_plan
@@ -327,6 +328,11 @@ def cc_update_draft(draft_id):
         ceremony = ceremony_prerequisite_submit_problem(body['character_data'])
         if ceremony:
             return _restricted_response(ceremony)
+        # A power a held loresheet dot requires (#478): a later save must not drop
+        # it. Same check and message as submit.
+        required_power = required_power_submit_problem(body['character_data'])
+        if required_power:
+            return _restricted_response(required_power)
         # The sect (#483): a later save must not clear it or put an unrecognised one
         # there. A draft that never had one (submitted before the creator asked) is
         # not locked out. Same message as submit.
@@ -346,7 +352,8 @@ def cc_update_draft(draft_id):
     # existing 409 otherwise). A save holding Ingrained Discipline, a merit or
     # flaw that needs a detail (#482), one that staff ban or cap (#485), a
     # loresheet staff ban (#540), Mystic of the Void with its powers wrong
-    # (#481), a Ceremony whose prerequisite power is not known (#545), or no
+    # (#481), a Ceremony whose prerequisite power is not known (#545), a power
+    # a loresheet dot requires and the sheet lacks (#478), or no
     # recognised sect (#483), must be bound to it: the player
     # check above ran for that status, and a submit landing in between must
     # not leave an unchecked sheet submitted (#475). The same holds for a
@@ -363,6 +370,7 @@ def cc_update_draft(draft_id):
         or holds_banned_loresheet(incoming)
         or holds_mystic_problem(incoming)
         or holds_ceremony_prerequisite_problem(incoming)
+        or holds_required_power_problem(incoming)
         or (isinstance(body, dict) and 'character_data' in body and holds_sect_problem(incoming))
         or (isinstance(incoming, dict) and bool(loresheet_open_choices(incoming))))
     # What a staff save changes in a detail (#531), read before the write.
@@ -645,6 +653,14 @@ def cc_submit_draft(draft_id):
     ceremony = ceremony_prerequisite_submit_problem(char_data)
     if ceremony:
         return _restricted_response(ceremony)
+
+    # A power a held loresheet dot requires, Vicissitude for Descendant of Baron
+    # Vollgirre 2 (#478); the creator blocks the same. Staff submitting are held
+    # to it too. Which Oblivion powers Descendant of the Ankou 2 wants is not
+    # checkable: the review page tells staff.
+    required_power = required_power_submit_problem(char_data)
+    if required_power:
+        return _restricted_response(required_power)
 
     # The player's sect (#483). Autarkis is allowed here: staff decide at review.
     sect_problem = sect_submit_problem(char_data)

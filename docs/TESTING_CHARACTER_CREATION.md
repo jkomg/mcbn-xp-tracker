@@ -225,7 +225,8 @@ Then approve and check the roster row:
   detail (#482), a merit or flaw staff ban or cap (#485), a loresheet staff
   ban (#540), Mystic of the Void with its powers wrong (#481; taken with
   no Oblivion dots it is allowed and only flagged for staff, as is Umbrous
-  Clutch), a Ceremony none of whose prerequisite powers is known (#545), no
+  Clutch), a Ceremony none of whose prerequisite powers is known (#545), a
+  power a loresheet dot requires and the sheet lacks (#478), no
   recognised sect (#483), or an open loresheet choice (#480), is
   instead bound to the status the server read
   (`AND status = <that status>`), so it is `409` if a submit or approval landed
@@ -238,7 +239,10 @@ Then approve and check the roster row:
   Starting XP `ceremony` purchase or an In Memoriam era spend; a Mystic of the
   Void pick counts) is refused `422` with
   `"code": "ceremony_prerequisite_missing"` and one line per Ceremony in
-  `problems`. Staff saves are exempt from both.
+  `problems`. So is a held loresheet dot whose required power is missing
+  (#478: Descendant of Baron Vollgirre 2 needs Vicissitude once two Protean
+  powers are known), with `"code": "loresheet_required_power_missing"`. Staff
+  saves are exempt from all three.
 - **With `expected_status`** (only the landing page's *Save and start new* sends
   it): the save is one `UPDATE ... WHERE id = ... AND status = <expected_status>`.
   If the row has that status the save is applied. If not (a submission landed

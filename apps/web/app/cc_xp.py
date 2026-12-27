@@ -232,7 +232,7 @@ def _sheet_item(character_data: dict, key: str, name: str) -> dict | None:
 
 
 def purchase_rows(character_data: dict) -> list[dict]:
-    """Starting XP purchases as {label, cost, out_of_clan, teacher,
+    """Starting XP purchases as {label, cost, out_of_clan, teacher, price,
     forbidden, mismatch}.
 
     Covers cc_xp_purchases (schema v9): Disciplines, specialties, merits,
@@ -255,6 +255,12 @@ def purchase_rows(character_data: dict) -> list[dict]:
     clan, and not the one the predator type grants. teacher is what allows it: a
     Mawla, Trade Among Equals for its one Discipline, or the loresheet that
     opens it.
+
+    price is the rate a Discipline was charged at, the one the cost above used:
+    ``in-clan``, ``caitiff`` or ``out-of-clan`` (None for anything but a
+    Discipline). The review page words its note from it, not from out_of_clan,
+    which says only that a Storyteller should look: Tegyrius the Vizier 4 and
+    Trade Among Equals are flagged yet charged the in-clan price (#478).
 
     forbidden marks one nothing can allow: Thin-bloods buy only Thin-Blood
     Alchemy, and nobody else can buy it.
@@ -295,18 +301,18 @@ def purchase_rows(character_data: dict) -> list[dict]:
     rows = []
     for p in purchases:
         kind, name = p.get('kind'), _text(p.get('name')) or '?'
-        out_of_clan, forbidden, teacher, mismatch = False, False, None, None
+        out_of_clan, forbidden, teacher, mismatch, price = False, False, None, None, None
         if kind == 'discipline':
             discipline = _text(p.get('discipline')).lower()
             rating = ratings[discipline] = ratings.get(discipline, 0) + 1
             if discipline == trade_pick or opened.get(discipline, ('', False))[1]:
-                multiplier = XP_COSTS['Discipline (In-Clan)']['multiplier']
+                multiplier, price = XP_COSTS['Discipline (In-Clan)']['multiplier'], 'in-clan'
             elif clan == 'caitiff':
-                multiplier = XP_COSTS['Caitiff Discipline']['multiplier']
+                multiplier, price = XP_COSTS['Caitiff Discipline']['multiplier'], 'caitiff'
             elif discipline in in_clan:
-                multiplier = XP_COSTS['Discipline (In-Clan)']['multiplier']
+                multiplier, price = XP_COSTS['Discipline (In-Clan)']['multiplier'], 'in-clan'
             else:
-                multiplier = XP_COSTS['Discipline (Out-of-Clan)']['multiplier']
+                multiplier, price = XP_COSTS['Discipline (Out-of-Clan)']['multiplier'], 'out-of-clan'
             cost = rating * multiplier
             forbidden = (clan == 'thin-blood') != (discipline == 'thin-blood alchemy')
             out_of_clan = forbidden or (
@@ -370,6 +376,7 @@ def purchase_rows(character_data: dict) -> list[dict]:
             'cost': cost,
             'out_of_clan': out_of_clan,
             'teacher': teacher,
+            'price': price,
             'forbidden': forbidden,
             'mismatch': mismatch,
         })
