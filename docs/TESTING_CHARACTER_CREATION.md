@@ -251,7 +251,8 @@ Then approve and check the roster row:
   level than the Discipline's dots (the powers held in it; Ingrained Discipline
   on a sheet import, powers the server marked `source: "ingrained"` are not
   counted or judged; on a draft the marker is ignored, and duplicate entries of a
-  power count once). The staff draft
+  power count once; a power is judged at the higher of its claimed level and its
+  catalogue level). The staff draft
   review page, while the draft awaits a decision, and the sheet-import review page
   show a yellow `discipline-power-warnings` box naming the Discipline, power,
   level and dots. Approval is never blocked. Not checked: the number of powers

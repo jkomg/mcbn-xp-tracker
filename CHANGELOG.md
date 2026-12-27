@@ -16,7 +16,14 @@
   Ingrained Discipline are neither counted nor judged: the server re-marks them
   from its own approved spends. A draft's own `source: "ingrained"` marker is
   ignored, as in the loresheet required-power check, so a player cannot hide the
-  warning with it, and duplicate entries of one power count once. Mystic of the
+  warning with it, and duplicate entries of one power count once. A power is
+  judged at the higher of the level the sheet claims and the level in the
+  server's own Discipline catalogue, so writing the wrong level, a string or none
+  does not hide it (a custom power not in the catalogue uses its claimed level);
+  unnamed powers each count as a dot; and the import page checks the Ingrained
+  marks as approval would store them, from the spends approved now. A Realm of
+  Darkness export lists one power per level per Discipline, so an import cannot
+  hold two powers at one level, and a real sheet with two can warn falsely. Mystic of the
   Void picks live on the merit, so they never warn. Not done: comparing the *number* of
   powers with the dots, and amalgam prerequisites; no book text in the repo says
   how many powers each dot gives, and loresheets, merits and rulings can add

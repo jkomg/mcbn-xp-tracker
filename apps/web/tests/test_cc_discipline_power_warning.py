@@ -30,12 +30,28 @@ from tests.test_ingrained_powers import _catalogue  # noqa: F401  (autouse fixtu
 from tests.test_ingrained_powers import (
     NAME,
     _app as _import_app,
+    _REAL_CATALOG,
     _approve,
     _player,
     _seed,
     _submit as _spend,
 )
 from tests.test_ingrained_powers import _staff as _import_staff
+
+@pytest.fixture
+def real_powers(_catalogue, monkeypatch):
+    """The built Discipline power catalogue (npm run catalog), in place of the Ingrained tests' stand-in."""
+    import os
+    from app import cc_ingrained_powers as ingrained
+    if not os.path.exists(_REAL_CATALOG):
+        if os.environ.get('REQUIRE_LORESHEET_CATALOG') == '1':
+            pytest.fail(f'no catalogue at {_REAL_CATALOG}: run npm run catalog')
+        pytest.skip('needs the catalogue (npm run catalog in apps/character-app)')
+    monkeypatch.setattr(ingrained, '_CATALOG_JSON', _REAL_CATALOG)
+    ingrained._cached_catalog.cache_clear()
+    yield
+    ingrained._cached_catalog.cache_clear()
+
 
 WARNING = 'data-testid="discipline-power-warnings"'
 
@@ -127,6 +143,50 @@ def test_a_malformed_sheet_never_raises(data):
 def test_a_nameless_power_is_still_named_in_words():
     (line,) = discipline_power_problems({'disciplines': [{'discipline': 'oblivion', 'level': 4}]})
     assert line.startswith('Oblivion: A power is a level 4 power')
+
+
+# ── A falsified or missing level cannot hide a power ─────────────────────────
+
+_FALSIFIED = [1, '4', ' 4 ', 4.0, None, 'four', True, 0]
+
+
+@pytest.mark.parametrize('claimed', _FALSIFIED, ids=repr)
+def test_a_falsified_level_is_judged_at_the_catalogue_level(real_powers, claimed):
+    power = {'discipline': 'oblivion', 'name': 'Necrotic Plague', 'level': claimed}
+    assert discipline_power_problems(_held(power)) == [PLAGUE_LINE]
+    (line,) = discipline_power_problems(_held({'discipline': 'oblivion', 'name': ' necrotic plague '}))
+    assert line == PLAGUE_LINE.replace('Necrotic Plague', 'necrotic plague')
+
+
+def test_a_claimed_level_above_the_catalogue_is_judged_as_claimed(real_powers):
+    assert discipline_power_problems(_held(_power('Shadow Cloak', 5))) == [
+        'Oblivion: Shadow Cloak is a level 5 power, but the sheet holds only 1 Oblivion power (1 dot).']
+
+
+def test_a_custom_power_not_in_the_catalogue_is_judged_as_claimed(real_powers):
+    assert discipline_power_problems(_held(_power('My Own Power', 3))) == [
+        'Oblivion: My Own Power is a level 3 power, but the sheet holds only 1 Oblivion power (1 dot).']
+    assert discipline_power_problems(_held({'discipline': 'oblivion', 'name': 'My Own Power', 'level': '?'})) == []
+
+
+def test_with_no_catalogue_the_claimed_level_is_used(monkeypatch):
+    from app import cc_ingrained_powers as ingrained
+    monkeypatch.setattr(ingrained, '_CATALOG_JSON', '/nonexistent/catalogue.json')
+    ingrained._cached_catalog.cache_clear()
+    try:
+        assert discipline_power_problems(_held(_power('Necrotic Plague', 1))) == []
+        assert discipline_power_problems(_held(PLAGUE)) == [PLAGUE_LINE]
+    finally:
+        ingrained._cached_catalog.cache_clear()
+
+
+def test_unnamed_powers_are_each_one_dot():
+    sheet = _held(*[{'discipline': 'dominate', 'name': n, 'level': 1} for n in ('', None, '  ')],
+                  {'discipline': 'dominate', 'name': '', 'level': 3})
+    assert discipline_power_problems(sheet) == []
+    sheet = _held(*[{'discipline': 'dominate', 'level': 1}] * 2, {'discipline': 'dominate', 'level': 4})
+    assert discipline_power_problems(sheet) == [
+        'Dominate: A power is a level 4 power, but the sheet holds only 3 Dominate powers (3 dots).']
 
 
 # ── The real routes ──────────────────────────────────────────────────────────
@@ -269,3 +329,56 @@ def test_an_import_keeping_a_power_bought_through_ingrained_discipline_has_no_wa
         stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
     assert ('The Forgetful Mind', 'ingrained') in [(p['name'], p.get('source')) for p in stored['disciplines']]
     assert WARNING not in _import_page(imp_app, draft_id)
+
+
+# ── Falsified levels and unnamed powers, through the real routes ─────────────
+
+BIND = {'name': 'Bind the Spirit', 'level': 1, 'discipline': 'oblivion', 'summary': ''}
+
+
+@pytest.mark.parametrize('claimed', _FALSIFIED, ids=repr)
+def test_a_falsified_level_still_submits_opens_the_ceremony_and_warns(app, real_powers, claimed):
+    power = {'discipline': 'oblivion', 'name': 'Necrotic Plague', 'summary': '', 'level': claimed}
+    sheet = _held(power, ceremonies=[BIND])
+    assert ceremony_prerequisite_problems(sheet) == []
+    draft_id, res = _submit(app, sheet)
+    assert res.status_code == 200, res.get_json()
+    assert _status(app, draft_id) == 'submitted'
+    assert PLAGUE_LINE in _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+
+
+def test_a_level_left_out_altogether_warns_too(app, real_powers):
+    sheet = _held({'discipline': 'oblivion', 'name': 'Necrotic Plague', 'summary': ''})
+    draft_id, res = _submit(app, sheet)
+    assert res.status_code == 200, res.get_json()
+    assert PLAGUE_LINE in _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+
+
+def test_unnamed_powers_on_a_real_draft_are_not_merged_into_one_dot(app):
+    sheet = _held(*[{'discipline': 'dominate', 'name': '', 'level': lvl, 'summary': ''} for lvl in (1, 1, 2)])
+    draft_id, res = _submit(app, sheet)
+    assert res.status_code == 200, res.get_json()
+    assert WARNING not in _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+
+
+# ── The import page judges the marks approval would store ────────────────────
+
+def test_a_spend_approved_after_the_import_is_marked_so_the_page_does_not_warn():
+    imp_app = _import_app()
+    _seed(imp_app)
+    draft_id = _import(imp_app, _rod('dominate', {1: 'Hold One', 3: 'The Forgetful Mind'}))
+    assert WARNING in _import_page(imp_app, draft_id)           # nothing bought yet: an ordinary level 3 over two powers
+    _spend(_player(imp_app), power='The Forgetful Mind', level='3')
+    _approve(imp_app, 1, 15)                                     # bought after the import was made
+    assert WARNING not in _import_page(imp_app, draft_id)
+
+
+def test_a_spend_reversed_after_the_import_leaves_no_stale_mark_to_hide_the_warning():
+    imp_app = _import_app()
+    _seed(imp_app)
+    _spend(_player(imp_app), power='The Forgetful Mind', level='3')
+    _approve(imp_app, 1, 15)
+    draft_id = _import(imp_app, _rod('dominate', {1: 'Hold One', 3: 'The Forgetful Mind'}))
+    assert WARNING not in _import_page(imp_app, draft_id)
+    assert _import_staff(imp_app).post('/spends/1/reverse', data={}).status_code in (200, 302)
+    assert WARNING in _import_page(imp_app, draft_id)

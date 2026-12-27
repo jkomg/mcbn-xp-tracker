@@ -1023,9 +1023,19 @@ def sheet_import_review(draft_id):
         # or imported, so a warning only, like the draft review's.
         loresheet_ban_violations=ban_problems(_safe_char_data(draft)),
         # Powers above the dots behind them (#571): a warning only.
-        discipline_power_warnings=discipline_power_problems(_safe_char_data(draft), honour_ingrained_marker=True),
+        discipline_power_warnings=discipline_power_problems(_reconciled_import_copy(draft), honour_ingrained_marker=True),
         reviewed_fingerprint=review_fingerprint(draft),
     )
+
+
+def _reconciled_import_copy(draft) -> dict:
+    """The import's sheet as approval would store it: a copy with the Ingrained marks
+    recomputed from the spends approved now, so the page and the approved sheet agree."""
+    probe = json.loads(json.dumps(_safe_char_data(draft)))
+    if probe:
+        roster_name = db.session.get(DbCharacter, draft.roster_character_id) if draft.roster_character_id else None
+        reconcile_imported_sheet(probe, (roster_name.character_name if roster_name else draft.character_name) or '')
+    return probe
 
 
 @bp.route('/cc-admin/sheet-imports/<draft_id>/detail', methods=['POST'])
