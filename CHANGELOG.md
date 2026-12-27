@@ -113,13 +113,17 @@
     the catalogue identifies what was typed, its id (`bahari`) and printed name
     ("The Bahari") are both spellings of it, compared ignoring case and extra
     spaces, so a dot bought as "The Bahari" is refused when asked for again as
-    "bahari" or "Bahari". The sheet patch uses the same matcher, so it too
-    recognises a held dot under another spelling. A loresheet the catalogue cannot
-    identify keeps the patch's older test (a stored name that starts with what was
-    typed) and the refusal names the stored purchase, not the text typed. That
-    prefix test is never applied to a loresheet the catalogue identifies, so
-    "Bahari" is not mistaken for a different loresheet such as "Bahari Elders".
-    Without a readable catalogue only the purchases on the sheet are matched.
+    "bahari" or "Bahari". The sheet patch's own check against adding the same dot
+    twice now uses this same matcher too (it used to test only whether a stored id
+    starts with the typed text), so it also recognises a held dot under another
+    spelling, and no longer treats a loresheet whose id merely starts with the typed
+    name as the same one. A loresheet the catalogue cannot identify keeps the older
+    prefix test and the refusal names the stored purchase, not the text typed. The
+    prefix test is never applied to a loresheet the catalogue identifies. (In the
+    real catalogue no loresheet id or name is a prefix of a different loresheet's;
+    the tests use an invented "Bahari Elders" next to the real `bahari` /
+    "The Bahari" to prove that case.) Without a readable catalogue only the purchases
+    on the sheet are matched.
   - **Not duplicates, still approved:** a different power, ritual or formula at
     the same level, another dot of a loresheet the sheet holds, the same dot of
     another loresheet, and everything repeatable (Skills, Attributes, Advantages,
@@ -127,8 +131,9 @@
   - **Old data:** a request approved twice before this change stays approved; it is
     not reversed or flagged. A character with no approved sheet is not refused (there
     is nothing to check against), as with the other sheet checks.
-  - Prices, submission rules and the sheet patch are unchanged: a repeat can still
-    be submitted and is refused only when staff come to approve it.
+  - Prices and submission rules are unchanged: a repeat can still be submitted and
+    is refused only when staff come to approve it. The sheet patch changed in one
+    place only: its same-loresheet-dot test, described above.
 
 - **Loresheet bans now cover sheet imports and the catalogue's own bans (#568).**
   Two gaps left by #540. A Realm of Darkness import awaiting review
