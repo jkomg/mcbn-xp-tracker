@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A route that fails partway no longer leaves half its writes saved on Turso
+  (#533).** The Turso adapter committed every statement as it ran, so a failure
+  after a route's first write, such as draft approval's roster row before its
+  backgrounds, kept the earlier writes. The first write now opens a
+  transaction (`BEGIN IMMEDIATE`, sent with that write) that lasts until the
+  request commits or rolls back; reads before it and DDL are unchanged. A
+  route that writes and then waits more than about 10 seconds before committing
+  now fails at the commit with a clear error and saves nothing, instead of
+  half-saving. Requesting a revision now checks the draft's status in the
+  `UPDATE` itself, so it can no longer turn an approved draft back into
+  `revision_requested`.
 - **Only `main` queues a production deploy.** Every successful dev deploy,
   feature branches included, used to queue one, and each new one replaced the
   run already queued: 82 of the 85 production runs from 23 to 27 December were

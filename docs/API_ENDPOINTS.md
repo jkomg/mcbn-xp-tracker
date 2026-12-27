@@ -96,6 +96,21 @@ Read queries outside a transaction are retried once on a dropped connection
 before any of this; timeouts and writes are not retried. See
 `apps/web/app/db_errors.py` and `apps/web/app/turso_http.py`.
 
+### Transactions on Turso
+
+The adapter mirrors stdlib `sqlite3`: the first `INSERT`/`UPDATE`/`DELETE`/`REPLACE`
+outside a transaction sends `BEGIN IMMEDIATE` in the same request, and every
+later statement, reads included, rides that transaction until the request's
+`commit()` or `rollback()`. So a route that fails after its first write saves
+none of its writes. Reads before the first write, and DDL, still autocommit.
+
+Turso expires a transaction's connection (baton) after about 10 seconds without
+a request. A route that writes, then waits longer than that (for example on a
+Google Sheets call) before its commit loses the transaction: the next statement
+or the commit raises `TursoTransactionLostError`, nothing from the transaction
+is saved, and the request ends as an alerting 500. Do slow external calls
+before the first write or after the commit.
+
 ## GET /api/health
 
 No authentication required. Liveness check.

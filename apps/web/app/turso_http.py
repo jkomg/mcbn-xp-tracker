@@ -44,6 +44,22 @@ def _is_dropped_connection(exc: BaseException) -> bool:
     return isinstance(exc, ConnectionResetError)
 
 
+class TursoTransactionLostError(sqlite3.OperationalError):
+    """The open transaction is gone: Turso expired its baton before the next request.
+
+    A baton lives only while requests keep arriving (about 10 s idle). A route
+    that writes and then waits longer than that, such as on a slow Sheets call,
+    loses everything it wrote since the first write. Nothing from the
+    transaction was saved, so this is not a may-have-applied outage: it is a
+    plain OperationalError, which the app answers as an alerting 500 so the slow
+    route gets noticed. Never a silent success.
+    """
+
+
+# Statements that open a transaction when none is open, as stdlib sqlite3 does.
+_WRITE_WORDS = frozenset({'INSERT', 'UPDATE', 'DELETE', 'REPLACE'})
+
+
 class TursoCursor:
     def __init__(self, conn: 'TursoConnection'):
         self._conn = conn
@@ -94,9 +110,22 @@ class TursoCursor:
         first_word = sql.strip().split()[0].upper() if sql.strip() else ''
         in_tx = self._conn._baton is not None
 
+        # The first write outside a transaction opens one, as stdlib sqlite3 does
+        # before INSERT/UPDATE/DELETE/REPLACE. SQLAlchemy's pysqlite dialect never
+        # sends BEGIN, so without this each write autocommits as it runs and a
+        # route that fails partway leaves the earlier writes saved (#533). Reads
+        # and DDL outside a transaction stay autocommit.
+        opens_tx = not in_tx and first_word in _WRITE_WORDS
+
         if first_word == 'BEGIN':
             # Start a transaction — omit close so Turso returns a baton.
             requests = [{'type': 'execute', 'stmt': stmt}]
+        elif opens_tx:
+            # BEGIN IMMEDIATE and the write in one request: no extra round trip,
+            # and no close, so Turso returns the baton that carries the
+            # transaction until commit() or rollback().
+            requests = [{'type': 'execute', 'stmt': {'sql': 'BEGIN IMMEDIATE'}},
+                        {'type': 'execute', 'stmt': stmt}]
         elif in_tx and first_word in ('COMMIT', 'ROLLBACK'):
             # End the transaction — include close to release the baton.
             requests = [{'type': 'execute', 'stmt': stmt}, {'type': 'close'}]
@@ -117,7 +146,20 @@ class TursoCursor:
             not in_tx and first_word not in ('SELECT', 'BEGIN', 'ROLLBACK')
         )
         results = self._conn._post(requests, retry_on_drop=retry_on_drop, may_write=may_write)
-        result = results[0]
+        if opens_tx:
+            begin_result, result = results[0], results[1]
+            if begin_result['type'] == 'error':
+                msg = begin_result.get('error', {}).get('message', 'unknown error')
+                if result['type'] != 'error':
+                    # Turso ran the write although BEGIN failed, so it was not
+                    # inside a transaction. Say so rather than report a plain
+                    # BEGIN failure the caller would treat as nothing written.
+                    raise sqlite3.OperationalError(
+                        f'Turso: BEGIN failed ({msg}) and the statement ran outside '
+                        'a transaction; it may be saved')
+                raise sqlite3.OperationalError(f'Turso: {msg}')
+        else:
+            result = results[0]
         if result['type'] == 'error':
             msg = result.get('error', {}).get('message', 'unknown error')
             raise sqlite3.OperationalError(f'Turso: {msg}')
@@ -197,6 +239,15 @@ class TursoConnection:
                 resp_body = json.loads(resp.read())
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors='replace')
+            if self._baton and exc.code not in _UNAVAILABLE_HTTP_STATUSES:
+                # Turso refused a request that carried our baton: the stream is
+                # gone, and its uncommitted transaction went with it.
+                self._baton = None
+                raise TursoTransactionLostError(
+                    f'Turso transaction lost: its connection expired before this request '
+                    f'(Turso HTTP {exc.code}: {detail}). Nothing written since the '
+                    'transaction began was saved.'
+                ) from exc
             error_cls = (
                 TursoUnavailableError if exc.code in _UNAVAILABLE_HTTP_STATUSES
                 else sqlite3.OperationalError
@@ -221,18 +272,29 @@ class TursoConnection:
     def commit(self):
         if self._baton is None:
             return
-        self._post([
+        results = self._post([
             {'type': 'execute', 'stmt': {'sql': 'COMMIT'}},
             {'type': 'close'},
         ])
+        if results[0]['type'] == 'error':
+            # The server answered but did not commit. Never read as saved; the
+            # transaction is still open, so the caller's rollback can end it.
+            msg = results[0].get('error', {}).get('message', 'unknown error')
+            raise sqlite3.OperationalError(f'Turso: COMMIT failed: {msg}')
+        self._baton = None
 
     def rollback(self):
         if self._baton is None:
             return
-        self._post([
-            {'type': 'execute', 'stmt': {'sql': 'ROLLBACK'}},
-            {'type': 'close'},
-        ], may_write=False)
+        try:
+            self._post([
+                {'type': 'execute', 'stmt': {'sql': 'ROLLBACK'}},
+                {'type': 'close'},
+            ], may_write=False)
+        except TursoTransactionLostError:
+            # Already gone, which is what a rollback wants.
+            pass
+        self._baton = None
 
     def close(self):
         if self._baton is not None:

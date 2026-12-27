@@ -890,8 +890,23 @@ def draft_request_revision(draft_id):
         abort(404)
     notes = (request.form.get('revision_notes') or '').strip()
     actor = session.get('staff_user') or session.get('discord_name') or 'unknown'
-    draft.status = 'revision_requested'
-    draft.revision_notes = notes
+    # One UPDATE that names the statuses a revision can be asked from, so an
+    # approval (or another decision) landing since the page was opened is not
+    # overwritten: the database decides, not a Python check made earlier (#533).
+    # The loaded object is not touched, as its dirty state would flush a second,
+    # unconditional UPDATE.
+    result = db.session.execute(
+        update(CharacterDraft)
+        .where(CharacterDraft.id == draft_id,
+               CharacterDraft.status.in_(_DECIDABLE_STATUSES))
+        .values(status='revision_requested', revision_notes=notes)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        db.session.rollback()
+        flash('This draft changed since you opened the review (it may have been '
+              'approved), so no revision was requested. Review it again.', 'danger')
+        return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
     # Audited in the same commit as the status change (AGENTS.md). Log-only, like
     # cc_draft_approve: no Sheets-mirror row carries draft statuses.
     db_service.stage_audit_row(
