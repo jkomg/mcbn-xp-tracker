@@ -73,31 +73,50 @@ def _mentioned(char_data: Any) -> list[str]:
     return out
 
 
-def _name_owners(entries: list[dict]) -> dict[str, dict[str, dict]]:
-    """``{merit name: {id key: entry}}`` for every loresheet a dot name belongs to:
-    ``"<Loresheet>: <Dot>"`` (former names included) and the catalogue's bare
-    ``legacyMeritNames``. A name two loresheets share maps to both."""
+def _name_owners(entries: list[dict]) -> dict[str, dict[str, tuple[dict, dict | None]]]:
+    """``{merit name: {id key: (entry, dot)}}`` for every loresheet a dot name belongs
+    to: ``"<Loresheet>: <Dot>"`` (former names included) and the catalogue's bare
+    ``legacyMeritNames`` (name -> dot number). A name two loresheets share maps to both."""
     from app.cc_loresheet_effects import dot_merit_names
 
-    owners: dict[str, dict[str, dict]] = {}
+    owners: dict[str, dict[str, tuple[dict, dict | None]]] = {}
     for entry in entries:
-        names = [n for d in entry.get('dots') or [] if isinstance(d, dict)
-                 for n in dot_merit_names(entry, d)]
+        dots = [d for d in entry.get('dots') or [] if isinstance(d, dict)]
+        for d in dots:
+            for n in dot_merit_names(entry, d):
+                if isinstance(n, str):
+                    owners.setdefault(n, {})[_key(entry['id'])] = (entry, d)
         legacy = entry.get('legacyMeritNames')
-        names += list(legacy) if isinstance(legacy, dict) else []
-        for n in names:
+        for n, number in (legacy.items() if isinstance(legacy, dict) else []):
             if isinstance(n, str):
-                owners.setdefault(n, {})[_key(entry['id'])] = entry
+                dot = next((d for d in dots if d.get('dot') == number), None)
+                owners.setdefault(n, {}).setdefault(_key(entry['id']), (entry, dot))
     return owners
 
 
-def held_loresheets(char_data: Any) -> dict[str, str]:
-    """``{id key: display name}`` of each loresheet the sheet holds a dot of.
+def _tagged_dot(item: Any, by_id: dict[str, dict]) -> tuple[dict, dict] | None:
+    """The dot a predator grant names by ``loresheet_id`` and ``loresheet_dot`` (held_dots()
+    reads the same pair on Freebies merits)."""
+    if not isinstance(item, dict):
+        return None
+    entry = by_id.get(_key(item.get('loresheet_id')))
+    number = item.get('loresheet_dot')
+    if entry is None or isinstance(number, bool) or not isinstance(number, int):
+        return None
+    dot = next((d for d in entry.get('dots') or [] if isinstance(d, dict) and d.get('dot') == number), None)
+    return (entry, dot) if dot is not None else None
+
+
+def held_loresheet_dots(char_data: Any) -> tuple[dict[str, str], list[tuple[dict, dict]]]:
+    """``({id key: display name}, [(entry, dot)])``: each loresheet the sheet holds a dot of,
+    and each dot it can be resolved to.
 
     Found by id (Starting XP purchases and Freebies merits that name their sheet), by
     the catalogue's held_dots() (merits named ``"<Loresheet>: <Dot>"``, former names
     included) and by the catalogue's ``legacyMeritNames`` (older drafts' bare dot
     names such as "Peacock"), resolved as cc_loresheets.loresheet_clan_check does.
+    Staff bans use the sheets, the catalogue's single-dot bans (#568) the dots, so
+    both follow the same routes.
     """
     from app.cc_background_stories import _read_catalog
     from app.cc_loresheet_effects import held_dots
@@ -105,9 +124,12 @@ def held_loresheets(char_data: Any) -> dict[str, str]:
     entries, _problem = _read_catalog()
     names = {_key(e['id']): e.get('name') or e['id'] for e in entries}
     held = {_key(i): (names.get(_key(i)) or i.strip()) for i in _mentioned(char_data) if _key(i)}
+    dots: list[tuple[dict, dict]] = []
     if isinstance(char_data, dict) and entries:
-        for entry, _dot in held_dots(char_data, entries):
+        by_id = {_key(e['id']): e for e in entries}
+        for entry, dot in held_dots(char_data, entries):
             held.setdefault(_key(entry['id']), entry.get('name') or entry['id'])
+            dots.append((entry, dot))
         merits = char_data.get('merits')
         owners = _name_owners(entries)
         # A merit or predator-type grant is held under its id's loresheet (above). When
@@ -117,42 +139,51 @@ def held_loresheets(char_data: Any) -> dict[str, str]:
         # or conflicting id) the name stands on its own: held under every loresheet it
         # resolves to, and an id must not veto it.
         for item in [*(merits if isinstance(merits, list) else []), *_predator_grants(char_data)]:
+            tagged = _tagged_dot(item, by_id)
+            if tagged is not None:
+                dots.append(tagged)
             name = item.get('name') if isinstance(item, dict) else None
             if not isinstance(name, str):
                 continue
             matches = owners.get(name, {})
-            if _key(item.get('loresheet_id')) in matches:
+            own = matches.get(_key(item.get('loresheet_id')))
+            if own is not None:
+                if own[1] is not None:
+                    dots.append((own[0], own[1]))
                 continue
-            for key, entry in matches.items():
+            for key, (entry, dot) in matches.items():
                 held.setdefault(key, entry.get('name') or entry['id'])
-    return held
+                if dot is not None:
+                    dots.append((entry, dot))
+    return held, dots
+
+
+def held_loresheets(char_data: Any) -> dict[str, str]:
+    """``{id key: display name}`` of each loresheet the sheet holds a dot of."""
+    return held_loresheet_dots(char_data)[0]
 
 
 CATALOGUE_REASON = 'banned on this server'
 
 
-def _catalogue_bans(char_data: Any, held: dict[str, str]) -> dict[str, str]:
+def _catalogue_bans(held: dict[str, str], dots: list[tuple[dict, dict]]) -> dict[str, str]:
     """``{id key: display name}`` of held loresheets the catalogue itself bans (#568).
 
     A loresheet's ``status: "banned"`` (the server's banned-content list, owner
     ruling 2026-12-20) bans every dot of it; a dot's own ``status: "banned"`` bans
     that dot. The creator already refuses both, so a submission that holds one has
-    been edited. The dot-level check reads held_dots(), so it covers Starting XP
-    purchases and Freebies merits (tagged, qualified or former names), not the
-    legacy bare names or predator-type grants a dot-level ban could also hide in.
+    been edited. Dots come from held_loresheet_dots(), the matcher the staff bans use:
+    ids, qualified and former names, legacy bare names, Freebies merits and
+    predator-type grants.
     """
     from app.cc_background_stories import _read_catalog
-    from app.cc_loresheet_effects import held_dots
 
     entries, _problem = _read_catalog()
-    if not entries:
-        return {}
     by_key = {_key(e['id']): e for e in entries}
     out = {k: held[k] for k in held if (by_key.get(k) or {}).get('status') == 'banned'}
-    if isinstance(char_data, dict):
-        for entry, dot in held_dots(char_data, entries):
-            if dot.get('status') == 'banned':
-                out.setdefault(_key(entry['id']), entry.get('name') or entry['id'])
+    for entry, dot in dots:
+        if dot.get('status') == 'banned':
+            out.setdefault(_key(entry['id']), entry.get('name') or entry['id'])
     return out
 
 
@@ -162,11 +193,11 @@ def ban_problems(char_data: Any) -> list[str]:
     A ban is a staff ``CcRestriction`` row or, since #568, the catalogue's own
     ``status: "banned"``; a loresheet that is both is listed once, with the staff reason.
     """
-    held = held_loresheets(char_data)
+    held, dots = held_loresheet_dots(char_data)
     if not held:
         return []
     bans = banned_rows()
-    catalogue = _catalogue_bans(char_data, held)
+    catalogue = _catalogue_bans(held, dots)
     lines = []
     for key, name in held.items():
         row = bans.get(key)

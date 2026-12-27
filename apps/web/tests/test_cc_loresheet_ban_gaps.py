@@ -99,6 +99,66 @@ def test_a_plain_drafts_autosave_is_not_held_to_it(app, real_loresheets):
     assert _put(_real_player(app), draft_id, _sheet(**SHEET_BANNED)).status_code == 200
 
 
+# ── B: a banned dot reached by every route #567 matches a staff ban through ──
+# Week of Nightmares dot 3 ("I Was There") is banned in the catalogue; dot 1 ("Oral History") is not.
+
+def _mf(name, **extra):
+    return {'name': name, 'level': 3, 'type': 'merit', 'summary': '', 'excludes': [], **extra}
+
+
+def _grant(name, **extra):
+    return {'name': name, 'type': 'merit', 'level': 3, **extra}
+
+
+ROUTES = {
+    'legacy-bare-merit': lambda n: {'merits': [_mf(n['legacy'])]},
+    'qualified-merit': lambda n: {'merits': [_mf(n['qualified'])]},
+    'tagged-merit': lambda n: {'merits': [_mf('whatever', loresheet_id='week-of-nightmares', loresheet_dot=3)]},
+    'grant-qualified': lambda n: {'predator_type_grants': [_grant(n['qualified'])]},
+    'grant-legacy': lambda n: {'predator_type_grants': [_grant(n['legacy'])]},
+    'grant-by-id': lambda n: {'predator_type_grants': [_grant(n['qualified'], loresheet_id='week-of-nightmares')]},
+    'grant-tagged-dot': lambda n: {'predator_type_grants': [_grant('x', loresheet_id='Week-Of-Nightmares', loresheet_dot=3)]},
+    'grant-conflicting-id': lambda n: {'predator_type_grants': [_grant(n['legacy'], loresheet_id='high-clan')]},
+    'grant-blank-id': lambda n: {'predator_type_grants': [_grant(n['qualified'], loresheet_id='')]},
+}
+NAMES = {'legacy': 'I Was There', 'qualified': 'The Week of Nightmares: I Was There'}
+OPEN_NAMES = {'legacy': 'Oral History', 'qualified': 'The Week of Nightmares: Oral History'}
+
+
+@pytest.mark.parametrize('route', ROUTES)
+def test_submit_refuses_a_catalogue_banned_dot_by_every_route(app, real_loresheets, route):
+    draft_id, res = _submit(app, _sheet(**ROUTES[route](NAMES)))
+    assert res.status_code == 422 and _code(res) == 'loresheet_banned', res.get_json()
+    assert _status(app, draft_id) == 'draft'
+
+
+@pytest.mark.parametrize('route', ['legacy-bare-merit', 'qualified-merit', 'grant-qualified', 'grant-legacy'])
+def test_submit_does_not_refuse_the_open_dot_by_the_same_routes(app, real_loresheets, route):
+    _draft_id, res = _submit(app, _sheet(**ROUTES[route](OPEN_NAMES)))
+    assert _code(res) != 'loresheet_banned', res.get_json()
+
+
+@pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
+@pytest.mark.parametrize('route', ROUTES)
+def test_a_players_save_cannot_add_a_catalogue_banned_dot_by_any_route(app, real_loresheets, status, route):
+    stored = _sheet()
+    draft_id = _draft(app, stored, status=status)
+    res = _put(_real_player(app), draft_id, _sheet(**ROUTES[route](NAMES)))
+    assert res.status_code == 422 and _code(res) == 'loresheet_banned', res.get_json()
+    assert _stored(app, draft_id) == stored
+
+
+@pytest.mark.parametrize('route', ROUTES)
+def test_the_review_page_warns_about_a_catalogue_banned_dot_by_any_route(app, real_loresheets, route):
+    body = _review(app, _sheet(**ROUTES[route](NAMES)))
+    assert 'loresheet-ban-violations' in body and 'banned on this server' in body
+
+
+@pytest.mark.parametrize('route', ['legacy-bare-merit', 'grant-qualified', 'grant-legacy'])
+def test_the_review_page_has_no_warning_for_the_open_dot(app, real_loresheets, route):
+    assert 'loresheet-ban-violations' not in _review(app, _sheet(**ROUTES[route](OPEN_NAMES)))
+
+
 # ── B: staff stay exempt, and see the warning ────────────────────────────────
 
 def test_staff_may_save_and_approve_a_catalogue_banned_loresheet(app, real_loresheets):
