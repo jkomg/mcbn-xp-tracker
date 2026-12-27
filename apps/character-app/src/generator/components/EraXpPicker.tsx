@@ -4,7 +4,7 @@ import { RAW_RED, rgba } from "~/theme/colors"
 import { Character, EraXpSpend, InMemoriamEraType, containsBloodSorcery, containsOblivion } from "~/data/Character"
 import { countsTowardRating, disciplines as DISCIPLINES, Power } from "~/data/Disciplines"
 import { Rituals } from "~/data/Rituals"
-import { Ceremonies } from "~/data/Ceremonies"
+import { Ceremonies, characterHasCeremonyPrerequisite, getCeremonyPrerequisiteLabel } from "~/data/Ceremonies"
 import { allSkills, SkillsKey } from "~/data/Skills"
 import type { DisciplineName } from "~/data/NameSchemas"
 import type { ClanName } from "~/data/NameSchemas"
@@ -123,6 +123,96 @@ function effectiveCeremonyNames(character: Character, spends: EraXpSpend[]): str
     const base = character.ceremonies.map(c => c.name)
     const added = spends.filter(s => s.category === "ceremony").map(s => s.ceremony_name ?? "")
     return Array.from(new Set([...base, ...added]))
+}
+
+// ── Ceremony prerequisites (#572) ──────────────────────────────────────────────
+/**
+ * The character's powers once the era-XP discipline spends are applied: exactly
+ * what handleConfirm saves to `disciplines`, and so what the server reads when it
+ * checks a Ceremony's prerequisite at submit (cc_ceremonies.known_oblivion_powers
+ * reads the draft's `disciplines`, never the spend list). A power bought with era
+ * XP in this same session therefore counts.
+ */
+export function disciplinesAfterEraSpends(character: Character, spends: EraXpSpend[]): Power[] {
+    const updatedDisciplines = [...character.disciplines]
+    for (const spend of spends) {
+        if (spend.category === "discipline" && spend.discipline_name) {
+            // Add a power object for this level if we have one; otherwise create a placeholder
+            const discName = spend.discipline_name
+            const powerFromData = spend.power_name
+                ? (DISCIPLINES[discName as keyof typeof DISCIPLINES]?.powers ?? []).find(
+                      (p: Power) => p.name === spend.power_name
+                  )
+                : (DISCIPLINES[discName as keyof typeof DISCIPLINES]?.powers ?? []).find(
+                      (p: Power) => p.level === spend.to_level
+                  )
+
+            if (powerFromData) {
+                if (!updatedDisciplines.some(p => p.name === powerFromData.name)) {
+                    updatedDisciplines.push(powerFromData)
+                }
+            } else {
+                // Placeholder for custom discipline or missing power data
+                const placeholder: Power = {
+                    name: spend.power_name ?? `${discName} L${spend.to_level}`,
+                    description: "",
+                    summary: "",
+                    dicePool: "",
+                    level: spend.to_level,
+                    discipline: discName,
+                    rouseChecks: 0,
+                    amalgamPrerequisites: [],
+                }
+                if (!updatedDisciplines.some(p => p.name === placeholder.name && p.discipline === discName)) {
+                    updatedDisciplines.push(placeholder)
+                }
+            }
+        }
+    }
+    return updatedDisciplines
+}
+
+const findCeremony = (name: unknown) => Ceremonies.find(c => c.name === name)
+
+/** The sheet as it will be saved: era-XP discipline spends applied. Names are matched exactly, as every other Ceremony picker does. */
+function knownCharacter(character: Character, spends: EraXpSpend[]): Character {
+    return { ...character, disciplines: disciplinesAfterEraSpends(character, spends) }
+}
+
+/** Ceremony names in `spends` whose prerequisite power the character will not hold at submit. */
+export function unmetCeremonySpends(character: Character, spends: EraXpSpend[]): string[] {
+    const known = knownCharacter(character, spends)
+    return spends
+        .filter(s => s.category === "ceremony")
+        .map(s => findCeremony(s.ceremony_name))
+        .filter(c => c !== undefined && !characterHasCeremonyPrerequisite(known, c))
+        .map(c => c!.name)
+}
+
+/** Whether `name` may be added now: a known Ceremony whose prerequisite is held. */
+function ceremonyTakeable(character: Character, spends: EraXpSpend[], name: string | null): boolean {
+    const ceremony = findCeremony(name)
+    return !!ceremony && characterHasCeremonyPrerequisite(knownCharacter(character, spends), ceremony)
+}
+
+/**
+ * Select data for the Ceremony picker: every Ceremony within the Oblivion level
+ * that is not already taken. One whose prerequisite power is not held is shown
+ * disabled with "Needs X or Y", as the creator's free-Ceremony step does.
+ */
+export function eraXpCeremonyOptions(character: Character, spends: EraXpSpend[], oblLevel: number) {
+    const taken = effectiveCeremonyNames(character, spends)
+    const known = knownCharacter(character, spends)
+    return Ceremonies.filter(c => c.level <= oblLevel && !taken.includes(c.name)).map(c => {
+        const ok = characterHasCeremonyPrerequisite(known, c)
+        return {
+            value: c.name,
+            label: ok
+                ? `${c.name} (L${c.level})`
+                : `${c.name} (L${c.level}) — needs ${getCeremonyPrerequisiteLabel(c)}`,
+            disabled: !ok,
+        }
+    })
 }
 
 // ── Dot display ────────────────────────────────────────────────────────────────
@@ -380,7 +470,10 @@ function SorceryAddForm({
     onAdd: (spend: EraXpSpend) => void
 }) {
     const [category, setCategory] = useState<string | null>(null)
-    const [item, setItem] = useState<string | null>(null)
+    const [pickedItem, setItem] = useState<string | null>(null)
+
+    // A picked Ceremony whose prerequisite power was since undone is no longer chosen (#572).
+    const item = category === "ceremony" && pickedItem && !ceremonyTakeable(character, spends, pickedItem) ? null : pickedItem
 
     const hasBS = containsBloodSorcery(character.disciplines) ||
         spends.some(s => s.category === "discipline" && s.discipline_name === "blood sorcery")
@@ -417,9 +510,7 @@ function SorceryAddForm({
                 .map(r => ({ value: r.name, label: `${r.name} (L${r.level})` }))
         }
         if (category === "ceremony") {
-            const takenNames = effectiveCeremonyNames(character, spends)
-            return Ceremonies.filter(c => c.level <= oblLevel && !takenNames.includes(c.name))
-                .map(c => ({ value: c.name, label: `${c.name} (L${c.level})` }))
+            return eraXpCeremonyOptions(character, spends, oblLevel)
         }
         return []
     })()
@@ -555,7 +646,8 @@ function FreeAddForm({
     const [powerVal, setPowerVal] = useState<string | null>(null)
     const [attrVal, setAttrVal] = useState<string | null>(null)
     const [ritualVal, setRitualVal] = useState<string | null>(null)
-    const [ceremonyVal, setCeremonyVal] = useState<string | null>(null)
+    const [pickedCeremony, setCeremonyVal] = useState<string | null>(null)
+    const ceremonyVal = pickedCeremony && !ceremonyTakeable(character, spends, pickedCeremony) ? null : pickedCeremony
 
     const hasBS = containsBloodSorcery(character.disciplines) ||
         spends.some(s => s.category === "discipline" && s.discipline_name === "blood sorcery")
@@ -646,7 +738,6 @@ function FreeAddForm({
     }
 
     const takenRituals = effectiveRitualNames(character, spends)
-    const takenCeremonies = effectiveCeremonyNames(character, spends)
 
     return (
         <div style={{ marginTop: 10 }}>
@@ -718,7 +809,7 @@ function FreeAddForm({
                 {category === "ceremony" && (
                     <Select
                         placeholder="Ceremony"
-                        data={Ceremonies.filter(c => c.level <= oblLevel && !takenCeremonies.includes(c.name)).map(c => ({ value: c.name, label: `${c.name} (L${c.level})` }))}
+                        data={eraXpCeremonyOptions(character, spends, oblLevel)}
                         value={ceremonyVal}
                         onChange={setCeremonyVal}
                         style={{ flex: 1, minWidth: 200 }}
@@ -866,11 +957,14 @@ export default function EraXpPicker({ character, setCharacter, nextStep }: EraXp
     const addSpend = (spend: EraXpSpend) => setSpends(prev => [...prev, spend])
     const removeSpend = (index: number) => setSpends(prev => prev.filter((_, i) => i !== index))
 
+    const unmetCeremonies = unmetCeremonySpends(character, spends)
+
     const handleConfirm = () => {
+        if (unmetCeremonies.length > 0) return
         // Build updated character with all purchases applied
         const updatedSkills = { ...character.skills }
         const updatedAttributes = { ...character.attributes }
-        const updatedDisciplines = [...character.disciplines]
+        const updatedDisciplines = disciplinesAfterEraSpends(character, spends)
         const updatedRituals = [...character.rituals]
         const updatedCeremonies = [...(character.ceremonies ?? [])]
 
@@ -883,37 +977,6 @@ export default function EraXpPicker({ character, setCharacter, nextStep }: EraXp
                     (updatedAttributes as Record<string, number>)[spend.attribute_name] ?? 0,
                     spend.to_level
                 )
-            } else if (spend.category === "discipline" && spend.discipline_name) {
-                // Add a power object for this level if we have one; otherwise create a placeholder
-                const discName = spend.discipline_name
-                const powerFromData = spend.power_name
-                    ? (DISCIPLINES[discName as keyof typeof DISCIPLINES]?.powers ?? []).find(
-                          (p: Power) => p.name === spend.power_name
-                      )
-                    : (DISCIPLINES[discName as keyof typeof DISCIPLINES]?.powers ?? []).find(
-                          (p: Power) => p.level === spend.to_level
-                      )
-
-                if (powerFromData) {
-                    if (!updatedDisciplines.some(p => p.name === powerFromData.name)) {
-                        updatedDisciplines.push(powerFromData)
-                    }
-                } else {
-                    // Placeholder for custom discipline or missing power data
-                    const placeholder: Power = {
-                        name: spend.power_name ?? `${discName} L${spend.to_level}`,
-                        description: "",
-                        summary: "",
-                        dicePool: "",
-                        level: spend.to_level,
-                        discipline: discName,
-                        rouseChecks: 0,
-                        amalgamPrerequisites: [],
-                    }
-                    if (!updatedDisciplines.some(p => p.name === placeholder.name && p.discipline === discName)) {
-                        updatedDisciplines.push(placeholder)
-                    }
-                }
             } else if (spend.category === "ritual" && spend.ritual_name) {
                 const ritual = Rituals.find(r => r.name === spend.ritual_name)
                 if (ritual && !updatedRituals.some(r => r.name === ritual.name)) {
@@ -1041,6 +1104,11 @@ export default function EraXpPicker({ character, setCharacter, nextStep }: EraXp
                         </Stack>
 
                         {/* Confirm */}
+                        {unmetCeremonies.length > 0 && (
+                            <p role="alert" style={{ margin: "20px 0 0 0", textAlign: "center", fontFamily: FONT_UI, fontSize: "0.8rem", color: C_WARN }}>
+                                {unmetCeremonies.join(", ")} {unmetCeremonies.length === 1 ? "needs" : "need"} an Oblivion power you do not know. Remove {unmetCeremonies.length === 1 ? "it" : "them"} to continue.
+                            </p>
+                        )}
                         <div style={{ display: "flex", justifyContent: "center", marginTop: 28 }}>
                             <Button
                                 color="grape"
@@ -1053,6 +1121,7 @@ export default function EraXpPicker({ character, setCharacter, nextStep }: EraXp
                                         background: "linear-gradient(135deg, rgba(130, 40, 150, 0.9) 0%, rgba(100, 20, 120, 0.9) 100%)",
                                     },
                                 }}
+                                disabled={unmetCeremonies.length > 0}
                                 onClick={handleConfirm}
                             >
                                 Confirm Era XP
