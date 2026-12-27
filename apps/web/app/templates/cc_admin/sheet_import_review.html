@@ -31,6 +31,17 @@
   </div>
   {% endif %}
 
+  {% if loresheet_ban_violations %}
+  <div class="alert alert-danger py-2 small" data-testid="loresheet-ban-violations">
+    <strong>This import holds loresheets that are banned.</strong>
+    A player's submission is refused for these. This character was already approved or
+    imported, so this is a warning only: it does not block approval or change the sheet.
+    <ul class="mb-0 mt-1">
+      {% for line in loresheet_ban_violations %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
   {% if not current %}
   <div class="alert alert-info small mb-3">
     <i class="bi bi-info-circle"></i> This character has no prior approved sheet — this is a first-time import.

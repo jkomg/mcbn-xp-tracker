@@ -56,6 +56,20 @@
     approved and charged (#590); multi-word skill names can be keyed differently by
     the sheet and the patch (#591).
 
+- **Loresheet bans now cover sheet imports and the catalogue's own bans (#568).**
+  Two gaps left by #540. A Realm of Darkness import awaiting review
+  (`sheet_review`) now shows the same red staff warning as the draft review page
+  when it holds a banned loresheet; the character was already approved or
+  imported, so it never blocks approval. And a loresheet the catalogue itself
+  bans (`status: banned`, the whole sheet or a single dot, which the creator
+  already refuses to pick) is now refused at a player's submit and at a player's
+  save to a submitted or revision-requested draft, with the same `422`
+  `loresheet_banned` as a staff ban; a loresheet that is both is listed once with
+  the staff reason. Staff saves and approval stay exempt and the staff review
+  page keeps its warning. A single-dot catalogue ban is found the same ways a
+  staff ban is: by id, by qualified or former name, by legacy bare name, as a
+  Freebies merit, a Starting XP purchase or a player-supplied predator-type grant.
+
 - **A route that fails partway should no longer leave half its writes saved on
   Turso (#533). Not yet tested against real Turso: a dev-database test is
   pending, and the fix has only run against a fake that models Turso's

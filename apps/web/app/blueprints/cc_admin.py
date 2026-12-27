@@ -1016,6 +1016,9 @@ def sheet_import_review(draft_id):
         detail_max_length=DETAIL_MAX_LENGTH,
         # Powers bought through Ingrained Discipline that this import does not list (#530).
         ingrained_missing_flags=missing_bought_flags(_safe_char_data(draft), draft.character_name or ''),
+        # Banned loresheets the import holds (#568): the character was already approved
+        # or imported, so a warning only, like the draft review's.
+        loresheet_ban_violations=ban_problems(_safe_char_data(draft)),
         reviewed_fingerprint=review_fingerprint(draft),
     )
 

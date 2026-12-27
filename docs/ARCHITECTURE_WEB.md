@@ -17,7 +17,7 @@ Point-in-time snapshot built 2026-07-20 via a full codebase crawl, to guard agai
 | settings | `/settings` | Control-panel config, staff roster, wiki sync controls | staff (+`is_settings_admin` for some) |
 | wiki | `/wiki` | Public/staff wiki CMS with sync locking | mixed |
 | character_creator | `/` | Player-facing SPA backend for `CharacterDraft` | player (+1 staff route) |
-| cc_admin | `/` | Draft/sheet-import review queue, loresheet bans, merit/flaw restrictions (ban, cap, flag; #485) | staff |
+| cc_admin | `/` | Draft/sheet-import review queue, loresheet bans (staff `CcRestriction` rows and the catalogue's own `status: banned`, #568; warned on sheet imports, refused at player submit/save), merit/flaw restrictions (ban, cap, flag; #485) | staff |
 | coteries | `/coteries` | Full coterie lifecycle | mixed (proposal=player, management=staff) |
 | reports | `/` | Activity health, retirement job status | staff |
 | local_status | `/` | Local ops/status page | staff |
