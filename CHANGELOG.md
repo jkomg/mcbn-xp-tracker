@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Only `main` queues a production deploy.** Every successful dev deploy,
+  feature branches included, used to queue one, and each new one replaced the
+  run already queued: 82 of the 85 production runs from 23 to 27 December were
+  cancelled. Production now goes by the dev run's title, `Dev deploy of main`.
+  Other runs skip and stay out of the queue. The owner's approval is unchanged.
+- **Fleet rules updated from the owner's December decisions**
+  (`.paddock/RULES.md`). Agents may run up to five repair rounds, fix or defer
+  review findings by set rules, make additive `packages/` edits, and must not
+  stop work to wait for an answer. They must check their mode, checkout and disk
+  space before starting. `.claude/settings.json` allows running the web app
+  locally and blocks forced worktree removal.
+
 ## [2026-12-26] Agent Fleet Release
 
 Release notes:

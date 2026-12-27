@@ -10,8 +10,17 @@ on:
 # Prod deploys must not overlap. Two chains finishing close together were free
 # to build and push concurrently, and whichever `gcloud run deploy` landed last
 # won — which is not necessarily the newer commit.
+#
+# Only runs that can deploy share the group. Every dev run triggers this
+# workflow, feature branches included, and a run entering the group replaces the
+# one queued there, so a run that will only skip gets a group of its own.
+# Keep this condition the same as the deploy job's `if`.
 concurrency:
-  group: deploy-web-prod
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' ||
+    (github.event.workflow_run.conclusion == 'success' &&
+    github.event.workflow_run.display_title == 'Dev deploy of main'))
+    && 'deploy-web-prod' || format('deploy-web-prod-skip-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -25,10 +34,13 @@ jobs:
     # Build (~5 min) plus up to three deploy attempts of ~5 min each, with two
     # 2-min pauses between them (scripts/cloud-run-deploy-retry.sh).
     timeout-minutes: 35
+    # Only a dev deploy of main promotes. The title is deploy-web-dev.yml's
+    # run-name; the event's own head_branch is main for every dev run.
     if: |
       github.repository == 'jkomg/mcbn-xp-tracker' &&
       (github.event_name == 'workflow_dispatch' ||
-       github.event.workflow_run.conclusion == 'success')
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.display_title == 'Dev deploy of main'))
 
     env:
       REGION: us-central1

@@ -49,10 +49,17 @@
       "Bash(*/venv/bin/python -m pytest*)",
       "Bash(*/venv/bin/python -m ruff*)",
       "Bash(*/venv/bin/python -m compileall*)",
-      "Bash(ruby scripts/test-deploy-workflow-helper.rb*)"
+      "Bash(ruby scripts/test-deploy-workflow-helper.rb*)",
+      "Bash(./scripts/bootstrap-local.sh web-only)",
+      "Bash(./scripts/bootstrap-local.sh web-only up)",
+      "Bash(./scripts/bootstrap-local.sh web-only down)",
+      "Bash(./scripts/bootstrap-local.sh web-only ps)"
     ],
     "deny": [
       "Bash(git push --force*)",
+      "Bash(git worktree remove *--force*)",
+      "Bash(git worktree remove *-f *)",
+      "Bash(git worktree remove * -f)",
       "Bash(git push -f*)",
       "Bash(git push * --force*)",
       "Bash(git push * -f*)",

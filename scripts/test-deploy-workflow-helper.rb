@@ -179,10 +179,38 @@ base = { 'github.repository' => REPO, 'github.event_name' => 'workflow_run',
 }.each do |label, (changes, expected)|
   check(job_runs?(dev_job, base.merge(changes)) == expected, "dev job condition wrong for #{label}")
 end
-%w[success failure skipped cancelled].each do |conclusion|
-  runs = job_runs?(prod_job, base.merge('github.event.workflow_run.conclusion' => conclusion))
-  check(runs == (conclusion == 'success'), "prod must not promote a #{conclusion} dev run")
+# The event's head_branch is main for every dev run, so prod goes by the title.
+dev_title = lambda do |ci_branch, ref_name|
+  render(dev.fetch('run-name'), 'github.event.workflow_run.head_branch' => ci_branch, 'github.ref_name' => ref_name)
 end
+# The group expression, evaluated by Ruby like job_runs?.
+prod_group = lambda do |context|
+  expression = prod.fetch('concurrency').fetch('group')[/\A\$\{\{(.*)\}\}\z/m, 1]
+  expression = expression.tr("\n", ' ').sub(/format\('([^']*)\{0\}', github\.run_id\)/) { "'#{Regexp.last_match(1)}7'" }
+  eval(expression.gsub(/github\.[a-z_.]+/) { |name| context.fetch(name).inspect }) # rubocop:disable Security/Eval
+end
+check(prod['concurrency']['cancel-in-progress'] == false, 'a running prod deploy must not be cancelled')
+[
+  ['main CI', dev_title.call('main', 'main'), true],
+  ['dev dispatched from main', dev_title.call('', 'main'), true],
+  ['feature branch CI', dev_title.call('feat/x', 'main'), false],
+  ['branch named like main', dev_title.call('main-fix', 'main'), false],
+  ['branch ending in main', dev_title.call('x/main', 'main'), false],
+  ['title from before the run-name', 'Deploy Web to Cloud Run (Dev)', false]
+].each do |label, title, from_main|
+  %w[success failure skipped cancelled].each do |conclusion|
+    context = base.merge('github.event.workflow_run.conclusion' => conclusion,
+                         'github.event.workflow_run.display_title' => title)
+    expected = from_main && conclusion == 'success'
+    check(job_runs?(prod_job, context) == expected, "prod job condition wrong for #{label}, #{conclusion}")
+    group = expected ? 'deploy-web-prod' : 'deploy-web-prod-skip-7'
+    check(prod_group.call(context) == group, "prod concurrency group wrong for #{label}, #{conclusion}")
+  end
+end
+dispatch = base.merge('github.event_name' => 'workflow_dispatch', 'github.event.workflow_run.conclusion' => '',
+                      'github.event.workflow_run.display_title' => '')
+check(job_runs?(prod_job, dispatch) && prod_group.call(dispatch) == 'deploy-web-prod', 'manual prod dispatch must queue')
+puts 'PASS prod: only a successful dev deploy of main queues; other runs skip outside the deploy queue'
 check(prod_job['environment'] == 'production', 'prod deploy must wait on the production environment approval')
 triggers = prod['on'] || prod[true] # YAML 1.1 reads a bare `on` key as true
 check(triggers.dig('workflow_run', 'branches') == ['main'], 'prod must stay filtered to main')

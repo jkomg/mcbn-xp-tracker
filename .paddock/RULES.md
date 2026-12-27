@@ -34,8 +34,8 @@ does not grant publishing, deployment, credential changes, or extra access. The 
 - Reviews require distinct real sessions and inspectable host receipts. The coordinator
   counts as a builder when it edits. Never manufacture an independent review. If tools
   are unavailable, provide a packet for another session and report review pending.
-- At most two automatic repair/review rounds (one narrow exception: see "Repair rounds"
-  in the fleet section below). Changed source invalidates final review;
+- At most two automatic repair/review rounds, except where "Review findings" in the fleet
+  section below allows more. Changed source invalidates final review;
   changed instructions/contract invalidate instruction review. Unresolved findings are
   reported with evidence rather than hidden, repeatedly retried, or called approved.
 - Follow host approvals and async lifecycle instructions. Do not poll when completion
@@ -65,8 +65,16 @@ applies; this section adds authority and limits only.
   sessions both passed on the frozen final diff; required CI (`test-and-lint`) is green;
   the PR is up to date with `main`. One agent may merge another agent's PR, never its own
   unreviewed work.
-- File follow-up issues. Do not add `needs-staff-testing` (it pings the staff role on the
-  next dev deploy): draft the request in the `needs-owner` issue and let the owner label it.
+- Edit `packages/` when the change only adds (a new category, cost, list entry or file) and
+  the drift and contract tests pass in every app that reads it. Changing or removing an
+  existing value stays an owner question. This is the standing answer to "Editing
+  `packages/`" in `AGENTS.md`.
+- Run the web app locally and work through a staff test plan in a browser. Post what was
+  and wasn't covered on the issue. This doesn't replace staff testing: leave the issue open.
+  Run it only from a fresh worktree with no `apps/web/.env`, so the bootstrap script makes
+  one from the template (local SQLite). An existing `.env` may point at a live database.
+- File follow-up issues (see "Follow-ups" below). Do not add `needs-staff-testing` (it
+  pings the staff role on the next dev deploy): draft the request in the `needs-owner` issue and let the owner label it.
 
 **Dev is shared.** Every CI pass on an open PR redeploys `dev.mcbn.jkomg.us`, and the web
 image runs `flask db upgrade` against the dev database on startup. Redeploying dev from an
@@ -102,10 +110,32 @@ so fix or close a PR whose dev deploy fails rather than pushing repeatedly.
 - Questions only the owner can answer go in one open issue labelled `needs-owner`, each
   with options and a recommendation, batched rather than sent one at a time. Park that
   work and move to another issue meanwhile.
-- Repair rounds: the exception to the two-round limit above. The coordinator may allow
-  one third round without the owner only when every remaining finding is wording or docs with no
-  behaviour change, and must record that decision in the run's evidence. Anything else
-  parks the PR and goes to `needs-owner`.
+- Unclear cases follow the owner's past choices: allow and flag for staff rather than
+  block; refuse invalid new submissions, but only warn about characters and drafts that
+  already hold the thing; use a staff note where the app has no data to check a rule. These
+  never override rule text or an owner ruling.
+
+**Review findings** (from the owner's answers, 23-27 December 2026). Up to five repair
+rounds may run without the owner. Record which case applied in the run's evidence.
+- Fix it in the PR when the PR caused it, or when a player or staff member could hit it in
+  normal use.
+- Merge and file a follow-up when it was already on `main`, or only a hand-crafted request
+  can trigger it. Never do this for a finding that loses or corrupts data, charges XP
+  wrongly, bypasses a permission or approval, or leaks private data: fix those.
+- When two repairs in the same spot have failed, stop patching and simplify the design, for
+  example by accepting only one input type or removing the special case.
+- If round five fails, or the fix needs something under "Hard stops", park the PR and ask in
+  `needs-owner`.
+- A finding accepted as a follow-up is not a failed review: the reviewer's report and the
+  reason go in the PR description. Both reviews still run on the final diff.
+
+**Asking without stopping.** Never hold a turn open on a question (no blocking question
+dialog in a fleet thread). Post it to `needs-owner` with options and a recommendation, park
+that issue, and start the next one. Stop only when every open issue is parked or done.
+
+**Follow-ups.** Search open issues first and add to a matching one. File a new issue only for
+a behaviour problem. Wording, docs and test nits go in one running cleanup list on a single
+open issue, cleared in one PR, not one issue per PR.
 
 **Enforcement.** `.claude/settings.json` binds Claude Code sessions only, and only the
 commands it pattern-matches; Codex children are bound by these rules and `AGENTS.md`
@@ -113,8 +143,21 @@ alone. GitHub's `main` ruleset enforces a PR, a passing up-to-date `test-and-lin
 resolved threads, but 0 approvals: the two-review merge condition above is held by this
 rule. Fleet Claude sessions must run in auto mode, not bypass-permissions mode: the deny
 list applies in both, but in auto mode unlisted commands also go through Claude Code's
-safety check instead of running unchecked. The owner sets the mode; check it before
-starting fleet work. Treat every hard stop as binding whether or not a tool blocks it.
+safety check instead of running unchecked. The owner sets the mode. Treat every hard stop
+as binding whether or not a tool blocks it.
+
+**Before starting fleet work**, the coordinator checks all of these and records the results.
+If one fails, stop and tell the owner; do not start work. (From 23 to 27 December the
+coordinator ran in bypass mode from a checkout with neither these rules nor the deny list.)
+- The thread's runtime mode is `auto` (T3 Code reports it as `runtimeMode`).
+- The checkout is clean and contains `origin/main` after a fetch, and is not someone's
+  working branch: `git merge-base --is-ancestor origin/main HEAD` succeeds.
+- `.claude/settings.json` there has the deny list, and this section is in `.paddock/RULES.md`.
+- At least 20 GB of disk is free.
+
+Builders and reviewers get worktrees from current `origin/main` or the frozen commit. After a
+PR merges, remove the worktrees made for it: only clean ones whose commits are on `origin`,
+without `--force`, after copying out any `.paddock/runs/` evidence.
 
 **Models and delegation.** Use the cheapest binding that fits the role in
 `.paddock/crew.json` (local to the main checkout): a mid-size model for coordination and building, a small model for
@@ -122,6 +165,11 @@ mechanical edits, high effort reserved for code review and for ruling-heavy proc
 review. One builder at a time unless work is in separate host-created worktrees.
 
 **Reporting.** Each merged PR's description states what changed, the checks run with
-counts, both review receipts, and anything left open. Keep a daily digest in the
-`needs-owner` issue or the coordinator thread: merged, in review, parked and why, open
-owner questions, and prod deploys waiting for approval.
+counts, both review receipts, and anything left open. Post one digest a day on the
+`needs-owner` issue: merged, in review, parked and why, open owner questions, and prod
+deploys waiting for approval.
+
+For prod deploys, check every waiting and queued run after each merge and before each digest.
+A stale waiting run blocks all newer ones. The owner approves on a phone, so give one list
+that can be matched without opening links: approve exactly one, and reject which (or "nothing
+to reject"), each by commit title, short SHA and start time.

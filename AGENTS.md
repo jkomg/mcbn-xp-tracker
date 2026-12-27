@@ -261,12 +261,12 @@ you were editing for.
   coordinate. Deploys queue one at a time; superseded commits and forks are not
   deployed.
 - **A dev run's own `head_sha`/`head_branch` are `main`'s, not what it deployed**
-  (`workflow_run` runs belong to the default branch). So every successful automatic
-  dev run, feature branches included, triggers prod, which ships `main` without checking
-  that dev ever built that commit. To keep a dev run from promoting, it must not
-  conclude success: skip it with a job-level `if`, not step conditions.
-- Prod deploys only code on `main`, after a successful dev run (subject to the
-  limit above), and **only once the owner approves it**: the deploy job uses the
+  (`workflow_run` runs belong to the default branch). So prod tells them apart by the
+  dev workflow's `run-name`: only a successful run titled `Dev deploy of main` queues a
+  prod deploy. Change that title in both workflow files or prod stops deploying. To keep
+  a `main` dev run from promoting, it must not conclude success: skip it with a
+  job-level `if`, not step conditions.
+- Prod deploys only code on `main`, after that commit's successful dev run, and **only once the owner approves it**: the deploy job uses the
   `production` GitHub Environment, whose required reviewer must approve each
   queued run in the Actions UI (admins can bypass it, and an older ref's workflow
   copy lacks it: docs/DEV_ENVIRONMENT.md). Agents use the owner's GitHub identity,
@@ -301,7 +301,8 @@ Stop and ask rather than guessing:
 
 - **Schema changes and migrations.** The guard rules above are subtle and a bad
   migration is a boot-time outage.
-- **Editing `packages/`.** It changes both apps at once.
+- **Editing `packages/`.** It changes both apps at once. (Fleet work may make
+  additive changes: `.paddock/RULES.md`.)
 - **Anything that mutates live Discord state** (roles, channels, command
   registration). Test against the dev guild first — see `docs/RUN_BOT_DEV.md`.
 - **Product or game-rules decisions.** Costs, what a mechanic does, who may do
