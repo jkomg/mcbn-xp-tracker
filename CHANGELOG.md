@@ -16,9 +16,9 @@
   re-price a request filed before this change; single approval charges the
   `verified_cost` staff enter, which the review page prefills with the pick
   price. The pending list loads the approved sheet only for Out-of-Clan and
-  Caitiff Discipline rows. The row keeps the category the player filed, so the audit
-  entries and the Sheets mirror carry it unchanged; the audit text already
-  states the price charged. The Sheets mirror still recomputes its own cost
+  Caitiff Discipline rows. The row keeps the category the player filed, so
+  the audit entries and the Sheets mirror carry it unchanged; the audit text
+  already states the price charged. The Sheets mirror still recomputes its own cost
   from the filed category (a best-effort backup, never read), so it can show
   the out-of-clan figure for that row. The player's cost preview matches. The
   bot's `/xp spend-cost` preview (`apps/bot/src/commands/xp.ts`) still
