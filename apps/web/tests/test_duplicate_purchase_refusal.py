@@ -419,20 +419,30 @@ def test_no_discipline_power_name_belongs_to_two_disciplines():
     assert powers and {n: d for n, d in disciplines.items() if len(d) > 1} == {}
 
 
-# ── Repair round 1: one loresheet, several spellings ─────────────────────────
+# ── Repair rounds 1 and 3: one loresheet, many spellings ─────────────────────
 #
-# A spend stores the loresheet as typed, so "The Bahari" (printed name), "Bahari" and
-# "bahari" (the catalogue id) are three spellings on a sheet. The guard and the patch share
-# one matcher (loresheet_purchase_matches), so a repeat is caught whichever way it was spelt.
+# A spend stores the loresheet as typed, so one loresheet is on sheets as "The Circulatory
+# System", "Circulatory System", ``circulatory-system`` and so on. The guard and the patch
+# share one matcher built on one key (loresheet_key: case, punctuation and spaces, leading
+# "the"), and a loresheet is identified by its printed name, so the catalogue's two
+# "The Book of Nod" entries are one loresheet. These catalogue entries are stand-ins shaped
+# like the real ones; "Bahari Elders" and "Bahari Loresheet" are invented, to prove that a
+# different loresheet whose name merely starts with another's is not mistaken for it.
 
 @pytest.fixture()
-def bahari_catalogue(tmp_path, monkeypatch):
+def spellings_catalogue(tmp_path, monkeypatch):
     from app.blueprints import cc_admin
     from tests.conftest import _STAND_IN_CATALOG, _stand_in
     entries = [*_STAND_IN_CATALOG,
                dict(_stand_in('bahari', 1, 2, 3), name='The Bahari'),
-               dict(_stand_in('bahari-elders', 1, 2, 3), name='Bahari Elders')]
-    path = tmp_path / 'bahari-loresheet-catalog.json'
+               dict(_stand_in('bahari-elders', 1, 2, 3), name='Bahari Elders'),
+               dict(_stand_in('circulatory-system', 1, 2, 3), name='The Circulatory System'),
+               dict(_stand_in('first-inquisition', 1, 2, 3), name='First Inquisition'),
+               dict(_stand_in('voerman-twins', 1, 2, 3), name='Voerman Twins'),
+               dict(_stand_in('theo-bell', 1, 2, 3), name='Theo Bell'),
+               dict(_stand_in('the-book-of-nod', 1, 2, 3), name='The Book of Nod'),
+               dict(_stand_in('book-of-nod', 1, 2, 3), name='The Book of Nod')]
+    path = tmp_path / 'spellings-loresheet-catalog.json'
     path.write_text(json.dumps(entries), encoding='utf-8')
     monkeypatch.setattr(cc_admin, '_CATALOG_JSON', str(path))
     cc_admin._read_loresheet_catalog.cache_clear()
@@ -440,19 +450,32 @@ def bahari_catalogue(tmp_path, monkeypatch):
     cc_admin._read_loresheet_catalog.cache_clear()
 
 
-_SPELLINGS = [('The Bahari', 'bahari'), ('Bahari', 'The Bahari'), ('bahari', 'The Bahari'),
-              ('The  Bahari ', 'BAHARI')]
+# (held, asked, the name the refusal gives)
+_SPELLINGS = [
+    ('The Bahari', 'bahari', 'The Bahari'), ('Bahari', 'The Bahari', 'The Bahari'),
+    ('bahari', 'The Bahari', 'The Bahari'), ('The  Bahari ', 'BAHARI', 'The Bahari'),
+    ('The Circulatory System', 'Circulatory System', 'The Circulatory System'),
+    ('Circulatory System', 'The Circulatory System', 'The Circulatory System'),
+    ('Circulatory System', 'circulatory-system', 'The Circulatory System'),
+    ('First Inquisition', 'first-inquisition', 'First Inquisition'),
+    ('first-inquisition', 'First Inquisition', 'First Inquisition'),
+    ('Voerman Twins', 'voerman-twins', 'Voerman Twins'),
+    ('Theo-Bell', 'Theo Bell', 'Theo Bell'), ('Theo Bell', 'theo_bell', 'Theo Bell'),
+    ('book-of-nod', 'The Book of Nod', 'The Book of Nod'),
+    ('the-book-of-nod', 'Book of Nod', 'The Book of Nod'),
+    ('The Book of Nod', 'book-of-nod', 'The Book of Nod'),
+]
 
 
 @pytest.mark.parametrize('backend', ['sqlite', 'turso'])
 @pytest.mark.parametrize('bulk', [False, True])
-@pytest.mark.parametrize('held,asked', _SPELLINGS)
+@pytest.mark.parametrize('held,asked,printed', _SPELLINGS)
 def test_a_dot_bought_under_one_spelling_is_refused_under_another(
-        tmp_path, monkeypatch, mirror, bahari_catalogue, backend, bulk, held, asked):
+        tmp_path, monkeypatch, mirror, spellings_catalogue, backend, bulk, held, asked, printed):
     """Two pending requests for one dot of one loresheet, typed differently: the first approval
     writes the dot as typed, the second is refused instead of adding a second purchase."""
     app = _backend_app(backend, tmp_path, monkeypatch)
-    _seed(app, _HELD)
+    _seed(app, dict(_HELD, loresheet_purchases=[]))
     _submit(app, 'Loresheet', held, '', 1)
     _submit(app, 'Loresheet', asked, '', 1)
     _approve_ok(app, 1, 3)
@@ -461,33 +484,59 @@ def test_a_dot_bought_under_one_spelling_is_refused_under_another(
     resp = _bulk(app, 2) if bulk else _approve(app, row_id=2, cost=3)
 
     text = _text(resp)
-    assert 'already has' in text and 'dot 1 of the loresheet "The Bahari"' in text
+    assert 'already has' in text and f'dot 1 of the loresheet "{printed}"' in text
     state = _state(app)
     assert state['statuses'] == ['Approved', 'Pending']
     assert state['xp_spent'] == 3 and state['audits'] == 1
-    bought = [p for p in json.loads(state['sheet'])['loresheet_purchases']
-              if p['loresheet_id'].strip().lower() in ('the bahari', 'bahari', 'the  bahari')]
-    assert len(bought) == 1
+    assert len(json.loads(state['sheet'])['loresheet_purchases']) == 1
     mirror.sync_approve_spend.assert_not_called()
 
 
-@pytest.mark.parametrize('held,asked', _SPELLINGS)
+@pytest.mark.parametrize('held,asked,printed', _SPELLINGS)
 def test_a_dot_already_on_the_sheet_under_one_spelling_is_refused_under_another(
-        mirror, bahari_catalogue, held, asked):
+        mirror, spellings_catalogue, held, asked, printed):
     app = _app()
     _seed(app, dict(_HELD, loresheet_purchases=[{'loresheet_id': held, 'dot': 1}]))
     _submit(app, 'Loresheet', asked, '', 1)
 
-    assert 'dot 1 of the loresheet "The Bahari"' in _text(_approve(app, row_id=1, cost=3))
+    assert f'dot 1 of the loresheet "{printed}"' in _text(_approve(app, row_id=1, cost=3))
     assert _state(app)['statuses'] == ['Pending'] and _state(app)['xp_spent'] == 0
 
 
 @pytest.mark.parametrize('backend', ['sqlite', 'turso'])
 @pytest.mark.parametrize('bulk', [False, True])
-@pytest.mark.parametrize('held,asked', [('Bahari Elders', 'Bahari'), ('bahari-elders', 'The Bahari'),
-                                        ('The Bahari', 'Bahari Elders'), ('bahari', 'bahari-elders')])
+@pytest.mark.parametrize('how', ['Freebies merit', 'Starting XP purchase'])
+@pytest.mark.parametrize('held_as,asked', [
+    ('book-of-nod', 'The Book of Nod'), ('the-book-of-nod', 'Book of Nod'),
+    ('book-of-nod', 'the-book-of-nod'), ('first-inquisition', 'The First Inquisition')])
+def test_a_creator_dot_held_under_either_catalogue_entry_counts(
+        tmp_path, monkeypatch, mirror, spellings_catalogue, backend, bulk, how, held_as, asked):
+    """The catalogue lists "The Book of Nod" twice. A Freebies dot (a merit tagged with the
+    entry's id) or a Starting XP purchase held under one entry is held under the other."""
+    held = ({'merits': [{'name': 'Held: Dot 1', 'level': 1, 'type': 'merit',
+                         'loresheet_id': held_as, 'loresheet_dot': 1}], 'loresheet_purchases': []}
+            if how == 'Freebies merit' else {'loresheet_purchases': [{'loresheet_id': held_as, 'dot': 1}]})
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _seed(app, dict(_HELD, **held))
+    _submit(app, 'Loresheet', asked, '', 1)
+
+    text = _text(_bulk(app, 1) if bulk else _approve(app, row_id=1, cost=3))
+
+    assert 'already has' in text and 'dot 1 of the loresheet' in text
+    assert _state(app)['statuses'] == ['Pending'] and _state(app)['xp_spent'] == 0
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+@pytest.mark.parametrize('bulk', [False, True])
+@pytest.mark.parametrize('held,asked', [
+    ('Bahari Elders', 'Bahari'), ('bahari-elders', 'The Bahari'),
+    ('The Bahari', 'Bahari Elders'), ('bahari', 'bahari-elders'),
+    # R2-N1, kept as tested behaviour: a name the catalogue lacks that merely extends a
+    # catalogue name is a different loresheet, in either direction.
+    ('Bahari Loresheet', 'Bahari'), ('The Bahari', 'Bahari Loresheet'),
+    ('Circulatory System', 'First Inquisition'), ('Theo Bell', 'Theo Bell Junior')])
 def test_a_different_loresheet_with_a_similar_name_is_still_approved(
-        tmp_path, monkeypatch, mirror, bahari_catalogue, backend, bulk, held, asked):
+        tmp_path, monkeypatch, mirror, spellings_catalogue, backend, bulk, held, asked):
     app = _backend_app(backend, tmp_path, monkeypatch)
     _seed(app, dict(_HELD, loresheet_purchases=[{'loresheet_id': held, 'dot': 1}]))
     _submit(app, 'Loresheet', asked, '', 1)
@@ -497,6 +546,20 @@ def test_a_different_loresheet_with_a_similar_name_is_still_approved(
     assert 'already has' not in _text(resp)
     assert _state(app)['statuses'] == ['Approved'] and _state(app)['xp_spent'] == 3
     assert len(_sheet(app)['loresheet_purchases']) == 2, 'the held dot and the new one'
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+@pytest.mark.parametrize('held,asked', [('The Circulatory System', 'circulatory-system'),
+                                        ('book-of-nod', 'The Book of Nod')])
+def test_another_dot_of_the_same_loresheet_is_still_approved(
+        tmp_path, monkeypatch, mirror, spellings_catalogue, backend, held, asked):
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _seed(app, dict(_HELD, loresheet_purchases=[{'loresheet_id': held, 'dot': 1}]))
+    _submit(app, 'Loresheet', asked, '', 2)
+
+    _approve_ok(app, 1, 6)
+
+    assert sorted(p['dot'] for p in _sheet(app)['loresheet_purchases']) == [1, 2]
 
 
 def test_an_unidentified_loresheet_is_refused_naming_what_the_sheet_holds(mirror):
@@ -511,15 +574,50 @@ def test_an_unidentified_loresheet_is_refused_naming_what_the_sheet_holds(mirror
     assert 'dot 1 of the loresheet "Theo Bell"' in text and 'Theo"' not in text
 
 
-def test_the_patch_adds_a_dot_once_whatever_the_spelling(bahari_catalogue):
-    """The patch uses the guard's matcher: a repeat under another spelling adds nothing, and a
-    loresheet whose id merely starts with the typed name is a different loresheet."""
+def test_the_patch_adds_a_dot_once_whatever_the_spelling(spellings_catalogue):
+    """The patch uses the guard's matcher and key: a repeat under another spelling adds nothing,
+    and a loresheet whose name merely starts with the typed name is a different loresheet."""
     from app.character_sheet import _apply_patch
-    data = {'loresheet_purchases': [{'loresheet_id': 'The Bahari', 'dot': 1}]}
-    assert _apply_patch(data, 'Loresheet', 'bahari', '', 1) is True
-    assert data['loresheet_purchases'] == [{'loresheet_id': 'The Bahari', 'dot': 1}]
+    for held, asked in (('The Bahari', 'bahari'), ('circulatory-system', 'The Circulatory System'),
+                        ('theo_bell', 'Theo Bell'), ('book-of-nod', 'the-book-of-nod')):
+        data = {'loresheet_purchases': [{'loresheet_id': held, 'dot': 1}]}
+        assert _apply_patch(data, 'Loresheet', asked, '', 1) is True
+        assert data['loresheet_purchases'] == [{'loresheet_id': held, 'dot': 1}], (held, asked)
     data = {'loresheet_purchases': [{'loresheet_id': 'bahari-elders', 'dot': 1}]}
     assert _apply_patch(data, 'Loresheet', 'bahari', '', 1) is True
     assert data['loresheet_purchases'] == [{'loresheet_id': 'bahari-elders', 'dot': 1},
                                            {'loresheet_id': 'bahari', 'dot': 1}]
 
+
+def test_the_loresheet_key():
+    from app.character_sheet import loresheet_key
+    assert {loresheet_key(v) for v in (
+        'The Circulatory System', 'Circulatory System', 'circulatory-system', '  the   CIRCULATORY_system ',
+        'circulatory.system')} == {'circulatory system'}
+    assert loresheet_key("Theo Bell's") == 'theo bell s' and loresheet_key('Theo-Bell') == 'theo bell'
+    assert loresheet_key('The') == 'the' and loresheet_key(None) == '' and loresheet_key('!!') == ''
+    assert loresheet_key('Théo Bell') == 'théo bell', 'letters outside ASCII are kept'
+
+
+def test_the_real_catalogue_has_no_two_loresheets_that_one_key_cannot_tell_apart():
+    """The matcher's premise, checked on the built catalogue so a future entry that breaks it fails
+    loudly: (1) a key is one loresheet's (entries sharing a printed name are one loresheet, as
+    "The Book of Nod" is), and (2) no loresheet's key is a whole-word prefix of another's."""
+    import os
+    from app.character_sheet import loresheet_key
+    path = os.path.join(os.path.dirname(__file__), '..', 'app', 'static', 'character-app',
+                        'loresheet-catalog.json')
+    if not os.path.exists(path):
+        if os.environ.get('REQUIRE_LORESHEET_CATALOG') == '1':
+            pytest.fail('the loresheet catalogue was not built (npm run catalog)')
+        pytest.skip('the loresheet catalogue is not built here')
+    with open(path, encoding='utf-8') as f:
+        entries = json.load(f)
+    assert len(entries) > 100
+    owners = {}
+    for e in entries:
+        for k in (loresheet_key(e['id']), loresheet_key(e['name'])):
+            owners.setdefault(k, set()).add(loresheet_key(e['name']))
+    assert {k: v for k, v in owners.items() if len(v) > 1} == {}, 'one key names two loresheets'
+    assert [(a, b) for a in owners for b in owners
+            if a != b and b.startswith(a + ' ') and owners[a] != owners[b]] == []

@@ -109,21 +109,25 @@
   - **A loresheet dot**: the same loresheet and dot number, found among the
     sheet's `loresheet_purchases` and, when the loresheet catalogue identifies the
     loresheet, among Freebies and Starting XP dots as well. A spend stores the
-    loresheet as typed, so one loresheet is on sheets under several spellings; when
-    the catalogue identifies what was typed, its id (`bahari`) and printed name
-    ("The Bahari") are both spellings of it, compared ignoring case and extra
-    spaces, so a dot bought as "The Bahari" is refused when asked for again as
-    "bahari" or "Bahari". The sheet patch's own check against adding the same dot
-    twice now uses this same matcher too (it used to test only whether a stored id
-    starts with the typed text), so it also recognises a held dot under another
-    spelling, and no longer treats a loresheet whose id merely starts with the typed
-    name as the same one. A loresheet the catalogue cannot identify keeps the older
-    prefix test and the refusal names the stored purchase, not the text typed. The
-    prefix test is never applied to a loresheet the catalogue identifies. (In the
-    real catalogue no loresheet id or name is a prefix of a different loresheet's;
-    the tests use an invented "Bahari Elders" next to the real `bahari` /
-    "The Bahari" to prove that case.) Without a readable catalogue only the purchases
-    on the sheet are matched.
+    loresheet as typed, so one loresheet is on sheets under many spellings. One
+    comparison key is used everywhere (the guard, the sheet patch's own same-dot
+    test, and the catalogue lookups): case-insensitive, every run of punctuation and
+    spaces (hyphens, underscores, apostrophes) becomes one space, and a leading
+    "the" is dropped. So "The Circulatory System", "Circulatory System" and
+    `circulatory-system` are one loresheet, and a dot bought as one is refused when
+    asked for as another. A loresheet is identified by its printed name, so the
+    catalogue's two "The Book of Nod" entries (`the-book-of-nod`, `book-of-nod`) are
+    one, and a dot held under either counts. The patch's own same-dot test used to
+    check only whether a stored id starts with the typed text; it now uses this
+    key too. A name the catalogue cannot identify keeps that older loose test
+    (a stored name that starts with what was typed) and the refusal names the stored
+    purchase, not the text typed; it is never applied to an identified loresheet.
+    Different loresheets with similar names stay different: a stored "Bahari
+    Loresheet" (a name the catalogue lacks) does not make a request for "Bahari" a
+    repeat. A test over the built catalogue checks that no key names two different
+    loresheets and none is a whole-word prefix of another's, so a future entry that
+    breaks this fails loudly. Without a readable catalogue only the purchases on
+    the sheet are matched.
   - **Not duplicates, still approved:** a different power, ritual or formula at
     the same level, another dot of a loresheet the sheet holds, the same dot of
     another loresheet, and everything repeatable (Skills, Attributes, Advantages,
