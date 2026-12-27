@@ -220,8 +220,9 @@ def trade_among_equals_spend_discipline(character_data: dict) -> str | None:
     sheet with neither gets no discount.
     """
     clan = _text(character_data.get('clan')).lower()
-    return _trade_pick(character_data, _dicts(character_data.get('cc_xp_purchases')), clan, _CLAN_DISCIPLINES.get(clan, set()),
-                       _loresheet_disciplines(character_data))[0]
+    return _trade_pick(
+        character_data, _dicts(character_data.get('cc_xp_purchases')), clan,
+        _CLAN_DISCIPLINES.get(clan, set()), _loresheet_disciplines(character_data))[0]
 
 
 def _sheet_item(character_data: dict, key: str, name: str) -> dict | None:

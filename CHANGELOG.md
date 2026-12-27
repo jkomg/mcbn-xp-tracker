@@ -14,8 +14,9 @@
   form, the bot API submit, the wish list and a converted wish-list item (one
   choke point in `db_service`). The staff review page and bulk approval
   re-price a request filed before this change; single approval charges the
-  `verified_cost` staff enter, which the review page prefills and validates at
-  the pick price. The row keeps the category the player filed, so the audit
+  `verified_cost` staff enter, which the review page prefills with the pick
+  price. The pending list loads the approved sheet only for Out-of-Clan and
+  Caitiff Discipline rows. The row keeps the category the player filed, so the audit
   entries and the Sheets mirror carry it unchanged; the audit text already
   states the price charged. The Sheets mirror still recomputes its own cost
   from the filed category (a best-effort backup, never read), so it can show

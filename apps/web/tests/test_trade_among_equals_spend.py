@@ -285,7 +285,7 @@ def test_bulk_approval_charges_the_pick_price_and_audits_it():
     assert any('Animalism' in d and '10 XP' in d for d in details)
 
 
-def test_single_approval_is_validated_at_the_pick_price():
+def test_single_approval_accepts_the_prefilled_pick_price():
     app = _app()
     _seed(app)
     _legacy_pending(app)
