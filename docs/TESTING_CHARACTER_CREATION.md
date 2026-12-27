@@ -246,6 +246,21 @@ Then approve and check the roster row:
   `source: "ingrained"` marker: a creation draft never legitimately carries
   it, so tagging a power with it does not lower the Protean count (a known
   Vicissitude counts whatever its source). The rule is for creation only.
+- **Discipline powers above their dots are a warning, not a refusal (#571).**
+  Submit and save accept a sheet whose `disciplines` hold a power of a higher
+  level than the Discipline's dots (the powers held in it). On a sheet import,
+  powers the server marked `source: "ingrained"` are neither counted nor judged, so
+  the "holds only N powers" count leaves them out; on a draft that marker is
+  ignored. Duplicate entries of a power count once, unnamed powers count each, a
+  power is judged at the higher of its claimed level and its catalogue level, and
+  every entry is examined but at most 25 warning lines are listed, largest gap
+  first, then "and N more.". The
+  routes through loresheet dots and In Memoriam era XP are **not covered by
+  tests** and could still warn falsely. The staff draft
+  review page, while the draft awaits a decision, and the sheet-import review page
+  show a yellow `discipline-power-warnings` box naming the Discipline, power,
+  level and dots. Approval is never blocked. Not checked: the number of powers
+  against the dots, and amalgam prerequisites (`app/cc_discipline_powers.py`).
 - **Submit** (`POST .../submit`) has one more refusal. Its status change is a
   single `UPDATE` bound to the status and the exact `character_data` the
   checks read. If a save changed either in between, no row matches: nothing is
