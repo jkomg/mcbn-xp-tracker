@@ -53,6 +53,10 @@
     ],
     "deny": [
       "Bash(git push --force*)",
+      "Bash(git worktree remove -f*)",
+      "Bash(git worktree remove --f*)",
+      "Bash(git worktree remove * -f*)",
+      "Bash(git worktree remove * --f*)",
       "Bash(git push -f*)",
       "Bash(git push * --force*)",
       "Bash(git push * -f*)",

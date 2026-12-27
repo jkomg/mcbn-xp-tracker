@@ -1,8 +1,13 @@
 name: Deploy Web to Cloud Run (Dev)
 
+# deploy-web.yml matches this title to tell main's deploys from a feature
+# branch's: GitHub records every workflow_run run against main, so nothing else
+# in the event says which branch was built. Change both files together.
+run-name: Dev deploy of ${{ github.event.workflow_run.head_branch || github.ref_name }}
+
 on:
   # Deploy to dev on every successful CI run on any branch — isolated DB.
-  # On main: also gates prod (prod only fires when this succeeds on main).
+  # On main: also gates prod (prod only fires when this succeeds for main).
   # On feature branches: lets you test PRs on dev without merging first.
   workflow_run:
     workflows: ["CI"]
@@ -30,8 +35,9 @@ jobs:
     # Build (~5 min) plus up to three deploy attempts of ~5 min each, with two
     # 2-min pauses between them (scripts/cloud-run-deploy-retry.sh).
     timeout-minutes: 35
-    # deploy-web.yml promotes whenever this run concludes success, and the SHA it
-    # sees is main's tip when this run was *created*, not the app SHA built here.
+    # deploy-web.yml promotes whenever a run for main concludes success, and the
+    # SHA it sees is main's tip when this run was *created*. The last condition
+    # below makes that the SHA built here.
     # So runs that must not promote are skipped at job level (conclusion
     # "skipped"), not by skipping steps:
     #   - a main commit that was already superseded when this run was created;
@@ -121,8 +127,8 @@ jobs:
               echo "### Skipped: superseded"
               echo "\`$SHA\` is no longer the head of its branch (now: \`${TIP:-branch deleted}\`). Nothing was deployed."
             } >> "$GITHUB_STEP_SUMMARY"
-            # A successful workflow_run triggers production even for a feature
-            # branch. Fail closed: a run with no rollout must not promote main.
+            # A successful run for main promotes to production. Fail closed: a
+            # run with no rollout must not promote main.
             # Outputs remain available to the always-running notifier.
             exit 1
           fi

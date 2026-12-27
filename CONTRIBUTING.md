@@ -266,7 +266,7 @@ before describing this to anyone.
 | Environment | Service | Trigger |
 |------------|---------|---------|
 | **Dev web** | Cloud Run `mcbn-xp-tracker-dev` (`dev.mcbn.jkomg.us`) | A **CI run completing successfully**, on any branch (no branch filter); not forks or superseded commits |
-| **Prod web** | Cloud Run `mcbn-xp-tracker` (`mcbn.jkomg.us`) | **Any** dev run recorded against `main` completing successfully, which includes feature-branch deploys; ships `main` (see the limit below) **after the owner approves** the `production` environment |
+| **Prod web** | Cloud Run `mcbn-xp-tracker` (`mcbn.jkomg.us`) | A dev deploy **of `main`** completing successfully; ships that commit **after the owner approves** the `production` environment |
 | **Bot image** | `ghcr.io/jkomg/lasombra-bot:<sha7>` (published, *not* deployed) | CI completing successfully **on `main`**, when bot-relevant paths changed |
 
 The bot row is not a deploy. `lasombra-bot` runs in Docker Compose on miniplex,
@@ -307,8 +307,7 @@ completely unvalidated. Open the PR. From then on, each push to the PR branch
 runs CI, and each CI run that completes successfully redeploys dev.
 
 On `main`, a passing CI run deploys dev, and a successful dev deploy then
-triggers the prod workflow. The SHA prod takes from that `workflow_run` event is
-**`main`'s tip when the dev run was created**, not the commit dev built. It
+queues the prod workflow for the same commit. It
 **skips itself as "superseded"** when that SHA is no longer the tip of `main`. A
 skipped run is green but ships nothing — check the run summary before assuming a
 green prod workflow means that commit is live. Prod deploys do not overlap
@@ -318,9 +317,9 @@ the run in the Actions UI; an unapproved run sits waiting. Admins can bypass the
 gate, and a dispatch from an older ref runs a workflow copy without it — see
 [docs/DEV_ENVIRONMENT.md](docs/DEV_ENVIRONMENT.md#skipped-runs-and-the-production-gate).
 
-**Limit of the dev gate:** feature-branch dev runs also trigger prod, so one that
-succeeds can promote a `main` commit that has not been through dev yet, or whose
-own dev deploy failed. A failed or skipped dev run promotes nothing. Details:
+**Feature-branch dev runs never deploy prod.** They still start the prod workflow,
+which skips. A failed or skipped dev run of `main` promotes nothing, so prod waits
+for the next successful one. Details:
 [docs/DEV_ENVIRONMENT.md](docs/DEV_ENVIRONMENT.md#skipped-runs-and-the-production-gate).
 
 ### Rebase before you push, or dev will fail to boot

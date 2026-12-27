@@ -121,15 +121,17 @@ to match an image on Cloud Run back to a commit. The site itself shows no versio
 | Run **Skipped**, no Discord message | CI failed or was for a fork, or the `main` commit had already been replaced when the run was created. Nothing was deployed and production was not triggered. |
 | Run failed, "superseded" in the summary and Discord | The branch moved or was deleted while the run waited. Nothing was deployed. The resolver deliberately exits nonzero so this run cannot trigger production; Discord stays informational and unmentioned. |
 
-Production (`deploy-web.yml`) is chained after this workflow, but read the limit carefully.
-It runs after **every** automatic dev run that concludes success, including feature-branch
-runs, because GitHub records all of them against `main` (manual dev dispatches from `main`
-count too). It then deploys the tip of `main` as it
-was when that dev run was created (and skips if `main` has moved since). It does **not**
-check which commit dev built. A feature branch's own commit cannot reach production this
-way, but a successful feature-branch dev run can promote a `main` commit that has not been
-through dev yet, or whose own dev deploy failed. A failed or skipped dev run promotes
-nothing. This predates #499.
+Production (`deploy-web.yml`) is chained after this workflow. GitHub starts it after **every**
+automatic dev run, because it records all of them against `main`, but its deploy job runs only
+when the dev run succeeded and was for `main`. It tells by the dev run's title, which
+`deploy-web-dev.yml` sets with `run-name`: `Dev deploy of main` (a manual dev dispatch from
+`main` has the same title and also counts). After a feature-branch dev run the production run
+shows as **Skipped** and never enters the `deploy-web-prod` queue. If the title changes in one
+file only, production stops deploying automatically; the workflow test catches that.
+
+It deploys the commit dev built (and skips if `main` has moved since). A failed or skipped dev
+run promotes nothing, and a later feature-branch deploy no longer retries it: production waits
+for the next successful dev run of `main`, or a manual dispatch by the owner.
 
 Production runs from the current `deploy-web.yml` then wait on the `production` GitHub
 Environment: its required reviewer (the owner) must approve the queued run in the Actions

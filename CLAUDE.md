@@ -94,9 +94,8 @@ CI passing on **any branch** deploys to dev (`deploy-web-dev.yml` has no branch
 filter — dev is shared, and a successful CI run on a feature PR replaces what's
 deployed there; deploys queue one at a time, and superseded commits and forks are
 not deployed). A bare non-main branch push with no PR runs no CI and deploys
-nothing; CI also accepts manual dispatch. A successful dev run then triggers prod,
-which ships `main` — **including after feature-branch dev runs**, so the gate does
-not prove that `main` commit was on dev
+nothing; CI also accepts manual dispatch. A successful dev run **of `main`** then
+queues prod, which ships that commit; feature-branch dev runs don't
 ([details](docs/DEV_ENVIRONMENT.md#skipped-runs-and-the-production-gate)).
 Production then **waits for the owner's approval**: the deploy job uses the
 `production` GitHub Environment, whose required reviewer approves the queued run
