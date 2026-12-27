@@ -775,3 +775,120 @@ def test_the_exception_handler_saves_nothing_when_the_rollback_itself_fails(
     assert res.status_code == 500
     assert _business_and_log(handler_app) == (0, 0)
     assert fake.open_streams == 0
+
+
+# ── Savepoints: only COMMIT, END and a plain ROLLBACK end the transaction ────
+
+def _in_a_transaction(fake):
+    conn = fake.connect()
+    cur = conn.cursor()
+    cur.execute('INSERT INTO t (x) VALUES (?)', ('outer',))
+    return conn, cur
+
+
+@pytest.mark.parametrize('sql', [
+    'SAVEPOINT sp',
+    'RELEASE sp',
+    'RELEASE SAVEPOINT sp',
+    'ROLLBACK TO sp',
+    'ROLLBACK TO SAVEPOINT sp',
+    'rollback transaction to savepoint sp',
+    '/* c */ ROLLBACK TO sp',
+])
+def test_savepoint_statements_run_inside_the_transaction_and_keep_it_open(fake, sql):
+    conn, cur = _in_a_transaction(fake)
+    cur.execute('SAVEPOINT sp')
+    before = len(fake.calls)
+    cur.execute(sql)
+
+    (request,) = fake.calls[before]['requests']
+    assert request['type'] == 'execute', 'no close: the stream stays open'
+    assert conn._baton is not None and fake.open_streams == 1
+    conn.commit()
+    assert _rows(fake) == [(1, 'outer')]
+
+
+@pytest.mark.parametrize('sql', [
+    'COMMIT', 'END', 'end transaction', 'ROLLBACK', 'ROLLBACK TRANSACTION', '/* c */ rollback',
+])
+def test_commit_end_and_a_plain_rollback_end_the_transaction(fake, sql):
+    conn, cur = _in_a_transaction(fake)
+    cur.execute(sql)
+    assert [r['type'] for r in fake.calls[-1]['requests']] == ['execute', 'close']
+    assert conn._baton is None and fake.open_streams == 0
+    committed = _rows(fake)
+    assert committed == ([] if sql.lower().lstrip('/* c').startswith('rollback') else [(1, 'outer')])
+
+
+@pytest.mark.parametrize('sql', ['SAVEPOINT sp', 'RELEASE sp', 'ROLLBACK TO sp'])
+def test_savepoint_statements_with_no_transaction_open_stay_autocommit(fake, sql):
+    """No transaction to join: sent as before, one request that closes its stream
+    (the server may refuse RELEASE and ROLLBACK TO, having no such savepoint)."""
+    conn = fake.connect()
+    try:
+        conn.cursor().execute(sql)
+    except sqlite3.OperationalError:
+        pass
+    assert [r['type'] for r in fake.calls[0]['requests']] == ['execute', 'close']
+    assert 'BEGIN IMMEDIATE' not in fake.sql_sent()
+    assert conn._baton is None and fake.open_streams == 0
+
+
+def _settings(app):
+    with app.app_context():
+        from app.db import AppSetting
+        return sorted(r.key for r in AppSetting.query.all())
+
+
+def _add(key):
+    from app.db import AppSetting
+    db.session.add(AppSetting(key=key, value='v', updated_by='t'))
+
+
+def test_a_rolled_back_savepoint_leaves_the_outer_write_to_be_committed(fake):
+    app = _turso_app(fake)
+    with app.app_context():
+        _add('outer')
+        nested = db.session.begin_nested()
+        _add('inner')
+        db.session.flush()
+        nested.rollback()
+        db.session.commit()
+    assert _settings(app) == ['outer']
+    assert fake.open_streams == 0
+
+
+def test_a_released_savepoint_is_committed_with_the_outer_transaction(fake):
+    app = _turso_app(fake)
+    with app.app_context():
+        _add('outer')
+        with db.session.begin_nested():
+            _add('inner')
+        db.session.commit()
+    assert _settings(app) == ['inner', 'outer']
+
+
+def test_rolling_back_the_outer_transaction_after_a_released_savepoint_discards_everything(fake):
+    app = _turso_app(fake)
+    with app.app_context():
+        _add('outer')
+        with db.session.begin_nested():
+            _add('inner')
+        db.session.rollback()
+    assert _settings(app) == []
+    assert fake.open_streams == 0
+
+
+def test_a_failed_savepoint_does_not_end_the_outer_transaction_early(fake):
+    """After ROLLBACK TO the stream must still be open, or the outer commit would
+    run on a closed stream and report success while the outer write is gone."""
+    app = _turso_app(fake)
+    with app.app_context():
+        _add('outer')
+        nested = db.session.begin_nested()
+        _add('inner')
+        db.session.flush()
+        nested.rollback()
+        _add('after')
+        db.session.commit()
+    assert _settings(app) == ['after', 'outer']

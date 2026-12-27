@@ -86,6 +86,21 @@ def _statement_word(sql: str) -> str:
     return word.group().upper() if word else ''
 
 
+def _ends_transaction(sql: str) -> bool:
+    """Whether a statement ends the open transaction: COMMIT, END, or a plain ROLLBACK.
+
+    `ROLLBACK TO [SAVEPOINT] name` only undoes back to a savepoint and leaves the
+    transaction open, so it must not release the baton.
+    """
+    m = _LEADING_NOISE.match(sql)
+    words = [w.upper() for w in _WORD.findall(sql[m.end() if m else 0:][:80])[:3]]
+    if not words:
+        return False
+    if words[0] in ('COMMIT', 'END'):
+        return True
+    return words[0] == 'ROLLBACK' and 'TO' not in words[1:]
+
+
 class TursoCursor:
     def __init__(self, conn: 'TursoConnection'):
         self._conn = conn
@@ -156,7 +171,7 @@ class TursoCursor:
                 {'stmt': {'sql': 'BEGIN IMMEDIATE'}},
                 {'stmt': stmt, 'condition': {'type': 'ok', 'step': 0}},
             ]}}]
-        elif in_tx and first_word in ('COMMIT', 'ROLLBACK'):
+        elif in_tx and _ends_transaction(sql):
             # End the transaction — include close to release the baton.
             requests = [{'type': 'execute', 'stmt': stmt}, {'type': 'close'}]
         elif in_tx:
@@ -172,7 +187,7 @@ class TursoCursor:
         retry_on_drop = not in_tx and first_word == 'SELECT'
         # What a lost response could leave committed: an auto-commit write, or
         # a COMMIT. Statements inside a transaction aren't durable until then.
-        may_write = first_word == 'COMMIT' or (
+        may_write = first_word in ('COMMIT', 'END') or (
             not in_tx and first_word not in ('SELECT', 'BEGIN', 'ROLLBACK')
         )
         results = self._conn._post(requests, retry_on_drop=retry_on_drop, may_write=may_write)
