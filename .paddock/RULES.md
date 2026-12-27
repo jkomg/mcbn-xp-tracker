@@ -65,14 +65,17 @@ applies; this section adds authority and limits only.
   sessions both passed on the frozen final diff; required CI (`test-and-lint`) is green;
   the PR is up to date with `main`. One agent may merge another agent's PR, never its own
   unreviewed work.
-- Edit `packages/` when the change only adds (a new category, cost, list entry or file) and
-  the drift and contract tests pass in every app that reads it. Changing or removing an
-  existing value stays an owner question. This is the standing answer to "Editing
-  `packages/`" in `AGENTS.md`.
+- Edit `packages/` when all of these hold: the change only adds; its substance (the cost,
+  limit or list entry) comes from an owner ruling or cited rule text; it doesn't tighten a
+  check on characters that already exist; and the drift and contract tests pass in every
+  app that reads it. Anything else is an owner question. This answers "Editing `packages/`"
+  in `AGENTS.md`, not its "Product or game-rules decisions", which still applies.
 - Run the web app locally and work through a staff test plan in a browser. Post what was
   and wasn't covered on the issue. This doesn't replace staff testing: leave the issue open.
-  Run it only from a fresh worktree with no `apps/web/.env`, so the bootstrap script makes
-  one from the template (local SQLite). An existing `.env` may point at a live database.
+  Run it only from a fresh worktree with no `apps/web/.env` or `credentials/`, so the
+  bootstrap script makes an `.env` from the template (local SQLite). An existing one may
+  point at a live database. The script replaces any running `mcbn-xp-tracker-web` container,
+  so check for one first and leave it alone if this session didn't start it.
 - File follow-up issues (see "Follow-ups" below). Do not add `needs-staff-testing` (it
   pings the staff role on the next dev deploy): draft the request in the `needs-owner` issue and let the owner label it.
 
@@ -111,23 +114,28 @@ so fix or close a PR whose dev deploy fails rather than pushing repeatedly.
   with options and a recommendation, batched rather than sent one at a time. Park that
   work and move to another issue meanwhile.
 - Unclear cases follow the owner's past choices: allow and flag for staff rather than
-  block; refuse invalid new submissions, but only warn about characters and drafts that
-  already hold the thing; use a staff note where the app has no data to check a rule. These
+  block; refuse submissions that clearly break a rule, but only warn about characters and
+  drafts that already hold the thing; use a staff note where the app has no data to check a rule. These
   never override rule text or an owner ruling.
 
-**Review findings** (from the owner's answers, 23-27 December 2026). Up to five repair
-rounds may run without the owner. Record which case applied in the run's evidence.
-- Fix it in the PR when the PR caused it, or when a player or staff member could hit it in
-  normal use.
-- Merge and file a follow-up when it was already on `main`, or only a hand-crafted request
-  can trigger it. Never do this for a finding that loses or corrupts data, charges XP
-  wrongly, bypasses a permission or approval, or leaks private data: fix those.
+**Review findings** (from the owner's answers, 23-27 December 2026). Each PR may have up to
+five repair rounds without the owner; one round is one set of fixes plus its re-reviews.
+Record which case applied in the run's evidence.
+- Fix it in the PR by default. That includes findings only a hand-crafted request can
+  trigger: the owner chose to fix those (#482, #540, #552), because players can edit a save.
+- Merge and file a follow-up only when the finding was already on `main` and the PR doesn't
+  make it worse. Never do this for a finding that loses or corrupts data, charges XP
+  wrongly, gets past a rule, permission or approval check, exposes private data, or is
+  another security hole: fix those, or park the PR.
+- The coordinator doesn't decide alone that a finding can wait. The reviewer who raised it,
+  or a fresh review session given the finding and the evidence, must agree in writing. The
+  review then counts as passed for merging; without that agreement it has failed.
 - When two repairs in the same spot have failed, stop patching and simplify the design, for
   example by accepting only one input type or removing the special case.
-- If round five fails, or the fix needs something under "Hard stops", park the PR and ask in
+- If anything that must be fixed is left after round five, or the fix needs something under "Hard stops", park the PR and ask in
   `needs-owner`.
-- A finding accepted as a follow-up is not a failed review: the reviewer's report and the
-  reason go in the PR description. Both reviews still run on the final diff.
+- The PR description lists each deferred finding, who agreed and why. Both reviews still run
+  on the final diff.
 
 **Asking without stopping.** Never hold a turn open on a question (no blocking question
 dialog in a fleet thread). Post it to `needs-owner` with options and a recommendation, park
@@ -149,7 +157,9 @@ as binding whether or not a tool blocks it.
 **Before starting fleet work**, the coordinator checks all of these and records the results.
 If one fails, stop and tell the owner; do not start work. (From 23 to 27 December the
 coordinator ran in bypass mode from a checkout with neither these rules nor the deny list.)
-- The thread's runtime mode is `auto` (T3 Code reports it as `runtimeMode`).
+- The session is in auto mode. Check T3 Code's `runtimeMode` and also the session's own
+  record: the latest `permissionMode` in its transcript under `~/.claude/projects/` must not
+  be `bypassPermissions`. In December the threads were set to auto but ran in bypass.
 - The checkout is clean and contains `origin/main` after a fetch, and is not someone's
   working branch: `git merge-base --is-ancestor origin/main HEAD` succeeds.
 - `.claude/settings.json` there has the deny list, and this section is in `.paddock/RULES.md`.

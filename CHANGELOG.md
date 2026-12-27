@@ -8,11 +8,11 @@
   cancelled. Production now goes by the dev run's title, `Dev deploy of main`.
   Other runs skip and stay out of the queue. The owner's approval is unchanged.
 - **Fleet rules updated from the owner's December decisions**
-  (`.paddock/RULES.md`). Agents may run up to five repair rounds, fix or defer
-  review findings by set rules, make additive `packages/` edits, and must not
-  stop work to wait for an answer. They must check their mode, checkout and disk
-  space before starting. `.claude/settings.json` allows running the web app
-  locally and blocks forced worktree removal.
+  (`.paddock/RULES.md`). Agents may run up to five repair rounds per PR, defer a
+  finding only if it was already on `main` and a reviewer agrees, and make
+  additive `packages/` edits the owner has ruled on. They must not stop work to
+  wait for an answer, and must check their mode, checkout and disk space before
+  starting. `.claude/settings.json` blocks forced worktree removal.
 
 ## [2026-12-26] Agent Fleet Release
 
