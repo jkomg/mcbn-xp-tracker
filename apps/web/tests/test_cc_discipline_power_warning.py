@@ -1,0 +1,250 @@
+# ruff: noqa: F811  (the merit-restriction `app` fixture is imported, then named as an argument)
+"""Held Discipline powers above the dots behind them: a staff warning (#571).
+
+The server still accepts every sheet (no refusal at submit, nothing changes about
+what is saved); the draft review page and the sheet-import review page warn when a
+held power's level is above the dots in its Discipline. A Discipline's dots are the
+powers held in it that count toward its rating (the creator's ``disciplineRating``).
+
+Everything that needs a draft goes through the real routes: the submit endpoint
+(to show it still accepts), the staff review page, the Realm of Darkness import and
+the spend routes that buy an Ingrained Discipline power.
+"""
+import json
+
+import pytest
+
+from app.cc_discipline_powers import discipline_power_problems
+from app.db import CharacterDraft, db
+from tests.test_cc_merit_restrictions import (  # noqa: F401  (app is a pytest fixture)
+    _draft,
+    _review,
+    _sheet,
+    _staff,
+    _status,
+    _submit,
+    app,
+)
+from tests.test_ingrained_powers import _catalogue  # noqa: F401  (autouse fixture)
+from tests.test_ingrained_powers import (
+    NAME,
+    _app as _import_app,
+    _approve,
+    _player,
+    _seed,
+    _submit as _spend,
+)
+from tests.test_ingrained_powers import _staff as _import_staff
+
+WARNING = 'data-testid="discipline-power-warnings"'
+
+
+def _power(name, level, discipline='oblivion', **extra):
+    return {'name': name, 'level': level, 'discipline': discipline, 'summary': '', **extra}
+
+
+def _held(*powers, **over):
+    return _sheet(disciplines=list(powers), **over)
+
+
+# The example in #571: one level 4 Oblivion power and nothing under it.
+PLAGUE = _power('Necrotic Plague', 4)
+PLAGUE_LINE = ('Oblivion: Necrotic Plague is a level 4 power, but the sheet holds only '
+               '1 Oblivion power (1 dot).')
+
+
+# ── The check ────────────────────────────────────────────────────────────────
+
+def test_the_issue_example_is_a_problem():
+    assert discipline_power_problems(_held(PLAGUE)) == [PLAGUE_LINE]
+
+
+def test_only_the_powers_above_the_dots_are_named_and_dots_are_counted_per_discipline():
+    sheet = _held(_power('Shadow Cloak', 1), _power('Necrotic Plague', 4),
+                  _power('Compel', 1, 'dominate'), _power('Mesmerize', 2, 'dominate'),
+                  _power('Rationalize', 3, 'dominate'))
+    # Dominate holds levels 1, 2 and 3: three powers, three dots, so nothing is said about it.
+    assert discipline_power_problems(sheet) == [
+        'Oblivion: Necrotic Plague is a level 4 power, but the sheet holds only 2 Oblivion powers (2 dots).']
+
+
+def test_a_power_a_creator_would_have_allowed_is_not_a_problem():
+    # The creator allows a power up to rating + 1 as it is added: levels 1, 2, 3, 3 and 1, 1, 2, 2 are fine.
+    assert discipline_power_problems(_held(*[_power(f'P{i}', lvl) for i, lvl in enumerate((1, 2, 3, 3))])) == []
+    assert discipline_power_problems(_held(*[_power(f'P{i}', lvl) for i, lvl in enumerate((1, 1, 2, 2))])) == []
+
+
+def test_names_and_disciplines_are_compared_trimmed_and_case_insensitively():
+    sheet = _held(_power('Shadow Cloak', 1, ' Oblivion '), _power(' Necrotic Plague ', 4, 'OBLIVION'))
+    assert discipline_power_problems(sheet) == [
+        'Oblivion: Necrotic Plague is a level 4 power, but the sheet holds only 2 Oblivion powers (2 dots).']
+
+
+# ── Routes that legitimately put a power above the dots: no false warning ────
+
+def test_an_ingrained_discipline_power_is_neither_judged_nor_counted():
+    sheet = _held(_power('Cloud Memory', 1, 'dominate'), _power('The Forgetful Mind', 3, 'dominate', source='ingrained'))
+    assert discipline_power_problems(sheet) == []
+    # It adds no dot, so it cannot lift an ordinary power over the line.
+    sheet = _held(_power('Cloud Memory', 1, 'dominate'), _power('Compel', 1, 'dominate'),
+                  _power('The Forgetful Mind', 3, 'dominate', source='ingrained'),
+                  _power('Rationalize', 4, 'dominate'))
+    assert discipline_power_problems(sheet) == [
+        'Dominate: Rationalize is a level 4 power, but the sheet holds only 3 Dominate powers (3 dots).']
+
+
+def test_a_discipline_holding_only_ingrained_powers_is_left_to_the_ingrained_flags():
+    # Zero dots through the ingrained route: ingrained_review_flags / ingrained_orphan_flags already say so.
+    assert discipline_power_problems(_held(_power('The Forgetful Mind', 3, 'dominate', source='ingrained'))) == []
+
+
+def test_a_mystic_of_the_void_pick_is_not_a_held_power():
+    merit = {'name': 'Mystic of the Void', 'level': 1, 'summary': '', 'excludes': [], 'type': 'merit',
+             'powers': ['Necrotic Plague']}
+    assert discipline_power_problems(_held(_power('Shadow Cloak', 1), merits=[merit])) == []
+
+
+@pytest.mark.parametrize('over', [
+    {'age_category': 'ghoul', 'clan': 'Ghoul'},
+    {'clan': 'Caitiff'},
+    {'clan': 'Thin-Blood'},
+    {'age_category': 'ancillae'},
+])
+def test_a_sheet_of_ordinary_powers_is_fine_for_every_kind_of_character(over):
+    sheet = _held(_power('Shadow Cloak', 1), _power('Compel', 1, 'dominate'), _power('Mesmerize', 2, 'dominate'),
+                  _power('Haze', 1, 'thin-blood alchemy'), **over)
+    assert not discipline_power_problems(sheet)
+
+
+def test_a_predator_pick_loresheet_and_era_xp_sheet_is_fine():
+    sheet = _held(_power('Shadow Cloak', 1), _power('Compel', 1, 'dominate'), _power('Mesmerize', 2, 'dominate'),
+                  predatorType={'name': 'Alleycat', 'pickedDiscipline': 'dominate'},
+                  loresheet_purchases=[{'loresheet_id': 'high-clan', 'dot': 1}],
+                  in_memoriam={'era_xp_spends': [{'category': 'discipline', 'name': 'Mesmerize'}]})
+    assert not discipline_power_problems(sheet)
+
+
+@pytest.mark.parametrize('data', [
+    None, [], 'text', {}, {'disciplines': None}, {'disciplines': 'x'}, {'disciplines': ['x', 1, None]},
+    {'disciplines': [{'discipline': None, 'level': 4}]}, {'disciplines': [{'discipline': 'oblivion'}]},
+    {'disciplines': [{'discipline': 'oblivion', 'level': '4'}]},
+    {'disciplines': [{'discipline': 'oblivion', 'level': True}]},
+    {'disciplines': [{'discipline': 'oblivion', 'level': 4, 'name': None}]},
+])
+def test_a_malformed_sheet_never_raises(data):
+    discipline_power_problems(data)
+
+
+def test_a_nameless_power_is_still_named_in_words():
+    (line,) = discipline_power_problems({'disciplines': [{'discipline': 'oblivion', 'level': 4}]})
+    assert line.startswith('Oblivion: A power is a level 4 power')
+
+
+# ── The real routes ──────────────────────────────────────────────────────────
+
+def test_submit_still_accepts_the_issue_example_and_the_review_page_warns(app):
+    draft_id, res = _submit(app, _held(PLAGUE))
+    assert res.status_code == 200, res.get_json()
+    assert _status(app, draft_id) == 'submitted'
+    page = _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+    assert WARNING in page and PLAGUE_LINE in page
+
+
+def test_the_review_page_has_no_warning_for_a_sheet_the_creator_could_have_built(app):
+    body = _review(app, _held(_power('Shadow Cloak', 1), _power('Ashes to Ashes', 1), _power('Shadow Cast', 2)))
+    assert WARNING not in body
+
+
+def test_the_review_page_has_no_warning_for_an_ingrained_power_or_a_mystic_pick(app):
+    flaw = {'name': 'Ingrained Discipline', 'level': 2, 'detail': 'Dominate', 'type': 'flaw', 'summary': ''}
+    sheet = _held(_power('Cloud Memory', 1, 'dominate'),
+                  _power('The Forgetful Mind', 3, 'dominate', source='ingrained'), flaws=[flaw])
+    assert WARNING not in _review(app, sheet)
+    mystic = {'name': 'Mystic of the Void', 'level': 1, 'summary': '', 'excludes': [], 'type': 'merit',
+              'powers': ['Necrotic Plague']}
+    assert WARNING not in _review(app, _held(_power('Shadow Cloak', 1), merits=[mystic]))
+
+
+def test_the_warning_names_the_discipline_power_level_and_dots_and_escapes_the_name(app):
+    body = _review(app, _held(_power('<script>alert(1)</script>', 4)))
+    assert WARNING in body
+    assert '<script>alert(1)</script>' not in body
+    assert '&lt;script&gt;alert(1)&lt;/script&gt; is a level 4 power' in body
+
+
+def test_the_warning_is_news_only_while_the_draft_awaits_a_decision(app):
+    sheet = _held(PLAGUE)
+    for status in ('submitted', 'revision_requested'):
+        assert WARNING in _review(app, sheet, status=status)
+    for status in ('approved', 'rejected'):
+        assert WARNING not in _review(app, sheet, status=status)
+
+
+def test_staff_approval_is_not_blocked_and_the_sheet_is_unchanged(app):
+    from tests.approve_helpers import approve_post
+    draft_id = _draft(app, _held(PLAGUE), status='submitted')
+    res = approve_post(_staff(app), f'/cc-admin/drafts/{draft_id}/approve')
+    assert res.status_code == 302 and _status(app, draft_id) == 'approved'
+    with app.app_context():
+        stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+    assert stored['disciplines'] == [PLAGUE]
+
+
+# ── The sheet import review page ─────────────────────────────────────────────
+
+def _rod(discipline='oblivion', powers=None):
+    powers = powers if powers is not None else {4: 'Necrotic Plague'}
+    return {'attributes': {'strength': 2},
+            'disciplines': {discipline: {'name': discipline.title(),
+                                         'powers': {str(level): {'name': n, 'description': 'd'}
+                                                    for level, n in powers.items()}}}}
+
+
+def _import(app, rod):
+    resp = _player(app).post(f'/player/{NAME}/import-sheet', data={'sheet_json': json.dumps(rod)})
+    assert resp.status_code in (200, 302)
+    with app.app_context():
+        return CharacterDraft.query.filter_by(character_name=NAME, status='sheet_review') \
+            .order_by(CharacterDraft.submitted_at.desc()).first().id
+
+
+def _import_page(app, draft_id):
+    res = _import_staff(app).get(f'/cc-admin/sheet-imports/{draft_id}')
+    assert res.status_code == 200
+    return res.get_data(as_text=True)
+
+
+def test_an_import_holding_a_power_above_its_dots_shows_the_warning_and_approves_anyway():
+    from tests.approve_helpers import approve_post
+    imp_app = _import_app()
+    _seed(imp_app)
+    draft_id = _import(imp_app, _rod())
+    page = _import_page(imp_app, draft_id)
+    assert WARNING in page and PLAGUE_LINE in page
+    assert approve_post(_import_staff(imp_app), f'/cc-admin/sheet-imports/{draft_id}/approve').status_code == 302
+    with imp_app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'approved'
+
+
+def test_an_import_of_a_sheet_with_matching_dots_has_no_warning():
+    imp_app = _import_app()
+    _seed(imp_app)
+    draft_id = _import(imp_app, _rod('dominate', {1: 'Compel', 2: 'Mesmerize', 3: 'Rationalize'}))
+    assert WARNING not in _import_page(imp_app, draft_id)
+
+
+def test_an_import_keeping_a_power_bought_through_ingrained_discipline_has_no_warning():
+    """The bought level 3 power is marked on import (#530), so it neither counts nor is judged.
+
+    Imported alone with one ordinary power it would otherwise read as level 3 over two
+    powers.
+    """
+    imp_app = _import_app()
+    _seed(imp_app)
+    _spend(_player(imp_app), power='The Forgetful Mind', level='3')
+    _approve(imp_app, 1, 15)
+    draft_id = _import(imp_app, _rod('dominate', {1: 'Hold One', 3: 'The Forgetful Mind'}))
+    with imp_app.app_context():
+        stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+    assert ('The Forgetful Mind', 'ingrained') in [(p['name'], p.get('source')) for p in stored['disciplines']]
+    assert WARNING not in _import_page(imp_app, draft_id)

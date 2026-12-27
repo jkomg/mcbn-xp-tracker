@@ -42,6 +42,18 @@
   </div>
   {% endif %}
 
+  {% if discipline_power_warnings %}
+  <div class="alert alert-warning py-2 small" data-testid="discipline-power-warnings">
+    <strong>This import holds Discipline powers above the dots behind them.</strong>
+    A Discipline's dots are the powers held in it. Loresheets, merits and Storyteller rulings can
+    explain a power like this, so nothing is refused: check it before you approve.
+    This is a warning only: it does not block approval or change the sheet.
+    <ul class="mb-0 mt-1">
+      {% for line in discipline_power_warnings %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
   {% if not current %}
   <div class="alert alert-info small mb-3">
     <i class="bi bi-info-circle"></i> This character has no prior approved sheet — this is a first-time import.

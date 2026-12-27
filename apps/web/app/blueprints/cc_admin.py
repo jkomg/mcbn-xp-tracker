@@ -64,6 +64,7 @@ from app.cc_background_stories import (
 )
 from app import cc_merit_restrictions as merit_rules
 from app.cc_ceremonies import ceremony_prerequisite_problems
+from app.cc_discipline_powers import discipline_power_problems
 from app.cc_ingrained_powers import ingrained_orphan_flags, missing_bought_flags, reconcile_imported_sheet
 from app.cc_loresheet_bans import ban_problems
 from app.cc_loresheet_powers import required_power_problems, staff_power_notes
@@ -623,6 +624,8 @@ def draft_review(draft_id):
         # Ceremonies with no prerequisite power known (#545): a warning only.
         ceremony_prerequisite_problems=(ceremony_prerequisite_problems(char_data)
                                         if draft.status in _DECIDABLE_STATUSES else []),
+        # Held powers above the dots behind them (#571): a warning only, never a refusal.
+        discipline_power_warnings=(discipline_power_problems(char_data) if draft.status in _DECIDABLE_STATUSES else []),
         # A power a held loresheet dot requires and the sheet lacks (#478): a warning only.
         loresheet_power_problems=(required_power_problems(char_data) if draft.status in _DECIDABLE_STATUSES else []),
         # Power rules no repo data can check (Ankou 2's information powers): staff judge them.
@@ -1019,6 +1022,8 @@ def sheet_import_review(draft_id):
         # Banned loresheets the import holds (#568): the character was already approved
         # or imported, so a warning only, like the draft review's.
         loresheet_ban_violations=ban_problems(_safe_char_data(draft)),
+        # Powers above the dots behind them (#571): a warning only.
+        discipline_power_warnings=discipline_power_problems(_safe_char_data(draft)),
         reviewed_fingerprint=review_fingerprint(draft),
     )
 

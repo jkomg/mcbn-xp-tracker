@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Staff are warned when a draft holds a Discipline power above its Discipline's
+  dots (#571).** The draft review page (while the draft awaits a decision) and the
+  sheet-import review page now show a yellow warning for a held power whose level
+  is greater than the dots in that Discipline, such as
+  `disciplines=[{discipline:"oblivion",name:"Necrotic Plague",level:4}]` with
+  nothing under it: *Oblivion: Necrotic Plague is a level 4 power, but the sheet
+  holds only 1 Oblivion power (1 dot).* A sheet has no separate dots field; as
+  the creator counts it, a Discipline's dots are the powers held in it.
+  **Nothing is refused and nothing the server accepts changes**: submit, save and
+  approval behave as before, including the Ceremony prerequisite check (#545),
+  which still accepts that power. Powers bought through Ingrained Discipline
+  (`source: "ingrained"`) are neither counted nor judged, and Mystic of the Void
+  picks live on the merit, so neither warns. Not done: comparing the *number* of
+  powers with the dots, and amalgam prerequisites; no book text in the repo says
+  how many powers each dot gives, and loresheets, merits and rulings can add
+  powers outside the count, so the owner's rule is to flag for staff rather than
+  block ("Unclear cases follow the owner's past choices", `.paddock/RULES.md`).
+
 - **Loresheet bans now cover sheet imports and the catalogue's own bans (#568).**
   Two gaps left by #540. A Realm of Darkness import awaiting review
   (`sheet_review`) now shows the same red staff warning as the draft review page
