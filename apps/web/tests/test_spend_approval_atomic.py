@@ -468,3 +468,230 @@ def test_on_turso_the_approval_is_saved_together_on_success(tmp_path, monkeypatc
     saved = _committed(server)
     assert saved['statuses'] == ['Approved'] and saved['audits'] == 1
     assert json.loads(saved['sheet'])['skills']['firearms'] == 1
+
+
+# ── Repair round 1: what the code review reproduced ──────────────────────────
+#
+# Each of these interleaves a second request (its own app context and session, over the
+# same fake Turso file) at the point the review paused: after the route's own prechecks,
+# before the approval's first write.
+
+import urllib.error  # noqa: E402
+
+from sqlalchemy.exc import OperationalError  # noqa: E402
+
+from app import turso_http  # noqa: E402
+
+
+def _interleave_before_the_write(monkeypatch, action):
+    """Run `action()` once, inside the route, just before the approval's own writes."""
+    original = spends_module._approve_in_one_commit
+    ran = []
+
+    def interleaved(*args, **kwargs):
+        if not ran:
+            ran.append(True)
+            action()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(spends_module, '_approve_in_one_commit', interleaved)
+
+
+def _submit_other_skill(app, trait='Medicine'):
+    resp = _player(app).post(f'/player/{NAME}/spend', data={
+        'spend_category': 'New Skill', 'trait_name': trait, 'justification': 'Study',
+        'current_dots': '0', 'new_dots': '1'}, follow_redirects=True)
+    assert b'Spend request submitted' in resp.data
+
+
+def _set_creation_xp(app, xp):
+    with app.app_context():
+        DbCharacter.query.one().creation_xp = xp
+        db.session.commit()
+
+
+def test_a_commit_whose_reply_is_lost_is_not_reported_as_nothing_charged(tmp_path, monkeypatch, mirror):
+    """COMMIT reached Turso, the answer did not come back: the approval IS saved."""
+    server = FakeTurso(tmp_path / 'lost.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    app.config['PROPAGATE_EXCEPTIONS'] = False
+    _seed(app)
+    _submit_skill(app)
+    delivered = server._urlopen
+    dropped = []
+
+    def lose_the_commit_reply(req, timeout=None):
+        body = json.loads(req.data)
+        response = delivered(req, timeout)
+        if not dropped and any(r.get('stmt', {}).get('sql') == 'COMMIT' for r in body['requests']):
+            dropped.append(True)
+            raise ConnectionResetError('COMMIT applied but the response was lost')
+        return response
+
+    monkeypatch.setattr(turso_http.urllib.request, 'urlopen', lose_the_commit_reply)
+    client = _staff(app)
+    resp = client.post('/spends/1/approve', data={'verified_cost': '3'})
+
+    assert dropped
+    assert resp.status_code == 500, 'it must reach the app\'s error handler (alerting), not be hidden'
+    assert _committed(server)['statuses'] == ['Approved'], 'the approval really was saved'
+    with client.session_transaction() as sess:
+        flashed = [msg for _cat, msg in sess.get('_flashes', [])]
+    assert any('may have been saved' in m for m in flashed)
+    assert not any('no XP was charged' in m or 'Nothing was charged' in m for m in flashed)
+    mirror.sync_approve_spend.assert_not_called()
+    mirror.sync_log_action.assert_not_called()
+
+
+def test_the_commit_error_handler_classifies_a_may_have_applied_error():
+    plain = OperationalError('stmt', {}, RuntimeError('plain'))
+    lost = OperationalError('stmt', {}, turso_http.TursoUnavailableError('lost'))
+    lost.orig.may_have_applied = True
+    assert spends_module._commit_may_have_applied(lost) is True
+    assert spends_module._commit_may_have_applied(plain) is False
+    assert spends_module._commit_may_have_applied(ValueError('x')) is False
+    assert urllib.error.URLError  # (module used by the adapter's classification)
+
+
+def test_two_approvals_cannot_both_spend_the_same_xp(tmp_path, monkeypatch, mirror):
+    server = FakeTurso(tmp_path / 'xp.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    _seed(app)
+    _submit_skill(app)
+    _submit_other_skill(app)
+    _set_creation_xp(app, 3)           # enough for one of the two, not both
+
+    def other_staff_approves_the_second():
+        with app.app_context():
+            assert b'Approved Medicine spend' in _approve(app, row_id=2).data
+
+    _interleave_before_the_write(monkeypatch, other_staff_approves_the_second)
+    resp = _approve(app, row_id=1)
+
+    assert b'no longer has enough XP' in resp.data
+    state = _state(app)
+    assert state['statuses'] == ['Pending', 'Approved']
+    assert state['xp_spent'] == 3 and state['audits'] == 1
+    assert 'firearms' not in json.loads(state['sheet'])['skills']
+    with app.app_context():
+        assert app_module.db_service.get_xp_totals(NAME)['available_xp'] == 0
+
+
+def test_bulk_approval_also_rechecks_xp_under_the_write_lock(tmp_path, monkeypatch, mirror):
+    server = FakeTurso(tmp_path / 'xpbulk.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    _seed(app)
+    _submit_skill(app)
+    _submit_other_skill(app)
+    _set_creation_xp(app, 3)
+
+    def other_staff_approves_the_second():
+        with app.app_context():
+            _approve(app, row_id=2)
+
+    _interleave_before_the_write(monkeypatch, other_staff_approves_the_second)
+    resp = _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1']}, follow_redirects=True)
+
+    assert b'no longer has enough XP' in resp.data
+    state = _state(app)
+    assert state['statuses'] == ['Pending', 'Approved'] and state['xp_spent'] == 3
+
+
+def test_an_ingrained_approval_rechecks_xp_under_the_write_lock(tmp_path, monkeypatch, mirror):
+    server = FakeTurso(tmp_path / 'xping.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    _seed(app)
+    _submit_skill(app)                 # 3 XP
+    _submit_ingrained(app)             # 5 XP
+    _set_creation_xp(app, 5)
+
+    def other_staff_approves_the_skill():
+        with app.app_context():
+            _approve(app, row_id=1)
+
+    _interleave_before_the_write(monkeypatch, other_staff_approves_the_skill)
+    resp = _approve(app, row_id=2, cost=5)
+
+    assert b'no longer has enough XP' in resp.data
+    state = _state(app)
+    assert state['statuses'] == ['Approved', 'Pending'] and state['xp_spent'] == 3 and state['audits'] == 1
+    assert not [p for p in json.loads(state['sheet'])['disciplines'] if p.get('source') == 'ingrained']
+
+
+def test_a_request_someone_else_just_approved_is_not_patched_or_logged_again(tmp_path, monkeypatch, mirror):
+    """A stale second approval must not re-apply an old snapshot over a later raise."""
+    server = FakeTurso(tmp_path / 'same.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    _seed(app)
+    _submit_skill(app)
+
+    def approved_elsewhere_then_raised():
+        with app.app_context():
+            assert b'Approved Firearms spend' in _approve(app).data
+            resp = _player(app).post(f'/player/{NAME}/spend', data={
+                'spend_category': 'Skill', 'trait_name': 'Firearms', 'justification': 'More',
+                'current_dots': '1', 'new_dots': '2'}, follow_redirects=True)
+            assert b'Spend request submitted' in resp.data
+            assert b'Approved Firearms spend' in _approve(app, row_id=2, cost=6).data
+        mirror.reset_mock()           # only the stale request's own calls are counted
+
+    _interleave_before_the_write(monkeypatch, approved_elsewhere_then_raised)
+    resp = _approve(app, row_id=1)
+
+    assert b'no longer pending' in resp.data
+    state = _state(app)
+    assert state['statuses'] == ['Approved', 'Approved']
+    assert json.loads(state['sheet'])['skills']['firearms'] == 2, 'the later raise was not overwritten'
+    assert state['xp_spent'] == 9 and state['audits'] == 2, 'no third audit row, no extra charge'
+    mirror.sync_approve_spend.assert_not_called()
+
+
+def test_approving_an_already_approved_request_directly_is_refused(mirror):
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    _approve(app)
+    with app.app_context():
+        with pytest.raises(ValueError, match='no longer pending'):
+            app_module.db_service.approve_spend(1, 3, 'Tester')
+
+
+def test_a_purchase_whose_background_can_no_longer_be_claimed_is_not_approved(monkeypatch):
+    """The donor is back in play after the route's prechecks: no transfer is possible."""
+    from tests import test_coterie_orphaned_backgrounds as c
+
+    app = c._spends_app()
+    cid = c._coterie(app, [('Fiora', '111'), ('Kira', '222')], creation_xp=100)
+    bg_id = c._donate(app, cid, 'Fiora')
+    with app.app_context():
+        DBService().set_character_status('Fiora', 'retired')
+    c._client(app, '222').post(f'/coteries/midnight-accord/orphaned/{bg_id}/buy')
+
+    def donor_returns():
+        with app.app_context():
+            DBService().set_character_status('Fiora', 'active')
+
+    _interleave_before_the_write(monkeypatch, donor_returns)
+    staff = c._client(app, c.STAFF_ID)
+    staff.post('/spends/1/approve', data={'verified_cost': '9'})
+
+    with staff.session_transaction() as sess:
+        assert any('can no longer be handed' in msg for _cat, msg in sess.get('_flashes', []))
+    with app.app_context():
+        assert c.DbSpendRequest.query.one().status == 'Pending'
+        assert DBService().get_xp_totals('Kira')['total_spends'] == 0
+        assert db.session.get(c.DbCharacterBackground, bg_id).character_name == 'Fiora'
+        assert DbAuditLog.query.filter_by(action_type='approve_spend').count() == 0
+
+
+def test_a_spend_with_no_purchased_background_may_claim_nothing(mirror):
+    """claim_purchased_background returning None is fine when nothing was purchased."""
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    assert b'Approved Firearms spend' in _approve(app).data

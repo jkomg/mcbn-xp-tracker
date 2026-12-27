@@ -11,6 +11,7 @@ from app.auth import require_staff, get_staff_user
 from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_power_problem
 from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
+from app.db_service import ApprovalRefused
 from app.xp_rules import validate_spend_request
 from app.character_sheet import (
     stage_character_patch, find_trait_sheet_match, subcategory_label_for_trait,
@@ -162,6 +163,23 @@ class SpendApprovalFailed(Exception):
     """An approval aborted by an unexpected error; everything was rolled back."""
 
 
+_APPROVAL_UNKNOWN_MESSAGE = (
+    'The approval may have been saved: the database did not confirm it. Reload the '
+    'pending queue and the history before trying again.'
+)
+
+
+def _commit_may_have_applied(exc: BaseException) -> bool:
+    """Whether a commit error says the commit may have reached the database (Turso)."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if getattr(exc, 'may_have_applied', False):
+            return True
+        exc = getattr(exc, 'orig', None) or exc.__cause__
+    return False
+
+
 def _approve_in_one_commit(spend, row_id, verified_cost, staff, notes, trait_name, audit_details) -> bool:
     """Approve a spend, patch the sheet and write the audit row in ONE commit (#577).
 
@@ -173,12 +191,19 @@ def _approve_in_one_commit(spend, row_id, verified_cost, staff, notes, trait_nam
     nothing. Returns whether the sheet was patched (False: nothing to change, the
     approval stands).
 
-    Raises ValueError when approve_spend refuses (an Ingrained Discipline
-    approval another request has just made impossible, #530: the conditional
-    UPDATE still decides, as one status-checked statement) and SpendApprovalFailed
-    for any other error, after rolling back. The session is rolled back in both
-    cases, so the caller must not read ORM rows loaded before this call without
-    re-loading them (`spend` is a plain snapshot and stays valid).
+    The first write is a status-checked UPDATE, so the checks that follow run under
+    the write lock: a request someone else already decided, or XP another approval
+    has just used, is refused there (ApprovalRefused) before anything is patched or
+    logged. Ingrained Discipline (#530) adds its level and duplicate conditions to
+    that same statement.
+
+    Raises ApprovalRefused (a ValueError) when the approval must not go ahead, with a
+    message for staff; SpendApprovalFailed for any other error. Both roll back. When
+    the COMMIT itself fails in a way that may still have reached the database (a lost
+    Turso reply) the outcome is unknown: this flashes a warning, does NOT claim
+    nothing was charged, and re-raises so the app's error handler logs and alerts.
+    The session is rolled back in every case, so the caller must not read ORM rows
+    loaded before this call without re-loading them (`spend` is a plain snapshot).
     """
     try:
         db_service.approve_spend(row_id, verified_cost, staff, notes, trait_name=trait_name,
@@ -193,16 +218,41 @@ def _approve_in_one_commit(spend, row_id, verified_cost, staff, notes, trait_nam
     try:
         sheet_patched = stage_character_patch(spend)
         # A purchase of a background whose donor left play also moves the coterie's
-        # row to the buyer. The sheet patch only adds the trait; this is what
-        # gives the coterie's copy a living owner again.
-        claim_purchased_background(spend)
+        # row to the buyer; the sheet patch only adds the trait. claim_purchased_background
+        # returns None without a failure ONLY for a spend with no purchased_background_id.
+        # For a purchase, None means the transfer is impossible now (background gone, no
+        # longer orphaned, or a uniqueness clash): the buyer must not pay for it. This
+        # runs under the write lock, so it cannot change between here and the commit.
+        claimed = claim_purchased_background(spend)
+        if spend.purchased_background_id and claimed is None:
+            raise ApprovalRefused(
+                f'Cannot approve — {spend.trait_name} can no longer be handed to '
+                f'{spend.character_name} (its donor may be back in play, or the character '
+                f'already has it). Nothing was charged.'
+            )
         db_service.stage_audit_row(
             staff_user=staff, action_type='approve_spend',
             target=spend.character_name, details=audit_details,
         )
-        db.session.commit()
+    except ApprovalRefused:
+        db.session.rollback()
+        raise
     except Exception as exc:
         db.session.rollback()
+        logger.exception('spend approval aborted for %s / %s', spend.character_name, spend.trait_name)
+        raise SpendApprovalFailed(str(exc)) from exc
+    try:
+        db.session.commit()
+    except Exception as exc:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        if _commit_may_have_applied(exc):
+            logger.error('spend approval for %s / %s: commit outcome unknown',
+                         spend.character_name, spend.trait_name, exc_info=True)
+            flash(_APPROVAL_UNKNOWN_MESSAGE, 'warning')
+            raise
         logger.exception('spend approval aborted for %s / %s', spend.character_name, spend.trait_name)
         raise SpendApprovalFailed(str(exc)) from exc
     return sheet_patched

@@ -13,7 +13,16 @@
   unpatched. A patch that merely finds nothing to change still approves and warns,
   as before. The Ingrained Discipline race protection (#530) is unchanged. On
   Turso this relies on #533's transaction; until that is deployed a failure partway
-  can still save the earlier writes there.
+  can still save the earlier writes there. The approval's first write is now a
+  status-checked `UPDATE ... WHERE status = 'Pending'`, so everything after it runs
+  under the write lock: a request someone else has just approved or denied is
+  refused (it used to be approved again, re-applying an old sheet snapshot over a
+  later raise), XP is re-read there and an approval the character can no longer
+  afford is refused (two approvals could both pass the earlier check), and a coterie
+  background purchase whose transfer has become impossible is refused instead of
+  charging for it. If the COMMIT's reply is lost the approval may be saved: staff
+  are told to reload and check, the error reaches the usual alerting, and the Sheets
+  mirror is not run.
 
 - **A route that fails partway should no longer leave half its writes saved on
   Turso (#533). Not yet tested against real Turso: a dev-database test is
