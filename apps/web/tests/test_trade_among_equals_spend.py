@@ -251,12 +251,13 @@ def test_the_spend_form_quotes_the_pick_to_the_player():
     assert 'const TRADE_DISCIPLINE = null;' in _player(app).get(f'/player/{NAME}').data.decode()
 
 
-def _legacy_pending(app, category='Discipline (Out-of-Clan)', trait='Animalism', cost=14):
+def _legacy_pending(app, category='Discipline (Out-of-Clan)', trait='Animalism', cost=14,
+                    power='Feral Whispers'):
     """A request filed before the quote knew about the pick: priced out-of-clan."""
     with app.app_context():
         db.session.add(DbSpendRequest(
             timestamp='20261201 00:00:00', character_name=NAME, spend_category=category,
-            trait_name=trait, power_name='Feral Whispers', current_dots=1, new_dots=2, xp_cost=cost,
+            trait_name=trait, power_name=power, current_dots=1, new_dots=2, xp_cost=cost,
             is_in_clan=False, justification='older', status='Pending', verified_cost=0,
             reviewed_by='', review_date='', st_notes=''))
         db.session.commit()
@@ -275,7 +276,9 @@ def test_bulk_approval_charges_the_pick_price_and_audits_it():
     app = _app()
     _seed(app)
     _legacy_pending(app)
-    _legacy_pending(app, trait='Obfuscate')
+    # A real Obfuscate power: a repeat of a power the sheet holds is refused at approval (#590),
+    # and a power is the same power by name, whatever Discipline the request names.
+    _legacy_pending(app, trait='Obfuscate', power='Cloak of Shadows')
     _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1', '2']})
     rows = _rows(app)
     assert [(r[2], r[3], r[4], r[5]) for r in rows] == [

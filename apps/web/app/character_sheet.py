@@ -393,6 +393,102 @@ def spend_staleness_problem(spend) -> str | None:
     )
 
 
+_RITUAL_KINDS = {'Blood Sorcery Ritual': 'ritual', 'Thin-Blood Alchemy Formula': 'formula'}
+
+
+def _name_key(value) -> str:
+    """How sheet names are compared here: trimmed, case-insensitive, any type (a sheet is client-authored)."""
+    return str(value or '').strip().lower()
+
+
+def _list(value) -> list:
+    """``value`` if it is a list, else an empty one: a sheet's lists are client-authored."""
+    return value if isinstance(value, list) else []
+
+
+def _level_suffix(level) -> str:
+    return f' (level {level})' if isinstance(level, int) and not isinstance(level, bool) else ''
+
+
+def already_held_purchase(spend) -> str | None:
+    """What the sheet already holds that this spend would buy a second time, or None (#590).
+
+    The owner ruled (#528, Q23) that a repeat purchase of a Discipline power, a
+    ritual or formula, or a loresheet dot is refused at approval, so the player is
+    never charged twice for something the sheet holds. Skills, attributes and the
+    like are not here: buying them again is the normal way to raise them, and a
+    request made from a stale rating is refused by spend_staleness_problem. An
+    Ingrained Discipline power has its own check (ingrained_power_problem).
+
+    Returns the held thing in words, for the refusal ("the Dominate power "Compel"
+    (level 1)"). Matching is deliberately the patch's own (and, for a loresheet,
+    wider), so the refusal covers at least the cases where _apply_patch would
+    re-level or silently skip the entry while the XP was charged: a power is the same power by name alone (the patch finds
+    it by name), a ritual or formula by name alone, a loresheet dot by the
+    loresheet and its dot number. The level of a held power or ritual does not
+    matter: a repeat at another level is a repeat. Nothing found, no approved sheet
+    or an unreadable one: None, as every other sheet guard.
+    """
+    data = _load_approved_sheet_data(spend.character_name)
+    if data is None:
+        return None
+    category = spend.spend_category
+    trait = (spend.trait_name or '').strip()
+    power = (getattr(spend, 'power_name', '') or '').strip()
+
+    if category in _DISCIPLINE_CATEGORIES:
+        wanted = _name_key(power)
+        for p in _list(data.get('disciplines')):
+            if isinstance(p, dict) and wanted and _name_key(p.get('name')) == wanted:
+                discipline = str(p.get('discipline') or trait).strip().title()
+                return f'the {discipline} power "{str(p.get("name")).strip()}"{_level_suffix(p.get("level"))}'
+        return None
+
+    if category in _RITUAL_KINDS:
+        wanted = _name_key(trait)
+        for r in _list(data.get('rituals')):
+            if isinstance(r, dict) and wanted and _name_key(r.get('name')) == wanted:
+                return f'the {_RITUAL_KINDS[category]} "{str(r.get("name")).strip()}"{_level_suffix(r.get("level"))}'
+        return None
+
+    if category == 'Loresheet':
+        return _held_loresheet_dot(data, trait, spend.new_dots)
+    return None
+
+
+def _held_loresheet_dot(data: dict, trait: str, dot) -> str | None:
+    """The loresheet dot the sheet holds that a purchase of ``dot`` of ``trait`` repeats, or None.
+
+    A dot is held when a purchase on the sheet names it: the spend patch's own way
+    (``loresheet_purchases`` whose id starts with the name typed, with this dot), the
+    exact name that purchase or a Realm of Darkness import stored, or, when the
+    catalogue can resolve what was typed, the catalogue's held_dots() (Freebies merits
+    and Starting XP purchases by catalogue id), so "The Bahari" and ``bahari`` are one.
+    """
+    wanted = _name_key(trait)
+    if not wanted or isinstance(dot, bool) or not isinstance(dot, int):
+        return None
+
+    from app.cc_background_stories import _read_catalog
+    from app.cc_loresheet_effects import held_dots
+
+    entries = [e for e in _read_catalog()[0] if isinstance(e, dict)]
+    entry = next((e for e in entries
+                  if wanted in (_name_key(e.get('id')), _name_key(e.get('name')))), None)
+    shown = f'dot {dot} of the loresheet "{entry["name"] if entry else trait}"'
+
+    for lp in _list(data.get('loresheet_purchases')):
+        if not isinstance(lp, dict) or lp.get('dot') != dot:
+            continue
+        if _name_key(lp.get('loresheet_id')).startswith(wanted) or wanted == _name_key(lp.get('name')):
+            return shown
+    if entry is not None:
+        for held_entry, held_dot in held_dots(data, entries):
+            if held_entry['id'] == entry['id'] and held_dot.get('dot') == dot:
+                return shown
+    return None
+
+
 def spend_advantage_sheet_level(spend) -> int | None:
     """The sheet's current level of the Advantage entry this spend's patch would overwrite.
 

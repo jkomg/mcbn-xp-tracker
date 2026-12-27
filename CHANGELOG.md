@@ -52,9 +52,42 @@
     not run. In bulk approval this stops the loop: the items before it are already
     committed (and mirrored), the items after it are left Pending.
   - **Not fixed here:** reversing a spend still commits separately (#589); two
-    pending requests for the same Discipline power, ritual or loresheet can both be
-    approved and charged (#590); multi-word skill names can be keyed differently by
-    the sheet and the patch (#591).
+    pending requests for the same Discipline power, ritual or loresheet could both
+    be approved and charged (#590, fixed in the next entry); multi-word skill names
+    can be keyed differently by the sheet and the patch (#591).
+
+- **A repeat purchase of a Discipline power, ritual, formula or loresheet dot is
+  refused at approval (#590, the owner's ruling on #528 Q23).** Two pending
+  requests for the same item both passed submit, and approving both either
+  re-levelled the power or skipped the entry on the sheet while the XP was charged
+  each time. Now approval (single and bulk, early and again under the write lock
+  from #577) refuses a request when the sheet already holds the item, with a
+  reason naming it, for example: *Cannot approve — Iron Ivan already has the
+  Dominate power "Mesmerize" (level 2) on the sheet. Buying it again would charge
+  XP for something already held, so deny this request instead.* The request stays
+  Pending, nothing is charged and nothing is logged; staff deny it. In a bulk batch
+  it is listed under "Skipped" as "repeat purchase". It is checked before the XP
+  check, so a player short of XP is told to deny it, not to wait. What counts as
+  held:
+  - **A Discipline power** (In-Clan, Out-of-Clan, Caitiff and Ghoul): a power of that
+    name on the sheet, whatever its level, found by name alone, as the patch finds
+    it (so a mistyped Discipline cannot get a held power re-levelled). Ingrained
+    Discipline powers already had their own refusal ("already has") and are unchanged.
+  - **A ritual or Thin-Blood formula**: one of that name on the sheet, at any level.
+  - **A loresheet dot**: the same loresheet and dot number, found among the
+    sheet's `loresheet_purchases` (by id or the printed name a spend or an import
+    stored), and, when the loresheet catalogue can resolve what was typed, among
+    Freebies and Starting XP dots as well. Without a readable catalogue only the
+    purchases on the sheet are matched.
+  - **Not duplicates, still approved:** a different power, ritual or formula at
+    the same level, another dot of a loresheet the sheet holds, the same dot of
+    another loresheet, and everything repeatable (Skills, Attributes, Advantages,
+    Humanity, Blood Potency, which have their own out-of-date check).
+  - **Old data:** a request approved twice before this change stays approved; it is
+    not reversed or flagged. A character with no approved sheet is not refused (there
+    is nothing to check against), as with the other sheet checks.
+  - Prices, submission rules and the sheet patch are unchanged: a repeat can still
+    be submitted and is refused only when staff come to approve it.
 
 - **Loresheet bans now cover sheet imports and the catalogue's own bans (#568).**
   Two gaps left by #540. A Realm of Darkness import awaiting review
