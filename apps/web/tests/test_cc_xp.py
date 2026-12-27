@@ -627,7 +627,8 @@ def test_a_named_discipline_with_nothing_bought_yet_prices_nothing(real_catalog)
     {'pick': -1},
     {'pick': True},
     {'pick': 'animalism'},
-    {'pick': 1.0},
+    {'pick': 1.5},
+    {'pick': float('nan')},
     {},
     'animalism',
     None,
@@ -641,6 +642,28 @@ def test_a_malformed_pick_with_its_key_present_gets_no_discount_and_is_open(real
     assert _priced(data) == [(7, None), (7, None)]
     assert trade_among_equals_pick(data)['stale'] == ''
     assert any('saved choice is not valid' in m for m in loresheet_open_choices(data))
+
+
+@needs_catalog
+def test_a_whole_number_pick_written_as_a_float_names_the_discipline_like_the_creator_reads_it(real_catalog):
+    # The browser parses the JSON 1.0 as the number 1, so the creator takes it as a
+    # pick of Auspex. The server must read the saved choice the same way (#480).
+    import json
+    from app.cc_background_stories import loresheet_open_choices
+    from app.cc_xp import trade_among_equals_pick
+    bought = [_power('obfuscate', 'Ob1'), _power('auspex', 'Au1')]
+    data = _trade(bought, loresheet_choices=json.loads('{"low-clan:4:1": {"pick": 1.0}}'))
+    assert isinstance(data['loresheet_choices']['low-clan:4:1']['pick'], float)
+    assert _priced(data) == _priced(_trade(bought, named='auspex')) == [(7, None), (5, 'Trade Among Equals')]
+    assert trade_among_equals_pick(data) == {'discipline': 'auspex', 'named': True, 'stale': None}
+    assert not any('Trade Among Equals' in m for m in loresheet_open_choices(data))
+
+
+def test_pick_index_takes_only_what_the_creators_saved_pick_index_takes():
+    from app.cc_loresheet_effects import pick_index
+    assert [pick_index(v) for v in (0, 3, 1.0, 0.0, -0.0)] == [0, 3, 1, 0, 0]
+    for bad in (1.5, -1, -1.0, float('nan'), float('inf'), '1', True, False, None, {}, []):
+        assert pick_index(bad) is None
 
 
 @needs_catalog

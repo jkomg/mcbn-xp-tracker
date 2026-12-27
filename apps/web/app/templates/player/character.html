@@ -1196,6 +1196,17 @@
 
 {% block scripts %}
 <script>
+// The Discipline Trade Among Equals prices in-clan, or null (#480). The server
+// prices it the same way whatever category was filed. Shared by the spend form
+// (inside DOMContentLoaded) and the wish list (its own IIFE), so it lives here
+// at script scope, where both can see it.
+const TRADE_DISCIPLINE = {{ (trade_discipline or none) | tojson }};
+function pricedCategory(cat, trait) {
+    return (TRADE_DISCIPLINE && (cat === 'Discipline (Out-of-Clan)' || cat === 'Caitiff Discipline')
+            && (trait || '').trim().toLowerCase() === TRADE_DISCIPLINE)
+        ? 'Discipline (In-Clan)' : cat;
+}
+
 document.addEventListener('DOMContentLoaded', function() {
 
     // ═══ Bottom nav — expand + scroll ═══
@@ -1345,7 +1356,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const FIXED_TRAIT_CATEGORIES = ['Humanity', 'Blood Potency'];
 
     function calcCost() {
-        const cat = spendCategory.value;
+        const cat = pricedCategory(spendCategory.value, traitNameInput ? traitNameInput.value : '');
         const cur = parseInt(currentDots.value) || 0;
         const nw = parseInt(newDots.value) || 0;
         const rules = XP_RULES[cat];
@@ -1591,6 +1602,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // power-name-group toggle on every keystroke so it appears/disappears
         // live as the player types "status", not only on blur.
         traitNameInput.addEventListener('input', updateDotConstraints);
+        traitNameInput.addEventListener('input', calcCost);
     }
     if (powerNameInput) {
         // The current-dots autofill for triggering Advantages (e.g. Status)
@@ -1736,7 +1748,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function updatePreview() {
-        const cost = wlCost(wlCat.value, parseInt(wlFrom.value)||0, parseInt(wlTo.value)||0);
+        const cost = wlCost(pricedCategory(wlCat.value, wlTrait.value), parseInt(wlFrom.value)||0, parseInt(wlTo.value)||0);
         const needsSpecialtyName = wlCat.value === 'Skill Specialty';
         const valid = cost !== null && wlTrait.value.trim() &&
                       (!needsSpecialtyName || (wlPowerNameInput && wlPowerNameInput.value.trim()));

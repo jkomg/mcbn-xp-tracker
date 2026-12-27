@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- **Trade Among Equals prices the chosen Discipline in-clan when bought with
+  XP after approval, and an integral float pick is accepted (#480).** The
+  creator already priced the Low Clan Discipline the player named for Low Clan
+  dot 4 at the in-clan rate. A spend request now does too: if the approved
+  sheet holds that dot and its pick (read from `loresheet_choices` by the same
+  code as the creator), a `Discipline (Out-of-Clan)` or `Caitiff Discipline`
+  request for that Discipline is quoted and stored at the in-clan price. A
+  sheet with no recorded pick keeps the creation rule, the first eligible
+  Discipline in its saved Starting XP purchases. The quote covers the player
+  form, the bot API submit, the wish list and a converted wish-list item (one
+  choke point in `db_service`). The staff review page and bulk approval
+  re-price a request filed before this change; single approval charges the
+  `verified_cost` staff enter, which the review page prefills with the pick
+  price. The pending list loads the approved sheet only for Out-of-Clan and
+  Caitiff Discipline rows. The row keeps the category the player filed, so
+  the audit entries and the Sheets mirror carry it unchanged; the audit text
+  already states the price charged. The Sheets mirror still recomputes its own
+  cost from the filed category (a best-effort backup, never read), so it can
+  show the out-of-clan figure for that row. The player's cost preview matches.
+  The bot's `/xp spend-cost` preview (`apps/bot/src/commands/xp.ts`) still
+  computes locally and does not know the pick, so it can quote the out-of-clan
+  price; the submit it leads to is priced correctly by the server. A malformed
+  or out-of-range pick, a clan change that makes the pick the clan's own, a
+  sheet with neither a pick nor a purchase, or a Thin-blood gets no discount.
+  Also, a pick the draft stores as `1.0` was treated as malformed by the
+  server while the browser reads it as `1`; the server now reads an integral
+  float as that index (`pick_index`), and 1.5, negatives, booleans and strings
+  are still refused. No migration, no `packages/` change.
 - **Staff set merit and flaw details on a Realm of Darkness import (#532).**
   The RoD export has no field for a merit or flaw's detail: the importer
   reads only `name`, `rating`, `description` and `notes`, so an imported

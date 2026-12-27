@@ -97,6 +97,16 @@ describe("the Trade Among Equals pick", () => {
         expect(outOfClanTeacher(bought, "animalism")).toBe("Trade Among Equals")
     })
 
+    it("reads a pick the server saved as the JSON number 1.0 as the same pick (#480)", () => {
+        // The web app keeps the pick as written, 1.0 as a float, and prices it as
+        // pick 1; the browser parses it to 1. Both must name Auspex here.
+        const parsed = JSON.parse('{"low-clan:4:1": {"pick": 1.0}}') as Character["loresheet_choices"]
+        const c = brujah({ ...withMawla, loresheet_choices: parsed })
+        expect(tradeChoice(c)).toBe("auspex")
+        expect(staleTradeChoice(c)).toBeNull()
+        expect(costs(buyAll(c, "obfuscate", "auspex"))).toEqual([7, 5])
+    })
+
     it("lets the player change the pick until submission, and the price follows", () => {
         const base = buyAll(brujah({ ...withMawla, ...names("obfuscate") }), "obfuscate", "animalism")
         expect(costs(base)).toEqual([5, 7])

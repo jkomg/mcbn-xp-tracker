@@ -35,6 +35,20 @@ def _int(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def pick_index(value: Any) -> int | None:
+    """A saved ``pick`` as an option index, or None when it is not one.
+
+    A whole number that is not negative or a boolean. A JSON ``1.0`` parses to
+    a float here but to ``1`` in the browser, so an integral float counts too
+    (#480); 1.5, "1", True and the like do not. Mirrors ``savedPickIndex`` in
+    loresheetEffects.ts.
+    """
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    index = _int(value)
+    return index if index is not None and index >= 0 else None
+
+
 def _merits(char_data: dict) -> list[dict]:
     merits = char_data.get('merits')
     return [m for m in merits if isinstance(m, dict)] if isinstance(merits, list) else []
@@ -274,7 +288,7 @@ def loresheet_effects(char_data: Any, entries: list[dict]) -> tuple[list[dict], 
                                   by_hand=_by_hand(option, effect))
                 elif kind == 'pick':
                     options = effect.get('options') if isinstance(effect.get('options'), list) else []
-                    picked = _int(choice.get('pick'))
+                    picked = pick_index(choice.get('pick'))
                     prompt = effect.get('prompt') if isinstance(effect.get('prompt'), str) else 'an option'
                     if picked is None or not 0 <= picked < len(options) or not isinstance(options[picked], dict):
                         open_choices.append(f'{label}: choose {prompt.lower()}')
