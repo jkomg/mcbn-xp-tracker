@@ -81,6 +81,8 @@ describe("Starting XP's note on a loresheet-opened Discipline (#478 P3)", () => 
     const brujah = (loresheet_id: string, dot: number): Character => ({
         ...getBasicTestCharacter(),
         clan: "Brujah",
+        // Not Auspex or Obfuscate, so the predator type's own Discipline is not what opens them.
+        predatorType: { ...getBasicTestCharacter().predatorType, pickedDiscipline: "celerity" },
         merits: [],
         backgrounds: [],
         loresheet_purchases: [{ loresheet_id, dot }]
