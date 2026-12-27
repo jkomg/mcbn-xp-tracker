@@ -5,6 +5,10 @@ the loresheet's catalogue id (managed at /cc-admin/loresheets). It bans the whol
 loresheet, not one dot. Until #540 only the creator acted on it, by hiding the
 loresheet; a hand-edited draft could still submit a banned dot.
 
+Since #568 a loresheet (or dot) the catalogue itself bans (``status: "banned"``) counts
+the same: the creator already refuses to pick it, so a submission holding one was edited.
+Sheet imports in ``sheet_review`` are only warned about (cc_admin.sheet_import_review).
+
 This module is the server's check, modelled on cc_merit_restrictions (#485):
 
 * a player's submit is refused, and so is a player's save to a draft in review
@@ -124,18 +128,53 @@ def held_loresheets(char_data: Any) -> dict[str, str]:
     return held
 
 
+CATALOGUE_REASON = 'banned on this server'
+
+
+def _catalogue_bans(char_data: Any, held: dict[str, str]) -> dict[str, str]:
+    """``{id key: display name}`` of held loresheets the catalogue itself bans (#568).
+
+    A loresheet's ``status: "banned"`` (the server's banned-content list, owner
+    ruling 2026-12-20) bans every dot of it; a dot's own ``status: "banned"`` bans
+    that dot. The creator already refuses both, so a submission that holds one has
+    been edited. The dot-level check reads held_dots(), so it covers Starting XP
+    purchases and Freebies merits (tagged, qualified or former names), not the
+    legacy bare names or predator-type grants a dot-level ban could also hide in.
+    """
+    from app.cc_background_stories import _read_catalog
+    from app.cc_loresheet_effects import held_dots
+
+    entries, _problem = _read_catalog()
+    if not entries:
+        return {}
+    by_key = {_key(e['id']): e for e in entries}
+    out = {k: held[k] for k in held if (by_key.get(k) or {}).get('status') == 'banned'}
+    if isinstance(char_data, dict):
+        for entry, dot in held_dots(char_data, entries):
+            if dot.get('status') == 'banned':
+                out.setdefault(_key(entry['id']), entry.get('name') or entry['id'])
+    return out
+
+
 def ban_problems(char_data: Any) -> list[str]:
-    """One line per banned loresheet the sheet holds a dot of; ``[]`` when none."""
+    """One line per banned loresheet the sheet holds a dot of; ``[]`` when none.
+
+    A ban is a staff ``CcRestriction`` row or, since #568, the catalogue's own
+    ``status: "banned"``; a loresheet that is both is listed once, with the staff reason.
+    """
     held = held_loresheets(char_data)
     if not held:
         return []
     bans = banned_rows()
+    catalogue = _catalogue_bans(char_data, held)
     lines = []
     for key, name in held.items():
         row = bans.get(key)
         if row is not None:
             lines.append(f'{name} is banned and not allowed at character creation. '
                          f'{(row.reason or "").strip() or DEFAULT_REASON}')
+        elif key in catalogue:
+            lines.append(f'{name} is {CATALOGUE_REASON} and not allowed at character creation.')
     return lines
 
 

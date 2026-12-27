@@ -223,7 +223,7 @@ Then approve and check the roster row:
   after an approval is `409` instead of overwriting it. A save whose
   `character_data` holds Ingrained Discipline, a merit or flaw that needs a
   detail (#482), a merit or flaw staff ban or cap (#485), a loresheet staff
-  ban (#540), Mystic of the Void with its powers wrong (#481; taken with
+  ban (#540) or the catalogue's own ban (#568), Mystic of the Void with its powers wrong (#481; taken with
   no Oblivion dots it is allowed and only flagged for staff, as is Umbrous
   Clutch), a Ceremony none of whose prerequisite powers is known (#545), a
   power a loresheet dot requires and the sheet lacks (#478), no
