@@ -875,8 +875,14 @@ class DBService:
         return _row_to_spend(row) if row else None
 
     def approve_spend(self, row_index: int, verified_cost: int,
-                      reviewer: str, notes: str = '', trait_name: str | None = None) -> None:
+                      reviewer: str, notes: str = '', trait_name: str | None = None,
+                      commit: bool = True) -> None:
         """Approve a spend request.
+
+        commit=False stages the approval on the session without committing, for
+        the approval routes (#577): they add the sheet patch and the audit row
+        and commit once, so a failure partway leaves the request Pending. The
+        caller must then commit or roll back.
 
         trait_name, when provided, corrects the stored trait name before the
         sheet patch is applied — lets staff resolve a "close match" warning
@@ -888,7 +894,7 @@ class DBService:
         if not row:
             raise ValueError(f'Spend request not found: {row_index}')
         if row.spend_category == INGRAINED_CATEGORY:
-            self._approve_ingrained_spend(row, verified_cost, reviewer, notes, trait_name)
+            self._approve_ingrained_spend(row, verified_cost, reviewer, notes, trait_name, commit)
             return
         if trait_name is not None:
             row.trait_name = trait_name.strip()[:100]
@@ -897,10 +903,11 @@ class DBService:
         row.reviewed_by = reviewer
         row.review_date = _now_str()
         row.st_notes = notes
-        db.session.commit()
+        if commit:
+            db.session.commit()
 
     def _approve_ingrained_spend(self, row: DbSpendRequest, verified_cost: int, reviewer: str,
-                                 notes: str, trait_name: str | None) -> None:
+                                 notes: str, trait_name: str | None, commit: bool = True) -> None:
         """Approve an Ingrained Discipline power, only if the levels stay within the limit.
 
         The route's check (ingrained_power_problem) reads the other approved levels, and
@@ -972,7 +979,8 @@ class DBService:
                 f'the character past {INGRAINED_MAX_LEVELS} levels of Ingrained Discipline powers, '
                 f'or the character already has this power approved.'
             )
-        db.session.commit()
+        if commit:
+            db.session.commit()
         db.session.refresh(row)
 
     def deny_spend(self, row_index: int, reviewer: str,

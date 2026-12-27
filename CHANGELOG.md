@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Approving a spend is now all-or-nothing (#577).** The status change to Approved,
+  the character-sheet patch, a coterie background transfer and the audit entry are
+  one commit; Google Sheets mirror calls run only after it. Before, the status was
+  committed first, so a crash or timeout before the patch left the request Approved
+  (its XP counted, XP being derived from approved spends) with the sheet never
+  patched. Applies to every spend type, to single and bulk approval. An unexpected
+  error while patching now aborts the approval (nothing charged, request still
+  Pending, staff see an error); before, it was logged and the approval stood
+  unpatched. A patch that merely finds nothing to change still approves and warns,
+  as before. The Ingrained Discipline race protection (#530) is unchanged. On
+  Turso this relies on #533's transaction; until that is deployed a failure partway
+  can still save the earlier writes there.
+
 - **A route that fails partway should no longer leave half its writes saved on
   Turso (#533). Not yet tested against real Turso: a dev-database test is
   pending, and the fix has only run against a fake that models Turso's

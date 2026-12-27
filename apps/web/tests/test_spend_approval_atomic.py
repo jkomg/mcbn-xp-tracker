@@ -1,0 +1,470 @@
+"""Approving a spend is one commit: status, sheet patch and audit row together (#577).
+
+Before, the status change was committed first and the sheet patch and audit entry
+followed in separate commits, so a crash between them left the request Approved
+(XP is derived from approved spend rows, so it was charged) with no patch. Now
+a failure anywhere before the single commit leaves the request Pending, charges
+nothing, leaves the sheet alone and writes no audit row or Sheets-mirror call.
+
+Driven through the real routes (player submit, staff approve / bulk-approve);
+failures are injected with monkeypatch at the seams the issue names: just before
+the patch, inside it (after it has changed the draft), at the audit row. One test
+runs on the fake Turso transport (tests/fake_turso.py, #587) to show that a
+failure after the first write saves nothing on that adapter.
+"""
+import json
+import os
+from unittest.mock import MagicMock
+
+import pytest
+from flask import Blueprint, Flask
+from flask_wtf.csrf import CSRFProtect
+from sqlalchemy.pool import NullPool
+
+import app as app_module
+from app import cc_ingrained_powers as ingrained
+from app import character_sheet
+from app.blueprints import player as player_module
+from app.blueprints import spends as spends_module
+from app.db import (CharacterDraft, DbAuditLog, DbCharacter, DbSpendRequest, WikiPage, db)
+from app.db_service import DBService
+from tests.fake_turso import FakeTurso
+
+_TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates')
+_STATIC_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'static')
+
+NAME = 'Iron Ivan'
+_POWERS = [
+    {'discipline': 'dominate', 'name': 'Compel', 'level': 1},
+    {'discipline': 'dominate', 'name': 'Rationalize', 'level': 3},
+]
+
+_fake_dashboard_bp = Blueprint('dashboard', __name__)
+
+
+@_fake_dashboard_bp.route('/login')
+def login():
+    return 'login', 200
+
+
+@_fake_dashboard_bp.route('/')
+def index():
+    return 'home', 200
+
+
+@pytest.fixture(autouse=True)
+def _catalogue(tmp_path, monkeypatch):
+    path = tmp_path / 'discipline-power-catalog.json'
+    path.write_text(json.dumps(_POWERS), encoding='utf-8')
+    monkeypatch.setattr(ingrained, '_CATALOG_JSON', str(path))
+    ingrained._cached_catalog.cache_clear()
+    yield
+    ingrained._cached_catalog.cache_clear()
+
+
+_MIRROR = []
+
+
+@pytest.fixture()
+def mirror():
+    """A Sheets mirror whose calls are recorded (installed when the app is built)."""
+    fake = MagicMock()
+    _MIRROR[:] = [fake]
+    yield fake
+    _MIRROR.clear()
+
+
+def _build_app(**config):
+    app = Flask(__name__, template_folder=_TEMPLATES_DIR, static_folder=_STATIC_DIR)
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI='sqlite:///:memory:',
+                      SQLALCHEMY_TRACK_MODIFICATIONS=False, SECRET_KEY='test',
+                      ALLOWED_DISCORD_IDS=set(), WTF_CSRF_ENABLED=False)
+    app.config.update(config)
+    db.init_app(app)
+    CSRFProtect().init_app(app)
+    service = DBService()
+    app_module.db_service = service
+    player_module.db_service = service
+    player_module.sheets_sync = None
+    spends_module.db_service = service
+    spends_module.sheets_sync = _MIRROR[0] if _MIRROR else None
+    app.register_blueprint(player_module.bp, url_prefix='/player')
+    app.register_blueprint(spends_module.bp, url_prefix='/spends')
+    app.register_blueprint(_fake_dashboard_bp)
+    app.url_build_error_handlers.append(lambda error, endpoint, values: '#')
+    with app.app_context():
+        db.create_all()
+    return app
+
+
+def _app():
+    return _build_app()
+
+
+_SHEET = {
+    'clan': 'Ventrue', 'skills': {'athletics': 1},
+    'flaws': [{'name': 'Ingrained Discipline', 'level': 2, 'detail': 'Dominate'}],
+    'disciplines': [{'name': f'Hold {i}', 'discipline': 'dominate', 'level': 1 + i // 2,
+                     'summary': '', 'description': '', 'dicePool': '', 'rouseChecks': 0,
+                     'amalgamPrerequisites': []} for i in range(4)],
+}
+
+
+def _seed(app, data=None, draft=True, wiki=False):
+    with app.app_context():
+        char = DbCharacter(character_name=NAME, player_discord='111', active=True, status='active',
+                           creation_xp=100)
+        db.session.add(char)
+        db.session.flush()
+        if draft:
+            db.session.add(CharacterDraft(
+                player_discord_id='111', character_name=NAME, status='approved',
+                roster_character_id=char.id,
+                character_data=json.dumps(_SHEET if data is None else data)))
+        if wiki:
+            db.session.add(WikiPage(slug='iron-ivan', title=NAME, category='characters',
+                                    body_markdown='old'))
+        db.session.commit()
+
+
+def _client(app, **session):
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess.update(session)
+    return client
+
+
+def _player(app):
+    return _client(app, discord_id='111')
+
+
+def _staff(app):
+    return _client(app, authenticated=True, staff_user='Tester')
+
+
+def _submit_skill(app):
+    """A New Skill request (0→1, 3 XP), through the player's own form."""
+    resp = _player(app).post(f'/player/{NAME}/spend', data={
+        'spend_category': 'New Skill', 'trait_name': 'Firearms', 'justification': 'Range days',
+        'current_dots': '0', 'new_dots': '1'}, follow_redirects=True)
+    assert b'Spend request submitted' in resp.data
+
+
+def _submit_ingrained(app, power='Compel', level='1'):
+    resp = _player(app).post(f'/player/{NAME}/spend', data={
+        'spend_category': 'Ingrained Discipline power', 'trait_name': 'Dominate',
+        'power_name': power, 'justification': 'The book says so', 'current_dots': '0',
+        'new_dots': level}, follow_redirects=True)
+    assert b'Spend request submitted' in resp.data
+
+
+def _approve(app, row_id=1, cost=3, **data):
+    return _staff(app).post(f'/spends/{row_id}/approve',
+                            data={'verified_cost': str(cost), **data}, follow_redirects=True)
+
+
+def _state(app):
+    """What a restarted process would find: every thing an approval writes."""
+    with app.app_context():
+        draft = CharacterDraft.query.filter_by(character_name=NAME).first()
+        return {
+            'statuses': [r.status for r in DbSpendRequest.query.order_by(DbSpendRequest.id)],
+            'xp_spent': app_module.db_service.get_xp_totals(NAME)['total_spends'],
+            'sheet': draft.character_data if draft else None,
+            'audits': DbAuditLog.query.filter_by(action_type='approve_spend').count(),
+        }
+
+
+def _boom(*_a, **_k):
+    raise RuntimeError('injected failure')
+
+
+# ── Success: one commit ──────────────────────────────────────────────────────
+
+def test_a_successful_approval_saves_status_sheet_and_audit_together(mirror):
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    before = _state(app)
+    assert before['statuses'] == ['Pending'] and before['xp_spent'] == 0
+
+    resp = _approve(app)
+
+    assert b'Approved Firearms spend' in resp.data
+    after = _state(app)
+    assert after['statuses'] == ['Approved'] and after['xp_spent'] == 3
+    assert json.loads(after['sheet'])['skills'] == {'athletics': 1, 'firearms': 1}
+    assert after['audits'] == 1
+    mirror.sync_approve_spend.assert_called_once()
+    mirror.sync_log_action.assert_called_once()
+
+
+def test_the_whole_approval_is_a_single_commit(mirror, monkeypatch):
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    commits = []
+    real = db.session.commit
+
+    def counting_commit():
+        commits.append(None)
+        return real()
+
+    monkeypatch.setattr(db.session, 'commit', counting_commit)
+    _approve(app)
+    assert len(commits) == 1
+
+
+# ── Failure: nothing is saved ────────────────────────────────────────────────
+
+def _assert_nothing_approved(app, mirror, before):
+    assert _state(app) == before
+    assert before['statuses'] == ['Pending'] and before['xp_spent'] == 0 and before['audits'] == 0
+    mirror.sync_approve_spend.assert_not_called()
+    mirror.sync_log_action.assert_not_called()
+
+
+def test_a_failure_just_before_the_patch_leaves_the_request_pending(mirror, monkeypatch):
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    before = _state(app)
+    monkeypatch.setattr(character_sheet, '_do_patch', _boom)
+
+    resp = _approve(app)
+
+    assert b'Not approved' in resp.data and b'no XP was charged' in resp.data
+    _assert_nothing_approved(app, mirror, before)
+
+
+def test_a_failure_inside_the_patch_after_it_changed_the_sheet_saves_nothing(mirror, monkeypatch):
+    """The patch has already put the new JSON on the draft when the wiki update raises."""
+    app = _app()
+    _seed(app, wiki=True)
+    _submit_skill(app)
+    before = _state(app)
+    monkeypatch.setattr(character_sheet, '_update_wiki_stats_section', _boom)
+
+    resp = _approve(app)
+
+    assert b'Not approved' in resp.data
+    _assert_nothing_approved(app, mirror, before)
+    with app.app_context():
+        assert WikiPage.query.one().body_markdown == 'old'
+
+
+def test_a_failure_writing_the_audit_row_undoes_the_status_and_the_patch(mirror, monkeypatch):
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    before = _state(app)
+    monkeypatch.setattr(app_module.db_service, 'stage_audit_row', _boom)
+
+    _approve(app)
+
+    _assert_nothing_approved(app, mirror, before)
+
+
+def test_a_failure_of_the_commit_itself_saves_nothing(mirror, monkeypatch):
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    before = _state(app)
+    real = db.session.commit
+    calls = []
+
+    def failing_commit():
+        calls.append(None)
+        if len(calls) == 1:
+            raise RuntimeError('commit refused')
+        return real()
+
+    monkeypatch.setattr(db.session, 'commit', failing_commit)
+    _approve(app)
+    monkeypatch.setattr(db.session, 'commit', real)
+
+    _assert_nothing_approved(app, mirror, before)
+
+
+def test_the_request_can_be_approved_again_after_an_aborted_approval(mirror, monkeypatch):
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    with monkeypatch.context() as m:
+        m.setattr(character_sheet, '_do_patch', _boom)
+        _approve(app)
+    assert _state(app)['statuses'] == ['Pending']
+
+    assert b'Approved Firearms spend' in _approve(app).data
+    assert _state(app)['statuses'] == ['Approved']
+
+
+def test_bulk_approval_aborts_only_the_failing_request(mirror, monkeypatch):
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    _submit_ingrained(app)
+    real = character_sheet._do_patch
+
+    def fail_for_the_skill(spend):
+        if spend.spend_category == 'New Skill':
+            raise RuntimeError('injected failure')
+        return real(spend)
+
+    monkeypatch.setattr(character_sheet, '_do_patch', fail_for_the_skill)
+    resp = _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1', '2']},
+                            follow_redirects=True)
+
+    assert b'NOT approved' in resp.data and b'Iron Ivan / Firearms' in resp.data
+    state = _state(app)
+    assert state['statuses'] == ['Pending', 'Approved']
+    assert state['xp_spent'] == 5 and state['audits'] == 1
+    sheet = json.loads(state['sheet'])
+    assert 'firearms' not in sheet['skills']
+    assert [p['name'] for p in sheet['disciplines'] if p.get('source') == 'ingrained'] == ['Compel']
+    mirror.sync_approve_spend.assert_called_once()
+
+
+def test_bulk_approval_failure_charges_nothing(mirror, monkeypatch):
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    before = _state(app)
+    monkeypatch.setattr(character_sheet, '_do_patch', _boom)
+    _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1']})
+    _assert_nothing_approved(app, mirror, before)
+
+
+# ── What stays the same ──────────────────────────────────────────────────────
+
+def test_a_patch_that_finds_nothing_to_change_leaves_the_approval_standing(mirror):
+    """No approved sheet to patch: XP is charged, the audit row is written, staff are warned."""
+    app = _app()
+    _seed(app, draft=False)
+    _submit_skill(app)
+
+    resp = _approve(app)
+
+    assert b'Approved Firearms spend' in resp.data
+    assert b'sheet' in resp.data.lower() and b'not' in resp.data.lower()
+    state = _state(app)
+    assert state['statuses'] == ['Approved'] and state['xp_spent'] == 3 and state['audits'] == 1
+    mirror.sync_approve_spend.assert_called_once()
+
+
+def test_bulk_approval_with_nothing_to_patch_still_approves_and_warns(mirror):
+    app = _app()
+    _seed(app, draft=False)
+    _submit_skill(app)
+    resp = _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1']}, follow_redirects=True)
+    assert b'character sheet was not updated' in resp.data
+    assert _state(app)['statuses'] == ['Approved']
+
+
+def _race_rows(app, levels_and_names):
+    """Rows as simultaneous submits leave them (the form refuses a fourth level)."""
+    with app.app_context():
+        for level, name in levels_and_names:
+            db.session.add(DbSpendRequest(
+                timestamp='20261226 12:00:00', character_name=NAME,
+                spend_category='Ingrained Discipline power', trait_name='Dominate', power_name=name,
+                current_dots=0, new_dots=level, xp_cost=level * 5, justification='x', status='Pending',
+                verified_cost=0, reviewed_by='', review_date='', st_notes=''))
+        db.session.commit()
+
+
+def test_the_ingrained_race_is_still_decided_by_the_conditional_update(mirror, monkeypatch):
+    """The route's own check has passed (stubbed) but another approval took the levels: the
+    status-checked UPDATE refuses, so nothing of this approval is saved."""
+    app = _app()
+    _seed(app)
+    _race_rows(app, [(3, 'Rationalize'), (1, 'Compel')])
+    assert b'Approved' in _approve(app, row_id=1, cost=15).data
+    before = _state(app)
+    monkeypatch.setattr(spends_module, '_ingrained_blocker', lambda spend: None)
+    mirror.reset_mock()
+
+    resp = _approve(app, row_id=2, cost=5)
+
+    assert b'past 3 levels' in resp.data
+    assert _state(app) == before
+    assert before['statuses'] == ['Approved', 'Pending'] and before['audits'] == 1
+    mirror.sync_approve_spend.assert_not_called()
+    mirror.sync_log_action.assert_not_called()
+
+
+def test_a_failure_inside_an_ingrained_approval_saves_nothing(mirror, monkeypatch):
+    app = _app()
+    _seed(app)
+    _submit_ingrained(app)
+    before = _state(app)
+    monkeypatch.setattr(character_sheet, '_do_patch', _boom)
+
+    resp = _approve(app, cost=5)
+
+    assert b'Not approved' in resp.data
+    _assert_nothing_approved(app, mirror, before)
+
+
+def test_an_ingrained_approval_commits_status_power_and_audit_together(mirror):
+    app = _app()
+    _seed(app)
+    _submit_ingrained(app)
+    _approve(app, cost=5)
+    state = _state(app)
+    assert state['statuses'] == ['Approved'] and state['xp_spent'] == 5 and state['audits'] == 1
+    sheet = json.loads(state['sheet'])
+    assert [p['name'] for p in sheet['disciplines'] if p.get('source') == 'ingrained'] == ['Compel']
+
+
+# ── The Turso adapter ────────────────────────────────────────────────────────
+
+def _turso_app(server):
+    return _build_app(SQLALCHEMY_DATABASE_URI='sqlite+pysqlite:///:memory:',
+                      SQLALCHEMY_ENGINE_OPTIONS={'creator': server.connect, 'poolclass': NullPool})
+
+
+def _committed(server):
+    """What is saved on the fake server, read on a connection of its own."""
+    conn = server.sqlite()
+    return {
+        'statuses': [r[0] for r in conn.execute('SELECT status FROM spend_requests ORDER BY id')],
+        'audits': conn.execute(
+            "SELECT count(*) FROM audit_log WHERE action_type = 'approve_spend'").fetchone()[0],
+        'sheet': conn.execute('SELECT character_data FROM character_drafts').fetchone()[0],
+    }
+
+
+def test_on_turso_a_failure_after_the_first_write_leaves_nothing_saved(tmp_path, monkeypatch, mirror):
+    server = FakeTurso(tmp_path / 'turso.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    _seed(app, wiki=True)
+    _submit_skill(app)
+    before = _committed(server)
+    assert before['statuses'] == ['Pending'] and before['audits'] == 0
+    monkeypatch.setattr(character_sheet, '_update_wiki_stats_section', _boom)
+    server.calls.clear()
+
+    resp = _approve(app)
+
+    assert b'Not approved' in resp.data
+    sent = server.sql_sent()
+    assert any(sql.startswith('UPDATE spend_requests') for sql in sent), 'the status write did happen'
+    assert _committed(server) == before
+    assert server.open_streams == 0
+    mirror.sync_approve_spend.assert_not_called()
+
+
+def test_on_turso_the_approval_is_saved_together_on_success(tmp_path, monkeypatch, mirror):
+    server = FakeTurso(tmp_path / 'turso.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    _seed(app)
+    _submit_skill(app)
+
+    _approve(app)
+
+    saved = _committed(server)
+    assert saved['statuses'] == ['Approved'] and saved['audits'] == 1
+    assert json.loads(saved['sheet'])['skills']['firearms'] == 1

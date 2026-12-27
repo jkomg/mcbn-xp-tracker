@@ -126,15 +126,31 @@ _DOT = '\u25cf'
 _EMPTY = '\u25cb'
 
 
-def patch_character_draft(spend) -> bool:
-    """Apply an approved spend to the character's CharacterDraft.character_data.
+def stage_character_patch(spend) -> bool:
+    """Stage an approved spend's patch on the session — NO commit, errors raise.
 
-    Also regenerates the character's wiki page stats section if a wiki page exists.
-    Returns True if the draft was found and patched, False otherwise.
-    Errors are logged but never raised — spend approval must not be blocked.
+    For the approval routes (#577): the status change, this patch, a coterie
+    background transfer and the audit row have to land in one commit, so the
+    caller owns the commit and rolls everything back if this raises. Returns
+    True if the draft was found and changed, False if there was nothing to
+    change (no draft, unparsable data, unencodable text, no matching entry) —
+    the approval stands in that case and staff are warned.
+    """
+    return _do_patch(spend)
+
+
+def patch_character_draft(spend) -> bool:
+    """Apply an approved spend's patch and commit it on its own.
+
+    Errors are logged but never raised. NOT for approving a spend: that has to
+    use stage_character_patch inside the approval's one commit (#577), because
+    this commits separately and swallows a failure.
     """
     try:
-        return _do_patch(spend)
+        patched = _do_patch(spend)
+        from app.db import db
+        db.session.commit()
+        return patched
     except Exception as exc:
         logger.warning('character_sheet patch failed for %s: %s', spend.character_name, exc)
         return False
@@ -384,7 +400,7 @@ def _spend_text_unencodable(spend, power_name: str) -> bool:
 
 
 def _do_patch(spend) -> bool:
-    from app.db import db, WikiPage
+    from app.db import WikiPage
     from sqlalchemy import func
 
     draft = _find_approved_draft(spend.character_name)
@@ -421,7 +437,6 @@ def _do_patch(spend) -> bool:
     if wiki_page:
         _update_wiki_stats_section(wiki_page, data)
 
-    db.session.commit()
     return True
 
 
