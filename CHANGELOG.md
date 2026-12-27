@@ -34,6 +34,60 @@
   powers outside the count, so the owner's rule is to flag for staff rather than
   block ("Unclear cases follow the owner's past choices", `.paddock/RULES.md`).
 
+- **Approving a spend is now all-or-nothing (#577). Tested on SQLite and a fake
+  Turso only, not on real Turso: the adapter's transaction behaviour (#587) was
+  tested on dev Turso, but this change's all-or-nothing approval has not been.**
+  The status change to Approved, the character-sheet patch, a coterie background
+  transfer and the audit entry are one commit; Google Sheets mirror calls run only
+  after it. Before, the status was committed first, so a crash or timeout before
+  the patch left the request Approved (its XP counted, XP being derived from
+  approved spends) with the sheet never patched. Applies to every spend type, to
+  single and bulk approval. The approval relies on #533/#587's transaction on
+  Turso, which is live. What to know:
+  - **Staff see different messages.** The text of a refusal reaches staff only when
+    the approval refused it on purpose (`ApprovalRefused`: no longer pending, XP
+    gone, coterie purchase unavailable or re-rated, out of date, a precondition no
+    longer holding) or when `approve_spend` refused (an Ingrained Discipline limit).
+    Any other exception while patching, claiming or logging aborts the approval
+    with the generic "Not approved — something went wrong" message and is logged.
+    Before, such an error was logged and the approval stood unpatched. A patch that
+    merely finds nothing to change still approves and warns, as before. The
+    Ingrained Discipline race protection (#530) is unchanged.
+  - **The first write is a status-checked `UPDATE ... WHERE status = 'Pending'`**,
+    so everything after it runs under the write lock. The session is then expired
+    and the spend re-read, XP is re-read, and every approval precondition (corrected
+    name's sheet level, dependency order, out-of-date rating, cost validity and bulk
+    price, XP, duplicate Skill Specialty, a coterie purchase's availability and
+    price, Ingrained Discipline limits) runs again, as one function that also runs
+    before the write for an early message. So a request someone else has just
+    decided, XP another approval used, a character renamed meanwhile, a twin
+    specialty, or a background re-rated after the check are all refused, instead of
+    being approved on a read that had gone stale.
+  - **Correcting a typo in an Advantage's name** now looks up the entry the way the
+    patch does (with its subcategory), so it can no longer lower `Status (Tremere)`
+    from 3 to 2 while charging for it.
+  - **An out-of-date request is refused when the sheet holds the trait at any other
+    rating than the one the request was made from, above or below** (Attributes,
+    Skills, Advantages, Humanity, Blood Potency). That includes a sheet staff
+    changed by hand: one lowered by hand, or one raised or re-imported so that it
+    already shows the new dot, blocks approval. The refusal says "Deny it and ask
+    the player to submit a new one"; that is wrong when the sheet already shows the
+    new dot, because a new request would charge for the next dot. In that case staff
+    should deny the request and settle the XP by hand. The patch itself also no
+    longer lowers or rewrites a rating the sheet holds at or above the new one.
+  - **A malformed Advantage entry on a sheet** (one with no name, or one that is not
+    an object) now aborts that character's Advantage approvals until the sheet is
+    fixed, instead of being swallowed. With two Advantages of the same name, the
+    first is used; a request against the second is refused as out of date.
+  - **If the COMMIT's reply is lost** the approval may be saved: staff are told to
+    reload and check, the error reaches the usual alerting, and the Sheets mirror is
+    not run. In bulk approval this stops the loop: the items before it are already
+    committed (and mirrored), the items after it are left Pending.
+  - **Not fixed here:** reversing a spend still commits separately (#589); two
+    pending requests for the same Discipline power, ritual or loresheet can both be
+    approved and charged (#590); multi-word skill names can be keyed differently by
+    the sheet and the patch (#591).
+
 - **Loresheet bans now cover sheet imports and the catalogue's own bans (#568).**
   Two gaps left by #540. A Realm of Darkness import awaiting review
   (`sheet_review`) now shows the same red staff warning as the draft review page
