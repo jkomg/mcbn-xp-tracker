@@ -789,6 +789,14 @@ def _in_a_transaction(fake):
 @pytest.mark.parametrize('sql', [
     'SAVEPOINT sp',
     'RELEASE sp',
+    'ROLLBACK\n  TO sp',
+    'ROLLBACK\t\tTO SAVEPOINT sp',
+    'ROLLBACK' + ' ' * 200 + 'TO sp',
+    'ROLLBACK /* undo */ TO sp',
+    'ROLLBACK -- undo\n TO sp',
+    '/* c */ ROLLBACK /* d */ TRANSACTION /* e */ TO SAVEPOINT sp',
+    'ROLLBACK TO sp;',
+    'Rollback To Savepoint sp',
     'RELEASE SAVEPOINT sp',
     'ROLLBACK TO sp',
     'ROLLBACK TO SAVEPOINT sp',
@@ -809,15 +817,34 @@ def test_savepoint_statements_run_inside_the_transaction_and_keep_it_open(fake, 
 
 
 @pytest.mark.parametrize('sql', [
-    'COMMIT', 'END', 'end transaction', 'ROLLBACK', 'ROLLBACK TRANSACTION', '/* c */ rollback',
+    'COMMIT', 'END', 'end transaction', 'ROLLBACK', 'ROLLBACK TRANSACTION', '  rollback;  ',
+    'COMMIT TRANSACTION;',
 ])
-def test_commit_end_and_a_plain_rollback_end_the_transaction(fake, sql):
+def test_exactly_commit_end_and_rollback_end_the_transaction(fake, sql):
     conn, cur = _in_a_transaction(fake)
     cur.execute(sql)
     assert [r['type'] for r in fake.calls[-1]['requests']] == ['execute', 'close']
     assert conn._baton is None and fake.open_streams == 0
     committed = _rows(fake)
-    assert committed == ([] if sql.lower().lstrip('/* c').startswith('rollback') else [(1, 'outer')])
+    assert committed == ([] if sql.lower().strip().startswith('rollback') else [(1, 'outer')])
+
+
+@pytest.mark.parametrize('sql', [
+    '/* c */ ROLLBACK', 'ROLLBACK -- done', 'ROLLBACK  TRANSACTION', 'ROLLBACK\nTRANSACTION',
+])
+def test_a_plain_rollback_with_comments_or_odd_whitespace_is_not_recognised_and_fails_loudly(fake, sql):
+    """Not recognised as an end, so it runs in the transaction with no close. The
+    outer writes are rolled back by the statement itself, and the commit that
+    follows raises instead of reporting a save that never happened."""
+    conn, cur = _in_a_transaction(fake)
+    cur.execute(sql)
+    assert [r['type'] for r in fake.calls[-1]['requests']] == ['execute']
+    assert conn._baton is not None
+    with pytest.raises(sqlite3.OperationalError, match='COMMIT failed'):
+        conn.commit()
+    assert _rows(fake) == []
+    conn.rollback()
+    assert fake.open_streams == 0
 
 
 @pytest.mark.parametrize('sql', ['SAVEPOINT sp', 'RELEASE sp', 'ROLLBACK TO sp'])

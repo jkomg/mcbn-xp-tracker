@@ -86,19 +86,31 @@ def _statement_word(sql: str) -> str:
     return word.group().upper() if word else ''
 
 
-def _ends_transaction(sql: str) -> bool:
-    """Whether a statement ends the open transaction: COMMIT, END, or a plain ROLLBACK.
+_TRANSACTION_ENDS = frozenset({
+    'COMMIT', 'END', 'ROLLBACK',
+    'COMMIT TRANSACTION', 'END TRANSACTION', 'ROLLBACK TRANSACTION',
+})
 
-    `ROLLBACK TO [SAVEPOINT] name` only undoes back to a savepoint and leaves the
-    transaction open, so it must not release the baton.
+
+def _ends_transaction(sql: str) -> bool:
+    """Whether a statement is, in its entirety, one of the plain ways to end a transaction.
+
+    Deliberately not a parser. The statement, trimmed of whitespace and one
+    trailing `;`, must be exactly COMMIT, END, ROLLBACK or one of those with
+    TRANSACTION (any case, single spaces). Anything else, including `ROLLBACK TO
+    ...` in any spelling and any statement with comments or odd whitespace in it,
+    runs as an ordinary statement inside the transaction, with no close.
+    Guessing wrong the other way would close the stream on a `ROLLBACK TO
+    SAVEPOINT` and silently discard the outer writes; failing to recognise a
+    plain ROLLBACK that was written with comments leaves the stream open, and the
+    next request or the commit then fails loudly on a stale baton. SQLAlchemy and
+    alembic end transactions through commit() and rollback(), which send the
+    exact statements and close.
     """
-    m = _LEADING_NOISE.match(sql)
-    words = [w.upper() for w in _WORD.findall(sql[m.end() if m else 0:][:80])[:3]]
-    if not words:
-        return False
-    if words[0] in ('COMMIT', 'END'):
-        return True
-    return words[0] == 'ROLLBACK' and 'TO' not in words[1:]
+    text = sql.strip()
+    if text.endswith(';'):
+        text = text[:-1].rstrip()
+    return text.upper() in _TRANSACTION_ENDS
 
 
 class TursoCursor:
