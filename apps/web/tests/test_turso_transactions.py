@@ -56,9 +56,12 @@ def test_first_write_opens_a_transaction_in_the_same_request(fake):
     conn.cursor().execute('INSERT INTO t (x) VALUES (?)', ('a',))
 
     assert len(fake.calls) == 1, 'BEGIN must ride in the write\'s own request'
-    assert [r['stmt']['sql'] for r in fake.calls[0]['requests']] == [
-        'BEGIN IMMEDIATE', 'INSERT INTO t (x) VALUES (?)']
-    assert all(r['type'] == 'execute' for r in fake.calls[0]['requests']), 'no close'
+    (request,) = fake.calls[0]['requests']
+    assert request['type'] == 'batch', 'no close request'
+    steps = request['batch']['steps']
+    assert [st['stmt']['sql'] for st in steps] == ['BEGIN IMMEDIATE', 'INSERT INTO t (x) VALUES (?)']
+    assert 'condition' not in steps[0]
+    assert steps[1]['condition'] == {'type': 'ok', 'step': 0}
     assert conn._baton is not None and fake.open_streams == 1
     assert _rows(fake) == [], 'a write is invisible to others until COMMIT'
 
@@ -177,11 +180,38 @@ def test_commit_and_rollback_without_a_transaction_send_nothing(fake):
     assert fake.calls == []
 
 
-def test_begin_that_fails_raises_and_says_where_the_write_ran(fake):
+def test_a_write_never_runs_when_its_begin_fails(fake):
+    """BEGIN IMMEDIATE can fail (the database is busy). The write is a conditioned
+    batch step, so Turso skips it instead of running it outside a transaction."""
     fake.fail_on = lambda sql: 'database is locked' if sql == 'BEGIN IMMEDIATE' else None
     conn = fake.connect()
-    with pytest.raises(sqlite3.OperationalError, match='BEGIN failed.*outside a transaction'):
+    with pytest.raises(sqlite3.OperationalError, match='BEGIN failed: database is locked'):
         conn.cursor().execute('INSERT INTO t (x) VALUES (?)', ('a',))
+
+    assert _rows(fake) == [], 'the write must not have run'
+    assert conn._baton is None, 'no transaction is open, so no baton is kept'
+    assert 'INSERT INTO t (x) VALUES (?)' not in fake.sql_ran
+
+
+def test_after_a_failed_begin_the_next_write_starts_its_own_transaction(fake):
+    failures = iter(['database is locked'])
+    fake.fail_on = lambda sql: next(failures, None) if sql == 'BEGIN IMMEDIATE' else None
+    conn = fake.connect()
+    with pytest.raises(sqlite3.OperationalError):
+        conn.cursor().execute('INSERT INTO t (x) VALUES (?)', ('a',))
+    conn.cursor().execute('INSERT INTO t (x) VALUES (?)', ('b',))
+    assert _rows(fake) == [], 'inside a transaction, not autocommitted'
+    conn.commit()
+    assert _rows(fake) == [(1, 'b')]
+
+
+def test_the_fake_skips_a_step_whose_condition_fails(fake):
+    """Guards the fake itself: conditions are evaluated, not ignored."""
+    conn = fake.connect()
+    fake.fail_on = lambda sql: 'nope' if sql == 'BEGIN IMMEDIATE' else None
+    with pytest.raises(sqlite3.OperationalError):
+        conn.cursor().execute('INSERT INTO t (x) VALUES (?)', ('a',))
+    assert fake.sql_ran == ['BEGIN IMMEDIATE'], 'only BEGIN ran; the conditioned write was skipped'
 
 
 def test_begin_and_write_both_failing_raises_the_begin_error(fake):

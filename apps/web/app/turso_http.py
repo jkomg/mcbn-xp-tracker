@@ -123,9 +123,13 @@ class TursoCursor:
         elif opens_tx:
             # BEGIN IMMEDIATE and the write in one request: no extra round trip,
             # and no close, so Turso returns the baton that carries the
-            # transaction until commit() or rollback().
-            requests = [{'type': 'execute', 'stmt': {'sql': 'BEGIN IMMEDIATE'}},
-                        {'type': 'execute', 'stmt': stmt}]
+            # transaction until commit() or rollback(). A Hrana batch, not two
+            # pipeline requests: the write's step is conditioned on BEGIN's, so
+            # it never runs outside a transaction when BEGIN fails.
+            requests = [{'type': 'batch', 'batch': {'steps': [
+                {'stmt': {'sql': 'BEGIN IMMEDIATE'}},
+                {'stmt': stmt, 'condition': {'type': 'ok', 'step': 0}},
+            ]}}]
         elif in_tx and first_word in ('COMMIT', 'ROLLBACK'):
             # End the transaction — include close to release the baton.
             requests = [{'type': 'execute', 'stmt': stmt}, {'type': 'close'}]
@@ -147,17 +151,7 @@ class TursoCursor:
         )
         results = self._conn._post(requests, retry_on_drop=retry_on_drop, may_write=may_write)
         if opens_tx:
-            begin_result, result = results[0], results[1]
-            if begin_result['type'] == 'error':
-                msg = begin_result.get('error', {}).get('message', 'unknown error')
-                if result['type'] != 'error':
-                    # Turso ran the write although BEGIN failed, so it was not
-                    # inside a transaction. Say so rather than report a plain
-                    # BEGIN failure the caller would treat as nothing written.
-                    raise sqlite3.OperationalError(
-                        f'Turso: BEGIN failed ({msg}) and the statement ran outside '
-                        'a transaction; it may be saved')
-                raise sqlite3.OperationalError(f'Turso: {msg}')
+            result = self._unpack_batch(results[0])
         else:
             result = results[0]
         if result['type'] == 'error':
@@ -177,6 +171,28 @@ class TursoCursor:
         self._rows = [tuple(self._from_turso_value(cell) for cell in row) for row in rows]
         self._pos = 0
         return self
+
+    def _unpack_batch(self, batch_result: dict) -> dict:
+        """The write's result from a BEGIN-plus-write batch, shaped like an execute result.
+
+        Hrana answers a batch with step_results and step_errors, one entry per
+        step; a step that did not run has null in both.
+        """
+        if batch_result['type'] == 'error':
+            msg = batch_result.get('error', {}).get('message', 'unknown error')
+            raise sqlite3.OperationalError(f'Turso: {msg}')
+        outcome = batch_result['response']['result']
+        step_results, step_errors = outcome['step_results'], outcome['step_errors']
+        if step_errors[0] is not None:
+            # BEGIN failed, so the write did not run and no transaction is open.
+            # The stream's baton is of no use: forget it so the next statement
+            # does not believe it is inside a transaction.
+            self._conn._baton = None
+            msg = step_errors[0].get('message', 'unknown error')
+            raise sqlite3.OperationalError(f'Turso: BEGIN failed: {msg}')
+        if step_errors[1] is not None:
+            return {'type': 'error', 'error': step_errors[1]}
+        return {'type': 'ok', 'response': {'result': step_results[1]}}
 
     def executemany(self, sql: str, seq_of_parameters):
         for params in seq_of_parameters:

@@ -6,6 +6,9 @@ It answers `POST /v2/pipeline` the way Turso's does where the adapter depends on
   file, so another stream sees only what has been committed);
 * an `execute` runs one statement; a failing statement answers an `error` result
   and the requests after it still run, as in Hrana pipelines;
+* a `batch` request runs its steps in order and answers `step_results` and
+  `step_errors`, one entry each per step; a step whose `condition` is false is
+  not run and has null in both (conditions: ok, error, not, and, or);
 * a request without `close` answers a baton that threads the next request into
   the same stream and transaction; `close` ends the stream, and a stream closed
   with a transaction open rolls it back;
@@ -68,6 +71,7 @@ class FakeTurso:
         self.streams: dict = {}
         self.calls: list = []          # every request body, in order
         self._ids = itertools.count(1)
+        self.sql_ran: list = []        # statements actually executed (a skipped step is absent)
         self.fail_on = None            # optional callable(sql) -> error message or None
 
     # ── wiring ────────────────────────────────────────────────────────────
@@ -92,9 +96,15 @@ class FakeTurso:
         return len(self.streams)
 
     def sql_sent(self):
-        """The SQL of every execute request, in order."""
-        return [r['stmt']['sql'] for body in self.calls for r in body['requests']
-                if r['type'] == 'execute']
+        """The SQL of every statement sent (batch steps included), in order."""
+        out = []
+        for body in self.calls:
+            for r in body['requests']:
+                if r['type'] == 'execute':
+                    out.append(r['stmt']['sql'])
+                elif r['type'] == 'batch':
+                    out.extend(st['stmt']['sql'] for st in r['batch']['steps'])
+        return out
 
     # ── the server ────────────────────────────────────────────────────────
     def _urlopen(self, req, timeout=None):
@@ -116,6 +126,8 @@ class FakeTurso:
             if r['type'] == 'close':
                 closed = True
                 results.append({'type': 'ok', 'response': {'type': 'close'}})
+            elif r['type'] == 'batch':
+                results.append(self._batch(conn, r['batch']))
             else:
                 results.append(self._execute(conn, r['stmt']))
         if closed:
@@ -126,8 +138,42 @@ class FakeTurso:
             out_baton = baton
         return _Resp(json.dumps({'baton': out_baton, 'results': results}).encode())
 
+    def _batch(self, conn, batch):
+        step_results, step_errors = [], []
+        for step in batch['steps']:
+            cond = step.get('condition')
+            if cond is not None and not self._holds(cond, step_results, step_errors):
+                step_results.append(None)
+                step_errors.append(None)
+                continue
+            out = self._execute(conn, step['stmt'])
+            if out['type'] == 'ok':
+                step_results.append(out['response']['result'])
+                step_errors.append(None)
+            else:
+                step_results.append(None)
+                step_errors.append(out['error'])
+        return {'type': 'ok', 'response': {'type': 'batch', 'result': {
+            'step_results': step_results, 'step_errors': step_errors}}}
+
+    def _holds(self, cond, step_results, step_errors):
+        kind = cond['type']
+        if kind == 'ok':
+            i = cond['step']
+            return step_results[i] is not None
+        if kind == 'error':
+            return step_errors[cond['step']] is not None
+        if kind == 'not':
+            return not self._holds(cond['cond'], step_results, step_errors)
+        if kind == 'and':
+            return all(self._holds(c, step_results, step_errors) for c in cond['conds'])
+        if kind == 'or':
+            return any(self._holds(c, step_results, step_errors) for c in cond['conds'])
+        raise AssertionError(f'unsupported condition {kind}')
+
     def _execute(self, conn, stmt):
         sql = stmt['sql']
+        self.sql_ran.append(sql)
         if self.fail_on is not None and (msg := self.fail_on(sql)):
             return {'type': 'error', 'error': {'message': msg}}
         if 'named_args' in stmt:
