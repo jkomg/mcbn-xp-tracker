@@ -190,3 +190,82 @@ describe("EraXpPicker", () => {
         expect(saved.ceremonies.map((c) => c.name)).toContain("Summon Spirit")
     })
 })
+
+// Repair round 1: the server compares names trimmed and case-insensitively, so
+// the picker must too (cc_ceremonies._key).
+describe("names are compared as the server does", () => {
+    const sloppy = (name: string) => ({ ...power(name), name: ` ${name.toUpperCase()} `, discipline: " Oblivion " as never })
+
+    it("counts a held power whose name or discipline differs only in case and spacing", () => {
+        const c = { ...sheet([]), disciplines: [sloppy("The Binding Fetter")] }
+        expect(option(eraXpCeremonyOptions(c, [], 1), "Summon Spirit").disabled).toBe(false)
+        expect(unmetCeremonySpends(c, [ceremonySpend("Summon Spirit")])).toEqual([])
+    })
+
+    it("finds a saved Ceremony spend by its trimmed, case-folded name", () => {
+        const spends = [ceremonySpend(" summon spirit ")]
+        expect(unmetCeremonySpends(sheet(["Ashes to Ashes"]), spends)).toEqual(["Summon Spirit"])
+    })
+
+    it("blocks Confirm for a mis-spelt saved Ceremony spend, and allows a qualified sloppy power", () => {
+        renderPicker(sheet(["Ashes to Ashes"], [ceremonySpend(" summon spirit ")]))
+        expect((screen.getByRole("button", { name: /Confirm Era XP/i }) as HTMLButtonElement).disabled).toBe(true)
+        cleanup()
+        const c = { ...sheet([], [ceremonySpend("Summon Spirit")]), disciplines: [sloppy("The Binding Fetter")] }
+        renderPicker(c)
+        expect(screen.queryByRole("alert")).toBeNull()
+        expect((screen.getByRole("button", { name: /Confirm Era XP/i }) as HTMLButtonElement).disabled).toBe(false)
+    })
+})
+
+describe("the unrestricted (free) pool", () => {
+    const freeSheet = (spends: EraXpSpend[] = []) =>
+        sheet(["Ashes to Ashes"], spends, {
+            in_memoriam: {
+                ...sheet([]).in_memoriam!,
+                eras: [{ type: "calm", gambit_taken: true, xp_gained: 9, humanity_loss: 0 }],
+                era_xp_spends: spends
+            }
+        })
+
+    it("disables a Ceremony without its prerequisite, with the reason", () => {
+        renderPicker(freeSheet())
+        const categories = screen.getAllByPlaceholderText("Category")
+        fireEvent.click(categories[categories.length - 1])
+        fireEvent.click(screen.getByRole("option", { name: "Oblivion Ceremony" }))
+        fireEvent.click(screen.getByPlaceholderText("Ceremony"))
+        const blocked = screen.getByRole("option", { name: /Summon Spirit.*needs The Binding Fetter/ })
+        expect(blocked.getAttribute("data-combobox-disabled")).not.toBeNull()
+    })
+
+    it("drops a selected Ceremony when its prerequisite is undone, so Add is off", () => {
+        const fetter = { ...powerSpend("The Binding Fetter"), pool: "free" as const, xp_cost: 1 }
+        renderPicker(freeSheet([fetter]))
+        const categories = screen.getAllByPlaceholderText("Category")
+        fireEvent.click(categories[categories.length - 1])
+        fireEvent.click(screen.getByRole("option", { name: "Oblivion Ceremony" }))
+        fireEvent.click(screen.getByPlaceholderText("Ceremony"))
+        fireEvent.click(screen.getByRole("option", { name: "Summon Spirit (L1)" }))
+        expect((screen.getByPlaceholderText("Ceremony") as HTMLInputElement).value).toContain("Summon Spirit")
+        fireEvent.click(screen.getByRole("button", { name: "undo" }))
+        expect((screen.getByPlaceholderText("Ceremony") as HTMLInputElement).value).toBe("")
+        expect(screen.queryByText("Ceremony: Summon Spirit (L1)")).toBeNull()
+    })
+})
+
+describe("a Ceremony picked in the Sorcery pool whose prerequisite is then undone", () => {
+    it("is dropped from the selection and cannot be added", () => {
+        renderPicker(sheet(["Ashes to Ashes"], [powerSpend("The Binding Fetter")]))
+        fireEvent.click(screen.getAllByPlaceholderText("Category")[0])
+        fireEvent.click(screen.getByRole("option", { name: "Oblivion Ceremony" }))
+        fireEvent.click(screen.getByPlaceholderText("Select…"))
+        fireEvent.click(screen.getByRole("option", { name: "Summon Spirit (L1)" }))
+        const add = () => screen.getByRole("button", { name: "Add" }) as HTMLButtonElement
+        expect(add().disabled).toBe(false)
+        fireEvent.click(screen.getByRole("button", { name: "undo" }))
+        expect((screen.getByPlaceholderText("Select…") as HTMLInputElement).value).toBe("")
+        expect(add().disabled).toBe(true)
+        fireEvent.click(add())
+        expect(screen.queryByText("Ceremony: Summon Spirit (L1)")).toBeNull()
+    })
+})

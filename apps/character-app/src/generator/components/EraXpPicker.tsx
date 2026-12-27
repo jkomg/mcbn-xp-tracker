@@ -121,7 +121,7 @@ function effectiveRitualNames(character: Character, spends: EraXpSpend[]): strin
 
 function effectiveCeremonyNames(character: Character, spends: EraXpSpend[]): string[] {
     const base = character.ceremonies.map(c => c.name)
-    const added = spends.filter(s => s.category === "ceremony").map(s => s.ceremony_name ?? "")
+    const added = spends.filter(s => s.category === "ceremony").map(s => findCeremony(s.ceremony_name)?.name ?? s.ceremony_name ?? "")
     return Array.from(new Set([...base, ...added]))
 }
 
@@ -172,14 +172,44 @@ export function disciplinesAfterEraSpends(character: Character, spends: EraXpSpe
     return updatedDisciplines
 }
 
+// The server compares names trimmed and case-insensitively (cc_ceremonies._key).
+// The shared check compares exactly, so the picker normalises what it feeds it
+// rather than changing a helper other pickers use.
+const nameKey = (value: unknown): string => (typeof value === "string" ? value.trim().toLowerCase() : "")
+
+const findCeremony = (name: unknown) => {
+    const key = nameKey(name)
+    return key ? Ceremonies.find(c => nameKey(c.name) === key) : undefined
+}
+
+const PREREQUISITE_NAMES = new Map(
+    Ceremonies.flatMap(c => c.prerequisitePowers).map(n => [nameKey(n), n] as const)
+)
+
+/** The sheet as the server reads it: era spends applied, held Oblivion powers under their catalogue names. */
+function knownCharacter(character: Character, spends: EraXpSpend[]): Character {
+    const disciplines = disciplinesAfterEraSpends(character, spends).map(p =>
+        nameKey(p.discipline) === "oblivion"
+            ? { ...p, discipline: "oblivion" as const, name: PREREQUISITE_NAMES.get(nameKey(p.name)) ?? p.name }
+            : p
+    )
+    return { ...character, disciplines }
+}
+
 /** Ceremony names in `spends` whose prerequisite power the character will not hold at submit. */
 export function unmetCeremonySpends(character: Character, spends: EraXpSpend[]): string[] {
-    const known = { ...character, disciplines: disciplinesAfterEraSpends(character, spends) }
+    const known = knownCharacter(character, spends)
     return spends
         .filter(s => s.category === "ceremony")
-        .map(s => Ceremonies.find(c => c.name === s.ceremony_name))
+        .map(s => findCeremony(s.ceremony_name))
         .filter(c => c !== undefined && !characterHasCeremonyPrerequisite(known, c))
         .map(c => c!.name)
+}
+
+/** Whether `name` may be added now: a known Ceremony whose prerequisite is held. */
+function ceremonyTakeable(character: Character, spends: EraXpSpend[], name: string | null): boolean {
+    const ceremony = findCeremony(name)
+    return !!ceremony && characterHasCeremonyPrerequisite(knownCharacter(character, spends), ceremony)
 }
 
 /**
@@ -189,7 +219,7 @@ export function unmetCeremonySpends(character: Character, spends: EraXpSpend[]):
  */
 export function eraXpCeremonyOptions(character: Character, spends: EraXpSpend[], oblLevel: number) {
     const taken = effectiveCeremonyNames(character, spends)
-    const known = { ...character, disciplines: disciplinesAfterEraSpends(character, spends) }
+    const known = knownCharacter(character, spends)
     return Ceremonies.filter(c => c.level <= oblLevel && !taken.includes(c.name)).map(c => {
         const ok = characterHasCeremonyPrerequisite(known, c)
         return {
@@ -457,7 +487,10 @@ function SorceryAddForm({
     onAdd: (spend: EraXpSpend) => void
 }) {
     const [category, setCategory] = useState<string | null>(null)
-    const [item, setItem] = useState<string | null>(null)
+    const [pickedItem, setItem] = useState<string | null>(null)
+
+    // A picked Ceremony whose prerequisite power was since undone is no longer chosen (#572).
+    const item = category === "ceremony" && pickedItem && !ceremonyTakeable(character, spends, pickedItem) ? null : pickedItem
 
     const hasBS = containsBloodSorcery(character.disciplines) ||
         spends.some(s => s.category === "discipline" && s.discipline_name === "blood sorcery")
@@ -630,7 +663,8 @@ function FreeAddForm({
     const [powerVal, setPowerVal] = useState<string | null>(null)
     const [attrVal, setAttrVal] = useState<string | null>(null)
     const [ritualVal, setRitualVal] = useState<string | null>(null)
-    const [ceremonyVal, setCeremonyVal] = useState<string | null>(null)
+    const [pickedCeremony, setCeremonyVal] = useState<string | null>(null)
+    const ceremonyVal = pickedCeremony && !ceremonyTakeable(character, spends, pickedCeremony) ? null : pickedCeremony
 
     const hasBS = containsBloodSorcery(character.disciplines) ||
         spends.some(s => s.category === "discipline" && s.discipline_name === "blood sorcery")
