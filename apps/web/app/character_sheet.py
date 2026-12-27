@@ -325,6 +325,17 @@ def advantage_sheet_level(character_name: str, trait_name: str, power_name: str 
     return None
 
 
+def spend_advantage_sheet_level(spend) -> int | None:
+    """The sheet's current level of the Advantage entry this spend's patch would overwrite.
+
+    Takes the spend itself and builds the name exactly as _do_patch does (stripped
+    power_name folded in as the sub-category, "Status (Tremere)"), so a guard that
+    calls this and the patch cannot look at different entries.
+    """
+    power_name = (getattr(spend, 'power_name', '') or '').strip()
+    return advantage_sheet_level(spend.character_name, spend.trait_name, power_name)
+
+
 def find_trait_sheet_match(
     character_name: str, category: str, trait_name: str, power_name: str = '',
 ) -> dict | None:

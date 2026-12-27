@@ -940,7 +940,11 @@ class DBService:
         the transaction, so available XP below zero means this cost no longer fits:
         roll back, charge nothing. Else commit, unless the caller commits (commit=False).
         """
-        name = row.character_name
+        # Everything this session loaded before the write lock is stale: a rename,
+        # for one, can have committed since, and the character's XP is keyed by name.
+        # Expire it all and read the row again, so what follows sees only fresh values.
+        db.session.expire_all()
+        name = db.session.get(DbSpendRequest, row.id).character_name
         available = self.get_xp_totals(name)['available_xp']
         if available < 0:
             db.session.rollback()

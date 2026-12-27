@@ -875,3 +875,160 @@ def test_bulk_names_the_reason_a_request_was_refused_under_the_lock(tmp_path, mo
         monkeypatch, lambda: _approve(app, row_id=2))
     resp = _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1']}, follow_redirects=True)
     assert b'Iron Ivan / Athletics (duplicate &#34;Running&#34; specialty' in resp.data
+
+
+# ── Repair round 3: nothing loaded before the lock is used after it ──────────
+
+from sqlalchemy import event  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
+from sqlalchemy.sql.dml import Update  # noqa: E402
+
+
+def _interleave_at_the_lock(monkeypatch, action):
+    """Run `action()` once, in the middle of the approval: after approve_spend has loaded its
+    row, immediately before the status-checked UPDATE that takes the write lock."""
+    state = {'armed': False, 'done': False}
+    original = spends_module._approve_in_one_commit
+
+    def arm(*args, **kwargs):
+        state['armed'] = True
+        return original(*args, **kwargs)
+
+    def before_update(orm_execute_state):
+        stmt = orm_execute_state.statement
+        if (state['armed'] and not state['done'] and isinstance(stmt, Update)
+                and stmt.table.name == 'spend_requests'):
+            state['done'] = True
+            action()
+
+    monkeypatch.setattr(spends_module, '_approve_in_one_commit', arm)
+    event.listen(Session, 'do_orm_execute', before_update)
+    return lambda: event.remove(Session, 'do_orm_execute', before_update)
+
+
+def _rename(app, new='Renamed Ivan'):
+    with app.app_context():
+        app_module.db_service.rename_character(NAME, new)
+
+
+def _backend_app(backend, tmp_path, monkeypatch):
+    if backend == 'sqlite':
+        return _app()
+    server = FakeTurso(tmp_path / 'rename.sqlite')
+    server.install(monkeypatch)
+    return _turso_app(server)
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+@pytest.mark.parametrize('bulk', [False, True])
+@pytest.mark.parametrize('first', ['ordinary', 'ingrained'])
+def test_a_rename_between_the_load_and_the_lock_cannot_hide_an_overspend(
+        tmp_path, monkeypatch, mirror, backend, bulk, first):
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _seed(app)
+    if first == 'ordinary':
+        _submit_skill(app)                       # row 1: 3 XP
+        _submit_other_skill(app)                 # row 2: 3 XP
+        _set_creation_xp(app, 3)
+        first_cost = 3
+    else:
+        _submit_ingrained(app)                   # row 1: 5 XP
+        _submit_other_skill(app)                 # row 2: 3 XP
+        _set_creation_xp(app, 5)
+        first_cost = 5
+
+    def renamed_and_the_other_spend_approved():
+        _rename(app)
+        with app.app_context():
+            assert b'Approved Medicine spend' in _staff(app).post(
+                '/spends/2/approve', data={'verified_cost': '3'}, follow_redirects=True).data
+
+    remove = _interleave_at_the_lock(monkeypatch, renamed_and_the_other_spend_approved)
+    try:
+        if bulk:
+            _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1']})
+        else:
+            _approve(app, row_id=1, cost=first_cost)
+    finally:
+        remove()
+
+    with app.app_context():
+        statuses = [r.status for r in DbSpendRequest.query.order_by(DbSpendRequest.id)]
+        available = app_module.db_service.get_xp_totals('Renamed Ivan')['available_xp']
+        audits = DbAuditLog.query.filter_by(action_type='approve_spend').count()
+    assert statuses == ['Pending', 'Approved']
+    assert available >= 0
+    assert audits == 1
+
+
+def test_everything_loaded_before_the_lock_is_expired_before_the_first_read_under_it(monkeypatch, mirror):
+    """The session's objects are expired right after the status UPDATE and before the first XP
+    read, so no attribute loaded before the lock (a name, say) can be used after it."""
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    order = []
+    real_xp = app_module.db_service.get_xp_totals
+    real_expire = Session.expire_all
+    original = spends_module._approve_in_one_commit
+    in_lock = []
+
+    def flag(*args, **kwargs):
+        in_lock.append(True)
+        try:
+            return original(*args, **kwargs)
+        finally:
+            in_lock.clear()
+
+    def expire_all(self):
+        if in_lock:
+            order.append('expire')
+        return real_expire(self)
+
+    def xp(name):
+        if in_lock:
+            order.append('xp')
+        return real_xp(name)
+
+    monkeypatch.setattr(spends_module, '_approve_in_one_commit', flag)
+    monkeypatch.setattr(Session, 'expire_all', expire_all)
+    monkeypatch.setattr(app_module.db_service, 'get_xp_totals', xp)
+    _approve(app)
+    assert order[:2] == ['expire', 'xp'] and 'xp' in order[2:], order
+
+
+# ── Repair round 3: the corrected-name guard looks at the entry the patch will overwrite ──
+
+def test_correcting_a_typo_cannot_lower_a_status_with_a_subcategory(mirror):
+    sheet = dict(_SHEET, backgrounds=[{'name': 'Status (Tremere)', 'level': 3, 'type': 'merit'}])
+    app = _app()
+    _seed(app, sheet)
+    resp = _player(app).post(f'/player/{NAME}/spend', data={
+        'spend_category': 'Advantage (Merit/Background)', 'trait_name': 'Stauts',
+        'power_name': 'Tremere', 'justification': 'Rank', 'current_dots': '1', 'new_dots': '2'},
+        follow_redirects=True)
+    assert b'Spend request submitted' in resp.data
+    with app.app_context():
+        cost = DbSpendRequest.query.one().xp_cost
+
+    resp = _staff(app).post('/spends/1/approve', data={'verified_cost': str(cost), 'trait_name': 'Status'},
+                            follow_redirects=True)
+
+    assert b'is currently at 3 dots on the sheet, not 1' in resp.data
+    state = _state(app)
+    assert state['statuses'] == ['Pending'] and state['xp_spent'] == 0 and state['audits'] == 0
+    assert json.loads(state['sheet'])['backgrounds'][0]['level'] == 3
+
+
+def test_the_guard_and_the_patch_resolve_the_same_sheet_entry():
+    from app.character_sheet import spend_advantage_sheet_level
+
+    class Spend:
+        character_name = NAME
+        trait_name = 'Status'
+        power_name = '  Tremere '
+
+    app = _app()
+    _seed(app, dict(_SHEET, merits=[{'name': 'Status (Tremere)', 'level': 3, 'type': 'merit'}]))
+    with app.app_context():
+        assert spend_advantage_sheet_level(Spend) == 3

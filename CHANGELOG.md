@@ -29,6 +29,12 @@
   transaction under the write lock, so two approvals racing can no longer both
   charge for one specialty, and a background re-rated after the check is refused
   instead of transferring at the old price.
+  After the lock the session is expired and the spend re-read, so a character
+  renamed in the meantime can no longer hide an overspend (XP is keyed by name),
+  and the XP check is part of the locked re-run. Correcting a typo in an
+  Advantage's name now looks up the entry the way the patch does (with its
+  subcategory), so it can no longer lower `Status (Tremere)` from 3 to 2 while
+  charging for it.
 
 - **A route that fails partway should no longer leave half its writes saved on
   Turso (#533). Not yet tested against real Turso: a dev-database test is

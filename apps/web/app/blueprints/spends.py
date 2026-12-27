@@ -16,7 +16,7 @@ from app.db_service import ApprovalRefused
 from app.xp_rules import validate_spend_request
 from app.character_sheet import (
     stage_character_patch, find_trait_sheet_match, subcategory_label_for_trait,
-    character_has_specialty, advantage_sheet_level, priced_spend_category,
+    character_has_specialty, spend_advantage_sheet_level, priced_spend_category,
 )
 
 bp = Blueprint('spends', __name__)
@@ -196,8 +196,7 @@ def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
     status-checked UPDATE) holds the write lock, so no check can pass on a read that
     another approval has since invalidated. A guard added to the approval flow goes
     here and nowhere else. `locked` is that second run: the row is then already
-    Approved, so the XP check is the one approve_spend makes (available XP stays >= 0
-    with this cost counted) and is skipped here. Bulk passes verified_cost=None to
+    Approved, so its cost is already counted in the XP read. Bulk passes verified_cost=None to
     derive the price (the validated cost); the locked run passes the price it used and
     refuses if the cost has changed since.
     """
@@ -208,7 +207,7 @@ def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
         # no longer describes the entry being patched (a level-3 "Retainer (Bob)" chosen
         # for a 1→2 spend would be silently lowered). Looked up the way _apply_patch
         # resolves the name (case-insensitive, backgrounds and merits).
-        matched_level = advantage_sheet_level(name, spend.trait_name)
+        matched_level = spend_advantage_sheet_level(spend)
         if matched_level is not None and matched_level != spend.current_dots:
             msg = (
                 f'Cannot approve — "{spend.trait_name}" is currently at '
@@ -242,14 +241,16 @@ def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
                 'price changed',
             ), verified_cost
 
-    if not locked:
-        available_xp = db_service.get_xp_totals(name)['available_xp']
-        if verified_cost > available_xp:
-            return _Problem(
-                f'Cannot approve — insufficient XP. {name} has '
-                f'{available_xp} XP available, this costs {verified_cost} XP.',
-                f'insufficient XP: has {available_xp}, needs {verified_cost}',
-            ), verified_cost
+    # Not skipped under the lock: the approving row is then already counted, so the same
+    # fresh read answers whether the XP still covers it (available stays >= 0).
+    available_xp = db_service.get_xp_totals(name)['available_xp']
+    before_this = available_xp + verified_cost if locked else available_xp
+    if verified_cost > before_this:
+        return _Problem(
+            f'Cannot approve — insufficient XP. {name} has '
+            f'{before_this} XP available, this costs {verified_cost} XP.',
+            f'insufficient XP: has {before_this}, needs {verified_cost}',
+        ), verified_cost
 
     # Two identical Skill Specialty requests can both pass submit_spend's duplicate
     # check before either is approved (neither sheet has the specialty yet), so this is
