@@ -142,13 +142,71 @@ def test_a_loresheet_discipline_is_flagged_for_review_and_names_the_loresheet(ap
     }
     body = _review_page(app, draft)
     assert 'ST Review Required: out-of-clan Discipline' in body
-    assert 'Out-of-clan, allowed by Tegyrius the Vizier' in body
+    # Priced in-clan (5 XP below), so the note says so rather than "Out-of-clan" (#478).
+    assert 'Charged the in-clan price, allowed by Tegyrius the Vizier' in body
+    assert 'Out-of-clan, allowed by' not in body
     assert 'with no Mawla' not in body
     assert 'Auspex 1: Heightened Senses' in body
     assert '(5 XP)' in body
     # Tegyrius's text only prices it; the "no teacher" wording is for dots whose text drops one.
     assert 'Learn Auspex at the in-clan price' in body
     assert 'in-clan price, no teacher' not in body
+
+
+@pytest.mark.skipif(not os.path.exists(_BUILT_CATALOG) and os.environ.get('REQUIRE_LORESHEET_CATALOG') != '1',
+                    reason='needs the catalogue (npm run catalog in apps/character-app)')
+@pytest.mark.parametrize('loresheet_id, dot, discipline, power, cost, note', [
+    # Kerwiya 1 keeps the out-of-clan price (7 XP), so "Out-of-clan" is the true word.
+    ('descendant-of-kerwiya', 1, 'obfuscate', 'Cloak of Shadows', 7,
+     'Out-of-clan, allowed by Descendant of Kerwiya'),
+    # Vollgirre 2 and Tegyrius 4 are charged the in-clan price (5 XP).
+    ('descendant-of-baron-vollgirre', 2, 'protean', 'Eyes of the Beast', 5,
+     'Charged the in-clan price, allowed by Descendant of Baron Vollgirre'),
+    ('tegyrius-the-vizier', 4, 'auspex', 'Heightened Senses', 5,
+     'Charged the in-clan price, allowed by Tegyrius the Vizier'),
+])
+def test_the_price_note_follows_the_price_charged(app, monkeypatch, loresheet_id, dot, discipline, power, cost, note):
+    """#478 P3: a flagged loresheet purchase is worded by what it was charged, not by the clan."""
+    assert os.path.exists(_BUILT_CATALOG), 'run npm run catalog in apps/character-app'
+    monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _BUILT_CATALOG)
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+    bought = {'kind': 'discipline', 'name': power, 'discipline': discipline}
+    body = _review_page(app, {
+        'clan': 'Brujah', 'age_category': 'neonate', 'disciplines': [bought], 'cc_xp_purchases': [bought],
+        'loresheet_purchases': [{'loresheet_id': loresheet_id, 'dot': dot}],
+    })
+    assert f'<span class="text-muted small">({cost} XP)</span>' in body
+    assert note in body
+    other = 'Out-of-clan, allowed by' if 'in-clan price' in note else 'Charged the in-clan price'
+    assert other not in body
+
+
+@pytest.mark.skipif(not os.path.exists(_BUILT_CATALOG) and os.environ.get('REQUIRE_LORESHEET_CATALOG') != '1',
+                    reason='needs the catalogue (npm run catalog in apps/character-app)')
+def test_a_caitiffs_loresheet_purchase_says_the_caitiff_price(app, monkeypatch):
+    """Kerwiya 1 drops the teacher but not the price: a Caitiff is charged x6, which is
+    neither the in-clan nor the out-of-clan rate."""
+    assert os.path.exists(_BUILT_CATALOG), 'run npm run catalog in apps/character-app'
+    monkeypatch.setattr(cc_admin_module, '_CATALOG_JSON', _BUILT_CATALOG)
+    cc_admin_module._read_loresheet_catalog.cache_clear()
+    bought = {'kind': 'discipline', 'name': 'Cloak of Shadows', 'discipline': 'obfuscate'}
+    body = _review_page(app, {
+        'clan': 'Caitiff', 'age_category': 'neonate', 'disciplines': [bought], 'cc_xp_purchases': [bought],
+        'loresheet_purchases': [{'loresheet_id': 'descendant-of-kerwiya', 'dot': 1}],
+    })
+    assert '(6 XP)' in body
+    assert 'Charged the Caitiff price, allowed by Descendant of Kerwiya' in body
+    assert 'Out-of-clan, allowed by' not in body
+
+
+def test_an_out_of_clan_purchase_with_a_mawla_still_says_out_of_clan(app):
+    bought = {'kind': 'discipline', 'name': 'Prowess', 'discipline': 'potence'}
+    body = _review_page(app, {
+        'clan': 'Toreador', 'age_category': 'neonate', 'disciplines': [bought], 'cc_xp_purchases': [bought],
+        'backgrounds': [{'name': 'Mawla', 'level': 1}],
+    })
+    assert '(7 XP)' in body
+    assert 'Out-of-clan, allowed by Mawla' in body
 
 
 def _trade_draft(clan='Brujah', **extra):
@@ -177,7 +235,7 @@ def test_staff_see_the_discipline_the_player_chose_for_trade_among_equals(app, m
     assert 'the player chose <strong>Animalism</strong>' in body
     assert 'Auspex 1: Heightened Senses <span class="text-muted small">(7 XP)' in body
     assert 'Animalism 1: Bond Famulus <span class="text-muted small">(5 XP)' in body
-    assert 'Out-of-clan, allowed by Trade Among Equals' in body
+    assert 'Charged the in-clan price, allowed by Trade Among Equals' in body
     # The loresheet grant list shows it too.
     assert 'Trade Among Equals applies to: Animalism' in body
 

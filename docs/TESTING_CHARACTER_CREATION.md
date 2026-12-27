@@ -225,7 +225,8 @@ Then approve and check the roster row:
   detail (#482), a merit or flaw staff ban or cap (#485), a loresheet staff
   ban (#540), Mystic of the Void with its powers wrong (#481; taken with
   no Oblivion dots it is allowed and only flagged for staff, as is Umbrous
-  Clutch), a Ceremony none of whose prerequisite powers is known (#545), no
+  Clutch), a Ceremony none of whose prerequisite powers is known (#545), a
+  power a loresheet dot requires and the sheet lacks (#478), no
   recognised sect (#483), or an open loresheet choice (#480), is
   instead bound to the status the server read
   (`AND status = <that status>`), so it is `409` if a submit or approval landed
@@ -238,7 +239,19 @@ Then approve and check the roster row:
   Starting XP `ceremony` purchase or an In Memoriam era spend; a Mystic of the
   Void pick counts) is refused `422` with
   `"code": "ceremony_prerequisite_missing"` and one line per Ceremony in
-  `problems`. Staff saves are exempt from both.
+  `problems`. So is a held loresheet dot whose required power is missing
+  (#478: Descendant of Baron Vollgirre 2 needs Vicissitude once two Protean
+  powers are known), with `"code": "loresheet_required_power_missing"`. Staff
+  saves are exempt from all three. The required-power count ignores the
+  `source: "ingrained"` marker: a creation draft never legitimately carries
+  it, so tagging a power with it does not lower the Protean count (a known
+  Vicissitude counts whatever its source). The rule is for creation only.
+- **Submit** (`POST .../submit`) has one more refusal. Its status change is a
+  single `UPDATE` bound to the status and the exact `character_data` the
+  checks read. If a save changed either in between, no row matches: nothing is
+  written, no `cc_draft_submitted` audit row is staged, and the answer is
+  `409` with `"code": "draft_changed_during_submit"`. Reload and submit
+  again; the checks then run on the new sheet.
 - **With `expected_status`** (only the landing page's *Save and start new* sends
   it): the save is one `UPDATE ... WHERE id = ... AND status = <expected_status>`.
   If the row has that status the save is applied. If not (a submission landed

@@ -28,6 +28,7 @@ from app.cc_merit_detail import (
 )
 from app.cc_ceremonies import ceremony_prerequisite_submit_problem, holds_ceremony_prerequisite_problem
 from app.cc_loresheet_bans import holds_banned_loresheet, loresheet_ban_submit_problem
+from app.cc_loresheet_powers import holds_required_power_problem, required_power_submit_problem
 from app.cc_merit_restrictions import holds_restriction_problems, restriction_submit_problem
 from app.cc_mystic_of_the_void import holds_mystic_problem, mystic_submit_problem
 from app.cc_coterie_plan import sanitise_character_data as sanitise_coterie_plan
@@ -327,6 +328,11 @@ def cc_update_draft(draft_id):
         ceremony = ceremony_prerequisite_submit_problem(body['character_data'])
         if ceremony:
             return _restricted_response(ceremony)
+        # A power a held loresheet dot requires (#478): a later save must not drop
+        # it. Same check and message as submit.
+        required_power = required_power_submit_problem(body['character_data'])
+        if required_power:
+            return _restricted_response(required_power)
         # The sect (#483): a later save must not clear it or put an unrecognised one
         # there. A draft that never had one (submitted before the creator asked) is
         # not locked out. Same message as submit.
@@ -346,7 +352,8 @@ def cc_update_draft(draft_id):
     # existing 409 otherwise). A save holding Ingrained Discipline, a merit or
     # flaw that needs a detail (#482), one that staff ban or cap (#485), a
     # loresheet staff ban (#540), Mystic of the Void with its powers wrong
-    # (#481), a Ceremony whose prerequisite power is not known (#545), or no
+    # (#481), a Ceremony whose prerequisite power is not known (#545), a power
+    # a loresheet dot requires and the sheet lacks (#478), or no
     # recognised sect (#483), must be bound to it: the player
     # check above ran for that status, and a submit landing in between must
     # not leave an unchecked sheet submitted (#475). The same holds for a
@@ -363,6 +370,7 @@ def cc_update_draft(draft_id):
         or holds_banned_loresheet(incoming)
         or holds_mystic_problem(incoming)
         or holds_ceremony_prerequisite_problem(incoming)
+        or holds_required_power_problem(incoming)
         or (isinstance(body, dict) and 'character_data' in body and holds_sect_problem(incoming))
         or (isinstance(incoming, dict) and bool(loresheet_open_choices(incoming))))
     # What a staff save changes in a detail (#531), read before the write.
@@ -555,6 +563,11 @@ def cc_submit_draft(draft_id):
     if draft.status not in ('draft', 'revision_requested'):
         return jsonify({'error': f'Cannot submit a draft with status: {draft.status}'}), 422
 
+    # The sheet every check below reads. The status change is bound to exactly
+    # this text, so a save landing in between cannot leave a sheet nobody checked
+    # submitted (#478: a concurrent save dropping Vicissitude).
+    loaded_data = draft.character_data
+
     # First submissions only: a draft staff sent back for revision was accepted
     # into review on its path, so closing that path must not strand it.
     if draft.status == 'draft':
@@ -646,6 +659,14 @@ def cc_submit_draft(draft_id):
     if ceremony:
         return _restricted_response(ceremony)
 
+    # A power a held loresheet dot requires, Vicissitude for Descendant of Baron
+    # Vollgirre 2 (#478); the creator blocks the same. Staff submitting are held
+    # to it too. Which Oblivion powers Descendant of the Ankou 2 wants is not
+    # checkable: the review page tells staff.
+    required_power = required_power_submit_problem(char_data)
+    if required_power:
+        return _restricted_response(required_power)
+
     # The player's sect (#483). Autarkis is allowed here: staff decide at review.
     sect_problem = sect_submit_problem(char_data)
     if sect_problem:
@@ -657,9 +678,29 @@ def cc_submit_draft(draft_id):
     # drafts have no Sheets representation, and reconciliation copies audit rows
     # from the database regardless.
     from_status = draft.status
+    submitted_at = datetime.now(timezone.utc)
     try:
-        draft.status = 'submitted'
-        draft.submitted_at = datetime.now(timezone.utc)
+        # One UPDATE whose WHERE clause carries the status and the exact sheet that
+        # was validated, so the database decides: a concurrent save that changed
+        # either matches no row. The loaded object is not touched first (a dirty
+        # object would flush a second, unconditional UPDATE).
+        result = db.session.execute(
+            update(CharacterDraft)
+            .where(CharacterDraft.id == draft_id,
+                   CharacterDraft.status == from_status,
+                   CharacterDraft.character_data == loaded_data
+                   if loaded_data is not None else CharacterDraft.character_data.is_(None))
+            .values(status='submitted', submitted_at=submitted_at)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            # Nothing is written and no audit row is staged.
+            db.session.rollback()
+            return jsonify({
+                'error': 'This draft changed while it was being submitted, so it was not '
+                         'submitted; reload it and submit again.',
+                'code': 'draft_changed_during_submit',
+            }), 409
         DBService().stage_audit_row(
             staff_user=session.get('discord_name') or _discord_id() or 'unknown',
             action_type=_DRAFT_SUBMIT_AUDIT,
@@ -671,6 +712,7 @@ def cc_submit_draft(draft_id):
     except Exception:
         db.session.rollback()
         raise
+    db.session.refresh(draft)
     return jsonify(_draft_to_dict(draft))
 
 

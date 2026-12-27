@@ -33,6 +33,7 @@ import { LORESHEETS } from "~/data/Loresheets"
 import { bannedSpecialtySkills } from "~/data/loresheetClashes"
 import { PredatorTypes } from "~/data/PredatorType"
 import { characterLoresheetEffects, loresheetSpecialties } from "~/data/loresheetGrants"
+import { amalgamSubstitutes } from "~/data/loresheetPowers"
 import { Rituals } from "~/data/Rituals"
 import { SkillsKey } from "~/data/Skills"
 import clanDisciplines from "~rules/clan_disciplines.json"
@@ -88,7 +89,8 @@ export const loresheetDiscipline = (
     return best ? { loresheet: best.loresheet, inClan: best.price === "in-clan" } : null
 }
 
-const loresheetInClan = (character: Character, discipline: string): boolean =>
+/** Whether a held loresheet dot opens this Discipline at the in-clan price (#478). */
+export const loresheetInClan = (character: Character, discipline: string): boolean =>
     loresheetDiscipline(character, discipline)?.inClan === true
 
 /**
@@ -235,9 +237,16 @@ export const powerProblem = (character: Character, power: Power): string | null 
     const newRating = disciplineRating(character, power.discipline) + 1
     if (newRating > MAX_DISCIPLINE_RATING) return "Already at 5 dots"
     if (power.level > newRating) return `Needs ${upcase(power.discipline)} ${power.level}`
-    const missing = power.amalgamPrerequisites.find(
-        (req) => disciplineRating(character, req.discipline) < req.level
-    )
+    // A held loresheet dot can let one Discipline stand in for another in this
+    // Discipline's amalgams (Descendant of Baron Vollgirre 2: Presence for
+    // Dominate or Blood Sorcery in Protean), #478.
+    const substitutes = amalgamSubstitutes(character, power.discipline)
+    const ratingFor = (discipline: string) =>
+        Math.max(
+            disciplineRating(character, discipline),
+            ...substitutes.filter((s) => s.instead.includes(discipline)).map((s) => disciplineRating(character, s.use))
+        )
+    const missing = power.amalgamPrerequisites.find((req) => ratingFor(req.discipline) < req.level)
     return missing ? `Needs ${upcase(missing.discipline)} ${missing.level}` : null
 }
 

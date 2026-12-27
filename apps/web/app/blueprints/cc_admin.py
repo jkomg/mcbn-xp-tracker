@@ -66,6 +66,7 @@ from app import cc_merit_restrictions as merit_rules
 from app.cc_ceremonies import ceremony_prerequisite_problems
 from app.cc_ingrained_powers import ingrained_orphan_flags, missing_bought_flags, reconcile_imported_sheet
 from app.cc_loresheet_bans import ban_problems
+from app.cc_loresheet_powers import required_power_problems, staff_power_notes
 from app import cc_coterie_plan
 from app import cc_sect as sect_rules
 from app.cc_loresheets import loresheet_clan_check, loresheet_ruling_check, read_catalog
@@ -622,6 +623,10 @@ def draft_review(draft_id):
         # Ceremonies with no prerequisite power known (#545): a warning only.
         ceremony_prerequisite_problems=(ceremony_prerequisite_problems(char_data)
                                         if draft.status in _DECIDABLE_STATUSES else []),
+        # A power a held loresheet dot requires and the sheet lacks (#478): a warning only.
+        loresheet_power_problems=(required_power_problems(char_data) if draft.status in _DECIDABLE_STATUSES else []),
+        # Power rules no repo data can check (Ankou 2's information powers): staff judge them.
+        loresheet_power_notes=(staff_power_notes(char_data) if draft.status in _DECIDABLE_STATUSES else []),
         predator_picks=predator_pick_items(char_data),
         # The powers Mystic of the Void names (#481); the warning is news only while the draft awaits a decision.
         mystic_note=mystic_review(char_data),

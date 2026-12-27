@@ -136,6 +136,31 @@
     </ul>
   </div>
   {% endif %}
+  {% if loresheet_power_problems %}
+  <div class="alert alert-danger py-2 small" data-testid="loresheet-required-power-problems">
+    <strong>This draft lacks a power a loresheet dot requires.</strong>
+    A player's submission is refused for these, so this draft predates the rule or was edited
+    by staff. This is a warning only: it does not block approval or change the draft.
+    <ul class="mb-0 mt-1">
+      {% for line in loresheet_power_problems %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% if loresheet_power_notes %}
+  <div class="alert alert-warning py-2 small" data-testid="loresheet-power-notes">
+    <strong>Loresheet power rules for staff to check.</strong>
+    The creator's Discipline data cannot tell whether these are met, so nothing was enforced.
+    <ul class="mb-0 mt-1">
+      {% for note in loresheet_power_notes %}
+      <li>
+        <em>{{ note.loresheet }} • {{ note.dot }}</em>: {{ note.text }}
+        {{ note.discipline }} powers on the sheet:
+        {% if note.powers %}{{ note.powers | join(', ') }}{% else %}none{% endif %}.
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
   {% if merit_notes.flags %}
   <div class="alert alert-info py-2 small" data-testid="merit-restriction-flags">
     <strong>Flagged for staff review.</strong>
@@ -602,7 +627,8 @@
             {% if row.forbidden %}
               <div class="text-danger small">Not available to this clan, even with a Mawla.</div>
             {% elif row.out_of_clan and row.teacher %}
-              <div class="text-warning small">Out-of-clan, allowed by {{ row.teacher }}. Check it fits the story.</div>
+              {# The wording follows the price charged, not the clan: a loresheet dot or Trade Among Equals can open an out-of-clan Discipline at the in-clan price. #}
+              <div class="text-warning small" data-testid="purchase-price-note">{% if row.price == 'in-clan' %}Charged the in-clan price, allowed by {{ row.teacher }}.{% elif row.price == 'caitiff' %}Charged the Caitiff price, allowed by {{ row.teacher }}.{% else %}Out-of-clan, allowed by {{ row.teacher }}.{% endif %} Check it fits the story.</div>
             {% elif row.out_of_clan %}
               <div class="text-danger small">Out-of-clan, with no Mawla to allow it, and not covered by Trade Among Equals (one Low Clan Discipline).</div>
             {% endif %}
