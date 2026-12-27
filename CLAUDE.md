@@ -212,7 +212,7 @@ include skipped jobs; read which checks actually ran.
 - `docs/RELEASE_2026-07-10_SCENE_REQUESTS.md` — `/scene request` queue: player asks for a scene with an SPC, ST Claim/Reject buttons with atomic claim + cubby-channel outcome notification
 - `docs/RELEASE_2026-10-11_PLOT_SCENES.md` — plot scene tracking: staff `/scene start`/`/scene end` and `/plot` timeline/export
 - `docs/RELEASE_2027-01-04_SERVER_TIME.md` — Server Time: one web-owned schedule, a new game at Night 1 on 2027-01-04; go-live runbook
-- `docs/RELEASE_2026-12-26_AGENT_FLEET.md` — **latest release notes** (the agent fleet release: everything in CHANGELOG's former Unreleased section — loresheets, merit/flaw details and restrictions, Ingrained Discipline, sect, Atlas, staff draft editor and Blanks dashboard, robustness fixes, owner-approved prod deploys)
+- `docs/RELEASE_2026-12-26_AGENT_FLEET.md` — **latest release notes** (agent fleet release: the CHANGELOG's former Unreleased section)
 
 
 <!-- paddock-crew -->

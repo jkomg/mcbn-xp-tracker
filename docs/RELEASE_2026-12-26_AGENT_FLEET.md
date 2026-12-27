@@ -3,34 +3,34 @@
 ## Summary
 
 This release gathers everything that was under `## Unreleased` in
-`CHANGELOG.md` on 2026-12-26 (about 54 top-level entries, now filed under
-`## [2026-12-26] Agent Fleet Release`). It is mostly character creation and
+`CHANGELOG.md` on 2026-12-26: 75 top-level entries, now filed under
+`## [2026-12-26] Agent Fleet Release`. It is mostly character creation and
 staff tooling, plus the Server Time calendar, a read-only Atlas, a run of
 robustness fixes, and a change to how production deploys are approved.
+Entries cite issue numbers, following the changelog convention.
 
-**Why "Agent Fleet".** Most of the work here was merged from 23 December,
-after #527, by an agent fleet: Claude Code and Codex running through T3 Code.
-Each pull request was built by one agent, then checked by a code review and a
-separate process review before it merged. #527 itself is the change that
-authorized the fleet and put production deploys behind the owner's approval.
+**Why "Agent Fleet".** About half of the entries (37 of the 75, counting the
+three that describe #527 itself) come from pull requests merged from
+23 December, after #527, by an agent fleet: Claude Code and Codex running
+through T3 Code. Each pull request was built by one agent, then checked by a
+code review and a separate process review before it merged. The review records
+are the PR descriptions. #527 is the change that authorized the fleet and put
+production deploys behind the owner's approval.
+
 On `main`, 31 commits run from #527 (`b65db31`) to the head at the time of
-writing (`ad21411`); the entries below marked "fleet" come from them.
+writing (`ad21411`). They include #527 itself, which is process only, and #529,
+a tests-only refactor of the dice roller that has no changelog entry.
 
-**What predates the fleet.** The release also carries earlier entries that
-were merged before #527 and are not fleet work: Server Time (#501), the
-loresheet review (loresheet effects, the part 2 rules, the Courts of the
-Damned bloodlines, the owner's rulings on the dots under ST review), the
-Thin-blood Alchemy dice-pool fix, background stories, the `/lasombra approve`
-and PvP consent changes, and the older creator and deploy-tooling entries at
-the bottom of the section. Those are grouped with their topics below and
-marked "earlier".
+**What predates the fleet.** The other 38 entries were merged before #527 and
+are not fleet work: Server Time (#501), the loresheet review (loresheet
+effects, the part 2 rules, the Courts of the Damned bloodlines, the owner's
+rulings on the dots under ST review), the Thin-blood Alchemy dice-pool fix,
+background stories, the `/lasombra approve` and PvP consent changes, and the
+older creator and deploy-tooling entries at the bottom of the section. Those
+are grouped with their topics below and marked "earlier".
 
 Merge order is what separates the two groups here. This document does not
 check who wrote each pull request.
-
-**Owner action before January 4.** The Server Time go-live has steps and a
-deadline (the bot deploy before 12 PM CT on Sunday, December 27). Follow
-`docs/RELEASE_2027-01-04_SERVER_TIME.md`.
 
 ---
 
@@ -147,8 +147,18 @@ deadline (the bot deploy before 12 PM CT on Sunday, December 27). Follow
   `b7d3f9a2c5e1` adds `background_stories`.
 - **Creator housekeeping (earlier).** Clan changes remove loresheet dots the
   new clan cannot take; an About button; Save and start new now saves first;
-  hunting pools on the Predator Type step; Reset Starting XP; every draft
-  save writes a `cc_draft_save` audit row.
+  hunting pools on the Predator Type step and a **Browse hunting pools**
+  button on Attributes and Skills (looking a type up there does not choose
+  it); Reset Starting XP; every draft save writes a `cc_draft_save` audit
+  row. A save can name the status it read (`expected_status`) and is refused
+  with 409 if the draft has moved on.
+- **Progeny cleanup and tester access (earlier).** What was left of the
+  upstream Progeny template (its name, the free cloud account, sharing and
+  session chat, its disclaimer) is gone from the creator's landing page and
+  sheet; account links go to the player portal.
+  `docs/TESTING_CHARACTER_CREATION.md` explains how to let a tester create
+  characters on dev and what Discord permissions a tester role needs (none
+  server-wide).
 
 ---
 
@@ -206,16 +216,26 @@ location, so none is drawn on the map. See `docs/ATLAS.md`.
 
 ## Robustness fixes (fleet)
 
-- **Malformed drafts (#542, #552).** A non-string `age_category`, or a
-  malformed `backgrounds` list, no longer crashes review. Approve refuses
-  before writing anything.
+- **Odd age (fleet, #542).** A non-string `age_category` no longer crashes
+  the review page or pricing: it is read as blank and earns no creation
+  budget. Approval does not refuse it; it records the roster age as Neonate.
+- **Malformed backgrounds (fleet, #552).** A `backgrounds` value that is not
+  a list of well-formed entries no longer crashes review. The review page
+  warns and keeps Send back, and approve refuses before writing anything.
 - **Lone surrogates (#555, #557, #560, #562).** Text with an unpaired UTF-16
   surrogate is refused with 400 `unencodable_text` on draft saves, the sheet
-  import, staff sheet edits, and the bot routes that store text. Stored text
-  shows a replacement mark instead of crashing pages.
-- **Non-object bodies (#562).** Bot routes that read a JSON object answer 400
-  `invalid_body` for any other body, and a non-object list element no longer
-  raises a 500 (#564, #565).
+  import, staff sheet edits, and the bot routes that store text, before
+  anything is written. Six routes scrub instead, replacing it with U+FFFD and
+  succeeding: `POST /api/bot-log`, `POST /api/wiki-sync-ack`,
+  `POST /api/retirement-automation/{id}/discord-failed`, and the display names
+  on the activity, member-event and staff-sync batch routes. Stored text shows
+  a replacement mark instead of crashing pages.
+- **Non-object bodies (#562).** Every `api.py` route that reads a JSON object
+  answers a body that is not an object (`[1]`, `7`, `true`, `"x"`, and now
+  `[]`, `0`, `false`) with 400 `invalid_body`. A missing, empty or `null` body
+  behaves as before, and `POST /api/bot-log` (which takes an array) is
+  unchanged. A non-object element inside a list no longer raises a 500
+  (#564, #565).
 - **Specialty removal (#557).** Remove now deletes the entry you named when
   two differ only in case.
 - **Test clock (#550).** The blanking tests' clock is now the opt-in fixture
@@ -261,14 +281,12 @@ location, so none is drawn on the map. See `docs/ATLAS.md`.
 - **Ceremonies.** A custom Ceremony is not checked. The creator's era XP picker
   does not enforce prerequisites, so a player can pick a Ceremony that submit
   then refuses.
-- **Ingrained Discipline.** Two concurrent submits can both be accepted and
-  leave surplus pending requests; approval refuses whichever exceeds three
-  levels. A save landing between the submit check and the submit's status
-  change can leave a submitted draft that fails the check, and staff then see
-  the review warning. The CHANGELOG's earlier "Not built yet" note says the
-  playable sheet's add-a-flaw window lists only essential flaws and that the
-  FoundryVTT and Inconnu exports do not carry the Discipline; later entries do
-  not say whether either changed.
+- **Ingrained Discipline.** Two Ingrained Discipline power requests submitted
+  at the same moment can both be accepted and leave surplus pending requests;
+  approval refuses whichever exceeds three levels. The playable sheet's
+  add-a-flaw window does not list Ingrained Discipline in its regular list,
+  which holds only essential flaws; a Custom flaw named Ingrained Discipline
+  does ask for a Discipline.
 - **Trade Among Equals.** The bot's `/xp spend-cost` preview does not know
   the pick and can quote the out-of-clan price; the submit is priced
   correctly. The Sheets mirror can show the out-of-clan figure for that row.
@@ -289,20 +307,25 @@ location, so none is drawn on the map. See `docs/ATLAS.md`.
 
 ## Deployment status
 
-Production last deployed `c44db86` on 2026-12-23. The 31 commits from
-`b65db31` (#527) onward are on `main` but reach production only when the owner
-approves the pending production deploy, because production deploys now wait
-for owner approval (#527). This release ships to production with the first
-owner-approved production deploy after it is published.
+Production last deployed `c44db86` on 2026-12-23. Every entry from before #527
+has been live since then, including Server Time (#501), the loresheet work, the
+Thin-blood Alchemy fix, and migrations `a6c2e8f4b1d3` and `b7d3f9a2c5e1`
+(#507 and #508). The 31 commits from `b65db31` (#527) onward are on `main` but
+reach production only when the owner approves the pending production deploy,
+because production deploys now wait for owner approval (#527). Those entries
+ship to production with the first owner-approved production deploy after
+`c44db86`.
 
 The bot is not deployed by that approval. CI publishes a bot image from
 `main`, and shipping it is a separate step: bump the image tag in
-`home-automation`. The Server Time bot deploy has a deadline; see
-`docs/RELEASE_2027-01-04_SERVER_TIME.md`.
+`home-automation`.
 
 ## Migrations
 
-The CHANGELOG section records two migrations, both from entries merged before
-#527: `a6c2e8f4b1d3` (`characters.consent_level`) and `b7d3f9a2c5e1`
-(`characters.background_stories`). Most fleet entries say "No migration" or
-"No database change"; check each entry in `CHANGELOG.md` for its own statement.
+None are pending. `git diff c44db86 origin/main -- apps/web/migrations` is
+empty, so the migrations that have shipped are the only ones.
+
+## Rollback and deploy notes
+
+Per-feature rollback and deploy notes are in each linked release doc; for
+Server Time, see `docs/RELEASE_2027-01-04_SERVER_TIME.md`.
