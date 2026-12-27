@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The In-Memoriam era-XP picker shows which Ceremonies you cannot take
+  yet (#572).** It offered every Ceremony up to your Oblivion level, and the
+  server then refused the draft at submit (`ceremony_prerequisite_missing`). A
+  Ceremony whose prerequisite power you lack is now greyed out with "needs X or
+  Y", as in the free-Ceremony step. An Oblivion power bought with era XP in the
+  same session counts, and Confirm stays off while a picked Ceremony has lost
+  its prerequisite.
 - **Only `main` queues a production deploy.** Every successful dev deploy,
   feature branches included, used to queue one, and each new one replaced the
   run already queued: 82 of the 85 production runs from 23 to 27 December were
