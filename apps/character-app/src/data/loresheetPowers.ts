@@ -16,11 +16,14 @@
  * apps/web/tests/test_cc_loresheet_powers.py). Keep the two in step.
  *
  * Only a dot's own top-level effects are read, not ones inside a `pick`.
- * Powers bought through Ingrained Discipline are known powers but add no dot to
- * the rating (countsTowardRating).
+ * The rating counts every power held in the Discipline and ignores the
+ * "ingrained" marker (unlike countsTowardRating): a creation draft never
+ * legitimately carries it, so honouring a client-authored one would let a player
+ * tag a regular power and drop below the rating. A known power counts by name
+ * whatever its source, so an Ingrained Vicissitude satisfies the rule. The rule
+ * is for creation only.
  */
 import type { Character } from "./Character"
-import { countsTowardRating } from "./Disciplines"
 import { isDotBanned, pickedLoresheetDots, type LoresheetEffect } from "./loresheetEffects"
 import { LORESHEETS, type Loresheet } from "./Loresheets"
 
@@ -44,7 +47,7 @@ const heldEffects = <K extends LoresheetEffect["kind"]>(
     )
 
 const rating = (character: Pick<Character, "disciplines">, discipline: string) =>
-    (character.disciplines ?? []).filter((p) => same(p.discipline, discipline) && countsTowardRating(p)).length
+    (character.disciplines ?? []).filter((p) => same(p.discipline, discipline)).length
 
 /**
  * One line per required power a held dot asks for and the sheet lacks; [] when

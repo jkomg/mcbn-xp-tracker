@@ -30,6 +30,7 @@ from app.cc_loresheet_powers import (
 from app.db import CharacterDraft, DbAuditLog, db
 from tests.test_cc_draft_atomic_save import (
     BASE_DATA,
+    _change_row_before_the_update,
     _create,
     _flip_status_before_the_update,
     _row,
@@ -88,8 +89,13 @@ CASES = [
     ('no Protean at all', (_power('Awe', 'presence'),), [(VOLLGIRRE, 2)], []),
     ('a Vicissitude held under another Discipline does not count',
      (*TWO_NO_VICISSITUDE, _power('Vicissitude', 'presence')), [(VOLLGIRRE, 2)], [LINE]),
-    ('a bought Ingrained power adds no dot',
-     (_power('Eyes of the Beast'), _power('Feral Weapons', source='ingrained')), [(VOLLGIRRE, 2)], []),
+    ('a client-authored ingrained marker does not hide a power from the count',
+     (_power('Eyes of the Beast'), _power('Feral Weapons', source='ingrained')), [(VOLLGIRRE, 2)], [LINE]),
+    ('an Ingrained Vicissitude satisfies the rule',
+     (_power('Eyes of the Beast'), _power('Vicissitude', source='ingrained')), [(VOLLGIRRE, 2)], []),
+    ('every power tagged ingrained still counts toward the rating',
+     (_power('Eyes of the Beast', source='ingrained'), _power('Feral Weapons', source='ingrained')),
+     [(VOLLGIRRE, 2)], [LINE]),
     ('three Protean powers still need it',
      (*TWO_NO_VICISSITUDE, _power('Earth Meld')), [(VOLLGIRRE, 2)], [LINE]),
     ('another dot of the sheet asks nothing', TWO_NO_VICISSITUDE, [(VOLLGIRRE, 3)], []),
@@ -184,6 +190,60 @@ def test_submit_does_not_enforce_what_the_data_cannot_check(real_catalog, app):
                   flaws=[{'name': 'Folkloric Bane', 'level': 1, 'type': 'flaw', 'detail': 'silver'}])
     draft_id, res = _submit(app, sheet)
     assert res.status_code != 422 or res.get_json()['code'] != CODE
+
+
+def test_submit_refuses_the_ingrained_marker_exploit(real_catalog, app):
+    """A player tags a regular power "ingrained" to drop below two Protean dots (#478)."""
+    sheet = _storied(_held((_power('Eyes of the Beast'), _power('Feral Weapons', source='ingrained'))))
+    draft_id, res = _submit(app, sheet)
+    assert res.status_code == 422 and res.get_json()['code'] == CODE
+    assert _status(app, draft_id) == 'draft'
+
+
+def test_submit_accepts_an_ingrained_vicissitude(real_catalog, app):
+    sheet = _storied(_held((_power('Eyes of the Beast'), _power('Vicissitude', source='ingrained'))))
+    draft_id, res = _submit(app, sheet)
+    assert res.status_code == 200 and _status(app, draft_id) == 'submitted'
+
+
+def _audit_actions(app):
+    with app.app_context():
+        return [r.action_type for r in DbAuditLog.query.filter(
+            DbAuditLog.action_type.like('cc\\_draft%', escape='\\')).order_by(DbAuditLog.id)]
+
+
+def test_a_save_landing_between_the_checks_and_the_status_change_is_not_submitted(real_catalog):
+    """Submit validates the sheet it loaded, then commits the status. A concurrent save that
+    drops Vicissitude in between must not leave the changed sheet submitted (#478): the
+    UPDATE is bound to the exact sheet that was checked, so it matches no row, and no
+    audit row is written."""
+    app = _atomic_app()
+    good = _storied({**BASE_DATA, 'disciplines': list(TWO_WITH_VICISSITUDE),
+                     'loresheet_purchases': [{'loresheet_id': VOLLGIRRE, 'dot': 2}]})
+    bad = {**good, 'disciplines': list(TWO_NO_VICISSITUDE)}
+    draft_id = _create(app, status='draft', data=good)
+    fired, remove = _change_row_before_the_update(
+        app, draft_id, 'UPDATE character_drafts SET character_data = ? WHERE id = ?', (json.dumps(bad), draft_id))
+    try:
+        res = _atomic_player(app).post(f'/api/cc/characters/{draft_id}/submit')
+    finally:
+        remove()
+    assert fired
+    assert res.status_code == 409 and res.get_json()['code'] == 'draft_changed_during_submit'
+    row = _row(app, draft_id)
+    assert row['status'] == 'draft' and json.loads(row['data']) == bad
+    assert _audit_actions(app) == ['cc_draft_create']
+
+
+def test_a_clean_submit_still_writes_its_audit_row_with_the_status_change(real_catalog):
+    app = _atomic_app()
+    good = _storied({**BASE_DATA, 'disciplines': list(TWO_WITH_VICISSITUDE),
+                     'loresheet_purchases': [{'loresheet_id': VOLLGIRRE, 'dot': 2}]})
+    draft_id = _create(app, status='draft', data=good)
+    res = _atomic_player(app).post(f'/api/cc/characters/{draft_id}/submit')
+    assert res.status_code == 200 and res.get_json()['status'] == 'submitted'
+    assert _row(app, draft_id)['status'] == 'submitted'
+    assert _audit_actions(app) == ['cc_draft_create', 'cc_draft_submitted']
 
 
 def test_a_staff_member_submitting_their_own_character_is_held_to_it(real_catalog, app):

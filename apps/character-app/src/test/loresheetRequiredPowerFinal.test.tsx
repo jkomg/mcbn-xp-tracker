@@ -98,4 +98,10 @@ describe("Starting XP's note on a loresheet-opened Discipline (#478 P3)", () => 
         open(brujah("descendant-of-kerwiya", 1), "obfuscate")
         expect(screen.getByText(/Out-of-clan, allowed\s+by Descendant of Kerwiya/)).toBeTruthy()
     })
+
+    it("says the Caitiff price for a Caitiff (Kerwiya 1: Obfuscate)", () => {
+        open({ ...brujah("descendant-of-kerwiya", 1), clan: "Caitiff" }, "obfuscate")
+        expect(screen.getByText(/Charged the Caitiff price, allowed\s+by Descendant of Kerwiya/)).toBeTruthy()
+        expect(screen.queryByText(/Out-of-clan, allowed/)).toBeNull()
+    })
 })

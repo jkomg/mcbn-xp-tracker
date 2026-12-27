@@ -299,12 +299,14 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                 ) : null}
                 {open && !blocked && usesTeacher(open) ? (
                     <Text size="sm" mb={8} style={{ color: C_GOLD }}>
-                        {isInClan(character, open) ||
-                        character.predatorType.pickedDiscipline === open ||
-                        loresheetInClan(character, open) ||
-                        isTradePick(character, open)
-                            ? "Opened"
-                            : "Out-of-clan, allowed"}{" "}
+                        {character.clan === "Caitiff" && !loresheetInClan(character, open) && !isTradePick(character, open)
+                            ? "Charged the Caitiff price, allowed"
+                            : isInClan(character, open) ||
+                                character.predatorType.pickedDiscipline === open ||
+                                loresheetInClan(character, open) ||
+                                isTradePick(character, open)
+                              ? "Opened"
+                              : "Out-of-clan, allowed"}{" "}
                         by {outOfClanTeacher(character, open)}. A Storyteller will review this.
                     </Text>
                 ) : null}

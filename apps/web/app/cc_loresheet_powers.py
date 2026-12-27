@@ -25,8 +25,13 @@ Dots are found as held_dots() finds them and read from the catalogue; with no
 usable catalogue nothing is held, and submit already refuses a draft that holds
 loresheet dots then (loresheet_catalog_unavailable). Only a dot's own top-level
 effects are read. A power counts as known by name, trimmed and case-insensitive,
-wherever it came from; the rating counts the powers held in the Discipline
-less those bought through Ingrained Discipline (rating_power_count).
+wherever it came from, so an Ingrained Discipline Vicissitude satisfies the rule
+(owner ruling). The rating counts every power held in the Discipline and ignores
+``source: "ingrained"``, unlike rating_power_count: a creation draft can never
+legitimately carry that marker (the creator never writes it; only approving a
+post-approval spend and importing a sheet do), so honouring a client-authored one
+would let a player tag a regular power and drop below the rating. The rule is for
+creation only: nothing here runs on an approved character.
 
 The problem lines are word for word what the creator prints
 (loresheetPowers.ts ``loresheetPowerProblems``); a test in each app runs the
@@ -88,7 +93,8 @@ def required_power_problems(char_data: Any) -> list[str]:
         if not isinstance(discipline, str) or not isinstance(power, str) or at_rating is None:
             continue
         held = _powers(char_data, discipline)
-        if sum(1 for p in held if p.get('source') != 'ingrained') < at_rating:
+        # Every power counts, whatever its ``source`` marker (see the module docstring).
+        if len(held) < at_rating:
             continue
         if any(_key(p.get('name')) == _key(power) for p in held):
             continue

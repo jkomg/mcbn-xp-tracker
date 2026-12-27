@@ -13,8 +13,7 @@
   while a character with two Protean powers lacks Vicissitude, and the server
   refuses the submit, and a player's save to a submitted or revision draft,
   with 422 `loresheet_required_power_missing` (staff saves and approval are
-  exempt; the staff review page warns). Powers bought through Ingrained
-  Discipline add no dot, as everywhere. Starting XP lets Presence meet a
+  exempt; the staff review page warns). Starting XP lets Presence meet a
   Dominate or Blood Sorcery amalgam of a Protean power while the dot is held;
   Fortitude and Oblivion amalgams are unchanged. The new refusals are checks
   only: no database write, audit entry or Sheets mirror is added or changed
@@ -26,8 +25,24 @@
   prerequisite". The data has no tag for either, and no power names
   Vicissitude as an amalgam prerequisite. They are `staffPowerCheck` effects:
   the staff review page prints the rule beside the powers the sheet holds,
-  and nothing blocks. Tegyrius the Vizier 4 and Descendant of Kerwiya 1
-  require no power. Also fixes the P3 from step 1: the staff review labelled
+  and nothing blocks (owner ruling: both stay staff notes). Tegyrius the Vizier
+  4 and Descendant of Kerwiya 1 require no power. Owner rulings on the rest:
+  the looser rule stands (Vicissitude need only be among the known Protean
+  powers once two are known), a Vicissitude gained through Ingrained Discipline
+  satisfies it, and it applies at creation only, never to an approved
+  character. The Protean count ignores the `source: "ingrained"` marker: a
+  creation draft never legitimately carries it (the creator never writes it;
+  only approving a post-approval spend and importing a sheet do), so honouring
+  a client-authored one let a player tag a power and slip under two. Submit
+  now also binds its status change to the exact sheet it validated: a save
+  landing between the checks and the commit (for instance one dropping
+  Vicissitude) matches no row, writes no audit entry and returns 409
+  `draft_changed_during_submit`; a clean submit still stages its
+  `cc_draft_submitted` audit row in the same commit. Starting XP now says
+  "Charged the Caitiff price, allowed by ..." for a Caitiff's loresheet-opened
+  Discipline, as the review page does.
+
+  Also fixes the P3 from step 1: the staff review labelled
   every flagged Starting XP Discipline "Out-of-clan, allowed by ...", even
   Tegyrius 4, Vollgirre 2 and Trade Among Equals picks, which are charged the
   in-clan price. The note now follows the rate used for the cost (a new `price`
@@ -767,8 +782,10 @@
   and except for a Discipline natively in the character's own clan. A new `discipline` loresheet effect carries this
   through the catalogue; `ccPurchases.ts` and `cc_xp.py` price and flag it alike,
   and a loresheet that already prices a Discipline in-clan no longer uses up Trade
-  Among Equals' one pick. Which powers must be taken (Ankou's information powers,
-  Vollgirre's Vicissitude) is not enforced yet; staff check it.
+  Among Equals' one pick. Which powers must be taken was left to staff here;
+  step 2 (the "Descendant of Baron Vollgirre 2 must take Vicissitude" entry
+  under Unreleased) now enforces Vollgirre's Vicissitude, while Ankou's
+  information powers and Vollgirre's fourth-dot power remain staff checks.
 - **Ingrained Discipline can be taken in the character creator (#475).** The flaw
   costs 0 dots, and the Merits & Flaws step disabled its button because "not
   picked" is also level 0. A 0-dot entry can now be picked and removed, and the

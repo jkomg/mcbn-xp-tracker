@@ -65,10 +65,22 @@ const CASES: { name: string; powers: () => Character["disciplines"]; dots: [stri
         expected: [LINE],
     },
     {
-        name: "a bought Ingrained power adds no dot",
+        name: "a client-authored ingrained marker does not hide a power from the count",
         powers: () => [named("protean", "Eyes of the Beast"), named("protean", "Feral Weapons", { source: "ingrained" })],
         dots: [[VOLLGIRRE, 2]],
+        expected: [LINE],
+    },
+    {
+        name: "an Ingrained Vicissitude satisfies the rule",
+        powers: () => [named("protean", "Eyes of the Beast"), named("protean", "Vicissitude", { source: "ingrained" })],
+        dots: [[VOLLGIRRE, 2]],
         expected: [],
+    },
+    {
+        name: "every power tagged ingrained still counts toward the rating",
+        powers: () => [named("protean", "Eyes of the Beast", { source: "ingrained" }), named("protean", "Feral Weapons", { source: "ingrained" })],
+        dots: [[VOLLGIRRE, 2]],
+        expected: [LINE],
     },
     {
         name: "three Protean powers still need it",

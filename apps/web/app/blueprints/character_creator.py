@@ -563,6 +563,11 @@ def cc_submit_draft(draft_id):
     if draft.status not in ('draft', 'revision_requested'):
         return jsonify({'error': f'Cannot submit a draft with status: {draft.status}'}), 422
 
+    # The sheet every check below reads. The status change is bound to exactly
+    # this text, so a save landing in between cannot leave a sheet nobody checked
+    # submitted (#478: a concurrent save dropping Vicissitude).
+    loaded_data = draft.character_data
+
     # First submissions only: a draft staff sent back for revision was accepted
     # into review on its path, so closing that path must not strand it.
     if draft.status == 'draft':
@@ -673,9 +678,29 @@ def cc_submit_draft(draft_id):
     # drafts have no Sheets representation, and reconciliation copies audit rows
     # from the database regardless.
     from_status = draft.status
+    submitted_at = datetime.now(timezone.utc)
     try:
-        draft.status = 'submitted'
-        draft.submitted_at = datetime.now(timezone.utc)
+        # One UPDATE whose WHERE clause carries the status and the exact sheet that
+        # was validated, so the database decides: a concurrent save that changed
+        # either matches no row. The loaded object is not touched first (a dirty
+        # object would flush a second, unconditional UPDATE).
+        result = db.session.execute(
+            update(CharacterDraft)
+            .where(CharacterDraft.id == draft_id,
+                   CharacterDraft.status == from_status,
+                   CharacterDraft.character_data == loaded_data
+                   if loaded_data is not None else CharacterDraft.character_data.is_(None))
+            .values(status='submitted', submitted_at=submitted_at)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            # Nothing is written and no audit row is staged.
+            db.session.rollback()
+            return jsonify({
+                'error': 'This draft changed while it was being submitted, so it was not '
+                         'submitted; reload it and submit again.',
+                'code': 'draft_changed_during_submit',
+            }), 409
         DBService().stage_audit_row(
             staff_user=session.get('discord_name') or _discord_id() or 'unknown',
             action_type=_DRAFT_SUBMIT_AUDIT,
@@ -687,6 +712,7 @@ def cc_submit_draft(draft_id):
     except Exception:
         db.session.rollback()
         raise
+    db.session.refresh(draft)
     return jsonify(_draft_to_dict(draft))
 
 
