@@ -34,7 +34,8 @@ as described in
 Each set is independent. Sets 1–3 are the core paths; 4–7 are where the recent
 bugs lived and where new ones are most likely. Set 9 covers the landing page's
 *Save and start new*, Set 15 the sect choice, Set 16 Mystic of the Void, and
-Set 17 the optional coterie pick, and Set 18 Ingrained Discipline powers.
+Set 17 the optional coterie pick, Set 18 Ingrained Discipline powers, and Set 19 the
+Discipline power warning.
 
 `npm run e2e:live` automates much of Sets 2–7 against a real deployment; see
 [its README](../apps/character-app/e2e-live/README.md) for what it does and does
@@ -601,6 +602,26 @@ second approved character without it, a staff account and enough XP.
 | 18.16 | Import a sheet holding a bought power, then **Reverse** its spend, then approve the import | The power is on the new sheet as an ordinary power with no *Ingrained* mark, and counts toward the rating, because no spend backs the mark any more |
 | 18.17 | Give a Discipline four ordinary powers and buy two Ingrained ones (one more than the template's five rows), then download the PDF and open it in two PDF viewers | The download works. The Discipline shows four rating dots (not six) and all its powers; the fifth row ends with *also: Power name* and the whole line is readable inside the field (small, not cut off) |
 | 18.18 | With an Ingrained power on the sheet, check a Discipline dice pool, Mystic of the Void's Oblivion choices, the Ingrained Discipline Discipline list (Freebies) and the Era XP Discipline levels | Each uses the rating without the Ingrained powers: Resolve 3 with Dominate 4 rolls 7 dice however many are bought, Mystic offers powers up to the real Oblivion rating, and a Discipline whose three dots are partly Ingrained is not offered |
+
+## Set 19 — Discipline powers above their dots (#571)
+
+A warning for staff only. The server accepts these sheets: nothing here is refused.
+Use a dev draft you edit as staff (the draft editor), or a Realm of Darkness import.
+
+| # | Do | Expect |
+|---|----|--------|
+| 19.1 | Give a draft `disciplines` holding only `{"discipline": "oblivion", "name": "Necrotic Plague", "level": 4}`, submit it as the player (`POST /api/cc/characters/<id>/submit`), then open its staff review page | Submit succeeds (the Ceremony prerequisite check still counts the power too). A yellow *holds Discipline powers above the dots behind them* box says *Oblivion: Necrotic Plague is a level 4 power, but the sheet holds only 1 Oblivion power (1 dot).* **Approve** still works |
+| 19.2 | Review a draft whose Disciplines the creator built (powers at levels 1, 2, 3 in one Discipline, say) | No warning box |
+| 19.3 | On a draft, tag the lone level 4 power `"source": "ingrained"`, and separately list it four times | The warning still shows: a draft's own marker is ignored and duplicates count once. (For a character with a bought Ingrained power, import a sheet per 18.14: the power is re-marked by the server and not warned about) |
+| 19.3a | Give the lone Necrotic Plague a wrong level: `1`, `"4"`, `4.0`, or none | Submit still succeeds and Bind the Spirit still opens, and the warning still says level 4 (the catalogue level) |
+| 19.3b | Import a sheet holding a power bought through Ingrained Discipline (Set 18) at a level above the others, with the spend approved *after* the import was made, then reverse a spend and reload | The import page warns (or stops warning) as approval would store the sheet: the marks are recomputed from the spends approved now. The *holds only N powers* count leaves Ingrained powers out |
+| 19.3c | Give a Discipline several powers with no name | Each counts as its own dot; no warning from merging them |
+| 19.3d | Take a loresheet dot that opens a Discipline, or spend era XP on a Discipline (In Memoriam), and review the draft | Not covered by automated tests: check no Discipline-power warning appears for an ordinary build |
+| 19.3e | Put 2500 ordinary Dominate powers (any names) in a draft's `disciplines`, then the lone level 4 Necrotic Plague last; and separately a draft with 30 powers each alone in its own Discipline above its dots | The first still shows the Necrotic Plague line. The second lists 25 lines, the biggest gaps first, then *and 5 more.* |
+| 19.4 | Give a character Mystic of the Void naming Necrotic Plague with only Shadow Cloak held | No Discipline-power warning (the pick is on the merit, not a held power) |
+| 19.5 | Name a power `<b>x</b>` at level 4 alone in its Discipline | The box shows the name as plain text |
+| 19.6 | Open the review page of the same draft once approved or rejected | No box: it is news only while the draft awaits a decision |
+| 19.7 | As the player, import a Realm of Darkness sheet with a level 4 power and nothing under it in its Discipline, then open it under **Sheet imports** as staff | The same yellow box on the import page; **Approve Import** still works |
 
 ## Recording results
 

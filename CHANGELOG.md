@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- **Staff are warned when a draft holds a Discipline power above its Discipline's
+  dots (#571).** The draft review page (while the draft awaits a decision) and the
+  sheet-import review page now show a yellow warning for a held power whose level
+  is greater than the dots in that Discipline, such as
+  `disciplines=[{discipline:"oblivion",name:"Necrotic Plague",level:4}]` with
+  nothing under it: *Oblivion: Necrotic Plague is a level 4 power, but the sheet
+  holds only 1 Oblivion power (1 dot).* A sheet has no separate dots field; as
+  the creator counts it, a Discipline's dots are the powers held in it.
+  **Nothing is refused and nothing the server accepts changes**: submit, save and
+  approval behave as before, including the Ceremony prerequisite check (#545),
+  which still accepts that power. On a sheet import, powers bought through
+  Ingrained Discipline are neither counted nor judged: the server re-marks them
+  from its own approved spends. A draft's own `source: "ingrained"` marker is
+  ignored, as in the loresheet required-power check, so a player cannot hide the
+  warning with it, and duplicate entries of one power count once. A power is
+  judged at the higher of the level the sheet claims and the level in the
+  server's own Discipline catalogue, so writing the wrong level, a string or none
+  does not hide it (a custom power not in the catalogue uses its claimed level);
+  unnamed powers each count as a dot; and the import page checks the Ingrained
+  marks as approval would store them, from the spends approved now. Our importer
+  (`player.py`, `_map_rod_to_cc`) reads an export's powers as one per level per
+  Discipline, so an import cannot hold two powers at one level and a real sheet
+  with two can warn falsely; this is how our importer reads exports, not a claim
+  about all of them. Every entry is examined and the dot counts are exact; at most 25
+  warning lines are listed, largest gap first, then "and N more.", so padding a
+  sheet with harmless entries cannot hide a power. The routes through loresheet dots and In Memoriam era XP are **not covered by tests**; from the code they add ordinary powers that count as dots, but if one does not, the warning could show falsely and staff should judge it. Mystic of the
+  Void picks live on the merit, so they never warn. Not done: comparing the *number* of
+  powers with the dots, and amalgam prerequisites; no book text in the repo says
+  how many powers each dot gives, and loresheets, merits and rulings can add
+  powers outside the count, so the owner's rule is to flag for staff rather than
+  block ("Unclear cases follow the owner's past choices", `.paddock/RULES.md`).
+
 - **Approving a spend is now all-or-nothing (#577). Tested on SQLite and a fake
   Turso only, not on real Turso: the adapter's transaction behaviour (#587) was
   tested on dev Turso, but this change's all-or-nothing approval has not been.**
