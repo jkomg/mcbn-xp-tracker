@@ -154,7 +154,7 @@ manual. Budget is **era-derived**, not the flat 35.
 | 5.1 | Ancilla → **In Memoriam** (not standard) | Generation and era steps appear |
 | 5.2 | Pick eras | Era XP pool matches the sum of era values |
 | 5.3 | **Era XP step** — spend part of the pool | Banked and **wasted** shown separately |
-| 5.3a | On the Era XP step with Oblivion, open **Oblivion Ceremony** and look at the list | A Ceremony whose prerequisite power you do not hold is greyed out and says "needs X or Y". Buy that power with era XP and it opens up. Remove the power after picking the Ceremony: a warning appears and **Confirm Era XP** is disabled until you remove the Ceremony (#572) |
+| 5.3a | On the Era XP step with Oblivion, open **Oblivion Ceremony** and look at the list | A Ceremony whose prerequisite power you do not hold is greyed out and says "needs X or Y". Buy that power with era XP and it opens up. Remove the power after picking the Ceremony: a warning appears and **Confirm Era XP** is disabled until you remove the Ceremony. Names are matched exactly like the other Ceremony pickers; an oddly spelt hand-edited save is left to the server's 422 at submit (#572) |
 | 5.4 | Leave more than 5 unspent | Banked caps at 5; the rest is explicitly wasted |
 | 5.5 | Continue to **Starting XP** | Budget equals the **banked** figure (≤5) — *not* the era pool |
 | 5.6 | Spend 3 of a banked 5 | 2 remaining |

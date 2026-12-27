@@ -121,7 +121,7 @@ function effectiveRitualNames(character: Character, spends: EraXpSpend[]): strin
 
 function effectiveCeremonyNames(character: Character, spends: EraXpSpend[]): string[] {
     const base = character.ceremonies.map(c => c.name)
-    const added = spends.filter(s => s.category === "ceremony").map(s => findCeremony(s.ceremony_name)?.name ?? s.ceremony_name ?? "")
+    const added = spends.filter(s => s.category === "ceremony").map(s => s.ceremony_name ?? "")
     return Array.from(new Set([...base, ...added]))
 }
 
@@ -172,28 +172,11 @@ export function disciplinesAfterEraSpends(character: Character, spends: EraXpSpe
     return updatedDisciplines
 }
 
-// The server compares names trimmed and case-insensitively (cc_ceremonies._key).
-// The shared check compares exactly, so the picker normalises what it feeds it
-// rather than changing a helper other pickers use.
-const nameKey = (value: unknown): string => (typeof value === "string" ? value.trim().toLowerCase() : "")
+const findCeremony = (name: unknown) => Ceremonies.find(c => c.name === name)
 
-const findCeremony = (name: unknown) => {
-    const key = nameKey(name)
-    return key ? Ceremonies.find(c => nameKey(c.name) === key) : undefined
-}
-
-const PREREQUISITE_NAMES = new Map(
-    Ceremonies.flatMap(c => c.prerequisitePowers).map(n => [nameKey(n), n] as const)
-)
-
-/** The sheet as the server reads it: era spends applied, held Oblivion powers under their catalogue names. */
+/** The sheet as it will be saved: era-XP discipline spends applied. Names are matched exactly, as every other Ceremony picker does. */
 function knownCharacter(character: Character, spends: EraXpSpend[]): Character {
-    const disciplines = disciplinesAfterEraSpends(character, spends).map(p =>
-        nameKey(p.discipline) === "oblivion"
-            ? { ...p, discipline: "oblivion" as const, name: PREREQUISITE_NAMES.get(nameKey(p.name)) ?? p.name }
-            : p
-    )
-    return { ...character, disciplines }
+    return { ...character, disciplines: disciplinesAfterEraSpends(character, spends) }
 }
 
 /** Ceremony names in `spends` whose prerequisite power the character will not hold at submit. */

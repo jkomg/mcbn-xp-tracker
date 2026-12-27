@@ -191,33 +191,6 @@ describe("EraXpPicker", () => {
     })
 })
 
-// Repair round 1: the server compares names trimmed and case-insensitively, so
-// the picker must too (cc_ceremonies._key).
-describe("names are compared as the server does", () => {
-    const sloppy = (name: string) => ({ ...power(name), name: ` ${name.toUpperCase()} `, discipline: " Oblivion " as never })
-
-    it("counts a held power whose name or discipline differs only in case and spacing", () => {
-        const c = { ...sheet([]), disciplines: [sloppy("The Binding Fetter")] }
-        expect(option(eraXpCeremonyOptions(c, [], 1), "Summon Spirit").disabled).toBe(false)
-        expect(unmetCeremonySpends(c, [ceremonySpend("Summon Spirit")])).toEqual([])
-    })
-
-    it("finds a saved Ceremony spend by its trimmed, case-folded name", () => {
-        const spends = [ceremonySpend(" summon spirit ")]
-        expect(unmetCeremonySpends(sheet(["Ashes to Ashes"]), spends)).toEqual(["Summon Spirit"])
-    })
-
-    it("blocks Confirm for a mis-spelt saved Ceremony spend, and allows a qualified sloppy power", () => {
-        renderPicker(sheet(["Ashes to Ashes"], [ceremonySpend(" summon spirit ")]))
-        expect((screen.getByRole("button", { name: /Confirm Era XP/i }) as HTMLButtonElement).disabled).toBe(true)
-        cleanup()
-        const c = { ...sheet([], [ceremonySpend("Summon Spirit")]), disciplines: [sloppy("The Binding Fetter")] }
-        renderPicker(c)
-        expect(screen.queryByRole("alert")).toBeNull()
-        expect((screen.getByRole("button", { name: /Confirm Era XP/i }) as HTMLButtonElement).disabled).toBe(false)
-    })
-})
-
 describe("the unrestricted (free) pool", () => {
     const freeSheet = (spends: EraXpSpend[] = []) =>
         sheet(["Ashes to Ashes"], spends, {

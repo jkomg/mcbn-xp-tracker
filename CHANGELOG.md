@@ -8,7 +8,9 @@
   Ceremony whose prerequisite power you lack is now greyed out with "needs X or
   Y", as in the free-Ceremony step. An Oblivion power bought with era XP in the
   same session counts, and Confirm stays off while a picked Ceremony has lost
-  its prerequisite.
+  its prerequisite. Names are matched exactly, like the other Ceremony pickers,
+  so a hand-edited save with odd spelling is left to the server's refusal at
+  submit.
 - **Only `main` queues a production deploy.** Every successful dev deploy,
   feature branches included, used to queue one, and each new one replaced the
   run already queued: 82 of the 85 production runs from 23 to 27 December were
