@@ -22,7 +22,13 @@
   background purchase whose transfer has become impossible is refused instead of
   charging for it. If the COMMIT's reply is lost the approval may be saved: staff
   are told to reload and check, the error reaches the usual alerting, and the Sheets
-  mirror is not run.
+  mirror is not run. Every approval precondition (dependency order, cost
+  validity, XP, duplicate Skill Specialty, a coterie purchase's availability and
+  price, Ingrained Discipline limits, a corrected name's sheet level) is now one
+  function, run before the write for an early message and again inside the
+  transaction under the write lock, so two approvals racing can no longer both
+  charge for one specialty, and a background re-rated after the check is refused
+  instead of transferring at the old price.
 
 - **A route that fails partway should no longer leave half its writes saved on
   Turso (#533). Not yet tested against real Turso: a dev-database test is

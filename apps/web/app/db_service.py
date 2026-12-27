@@ -240,8 +240,13 @@ class ApprovalRefused(ValueError):
     """An approval that must not go ahead, found under the write lock (#577).
 
     Raised after the session has been rolled back: nothing was written, no XP is
-    charged, and the message is meant for staff.
+    charged, and the message is meant for staff. `problem` is the approval precheck's own
+    record of the refusal (the bulk list words it differently), when it came from there.
     """
+
+    def __init__(self, message, problem=None):
+        super().__init__(message)
+        self.problem = problem
 
 
 class DBService:

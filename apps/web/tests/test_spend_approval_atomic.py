@@ -19,6 +19,7 @@ from unittest.mock import MagicMock
 import pytest
 from flask import Blueprint, Flask
 from flask_wtf.csrf import CSRFProtect
+from sqlalchemy import select
 from sqlalchemy.pool import NullPool
 
 import app as app_module
@@ -681,7 +682,7 @@ def test_a_purchase_whose_background_can_no_longer_be_claimed_is_not_approved(mo
     staff.post('/spends/1/approve', data={'verified_cost': '9'})
 
     with staff.session_transaction() as sess:
-        assert any('can no longer be handed' in msg for _cat, msg in sess.get('_flashes', []))
+        assert any('no longer unclaimed' in msg for _cat, msg in sess.get('_flashes', []))
     with app.app_context():
         assert c.DbSpendRequest.query.one().status == 'Pending'
         assert DBService().get_xp_totals('Kira')['total_spends'] == 0
@@ -695,3 +696,182 @@ def test_a_spend_with_no_purchased_background_may_claim_nothing(mirror):
     _seed(app)
     _submit_skill(app)
     assert b'Approved Firearms spend' in _approve(app).data
+
+
+# ── Repair round 2: every precondition is re-run under the write lock ────────
+
+def _submit_specialty(app):
+    resp = _player(app).post(f'/player/{NAME}/spend', data={
+        'spend_category': 'Skill Specialty', 'trait_name': 'Athletics', 'power_name': 'Running',
+        'justification': 'Track', 'current_dots': '0', 'new_dots': '1'}, follow_redirects=True)
+    assert b'Spend request submitted' in resp.data
+
+
+@pytest.mark.parametrize('bulk', [False, True])
+def test_two_requests_for_one_specialty_cannot_both_charge(tmp_path, monkeypatch, mirror, bulk):
+    server = FakeTurso(tmp_path / 'spec.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    _seed(app)
+    _submit_specialty(app)
+    _submit_specialty(app)
+
+    def other_staff_approves_the_twin():
+        with app.app_context():
+            _approve(app, row_id=2)
+
+    _interleave_before_the_write(monkeypatch, other_staff_approves_the_twin)
+    if bulk:
+        resp = _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1']}, follow_redirects=True)
+    else:
+        resp = _approve(app, row_id=1)
+
+    assert b'specialty' in resp.data and b'already' in resp.data
+    state = _state(app)
+    assert state['statuses'] == ['Pending', 'Approved']
+    assert state['xp_spent'] == 3 and state['audits'] == 1
+    assert json.loads(state['sheet'])['skill_specialties'] == {'athletics': ['Running']}
+
+
+def test_a_background_re_rated_after_the_prechecks_is_not_transferred_at_the_old_price(monkeypatch):
+    from tests import test_coterie_orphaned_backgrounds as c
+
+    app = c._spends_app()
+    cid = c._coterie(app, [('Fiora', '111'), ('Kira', '222')], creation_xp=100)
+    bg_id = c._donate(app, cid, 'Fiora')               # Haven, 3 dots
+    with app.app_context():
+        DBService().set_character_status('Fiora', 'retired')
+    c._client(app, '222').post(f'/coteries/midnight-accord/orphaned/{bg_id}/buy')
+
+    def staff_re_rate_it():
+        with app.app_context():
+            DBService().set_character_background('Fiora', 'Haven', 1, 'Staff')
+
+    _interleave_before_the_write(monkeypatch, staff_re_rate_it)
+    staff = c._client(app, c.STAFF_ID)
+    staff.post('/spends/1/approve', data={'verified_cost': '9'})
+
+    with staff.session_transaction() as sess:
+        assert any('now rated 1 dot' in msg for _cat, msg in sess.get('_flashes', []))
+    with app.app_context():
+        assert c.DbSpendRequest.query.one().status == 'Pending'
+        assert DBService().get_xp_totals('Kira')['total_spends'] == 0
+        assert db.session.get(c.DbCharacterBackground, bg_id).character_name == 'Fiora'
+        assert DbAuditLog.query.filter_by(action_type='approve_spend').count() == 0
+
+
+def _remove_the_flaw(app):
+    with app.app_context():
+        draft = CharacterDraft.query.filter_by(character_name=NAME).one()
+        data = json.loads(draft.character_data)
+        data['flaws'] = []
+        draft.character_data = json.dumps(data)
+        db.session.commit()
+
+
+def _reverse_the_parent(app):
+    with app.app_context():
+        assert _staff(app).post('/spends/1/reverse', data={'notes': 'x'}).status_code == 302
+
+
+def _child_of_an_approved_parent(app):
+    _submit_skill(app)
+    _approve(app)
+    resp = _player(app).post(f'/player/{NAME}/spend', data={
+        'spend_category': 'Skill', 'trait_name': 'Firearms', 'justification': 'More',
+        'current_dots': '1', 'new_dots': '2', 'depends_on': '1'}, follow_redirects=True)
+    assert b'Spend request submitted' in resp.data
+
+
+# (name, setup, target row, cost, the state change between the precheck and the lock,
+#  what the refusal says)
+_GUARDS = [
+    ('the request was decided elsewhere', _submit_skill, 1, 3,
+     lambda app: _approve(app, row_id=1), b'no longer pending'),
+    ('the XP was spent elsewhere', lambda app: (_submit_skill(app), _submit_other_skill(app),
+                                               _set_creation_xp(app, 3)), 1, 3,
+     lambda app: _approve(app, row_id=2), b'no longer has enough XP'),
+    ('a twin specialty was approved elsewhere', lambda app: (_submit_specialty(app),
+                                                           _submit_specialty(app)), 1, 3,
+     lambda app: _approve(app, row_id=2), b'specialty'),
+    ('the Ingrained Discipline flaw is gone', _submit_ingrained, 1, 5,
+     _remove_the_flaw, b'exactly one Ingrained Discipline flaw'),
+    ('the parent it depends on was reversed', _child_of_an_approved_parent, 2, 6,
+     _reverse_the_parent, b'depends on another'),
+]
+
+
+_APPROVES_ANOTHER = ('the request was decided elsewhere', 'the XP was spent elsewhere',
+                    'a twin specialty was approved elsewhere')
+
+
+@pytest.mark.parametrize('bulk', [False, True])
+@pytest.mark.parametrize('label,setup,row_id,cost,change,says', _GUARDS, ids=[g[0] for g in _GUARDS])
+def test_every_guard_is_re_run_under_the_write_lock(tmp_path, monkeypatch, mirror, label, setup,
+                                                     row_id, cost, change, says, bulk):
+    server = FakeTurso(tmp_path / 'guards.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    _seed(app)
+    setup(app)
+    before = _committed(server)
+
+    def between_the_precheck_and_the_lock():
+        with app.app_context():
+            change(app)
+
+    _interleave_before_the_write(monkeypatch, between_the_precheck_and_the_lock)
+    mirror.reset_mock()
+    if bulk:
+        resp = _staff(app).post('/spends/bulk-approve', data={'spend_ids': [str(row_id)]},
+                                follow_redirects=True)
+    else:
+        resp = _approve(app, row_id=row_id, cost=cost)
+
+    # Whatever the other request did, THIS request was refused: it was not approved,
+    # patched or logged by this call (the bulk list words the reason its own way).
+    others = 1 if label in _APPROVES_ANOTHER else 0
+    assert _committed(server)['audits'] == before['audits'] + others
+    assert mirror.sync_approve_spend.call_count == others
+    with app.app_context():
+        decided_elsewhere = label == 'the request was decided elsewhere'
+        assert db.session.get(DbSpendRequest, row_id).status == ('Approved' if decided_elsewhere else 'Pending')
+    if not bulk:
+        assert says in resp.data
+
+
+@pytest.mark.parametrize('bulk', [False, True])
+def test_the_whole_precheck_runs_twice_and_the_second_time_is_inside_the_transaction(
+        monkeypatch, mirror, bulk):
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    calls = []
+    real = spends_module._approval_problem
+
+    def spy(spend, verified_cost, **kw):
+        status = db.session.execute(select(DbSpendRequest.status)).scalar()
+        calls.append(dict(kw, in_transaction=(status == 'Approved')))
+        return real(spend, verified_cost, **kw)
+
+    monkeypatch.setattr(spends_module, '_approval_problem', spy)
+    if bulk:
+        _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1']})
+    else:
+        _approve(app)
+
+    assert [bool(c.get('locked')) for c in calls] == [False, True]
+    assert [c['in_transaction'] for c in calls] == [False, True], 'the second run sees its own approval'
+
+
+def test_bulk_names_the_reason_a_request_was_refused_under_the_lock(tmp_path, monkeypatch, mirror):
+    server = FakeTurso(tmp_path / 'reason.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    _seed(app)
+    _submit_specialty(app)
+    _submit_specialty(app)
+    _interleave_before_the_write(
+        monkeypatch, lambda: _approve(app, row_id=2))
+    resp = _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1']}, follow_redirects=True)
+    assert b'Iron Ivan / Athletics (duplicate &#34;Running&#34; specialty' in resp.data
