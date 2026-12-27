@@ -13,10 +13,22 @@ from app.db import db
 from app.xp_rules import validate_spend_request
 from app.character_sheet import (
     patch_character_draft, find_trait_sheet_match, subcategory_label_for_trait,
-    character_has_specialty, advantage_sheet_level,
+    character_has_specialty, advantage_sheet_level, priced_spend_category,
 )
 
 bp = Blueprint('spends', __name__)
+
+
+def _validate(spend) -> dict:
+    """Cost-validate a spend under the category it is priced in (#480): Trade
+    Among Equals prices its one Discipline in-clan, so a request filed
+    out-of-clan before the quote knew that is still checked at the in-clan price."""
+    return validate_spend_request(
+        category=priced_spend_category(spend.character_name, spend.spend_category, spend.trait_name),
+        current_dots=spend.current_dots,
+        new_dots=spend.new_dots,
+        player_cost=spend.xp_cost,
+    )
 
 
 def _ingrained_blocker(spend) -> str | None:
@@ -65,12 +77,7 @@ def pending():
 
     rows = []
     for spend in spends:
-        validation = validate_spend_request(
-            category=spend.spend_category,
-            current_dots=spend.current_dots,
-            new_dots=spend.new_dots,
-            player_cost=spend.xp_cost,
-        )
+        validation = _validate(spend)
         char_data = dashboard_data.get(spend.character_name.lower())
         depends_on_spend = by_row.get(spend.depends_on) if spend.depends_on else None
         sheet_match = find_trait_sheet_match(
@@ -104,12 +111,7 @@ def review(row_id):
         abort(404)
 
     # Validate the spend against V5 XP rules
-    validation = validate_spend_request(
-        category=spend.spend_category,
-        current_dots=spend.current_dots,
-        new_dots=spend.new_dots,
-        player_cost=spend.xp_cost,
-    )
+    validation = _validate(spend)
 
     # Get character's available XP for context
     dashboard_data = db_service.get_dashboard_data()
@@ -215,12 +217,7 @@ def approve(row_id):
             )
             return redirect(url_for('spends.review', row_id=row_id))
 
-    validation = validate_spend_request(
-        category=spend.spend_category,
-        current_dots=spend.current_dots,
-        new_dots=spend.new_dots,
-        player_cost=spend.xp_cost,
-    )
+    validation = _validate(spend)
     if not validation.get('valid', False):
         flash(
             f'Cannot approve — {validation.get("message") or "this spend failed cost validation"}.',
@@ -510,12 +507,7 @@ def bulk_approve():
                 )
                 continue
 
-        validation = validate_spend_request(
-            category=spend.spend_category,
-            current_dots=spend.current_dots,
-            new_dots=spend.new_dots,
-            player_cost=spend.xp_cost,
-        )
+        validation = _validate(spend)
         if not validation.get('valid', False):
             skipped.append(f'{spend.character_name} / {spend.trait_name}')
             continue

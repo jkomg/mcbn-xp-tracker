@@ -1065,7 +1065,7 @@ class DBService:
         Raises ValueError if the cost calculation fails, or if a fixed-trait
         vital's current_dots contradicts the character sheet.
         """
-        from app.character_sheet import character_vital_rating
+        from app.character_sheet import character_vital_rating, priced_spend_category
         from app.xp_rules import calculate_xp_cost
 
         # Fixed-trait vitals (Humanity, Blood Potency) are stored on the sheet
@@ -1097,7 +1097,9 @@ class DBService:
             trait_name = canonical_discipline_name(trait_name)
             power_name = canonical_power_name(trait_name, power_name)
 
-        xp_cost = calculate_xp_cost(spend_category, current_dots, new_dots)
+        # Trade Among Equals prices its one Discipline in-clan (#480).
+        xp_cost = calculate_xp_cost(
+            priced_spend_category(character_name, spend_category, trait_name), current_dots, new_dots)
 
         row = DbSpendRequest(
             timestamp=_now_str(),
@@ -1149,13 +1151,15 @@ class DBService:
 
         Raises ValueError if the cost calculation fails.
         """
+        from app.character_sheet import priced_spend_category
         from app.xp_rules import calculate_xp_cost
         if spend_category == INGRAINED_CATEGORY:
             problem = ingrained_power_problem(character_name, trait_name, power_name, new_dots)
             if problem:
                 raise ValueError(problem)
             current_dots = 0
-        xp_cost = calculate_xp_cost(spend_category, current_dots, new_dots)
+        xp_cost = calculate_xp_cost(
+            priced_spend_category(character_name, spend_category, trait_name), current_dots, new_dots)
         created_at = _now_str()
 
         row = DbWishListItem(

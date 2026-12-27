@@ -18,6 +18,7 @@ from app.cc_flaw_links import flaw_parent
 from app.cc_ingrained_powers import (
     CATEGORY as INGRAINED_CATEGORY, ingrained_offer, ingrained_orphan_flags, reconcile_imported_sheet,
 )
+from app.cc_xp import trade_among_equals_spend_discipline
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.cc_mystic_of_the_void import mystic_powers_display
@@ -317,6 +318,7 @@ def character(name):
         claimed_periods=claimed_periods,
         spend_categories=_offered_spend_categories(name),
         ingrained_offer=ingrained_offer(name),
+        trade_discipline=trade_among_equals_spend_discipline(sheet_data) if sheet_data else None,
         ingrained_power_flags=ingrained_orphan_flags(sheet_data) if sheet_data else [],
         backgrounds=backgrounds,
         boons=boons,

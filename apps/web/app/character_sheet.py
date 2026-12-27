@@ -242,6 +242,35 @@ def character_vital_rating(character_name: str, category: str) -> int | None:
         return None
 
 
+_TRADE_PRICED_CATEGORIES = frozenset({'Discipline (Out-of-Clan)', 'Caitiff Discipline'})
+
+
+def trade_among_equals_discipline(character_name: str) -> str | None:
+    """The Discipline this character's Trade Among Equals prices in-clan (#480),
+    lowercase, read off the approved sheet; None when there is none to read."""
+    data = _load_approved_sheet_data(character_name)
+    if not isinstance(data, dict):
+        return None
+    from app.cc_xp import trade_among_equals_spend_discipline
+    return trade_among_equals_spend_discipline(data)
+
+
+def priced_spend_category(character_name: str, category: str, trait_name: str) -> str:
+    """The category a spend is priced under.
+
+    Trade Among Equals buys its one Low Clan Discipline "as if it was in-clan"
+    (#480), so an out-of-clan or Caitiff purchase of that Discipline costs the
+    in-clan price, as it does at creation. Every other spend is priced as filed.
+    The stored category and the mirrored row stay as the player filed them.
+    """
+    if category not in _TRADE_PRICED_CATEGORIES:
+        return category
+    picked = trade_among_equals_discipline(character_name)
+    if picked and (trait_name or '').strip().lower() == picked:
+        return 'Discipline (In-Clan)'
+    return category
+
+
 def character_has_specialty(character_name: str, skill_name: str, specialty_name: str) -> bool:
     """Return True if the character's approved sheet already has this specialty on this skill."""
     data = _load_approved_sheet_data(character_name)

@@ -8,6 +8,7 @@ so the creator, the roster grant, and the spend engine cannot drift apart.
 The server recomputes rather than trusting a submitted total: the creator is a
 browser app and the draft JSON is client-authored.
 """
+from .cc_loresheet_effects import pick_index
 from .cc_normalize import known_cc_age_category
 from .shared_contract import load_json
 from .xp_rules import XP_COSTS
@@ -145,7 +146,8 @@ def _trade_choice(character_data: dict) -> tuple[bool, str | None]:
     choice = choices[key]
     picked = choice.get('pick') if isinstance(choice, dict) else None
     options = effects[index].get('options') if isinstance(effects[index].get('options'), list) else []
-    if not isinstance(picked, int) or isinstance(picked, bool) or not 0 <= picked < len(options):
+    picked = pick_index(picked)
+    if picked is None or not 0 <= picked < len(options):
         return True, None
     option = options[picked]
     return True, (_text(option.get('label')).lower() if isinstance(option, dict) else None) or None
@@ -206,6 +208,20 @@ def trade_among_equals_pick(character_data: dict) -> dict | None:
         character_data, _dicts(character_data.get('cc_xp_purchases')), clan,
         _CLAN_DISCIPLINES.get(clan, set()), _loresheet_disciplines(character_data))
     return {'discipline': discipline, 'named': named, 'stale': stale}
+
+
+def trade_among_equals_spend_discipline(character_data: dict) -> str | None:
+    """The Discipline a character's Trade Among Equals prices in-clan when they
+    buy it with XP after approval (#480), lowercase, or None.
+
+    The same pick the creator prices (``_trade_pick``), read off the approved
+    sheet. Only a recorded, still-eligible pick counts: the legacy "first bought"
+    fallback needs ``cc_xp_purchases``, which a spend never adds to, so a sheet
+    with no recorded pick gets no discount.
+    """
+    clan = _text(character_data.get('clan')).lower()
+    return _trade_pick(character_data, [], clan, _CLAN_DISCIPLINES.get(clan, set()),
+                       _loresheet_disciplines(character_data))[0]
 
 
 def _sheet_item(character_data: dict, key: str, name: str) -> dict | None:

@@ -129,12 +129,12 @@ export type PickedLoresheetDot = {
 
 /**
  * A saved `pick` as an option index, or null when it is not one (#538). The web
- * app takes only a whole number that is not a boolean (`_int` in
- * cc_loresheet_effects.py) and treats anything else, 1.5 or "1" or true, as no
+ * app takes only a whole number that is not a boolean (`pick_index`
+ * in cc_loresheet_effects.py) and treats anything else, 1.5 or "1" or true, as no
  * choice. Matching that here means the creator never reads a fractional or
  * negative index as a pick the server would refuse. A JSON `1.0` reads as `1`
- * once parsed, so that one case cannot be told apart here (the server still
- * refuses it, which fails safe: the choice is open and gets no discount).
+ * once parsed, so it cannot be told from `1` here; the server reads an
+ * integral float as the same pick (`pick_index`, #480).
  */
 export const savedPickIndex = (picked: unknown): number | null =>
     typeof picked === "number" && Number.isInteger(picked) && picked >= 0 ? picked : null
