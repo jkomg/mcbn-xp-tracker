@@ -180,6 +180,35 @@ def test_with_no_catalogue_the_claimed_level_is_used(monkeypatch):
         ingrained._cached_catalog.cache_clear()
 
 
+def test_a_later_duplicate_with_a_higher_level_replaces_the_earlier_one():
+    # Two entries for one custom power (not in the catalogue): one dot, judged at the higher level.
+    sheet = _held(_power('My Own Power', 1), _power('My Own Power', 3))
+    assert discipline_power_problems(sheet) == [
+        'Oblivion: My Own Power is a level 3 power, but the sheet holds only 1 Oblivion power (1 dot).']
+    # And a later duplicate with a lower level does not replace it.
+    assert discipline_power_problems(_held(_power('My Own Power', 3), _power('My Own Power', 1))) == [
+        'Oblivion: My Own Power is a level 3 power, but the sheet holds only 1 Oblivion power (1 dot).']
+
+
+def test_only_the_first_entries_are_examined_and_the_warning_says_so(monkeypatch):
+    from app import cc_discipline_powers as module
+    monkeypatch.setattr(module, 'MAX_ENTRIES', 3)
+    # Three one-dot powers fit; the fourth (a level 9 one) is past the cap and never judged.
+    sheet = _held(*[_power(f'P{i}', 1, 'dominate') for i in range(3)], _power('Late', 9, 'dominate'))
+    assert discipline_power_problems(sheet) == [
+        'This sheet lists 4 Discipline power entries; only the first 3 were checked.']
+    # At the cap exactly, nothing is said.
+    assert discipline_power_problems(_held(*[_power(f'P{i}', 1, 'dominate') for i in range(3)])) == []
+
+
+def test_a_huge_sheet_is_capped_by_the_real_limit():
+    from app.cc_discipline_powers import MAX_ENTRIES
+    sheet = _held(*[_power(f'P{i}', 1, 'dominate') for i in range(MAX_ENTRIES + 500)])
+    lines = discipline_power_problems(sheet)
+    assert lines == [f'This sheet lists {MAX_ENTRIES + 500} Discipline power entries; '
+                     f'only the first {MAX_ENTRIES} were checked.']
+
+
 def test_unnamed_powers_are_each_one_dot():
     sheet = _held(*[{'discipline': 'dominate', 'name': n, 'level': 1} for n in ('', None, '  ')],
                   {'discipline': 'dominate', 'name': '', 'level': 3})
@@ -382,3 +411,12 @@ def test_a_spend_reversed_after_the_import_leaves_no_stale_mark_to_hide_the_warn
     assert WARNING not in _import_page(imp_app, draft_id)
     assert _import_staff(imp_app).post('/spends/1/reverse', data={}).status_code in (200, 302)
     assert WARNING in _import_page(imp_app, draft_id)
+
+
+def test_the_review_page_shows_the_cap_line(app, monkeypatch):
+    from app import cc_discipline_powers as module
+    monkeypatch.setattr(module, 'MAX_ENTRIES', 2)
+    draft_id, res = _submit(app, _held(*[_power(f'P{i}', 1, 'dominate') for i in range(3)]))
+    assert res.status_code == 200, res.get_json()
+    page = _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+    assert WARNING in page and 'only the first 2 were checked' in page

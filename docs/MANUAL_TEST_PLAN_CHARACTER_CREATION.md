@@ -614,6 +614,9 @@ Use a dev draft you edit as staff (the draft editor), or a Realm of Darkness imp
 | 19.2 | Review a draft whose Disciplines the creator built (powers at levels 1, 2, 3 in one Discipline, say) | No warning box |
 | 19.3 | On a draft, tag the lone level 4 power `"source": "ingrained"`, and separately list it four times | The warning still shows: a draft's own marker is ignored and duplicates count once. (For a character with a bought Ingrained power, import a sheet per 18.14: the power is re-marked by the server and not warned about) |
 | 19.3a | Give the lone Necrotic Plague a wrong level: `1`, `"4"`, `4.0`, or none | Submit still succeeds and Bind the Spirit still opens, and the warning still says level 4 (the catalogue level) |
+| 19.3b | Import a sheet holding a power bought through Ingrained Discipline (Set 18) at a level above the others, with the spend approved *after* the import was made, then reverse a spend and reload | The import page warns (or stops warning) as approval would store the sheet: the marks are recomputed from the spends approved now. The *holds only N powers* count leaves Ingrained powers out |
+| 19.3c | Give a Discipline several powers with no name | Each counts as its own dot; no warning from merging them |
+| 19.3d | Take a loresheet dot that opens a Discipline, or spend era XP on a Discipline (In Memoriam), and review the draft | Not covered by automated tests: check no Discipline-power warning appears for an ordinary build |
 | 19.4 | Give a character Mystic of the Void naming Necrotic Plague with only Shadow Cloak held | No Discipline-power warning (the pick is on the merit, not a held power) |
 | 19.5 | Name a power `<b>x</b>` at level 4 alone in its Discipline | The box shows the name as plain text |
 | 19.6 | Open the review page of the same draft once approved or rejected | No box: it is news only while the draft awaits a decision |

@@ -65,6 +65,8 @@ is the dots in this data model, so there is nothing to compare), and amalgam
 prerequisites (no book text in the repo; Descendant of Baron Vollgirre's
 substitution rule makes them a judgement call).
 
+At most ``MAX_ENTRIES`` entries are examined; a longer list adds a line saying so.
+
 Read-only: nothing is saved or refused, and the draft is never changed. Names are
 compared trimmed and case-insensitively, and the sheet is client-authored, so
 nothing here trusts its shape.
@@ -74,6 +76,8 @@ from __future__ import annotations
 from typing import Any
 
 INGRAINED_SOURCE = 'ingrained'
+# The most entries one sheet has examined, so a huge draft cannot slow the staff page.
+MAX_ENTRIES = 2000
 
 
 def _key(value: Any) -> str:
@@ -116,30 +120,38 @@ def discipline_power_problems(char_data: Any, honour_ingrained_marker: bool = Fa
         return []
     catalogue = _catalogue_levels()
     # Grouped by Discipline, in the order each first appears, one entry per named
-    # power (and every unnamed entry), each at its effective level.
-    groups: dict[str, list[tuple[str, dict, int | None]]] = {}
+    # power (every unnamed entry is its own), each at its effective level. Linear:
+    # a dict keyed by name, and unnamed entries get a key no name can have.
+    groups: dict[str, dict[Any, tuple[dict, int | None]]] = {}
+    examined = 0
+    truncated = False
     for power in held:
         if not (isinstance(power, dict) and _key(power.get('discipline'))):
             continue
         if honour_ingrained_marker and power.get('source') == INGRAINED_SOURCE:
             continue
+        if examined >= MAX_ENTRIES:
+            truncated = True
+            break
+        examined += 1
         key = _key(power['discipline'])
         level = _effective_level(power, key, catalogue)
-        rows = groups.setdefault(key, [])
-        name_key = _key(power.get('name'))
-        same = next((i for i, r in enumerate(rows) if name_key and r[0] == name_key), None)
-        if same is None:
-            rows.append((name_key, power, level))
-        elif (level or 0) > (rows[same][2] or 0):
-            rows[same] = (name_key, power, level)
+        rows = groups.setdefault(key, {})
+        name_key: Any = _key(power.get('name')) or ('unnamed', examined)
+        kept = rows.get(name_key)
+        if kept is None or (level or 0) > (kept[1] or 0):
+            rows[name_key] = (power, level)
     lines: list[str] = []
     for key, rows in groups.items():
         dots = len(rows)
         title = ' '.join(w[:1].upper() + w[1:] for w in key.split(' '))
-        for _name_key, power, level in rows:
+        for power, level in rows.values():
             if level is None or level <= dots:
                 continue
             name = power['name'].strip() if isinstance(power.get('name'), str) and power['name'].strip() else 'A power'
             lines.append(f'{title}: {name} is a level {level} power, but the sheet holds only '
                          f'{dots} {title} power{"" if dots == 1 else "s"} ({dots} dot{"" if dots == 1 else "s"}).')
+    if truncated:
+        lines.append(f'This sheet lists {len(held)} Discipline power entries; only the first {MAX_ENTRIES} '
+                     'were checked.')
     return lines
