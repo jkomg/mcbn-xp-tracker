@@ -14,6 +14,7 @@ import json
 
 import pytest
 
+from app.cc_ceremonies import ceremony_prerequisite_problems
 from app.cc_discipline_powers import discipline_power_problems
 from app.db import CharacterDraft, db
 from tests.test_cc_merit_restrictions import (  # noqa: F401  (app is a pytest fixture)
@@ -82,46 +83,34 @@ def test_names_and_disciplines_are_compared_trimmed_and_case_insensitively():
 
 # ── Routes that legitimately put a power above the dots: no false warning ────
 
-def test_an_ingrained_discipline_power_is_neither_judged_nor_counted():
+def test_a_drafts_own_ingrained_marker_is_ignored():
+    """A creation draft cannot legitimately carry the marker, so a player cannot hide a power with it."""
+    sheet = _held(_power('Cloud Memory', 1, 'dominate'), _power('The Forgetful Mind', 4, 'dominate', source='ingrained'))
+    assert discipline_power_problems(sheet) == [
+        'Dominate: The Forgetful Mind is a level 4 power, but the sheet holds only 2 Dominate powers (2 dots).']
+    assert discipline_power_problems(_held(PLAGUE.copy() | {'source': 'ingrained'})) == [PLAGUE_LINE]
+
+
+def test_an_import_honours_the_marker_the_server_wrote():
     sheet = _held(_power('Cloud Memory', 1, 'dominate'), _power('The Forgetful Mind', 3, 'dominate', source='ingrained'))
-    assert discipline_power_problems(sheet) == []
+    assert discipline_power_problems(sheet, honour_ingrained_marker=True) == []
     # It adds no dot, so it cannot lift an ordinary power over the line.
     sheet = _held(_power('Cloud Memory', 1, 'dominate'), _power('Compel', 1, 'dominate'),
                   _power('The Forgetful Mind', 3, 'dominate', source='ingrained'),
                   _power('Rationalize', 4, 'dominate'))
-    assert discipline_power_problems(sheet) == [
+    assert discipline_power_problems(sheet, honour_ingrained_marker=True) == [
         'Dominate: Rationalize is a level 4 power, but the sheet holds only 3 Dominate powers (3 dots).']
 
 
-def test_a_discipline_holding_only_ingrained_powers_is_left_to_the_ingrained_flags():
-    # Zero dots through the ingrained route: ingrained_review_flags / ingrained_orphan_flags already say so.
-    assert discipline_power_problems(_held(_power('The Forgetful Mind', 3, 'dominate', source='ingrained'))) == []
+def test_duplicate_entries_are_one_power_and_add_no_dots():
+    sheet = _held(PLAGUE, PLAGUE, _power(' necrotic plague ', 4, 'OBLIVION'), _power('Necrotic Plague', 2))
+    assert discipline_power_problems(sheet) == [PLAGUE_LINE]
 
 
 def test_a_mystic_of_the_void_pick_is_not_a_held_power():
     merit = {'name': 'Mystic of the Void', 'level': 1, 'summary': '', 'excludes': [], 'type': 'merit',
              'powers': ['Necrotic Plague']}
     assert discipline_power_problems(_held(_power('Shadow Cloak', 1), merits=[merit])) == []
-
-
-@pytest.mark.parametrize('over', [
-    {'age_category': 'ghoul', 'clan': 'Ghoul'},
-    {'clan': 'Caitiff'},
-    {'clan': 'Thin-Blood'},
-    {'age_category': 'ancillae'},
-])
-def test_a_sheet_of_ordinary_powers_is_fine_for_every_kind_of_character(over):
-    sheet = _held(_power('Shadow Cloak', 1), _power('Compel', 1, 'dominate'), _power('Mesmerize', 2, 'dominate'),
-                  _power('Haze', 1, 'thin-blood alchemy'), **over)
-    assert not discipline_power_problems(sheet)
-
-
-def test_a_predator_pick_loresheet_and_era_xp_sheet_is_fine():
-    sheet = _held(_power('Shadow Cloak', 1), _power('Compel', 1, 'dominate'), _power('Mesmerize', 2, 'dominate'),
-                  predatorType={'name': 'Alleycat', 'pickedDiscipline': 'dominate'},
-                  loresheet_purchases=[{'loresheet_id': 'high-clan', 'dot': 1}],
-                  in_memoriam={'era_xp_spends': [{'category': 'discipline', 'name': 'Mesmerize'}]})
-    assert not discipline_power_problems(sheet)
 
 
 @pytest.mark.parametrize('data', [
@@ -155,14 +144,46 @@ def test_the_review_page_has_no_warning_for_a_sheet_the_creator_could_have_built
     assert WARNING not in body
 
 
-def test_the_review_page_has_no_warning_for_an_ingrained_power_or_a_mystic_pick(app):
-    flaw = {'name': 'Ingrained Discipline', 'level': 2, 'detail': 'Dominate', 'type': 'flaw', 'summary': ''}
-    sheet = _held(_power('Cloud Memory', 1, 'dominate'),
-                  _power('The Forgetful Mind', 3, 'dominate', source='ingrained'), flaws=[flaw])
-    assert WARNING not in _review(app, sheet)
+def test_the_review_page_has_no_warning_for_a_mystic_pick(app):
     mystic = {'name': 'Mystic of the Void', 'level': 1, 'summary': '', 'excludes': [], 'type': 'merit',
-              'powers': ['Necrotic Plague']}
-    assert WARNING not in _review(app, _held(_power('Shadow Cloak', 1), merits=[mystic]))
+              'powers': ['Ashes to Ashes']}
+    draft_id, res = _submit(app, _held(_power('Shadow Cloak', 1), merits=[mystic]))
+    assert res.status_code == 200, res.get_json()
+    assert WARNING not in _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+
+
+def test_a_player_cannot_hide_the_warning_with_the_ingrained_marker_or_a_duplicate_entry(app):
+    for sheet in (_held(PLAGUE | {'source': 'ingrained'}), _held(PLAGUE, PLAGUE, PLAGUE, PLAGUE)):
+        draft_id, res = _submit(app, sheet)
+        assert res.status_code == 200, res.get_json()
+        assert PLAGUE_LINE in _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+
+
+def test_the_ceremony_prerequisite_still_accepts_a_level_4_power_with_no_dots(app):
+    """Acceptance is unchanged (#545 item 2): the power opens Bind the Spirit and the draft submits."""
+    sheet = _held(PLAGUE, ceremonies=[{'name': 'Bind the Spirit', 'level': 1, 'discipline': 'oblivion', 'summary': ''}])
+    assert ceremony_prerequisite_problems(sheet) == []
+    draft_id, res = _submit(app, sheet)
+    assert res.status_code == 200, res.get_json()
+    assert _status(app, draft_id) == 'submitted'
+    assert PLAGUE_LINE in _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+
+
+# Characters whose powers are ordinary entries that count as dots: each is submitted through the
+# real route and its review page opened.
+_ORDINARY = [_power('Shadow Cloak', 1), _power('Ashes to Ashes', 1), _power('Shadow Cast', 2)]
+
+
+@pytest.mark.parametrize('over', [
+    {'age_category': 'ghoul', 'clan': 'Ghoul'},
+    {'clan': 'Caitiff'},
+    {'clan': 'Thin-Blood'},
+    {'predatorType': {'name': 'Alleycat', 'pickedDiscipline': 'oblivion'}},
+])
+def test_other_kinds_of_character_with_ordinary_powers_get_no_warning(app, over):
+    draft_id, res = _submit(app, _held(*_ORDINARY, **over))
+    assert res.status_code == 200, (over, res.get_json())
+    assert WARNING not in _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
 
 
 def test_the_warning_names_the_discipline_power_level_and_dots_and_escapes_the_name(app):

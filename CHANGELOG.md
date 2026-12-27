@@ -12,9 +12,12 @@
   the creator counts it, a Discipline's dots are the powers held in it.
   **Nothing is refused and nothing the server accepts changes**: submit, save and
   approval behave as before, including the Ceremony prerequisite check (#545),
-  which still accepts that power. Powers bought through Ingrained Discipline
-  (`source: "ingrained"`) are neither counted nor judged, and Mystic of the Void
-  picks live on the merit, so neither warns. Not done: comparing the *number* of
+  which still accepts that power. On a sheet import, powers bought through
+  Ingrained Discipline are neither counted nor judged: the server re-marks them
+  from its own approved spends. A draft's own `source: "ingrained"` marker is
+  ignored, as in the loresheet required-power check, so a player cannot hide the
+  warning with it, and duplicate entries of one power count once. Mystic of the
+  Void picks live on the merit, so they never warn. Not done: comparing the *number* of
   powers with the dots, and amalgam prerequisites; no book text in the repo says
   how many powers each dot gives, and loresheets, merits and rulings can add
   powers outside the count, so the owner's rule is to flag for staff rather than

@@ -1023,7 +1023,7 @@ def sheet_import_review(draft_id):
         # or imported, so a warning only, like the draft review's.
         loresheet_ban_violations=ban_problems(_safe_char_data(draft)),
         # Powers above the dots behind them (#571): a warning only.
-        discipline_power_warnings=discipline_power_problems(_safe_char_data(draft)),
+        discipline_power_warnings=discipline_power_problems(_safe_char_data(draft), honour_ingrained_marker=True),
         reviewed_fingerprint=review_fingerprint(draft),
     )
 
