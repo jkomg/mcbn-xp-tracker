@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [2026-12-26] Agent Fleet Release
+
+Release notes:
+[docs/RELEASE_2026-12-26_AGENT_FLEET.md](docs/RELEASE_2026-12-26_AGENT_FLEET.md).
+
 - **Descendant of Baron Vollgirre 2 must take Vicissitude; Presence stands in
   for Dominate and Blood Sorcery in Protean; review notes follow the price
   charged (#478, step 2).** The loresheet text says that on learning the
