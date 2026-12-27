@@ -456,36 +456,79 @@ def already_held_purchase(spend) -> str | None:
     return None
 
 
+def _words(value) -> str:
+    """A name as compared for loresheets: whitespace collapsed, case-insensitive, any type."""
+    return ' '.join(str(value or '').split()).casefold()
+
+
+def _loresheet_spellings(trait_name: str) -> tuple[str, set[str], dict | None]:
+    """``(typed, every spelling that is this loresheet, its catalogue entry or None)``.
+
+    When the catalogue identifies the loresheet (what was typed is its id or its
+    printed name, whichever way round), its id and printed name are both spellings of
+    it: ``bahari`` and ``The Bahari`` are one loresheet. A loresheet the catalogue does
+    not identify has only the spelling typed.
+    """
+    from app.cc_background_stories import _read_catalog
+
+    typed = _words(trait_name)
+    entry = next((e for e in _read_catalog()[0] if isinstance(e, dict)
+                  and typed in (_words(e.get('id')), _words(e.get('name')))), None) if typed else None
+    names = {typed} if typed else set()
+    if entry is not None:
+        names |= {_words(entry.get('id')), _words(entry.get('name'))}
+    return typed, names, entry
+
+
+def loresheet_purchase_matches(lp, trait_name: str, dot, spellings=None) -> bool:
+    """Whether a ``loresheet_purchases`` entry is dot ``dot`` of the loresheet ``trait_name`` names.
+
+    THE one comparison, used by the repeat-purchase guard and by the spend patch (#590),
+    so they cannot disagree about which purchase is meant. A spend stores the loresheet as
+    typed and a Realm of Darkness import as printed, so the same loresheet is on sheets
+    under several spellings: the entry matches when its ``loresheet_id`` or ``name`` is any
+    spelling of the loresheet (see _loresheet_spellings). Only when the catalogue cannot
+    identify what was typed does the patch's older prefix test apply (a stored id that
+    starts with the typed text): looser, and kept because it is how the patch has always
+    skipped a loresheet it could not tell apart. It is never applied to a loresheet the
+    catalogue identifies, so "Bahari" does not match a different loresheet whose id
+    merely starts with it.
+    """
+    if not isinstance(lp, dict) or lp.get('dot') != dot:
+        return False
+    typed, names, entry = spellings or _loresheet_spellings(trait_name)
+    stored_id, stored_name = _words(lp.get('loresheet_id')), _words(lp.get('name'))
+    if not typed:
+        return False
+    if stored_id in names or (stored_name and stored_name in names):
+        return True
+    return entry is None and stored_id.startswith(typed)
+
+
 def _held_loresheet_dot(data: dict, trait: str, dot) -> str | None:
     """The loresheet dot the sheet holds that a purchase of ``dot`` of ``trait`` repeats, or None.
 
-    A dot is held when a purchase on the sheet names it: the spend patch's own way
-    (``loresheet_purchases`` whose id starts with the name typed, with this dot), the
-    exact name that purchase or a Realm of Darkness import stored, or, when the
-    catalogue can resolve what was typed, the catalogue's held_dots() (Freebies merits
-    and Starting XP purchases by catalogue id), so "The Bahari" and ``bahari`` are one.
+    Found among the sheet's own ``loresheet_purchases`` by loresheet_purchase_matches (the
+    patch's matcher), and, when the catalogue identifies the loresheet, among the dots
+    catalogue held_dots() finds (Freebies merits, Starting XP purchases by exact id). The
+    message names what the sheet holds: the catalogue's printed name, else the stored
+    purchase's own name.
     """
-    wanted = _name_key(trait)
-    if not wanted or isinstance(dot, bool) or not isinstance(dot, int):
+    if isinstance(dot, bool) or not isinstance(dot, int):
         return None
-
-    from app.cc_background_stories import _read_catalog
-    from app.cc_loresheet_effects import held_dots
-
-    entries = [e for e in _read_catalog()[0] if isinstance(e, dict)]
-    entry = next((e for e in entries
-                  if wanted in (_name_key(e.get('id')), _name_key(e.get('name')))), None)
-    shown = f'dot {dot} of the loresheet "{entry["name"] if entry else trait}"'
-
+    spellings = _loresheet_spellings(trait)
+    _typed, _names, entry = spellings
     for lp in _list(data.get('loresheet_purchases')):
-        if not isinstance(lp, dict) or lp.get('dot') != dot:
-            continue
-        if _name_key(lp.get('loresheet_id')).startswith(wanted) or wanted == _name_key(lp.get('name')):
-            return shown
+        if loresheet_purchase_matches(lp, trait, dot, spellings):
+            held = entry['name'] if entry else str(lp.get('loresheet_id') or lp.get('name') or trait).strip()
+            return f'dot {dot} of the loresheet "{held}"'
     if entry is not None:
+        from app.cc_background_stories import _read_catalog
+        from app.cc_loresheet_effects import held_dots
+        entries = [e for e in _read_catalog()[0] if isinstance(e, dict)]
         for held_entry, held_dot in held_dots(data, entries):
             if held_entry['id'] == entry['id'] and held_dot.get('dot') == dot:
-                return shown
+                return f'dot {dot} of the loresheet "{entry["name"]}"'
     return None
 
 
@@ -769,10 +812,10 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
 
     if category == 'Loresheet':
         purchases = data.setdefault('loresheet_purchases', [])
-        # Avoid adding the same loresheet+dot twice
-        for lp in purchases:
-            if lp.get('dot') == new_dots and lp.get('loresheet_id', '').lower().startswith(trait_name.lower()):
-                return True
+        # Avoid adding the same loresheet+dot twice (the same matcher as the approval's
+        # repeat-purchase guard, #590)
+        if any(loresheet_purchase_matches(lp, trait_name, new_dots) for lp in purchases):
+            return True
         purchases.append({'loresheet_id': trait_name, 'dot': new_dots})
         return True
 

@@ -417,3 +417,109 @@ def test_no_discipline_power_name_belongs_to_two_disciplines():
     for p in powers:
         disciplines[p['name'].strip().lower()].add(p['discipline'].strip().lower())
     assert powers and {n: d for n, d in disciplines.items() if len(d) > 1} == {}
+
+
+# ── Repair round 1: one loresheet, several spellings ─────────────────────────
+#
+# A spend stores the loresheet as typed, so "The Bahari" (printed name), "Bahari" and
+# "bahari" (the catalogue id) are three spellings on a sheet. The guard and the patch share
+# one matcher (loresheet_purchase_matches), so a repeat is caught whichever way it was spelt.
+
+@pytest.fixture()
+def bahari_catalogue(tmp_path, monkeypatch):
+    from app.blueprints import cc_admin
+    from tests.conftest import _STAND_IN_CATALOG, _stand_in
+    entries = [*_STAND_IN_CATALOG,
+               dict(_stand_in('bahari', 1, 2, 3), name='The Bahari'),
+               dict(_stand_in('bahari-elders', 1, 2, 3), name='Bahari Elders')]
+    path = tmp_path / 'bahari-loresheet-catalog.json'
+    path.write_text(json.dumps(entries), encoding='utf-8')
+    monkeypatch.setattr(cc_admin, '_CATALOG_JSON', str(path))
+    cc_admin._read_loresheet_catalog.cache_clear()
+    yield
+    cc_admin._read_loresheet_catalog.cache_clear()
+
+
+_SPELLINGS = [('The Bahari', 'bahari'), ('Bahari', 'The Bahari'), ('bahari', 'The Bahari'),
+              ('The  Bahari ', 'BAHARI')]
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+@pytest.mark.parametrize('bulk', [False, True])
+@pytest.mark.parametrize('held,asked', _SPELLINGS)
+def test_a_dot_bought_under_one_spelling_is_refused_under_another(
+        tmp_path, monkeypatch, mirror, bahari_catalogue, backend, bulk, held, asked):
+    """Two pending requests for one dot of one loresheet, typed differently: the first approval
+    writes the dot as typed, the second is refused instead of adding a second purchase."""
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _seed(app, _HELD)
+    _submit(app, 'Loresheet', held, '', 1)
+    _submit(app, 'Loresheet', asked, '', 1)
+    _approve_ok(app, 1, 3)
+    mirror.reset_mock()
+
+    resp = _bulk(app, 2) if bulk else _approve(app, row_id=2, cost=3)
+
+    text = _text(resp)
+    assert 'already has' in text and 'dot 1 of the loresheet "The Bahari"' in text
+    state = _state(app)
+    assert state['statuses'] == ['Approved', 'Pending']
+    assert state['xp_spent'] == 3 and state['audits'] == 1
+    bought = [p for p in json.loads(state['sheet'])['loresheet_purchases']
+              if p['loresheet_id'].strip().lower() in ('the bahari', 'bahari', 'the  bahari')]
+    assert len(bought) == 1
+    mirror.sync_approve_spend.assert_not_called()
+
+
+@pytest.mark.parametrize('held,asked', _SPELLINGS)
+def test_a_dot_already_on_the_sheet_under_one_spelling_is_refused_under_another(
+        mirror, bahari_catalogue, held, asked):
+    app = _app()
+    _seed(app, dict(_HELD, loresheet_purchases=[{'loresheet_id': held, 'dot': 1}]))
+    _submit(app, 'Loresheet', asked, '', 1)
+
+    assert 'dot 1 of the loresheet "The Bahari"' in _text(_approve(app, row_id=1, cost=3))
+    assert _state(app)['statuses'] == ['Pending'] and _state(app)['xp_spent'] == 0
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+@pytest.mark.parametrize('bulk', [False, True])
+@pytest.mark.parametrize('held,asked', [('Bahari Elders', 'Bahari'), ('bahari-elders', 'The Bahari'),
+                                        ('The Bahari', 'Bahari Elders'), ('bahari', 'bahari-elders')])
+def test_a_different_loresheet_with_a_similar_name_is_still_approved(
+        tmp_path, monkeypatch, mirror, bahari_catalogue, backend, bulk, held, asked):
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _seed(app, dict(_HELD, loresheet_purchases=[{'loresheet_id': held, 'dot': 1}]))
+    _submit(app, 'Loresheet', asked, '', 1)
+
+    resp = _bulk(app, 1) if bulk else _approve(app, row_id=1, cost=3)
+
+    assert 'already has' not in _text(resp)
+    assert _state(app)['statuses'] == ['Approved'] and _state(app)['xp_spent'] == 3
+    assert len(_sheet(app)['loresheet_purchases']) == 2, 'the held dot and the new one'
+
+
+def test_an_unidentified_loresheet_is_refused_naming_what_the_sheet_holds(mirror):
+    """The catalogue cannot identify "Theo": the patch's prefix test still catches the repeat,
+    and the message names the stored purchase, not the text typed."""
+    app = _app()
+    _seed(app, dict(_HELD, loresheet_purchases=[{'loresheet_id': 'Theo Bell', 'dot': 1}]))
+    _submit(app, 'Loresheet', 'Theo', '', 1)
+
+    text = _text(_approve(app, row_id=1, cost=3))
+
+    assert 'dot 1 of the loresheet "Theo Bell"' in text and 'Theo"' not in text
+
+
+def test_the_patch_adds_a_dot_once_whatever_the_spelling(bahari_catalogue):
+    """The patch uses the guard's matcher: a repeat under another spelling adds nothing, and a
+    loresheet whose id merely starts with the typed name is a different loresheet."""
+    from app.character_sheet import _apply_patch
+    data = {'loresheet_purchases': [{'loresheet_id': 'The Bahari', 'dot': 1}]}
+    assert _apply_patch(data, 'Loresheet', 'bahari', '', 1) is True
+    assert data['loresheet_purchases'] == [{'loresheet_id': 'The Bahari', 'dot': 1}]
+    data = {'loresheet_purchases': [{'loresheet_id': 'bahari-elders', 'dot': 1}]}
+    assert _apply_patch(data, 'Loresheet', 'bahari', '', 1) is True
+    assert data['loresheet_purchases'] == [{'loresheet_id': 'bahari-elders', 'dot': 1},
+                                           {'loresheet_id': 'bahari', 'dot': 1}]
+

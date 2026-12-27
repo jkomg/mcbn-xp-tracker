@@ -75,10 +75,19 @@
     Discipline powers already had their own refusal ("already has") and are unchanged.
   - **A ritual or Thin-Blood formula**: one of that name on the sheet, at any level.
   - **A loresheet dot**: the same loresheet and dot number, found among the
-    sheet's `loresheet_purchases` (by id or the printed name a spend or an import
-    stored), and, when the loresheet catalogue can resolve what was typed, among
-    Freebies and Starting XP dots as well. Without a readable catalogue only the
-    purchases on the sheet are matched.
+    sheet's `loresheet_purchases` and, when the loresheet catalogue identifies the
+    loresheet, among Freebies and Starting XP dots as well. A spend stores the
+    loresheet as typed, so one loresheet is on sheets under several spellings; when
+    the catalogue identifies what was typed, its id (`bahari`) and printed name
+    ("The Bahari") are both spellings of it, compared ignoring case and extra
+    spaces, so a dot bought as "The Bahari" is refused when asked for again as
+    "bahari" or "Bahari". The sheet patch uses the same matcher, so it too
+    recognises a held dot under another spelling. A loresheet the catalogue cannot
+    identify keeps the patch's older test (a stored name that starts with what was
+    typed) and the refusal names the stored purchase, not the text typed. That
+    prefix test is never applied to a loresheet the catalogue identifies, so
+    "Bahari" is not mistaken for a different loresheet such as "Bahari Elders".
+    Without a readable catalogue only the purchases on the sheet are matched.
   - **Not duplicates, still approved:** a different power, ritual or formula at
     the same level, another dot of a loresheet the sheet holds, the same dot of
     another loresheet, and everything repeatable (Skills, Attributes, Advantages,
