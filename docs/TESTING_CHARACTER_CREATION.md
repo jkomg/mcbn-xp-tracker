@@ -242,7 +242,16 @@ Then approve and check the roster row:
   `problems`. So is a held loresheet dot whose required power is missing
   (#478: Descendant of Baron Vollgirre 2 needs Vicissitude once two Protean
   powers are known), with `"code": "loresheet_required_power_missing"`. Staff
-  saves are exempt from all three.
+  saves are exempt from all three. The required-power count ignores the
+  `source: "ingrained"` marker: a creation draft never legitimately carries
+  it, so tagging a power with it does not lower the Protean count (a known
+  Vicissitude counts whatever its source). The rule is for creation only.
+- **Submit** (`POST .../submit`) has one more refusal. Its status change is a
+  single `UPDATE` bound to the status and the exact `character_data` the
+  checks read. If a save changed either in between, no row matches: nothing is
+  written, no `cc_draft_submitted` audit row is staged, and the answer is
+  `409` with `"code": "draft_changed_during_submit"`. Reload and submit
+  again; the checks then run on the new sheet.
 - **With `expected_status`** (only the landing page's *Save and start new* sends
   it): the save is one `UPDATE ... WHERE id = ... AND status = <expected_status>`.
   If the row has that status the save is applied. If not (a submission landed
