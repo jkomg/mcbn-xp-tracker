@@ -1032,3 +1032,132 @@ def test_the_guard_and_the_patch_resolve_the_same_sheet_entry():
     _seed(app, dict(_SHEET, merits=[{'name': 'Status (Tremere)', 'level': 3, 'type': 'merit'}]))
     with app.app_context():
         assert spend_advantage_sheet_level(Spend) == 3
+
+
+# ── Repair round 4: a request made from a rating the sheet no longer holds ───
+
+def _submit_firearms(app, current, new, category='Skill'):
+    resp = _player(app).post(f'/player/{NAME}/spend', data={
+        'spend_category': category, 'trait_name': 'Firearms', 'justification': 'Range days',
+        'current_dots': str(current), 'new_dots': str(new)}, follow_redirects=True)
+    assert b'Spend request submitted' in resp.data
+
+
+def _firearms(app):
+    return json.loads(_state(app)['sheet'])['skills'].get('firearms')
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+@pytest.mark.parametrize('bulk', [False, True])
+def test_a_delayed_request_cannot_overwrite_later_progress(tmp_path, monkeypatch, mirror, backend, bulk):
+    """Two pending 0→1 requests for one skill. Other staff approve the second and then a 1→2
+    upgrade while the first is being approved: the first must not take Firearms back to 1."""
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _seed(app)
+    _submit_firearms(app, 0, 1, 'New Skill')         # row 1: the delayed one
+    _submit_firearms(app, 0, 1, 'New Skill')         # row 2
+
+    def approved_then_upgraded_elsewhere():
+        with app.app_context():
+            assert b'Approved Firearms spend' in _approve(app, row_id=2).data
+            _submit_firearms(app, 1, 2)
+            assert b'Approved Firearms spend' in _approve(app, row_id=3, cost=6).data
+        mirror.reset_mock()
+
+    _interleave_before_the_write(monkeypatch, approved_then_upgraded_elsewhere)
+    if bulk:
+        resp = _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['1']}, follow_redirects=True)
+        assert b'out of date' in resp.data
+    else:
+        resp = _approve(app, row_id=1)
+        assert b'out of date' in resp.data and b'ask the player to' in resp.data
+
+    state = _state(app)
+    assert state['statuses'] == ['Pending', 'Approved', 'Approved']
+    assert _firearms(app) == 2, 'the later progress was not overwritten'
+    assert state['xp_spent'] == 9 and state['audits'] == 2
+    mirror.sync_approve_spend.assert_not_called()
+
+
+@pytest.mark.parametrize('bulk', [False, True])
+def test_the_second_of_two_identical_skill_requests_is_refused_as_out_of_date(mirror, bulk):
+    app = _app()
+    _seed(app)
+    _submit_firearms(app, 0, 1, 'New Skill')
+    _submit_firearms(app, 0, 1, 'New Skill')
+    assert b'Approved Firearms spend' in _approve(app, row_id=1).data
+
+    if bulk:
+        resp = _staff(app).post('/spends/bulk-approve', data={'spend_ids': ['2']}, follow_redirects=True)
+    else:
+        resp = _approve(app, row_id=2)
+
+    assert b'out of date' in resp.data
+    state = _state(app)
+    assert state['statuses'] == ['Approved', 'Pending'] and state['xp_spent'] == 3
+    assert _firearms(app) == 1
+
+
+def test_a_first_purchase_and_an_in_order_upgrade_are_still_approved(mirror):
+    app = _app()
+    _seed(app)
+    _submit_firearms(app, 0, 1, 'New Skill')         # the sheet holds no Firearms yet
+    assert b'Approved Firearms spend' in _approve(app, row_id=1).data
+    _submit_firearms(app, 1, 2)
+    assert b'Approved Firearms spend' in _approve(app, row_id=2, cost=6).data
+    assert _firearms(app) == 2
+
+
+class _Spend:
+    def __init__(self, category, trait, current, new, power=''):
+        self.character_name, self.spend_category, self.trait_name = NAME, category, trait
+        self.current_dots, self.new_dots, self.power_name = current, new, power
+
+
+_SHEET_R4 = dict(_SHEET, attributes={'strength': 3}, humanity=7, bloodPotency=1,
+                 skills={'athletics': 2},
+                 merits=[{'name': 'Allies', 'level': 2, 'type': 'merit'}],
+                 backgrounds=[{'name': 'Status (Tremere)', 'level': 3, 'type': 'merit'}])
+
+
+@pytest.mark.parametrize('spend,stale', [
+    (_Spend('Attribute', 'Strength', 2, 3), True),
+    (_Spend('Attribute', 'Strength', 3, 4), False),
+    (_Spend('Attribute', 'Wits', 1, 2), False),                          # not on the sheet
+    (_Spend('Skill', 'Athletics', 1, 2), True),
+    (_Spend('Skill', 'Athletics', 2, 3), False),
+    (_Spend('New Skill', 'Brawl', 0, 1), False),                         # first purchase
+    (_Spend('Advantage (Merit/Background)', 'Allies', 1, 2), True),
+    (_Spend('Advantage (Merit/Background)', 'Allies', 2, 3), False),
+    (_Spend('Advantage (Merit/Background)', 'Status', 1, 2, 'Tremere'), True),
+    (_Spend('Advantage (Merit/Background)', 'Status', 3, 4, 'Tremere'), False),
+    (_Spend('Advantage (Merit/Background)', 'Haven', 0, 1), False),      # new entry
+    (_Spend('Humanity', 'Humanity', 6, 7), True),
+    (_Spend('Humanity', 'Humanity', 7, 8), False),
+    (_Spend('Blood Potency', 'Blood Potency', 0, 1), True),
+    (_Spend('Discipline (In-Clan)', 'Dominate', 0, 1, 'Compel'), False),   # no sheet rating to compare
+    (_Spend('Ingrained Discipline power', 'Dominate', 0, 1, 'Compel'), False),
+    (_Spend('Blood Sorcery Ritual', 'Ward', 1, 1), False),
+    (_Spend('Loresheet', 'The Mawla', 0, 1), False),
+    (_Spend('Skill Specialty', 'Athletics', 0, 1, 'Running'), False),
+])
+def test_which_categories_the_staleness_guard_checks(spend, stale):
+    from app.character_sheet import spend_staleness_problem
+
+    app = _app()
+    _seed(app, _SHEET_R4)
+    with app.app_context():
+        assert bool(spend_staleness_problem(spend)) is stale
+
+
+def test_the_patch_never_lowers_or_rewrites_a_rating_the_sheet_holds():
+    from app.character_sheet import _apply_patch
+
+    data = json.loads(json.dumps(_SHEET_R4))
+    assert _apply_patch(data, 'Skill', 'Athletics', '', 1) is False
+    assert _apply_patch(data, 'Skill', 'Athletics', '', 2) is False
+    assert _apply_patch(data, 'Humanity', 'Humanity', '', 6) is False
+    assert _apply_patch(data, 'Advantage (Merit/Background)', 'Status', 'Tremere', 2) is False
+    assert data['skills']['athletics'] == 2 and data['humanity'] == 7
+    assert data['backgrounds'][0]['level'] == 3
+    assert _apply_patch(data, 'Skill', 'Athletics', '', 3) is True and data['skills']['athletics'] == 3

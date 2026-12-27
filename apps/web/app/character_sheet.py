@@ -325,6 +325,74 @@ def advantage_sheet_level(character_name: str, trait_name: str, power_name: str 
     return None
 
 
+def _existing_rating(data: dict, category: str, trait_name: str, power_name: str) -> int | None:
+    """The rating the sheet already holds for the trait a spend raises, or None.
+
+    ONE lookup for the guard (spend_staleness_problem) and the patch (_apply_patch),
+    so they cannot disagree about which entry is meant: the same keys the patch
+    writes (lowercased trait name for attributes and skills, the effective
+    "Status (Tremere)" name across backgrounds and merits, the fixed vital fields).
+    None means the sheet holds no such rating: a first purchase, or a category whose
+    spend has no sheet rating (Disciplines and powers, rituals, loresheets,
+    specialties, Ingrained powers), which is never stale on this test.
+    """
+    trait = (trait_name or '').strip()
+    if not trait:
+        return None
+    raw = None
+    if category == 'Attribute':
+        attrs = data.get('attributes')
+        raw = attrs.get(trait.lower()) if isinstance(attrs, dict) else None
+    elif category in _SKILL_CATEGORIES:
+        skills = data.get('skills')
+        raw = skills.get(trait.lower()) if isinstance(skills, dict) else None
+    elif category == 'Advantage (Merit/Background)':
+        key = _effective_advantage_name(trait, power_name).lower()
+        for array_name in ('backgrounds', 'merits'):
+            items = data.get(array_name)
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if isinstance(item, dict) and (item.get('name') or '').lower() == key:
+                    raw = item.get('level')
+                    break
+            if raw is not None:
+                break
+    elif category in _VITAL_SHEET_FIELDS:
+        raw = data.get(_VITAL_SHEET_FIELDS[category])
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def spend_staleness_problem(spend) -> str | None:
+    """Why this request is out of date against the sheet, or None (#577).
+
+    A request is priced and patched from its `current_dots`, the rating the player
+    saw. If the sheet already holds the trait at another rating, an approval would
+    charge for the wrong step and overwrite the sheet's progress: two requests for the
+    same trait, the later one approved first, then the earlier one. Only categories
+    that patch a rating are checked (see _existing_rating); a trait the sheet does not
+    hold yet, a sheet that cannot be read, and every other category return None.
+    """
+    data = _load_approved_sheet_data(spend.character_name)
+    if data is None:
+        return None
+    power_name = (getattr(spend, 'power_name', '') or '').strip()
+    held = _existing_rating(data, spend.spend_category, spend.trait_name, power_name)
+    if held is None or held == spend.current_dots:
+        return None
+    return (
+        f'{spend.trait_name} is already at {held} dot{"s" if held != 1 else ""} on '
+        f'{spend.character_name}\'s sheet, but this request was made from '
+        f'{spend.current_dots}: it is out of date. Deny it and ask the player to '
+        f'submit a new one'
+    )
+
+
 def spend_advantage_sheet_level(spend) -> int | None:
     """The sheet's current level of the Advantage entry this spend's patch would overwrite.
 
@@ -462,6 +530,13 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
     """
     trait_name = (trait_name or '').strip()
     if not trait_name:
+        return False
+
+    # Never lower or rewrite a rating the sheet already holds at or above this one:
+    # the request is out of date (the approval routes refuse it first, under the
+    # write lock; this is the patch's own backstop).
+    held = _existing_rating(data, category, trait_name, power_name)
+    if held is not None and held >= new_dots:
         return False
 
     if category == 'Attribute':

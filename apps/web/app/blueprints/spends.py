@@ -16,7 +16,7 @@ from app.db_service import ApprovalRefused
 from app.xp_rules import validate_spend_request
 from app.character_sheet import (
     stage_character_patch, find_trait_sheet_match, subcategory_label_for_trait,
-    character_has_specialty, spend_advantage_sheet_level, priced_spend_category,
+    character_has_specialty, spend_advantage_sheet_level, spend_staleness_problem, priced_spend_category,
 )
 
 bp = Blueprint('spends', __name__)
@@ -225,6 +225,12 @@ def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
                 'spend request that has not been approved yet.',
                 'dependency not yet approved',
             ), verified_cost
+
+    # A request made from a rating the sheet no longer holds would overwrite later
+    # progress and charge for the wrong step (the same trait approved in between).
+    stale = spend_staleness_problem(spend)
+    if stale:
+        return _Problem(f'Cannot approve — {stale}.', 'out of date: ' + stale.split(': ', 1)[0]), verified_cost
 
     validation = _validate(spend)
     if not validation.get('valid', False):

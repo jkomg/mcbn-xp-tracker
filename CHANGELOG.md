@@ -35,6 +35,12 @@
   Advantage's name now looks up the entry the way the patch does (with its
   subcategory), so it can no longer lower `Status (Tremere)` from 3 to 2 while
   charging for it.
+  An approval is also refused, under the same lock, when the sheet already holds
+  the trait at a different rating than the one the request was made from (two
+  requests for one skill, the later approved first): it used to overwrite the
+  later progress and still charge. Checked for Attributes, Skills, Advantages,
+  Humanity and Blood Potency; the patch itself no longer lowers or rewrites a
+  rating the sheet holds at or above the new one.
 
 - **A route that fails partway should no longer leave half its writes saved on
   Turso (#533). Not yet tested against real Turso: a dev-database test is
