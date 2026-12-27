@@ -190,23 +190,25 @@ def test_a_later_duplicate_with_a_higher_level_replaces_the_earlier_one():
         'Oblivion: My Own Power is a level 3 power, but the sheet holds only 1 Oblivion power (1 dot).']
 
 
-def test_only_the_first_entries_are_examined_and_the_warning_says_so(monkeypatch):
+def test_padding_in_front_cannot_hide_a_power_and_dots_stay_exact():
+    # 2500 harmless one-power entries of another Discipline, then the issue's example.
+    padding = [_power(f'P{i}', 1, 'dominate') for i in range(2500)]
+    assert discipline_power_problems(_held(*padding, PLAGUE)) == [PLAGUE_LINE]
+    # The padding is dots in its own Discipline only: a level 3 power among 2500 is fine.
+    assert discipline_power_problems(_held(*padding, _power('Rationalize', 3, 'dominate'))) == []
+
+
+def test_many_warnings_are_capped_biggest_gap_first_with_an_and_more_line(monkeypatch):
     from app import cc_discipline_powers as module
-    monkeypatch.setattr(module, 'MAX_ENTRIES', 3)
-    # Three one-dot powers fit; the fourth (a level 9 one) is past the cap and never judged.
-    sheet = _held(*[_power(f'P{i}', 1, 'dominate') for i in range(3)], _power('Late', 9, 'dominate'))
-    assert discipline_power_problems(sheet) == [
-        'This sheet lists 4 Discipline power entries; only the first 3 were checked.']
-    # At the cap exactly, nothing is said.
-    assert discipline_power_problems(_held(*[_power(f'P{i}', 1, 'dominate') for i in range(3)])) == []
-
-
-def test_a_huge_sheet_is_capped_by_the_real_limit():
-    from app.cc_discipline_powers import MAX_ENTRIES
-    sheet = _held(*[_power(f'P{i}', 1, 'dominate') for i in range(MAX_ENTRIES + 500)])
+    monkeypatch.setattr(module, 'MAX_LINES', 2)
+    # Each Discipline holds one power: gaps 1 (level 2), 3 (level 4) and 2 (level 3), and 4 (level 5).
+    sheet = _held(_power('A', 2, 'dominate'), _power('B', 4, 'auspex'), _power('C', 3, 'celerity'),
+                  _power('D', 5, 'potence'))
     lines = discipline_power_problems(sheet)
-    assert lines == [f'This sheet lists {MAX_ENTRIES + 500} Discipline power entries; '
-                     f'only the first {MAX_ENTRIES} were checked.']
+    assert [line.split(' is a ')[0] for line in lines[:2]] == ['Potence: D', 'Auspex: B']
+    assert lines[2:] == ['and 2 more.']
+    # At the cap exactly, nothing is added.
+    assert len(discipline_power_problems(_held(_power('A', 2, 'dominate'), _power('B', 4, 'auspex')))) == 2
 
 
 def test_unnamed_powers_are_each_one_dot():
@@ -413,10 +415,38 @@ def test_a_spend_reversed_after_the_import_leaves_no_stale_mark_to_hide_the_warn
     assert WARNING in _import_page(imp_app, draft_id)
 
 
-def test_the_review_page_shows_the_cap_line(app, monkeypatch):
-    from app import cc_discipline_powers as module
-    monkeypatch.setattr(module, 'MAX_ENTRIES', 2)
-    draft_id, res = _submit(app, _held(*[_power(f'P{i}', 1, 'dominate') for i in range(3)]))
+def test_padding_over_2000_entries_cannot_hide_a_power_on_the_draft_review_page(app, real_powers):
+    padding = [_power(f'P{i}', 1, 'dominate', summary='') for i in range(2100)]
+    draft_id, res = _submit(app, _held(*padding, PLAGUE))
     assert res.status_code == 200, res.get_json()
     page = _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
-    assert WARNING in page and 'only the first 2 were checked' in page
+    assert WARNING in page and PLAGUE_LINE in page and 'were checked' not in page
+
+
+def test_a_draft_with_many_warnings_shows_capped_lines_and_and_more(app, monkeypatch):
+    from app import cc_discipline_powers as module
+    monkeypatch.setattr(module, 'MAX_LINES', 2)
+    sheet = _held(_power('A', 2, 'dominate'), _power('B', 4, 'auspex'), _power('C', 3, 'celerity'),
+                  _power('D', 5, 'potence'))
+    draft_id, res = _submit(app, sheet)
+    assert res.status_code == 200, res.get_json()
+    page = _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+    assert 'Potence: D is a level 5' in page and 'Auspex: B is a level 4' in page
+    assert 'Celerity: C is a level 3' not in page and 'and 2 more.' in page
+
+
+def test_the_import_review_is_not_hidden_by_padding_and_caps_its_lines(monkeypatch):
+    from app import cc_discipline_powers as module
+    imp_app = _import_app()
+    _seed(imp_app)
+    # One Discipline per entry cannot be built by the importer's per-level shape, so pad Dominate
+    # (levels 1..5, one per level) and hold a level 5 Oblivion power alone.
+    rod = _rod('oblivion', {5: 'Withering Spirit'})
+    rod['disciplines']['dominate'] = {'name': 'Dominate', 'powers': {str(n): {'name': f'D{n}', 'description': 'd'}
+                                                                    for n in range(1, 6)}}
+    draft_id = _import(imp_app, rod)
+    page = _import_page(imp_app, draft_id)
+    assert WARNING in page and 'Oblivion: Withering Spirit is a level 5 power' in page and 'Dominate' not in page.split(WARNING)[1].split('</div>')[0]
+    monkeypatch.setattr(module, 'MAX_LINES', 0)
+    page = _import_page(imp_app, draft_id)
+    assert 'and 1 more.' in page

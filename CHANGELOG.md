@@ -25,8 +25,9 @@
   (`player.py`, `_map_rod_to_cc`) reads an export's powers as one per level per
   Discipline, so an import cannot hold two powers at one level and a real sheet
   with two can warn falsely; this is how our importer reads exports, not a claim
-  about all of them. The check examines at most 2000 power entries per sheet and
-  says so when a list is longer. The routes through loresheet dots and In Memoriam era XP are **not covered by tests**; from the code they add ordinary powers that count as dots, but if one does not, the warning could show falsely and staff should judge it. Mystic of the
+  about all of them. Every entry is examined and the dot counts are exact; at most 25
+  warning lines are listed, largest gap first, then "and N more.", so padding a
+  sheet with harmless entries cannot hide a power. The routes through loresheet dots and In Memoriam era XP are **not covered by tests**; from the code they add ordinary powers that count as dots, but if one does not, the warning could show falsely and staff should judge it. Mystic of the
   Void picks live on the merit, so they never warn. Not done: comparing the *number* of
   powers with the dots, and amalgam prerequisites; no book text in the repo says
   how many powers each dot gives, and loresheets, merits and rulings can add

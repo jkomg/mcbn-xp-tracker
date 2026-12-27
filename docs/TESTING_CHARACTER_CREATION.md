@@ -253,7 +253,8 @@ Then approve and check the roster row:
   the "holds only N powers" count leaves them out; on a draft that marker is
   ignored. Duplicate entries of a power count once, unnamed powers count each, a
   power is judged at the higher of its claimed level and its catalogue level, and
-  at most 2000 entries are examined (the box says when a list is longer). The
+  every entry is examined but at most 25 warning lines are listed, largest gap
+  first, then "and N more.". The
   routes through loresheet dots and In Memoriam era XP are **not covered by
   tests** and could still warn falsely. The staff draft
   review page, while the draft awaits a decision, and the sheet-import review page

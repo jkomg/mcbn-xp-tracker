@@ -65,7 +65,10 @@ is the dots in this data model, so there is nothing to compare), and amalgam
 prerequisites (no book text in the repo; Descendant of Baron Vollgirre's
 substitution rule makes them a judgement call).
 
-At most ``MAX_ENTRIES`` entries are examined; a longer list adds a line saying so.
+Every entry is examined (the work is linear) and the dot counts are exact. Only the
+number of warning lines is capped: at most ``MAX_LINES`` are listed, the largest gap
+between level and dots first (then the highest level), then one line "and N more.".
+Padding a sheet with harmless entries therefore cannot push a power's line out of view.
 
 Read-only: nothing is saved or refused, and the draft is never changed. Names are
 compared trimmed and case-insensitively, and the sheet is client-authored, so
@@ -76,8 +79,8 @@ from __future__ import annotations
 from typing import Any
 
 INGRAINED_SOURCE = 'ingrained'
-# The most entries one sheet has examined, so a huge draft cannot slow the staff page.
-MAX_ENTRIES = 2000
+# The most warning lines one sheet lists, so a draft of thousands of bad powers cannot flood the page.
+MAX_LINES = 25
 
 
 def _key(value: Any) -> str:
@@ -123,25 +126,19 @@ def discipline_power_problems(char_data: Any, honour_ingrained_marker: bool = Fa
     # power (every unnamed entry is its own), each at its effective level. Linear:
     # a dict keyed by name, and unnamed entries get a key no name can have.
     groups: dict[str, dict[Any, tuple[dict, int | None]]] = {}
-    examined = 0
-    truncated = False
-    for power in held:
+    for index, power in enumerate(held):
         if not (isinstance(power, dict) and _key(power.get('discipline'))):
             continue
         if honour_ingrained_marker and power.get('source') == INGRAINED_SOURCE:
             continue
-        if examined >= MAX_ENTRIES:
-            truncated = True
-            break
-        examined += 1
         key = _key(power['discipline'])
         level = _effective_level(power, key, catalogue)
         rows = groups.setdefault(key, {})
-        name_key: Any = _key(power.get('name')) or ('unnamed', examined)
+        name_key: Any = _key(power.get('name')) or ('unnamed', index)
         kept = rows.get(name_key)
         if kept is None or (level or 0) > (kept[1] or 0):
             rows[name_key] = (power, level)
-    lines: list[str] = []
+    found: list[tuple[int, int, str]] = []  # (gap, level, line), in sheet order
     for key, rows in groups.items():
         dots = len(rows)
         title = ' '.join(w[:1].upper() + w[1:] for w in key.split(' '))
@@ -149,9 +146,11 @@ def discipline_power_problems(char_data: Any, honour_ingrained_marker: bool = Fa
             if level is None or level <= dots:
                 continue
             name = power['name'].strip() if isinstance(power.get('name'), str) and power['name'].strip() else 'A power'
-            lines.append(f'{title}: {name} is a level {level} power, but the sheet holds only '
-                         f'{dots} {title} power{"" if dots == 1 else "s"} ({dots} dot{"" if dots == 1 else "s"}).')
-    if truncated:
-        lines.append(f'This sheet lists {len(held)} Discipline power entries; only the first {MAX_ENTRIES} '
-                     'were checked.')
+            found.append((level - dots, level,
+                          f'{title}: {name} is a level {level} power, but the sheet holds only '
+                          f'{dots} {title} power{"" if dots == 1 else "s"} ({dots} dot{"" if dots == 1 else "s"}).'))
+    found.sort(key=lambda f: (-f[0], -f[1]))  # stable: sheet order breaks ties
+    lines = [line for _gap, _level, line in found[:MAX_LINES]]
+    if len(found) > MAX_LINES:
+        lines.append(f'and {len(found) - MAX_LINES} more.')
     return lines
