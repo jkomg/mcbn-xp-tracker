@@ -1100,7 +1100,7 @@ class DBService:
         approval or reversal was saved since: the spend may no longer be the approval the
         caller saw.
         """
-        from app.character_sheet import stage_character_unpatch
+        from app.character_sheet import AmbiguousSheetName, stage_character_unpatch
 
         if expected_generation is None:
             expected_generation = self.approval_generation()
@@ -1141,7 +1141,15 @@ class DBService:
             row.reviewed_by = ''
             row.review_date = ''
             row.st_notes = notes
-            sheet_reverted = stage_character_unpatch(spend)
+            try:
+                sheet_reverted = stage_character_unpatch(spend)
+            except AmbiguousSheetName:
+                # Refund and leave the entry, or undo the wrong sheet: neither (#589).
+                raise ReversalRefused(
+                    f'Cannot reverse: the name "{spend.character_name}" matches more than one '
+                    f'character sheet, so which entry to remove cannot be told. Nothing was '
+                    f'changed. Ask a developer.'
+                ) from None
             if commit:
                 db.session.commit()
         except Exception:

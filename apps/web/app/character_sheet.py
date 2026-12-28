@@ -158,14 +158,32 @@ def patch_character_draft(spend) -> bool:
         return False
 
 
+class AmbiguousSheetName(ValueError):
+    """Two roster characters or wiki pages share one name once case is folded (#589)."""
+
+
+def _match_by_name(rows, name, name_of):
+    """The one row whose name matches `name`, compared in Python (db_service._name_key).
+
+    SQL lower() folds ASCII only, so a character renamed "Éva" was invisible to it and
+    its sheet could be neither patched nor un-patched (#589). Scans every row rather than
+    trusting a SQL pre-filter, which can match the wrong one of two spellings. Raises
+    AmbiguousSheetName when more than one row matches: no way to tell which sheet is meant.
+    """
+    from app.db_service import _name_key
+
+    key = _name_key(name)
+    found = [r for r in rows.all() if _name_key(name_of(r)) == key]
+    if len(found) > 1:
+        raise AmbiguousSheetName(name)
+    return found[0] if found else None
+
+
 def _find_approved_draft(character_name: str):
     """Return the roster character's approved CharacterDraft row, or None."""
     from app.db import CharacterDraft, DbCharacter
-    from sqlalchemy import func
 
-    char_row = DbCharacter.query.filter(
-        func.lower(DbCharacter.character_name) == character_name.lower()
-    ).first()
+    char_row = _match_by_name(DbCharacter.query, character_name, lambda r: r.character_name)
     if not char_row:
         return None
 
@@ -173,6 +191,13 @@ def _find_approved_draft(character_name: str):
         roster_character_id=char_row.id,
         status='approved',
     ).first()
+
+
+def _find_wiki_page(character_name: str):
+    from app.db import WikiPage
+
+    return _match_by_name(WikiPage.query.filter(WikiPage.category == 'characters'),
+                          character_name, lambda r: r.title)
 
 
 def _load_approved_sheet_data(character_name: str) -> dict | None:
@@ -664,9 +689,15 @@ def _spend_text_unencodable(spend, power_name: str) -> bool:
 
 
 def _do_patch(spend) -> bool:
-    from app.db import WikiPage
-    from sqlalchemy import func
+    try:
+        return _patch_found_sheet(spend)
+    except AmbiguousSheetName:
+        logger.warning('character_sheet patch skipped for %s: name matches more than one sheet',
+                       spend.character_name)
+        return False
 
+
+def _patch_found_sheet(spend) -> bool:
     draft = _find_approved_draft(spend.character_name)
     if not draft or not draft.character_data:
         return False
@@ -694,10 +725,7 @@ def _do_patch(spend) -> bool:
     draft.updated_at = datetime.now(timezone.utc)
 
     # Update wiki page stats section if one exists
-    wiki_page = WikiPage.query.filter(
-        WikiPage.category == 'characters',
-        func.lower(WikiPage.title) == spend.character_name.lower(),
-    ).first()
+    wiki_page = _find_wiki_page(spend.character_name)
     if wiki_page:
         _update_wiki_stats_section(wiki_page, data)
 
@@ -920,9 +948,6 @@ def reverse_character_sheet_patch(spend) -> bool:
 
 
 def _do_reverse_patch(spend) -> bool:
-    from app.db import WikiPage
-    from sqlalchemy import func
-
     draft = _find_approved_draft(spend.character_name)
     if not draft or not draft.character_data:
         return False
@@ -946,10 +971,7 @@ def _do_reverse_patch(spend) -> bool:
     draft.character_data = json.dumps(data)
     draft.updated_at = datetime.now(timezone.utc)
 
-    wiki_page = WikiPage.query.filter(
-        WikiPage.category == 'characters',
-        func.lower(WikiPage.title) == spend.character_name.lower(),
-    ).first()
+    wiki_page = _find_wiki_page(spend.character_name)
     if wiki_page:
         _update_wiki_stats_section(wiki_page, data)
 

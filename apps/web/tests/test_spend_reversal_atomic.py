@@ -956,3 +956,63 @@ def test_after_a_reversal_the_item_can_be_bought_again_despite_the_repeat_purcha
     state = _state(app)
     assert state['statuses'] == ['Pending', 'Approved'] and state['xp_spent'] == cost
     assert _held_count(json.loads(state['sheet']), category, trait, power, new) == 1
+
+
+# ── The sheet lookups compare names in Python too (round 6) ──────────────────────────
+
+def _sheet_and_state(app):
+    """Everything a reversal writes, for a character whose name is no longer NAME."""
+    with app.app_context():
+        from app.db import CharacterDraft
+        return {
+            'statuses': [r.status for r in DbSpendRequest.query.order_by(DbSpendRequest.id)],
+            'xp_spent': sum(r.verified_cost or 0 for r in DbSpendRequest.query
+                            if (r.status or '').lower() == 'approved'),
+            'sheet': CharacterDraft.query.filter_by(status='approved').one().character_data,
+            'reversals': DbAuditLog.query.filter_by(action_type='reverse_spend').count(),
+        }
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+@pytest.mark.parametrize('new_name', ['Éva', 'ÉVA ÅNGSTRÖM'])
+def test_a_renamed_character_with_a_non_ascii_capital_has_its_sheet_entry_removed(
+        tmp_path, monkeypatch, mirror, backend, new_name):
+    """SQL lower() missed "Éva": the XP was refunded and the Firearms dot stayed on the sheet."""
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _approved_firearms(app)
+    with app.app_context():
+        app_module.db_service.rename_character(NAME, new_name)
+    assert json.loads(_sheet_and_state(app)['sheet'])['skills']['firearms'] == 1
+
+    resp = _reverse(app, row_id=1)
+
+    assert 'XP restored, character sheet rolled back' in _text(resp)
+    state = _sheet_and_state(app)
+    assert state['statuses'] == ['Pending'] and state['xp_spent'] == 0 and state['reversals'] == 1
+    assert not json.loads(state['sheet'])['skills'].get('firearms')
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+def test_a_name_that_matches_two_sheets_refuses_before_any_refund(
+        tmp_path, monkeypatch, mirror, backend):
+    """Which sheet's entry to remove cannot be told, so nothing is refunded or committed."""
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _approved_firearms(app)
+    with app.app_context():
+        from app.db import DbCharacter
+        app_module.db_service.rename_character(NAME, 'Éva')
+        db.session.add(DbCharacter(character_name='éva', player_discord='222', active=True,
+                                   status='active', creation_xp=100))
+        db.session.get(DbSpendRequest, 1).character_name = 'ÉVA'    # as typed in the player URL
+        db.session.commit()
+    before = _sheet_and_state(app)
+    mirror.reset_mock()
+
+    resp = _reverse(app, row_id=1)
+
+    assert 'matches more than one character sheet' in _text(resp)
+    assert 'Ask a developer' in _text(resp)
+    assert _sheet_and_state(app) == before
+    assert before['statuses'] == ['Approved'] and before['xp_spent'] == 3 and before['reversals'] == 0
+    mirror.sync_reverse_spend.assert_not_called()
+    mirror.sync_log_action.assert_not_called()

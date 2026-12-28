@@ -49,13 +49,19 @@
     staff get "no longer approved" and nothing is written. Reversing twice, in
     sequence or at once, therefore changes nothing the second time and writes no
     second audit row or mirror call.
-  - **Last in, first out (code review, repair rounds 2 to 5).** A reversal is
+  - **Last in, first out (code review, repair rounds 2 to 6).** A reversal is
     refused, before anything is saved, if the same character has any other
     approved spend approved *after* it; the message names those spends and their
     request numbers. Staff reverse the newer spends first, then this one. The
     character is matched in Python (NFKC, case-folded, trimmed), not with SQL
     `lower()`, which only folds ASCII: a character renamed to "Éva" was otherwise
     never matched, and its earlier spend could be refunded under a later one.
+    The sheet lookups the undo uses (the roster character, its approved draft and its
+    wiki page) match the same way (repair round 6, owner extension), so the undo finds
+    that character's sheet entry. A name that matches more than one character or wiki
+    page refuses the reversal before the refund ("Ask a developer"), because which
+    entry to remove cannot be told; approval skips the sheet patch with its usual
+    warning in that case.
     Why a blunt rule: purchases rest on each other in ways no check can list, and
     the original per-category check and its one repair both failed, each missing
     more. The review reproduced a
