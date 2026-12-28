@@ -968,12 +968,12 @@ class DBService:
         where the request is still Pending, the character's other approved Ingrained
         levels, counted by the same statement, plus this one total three or less, and
         the same statement finds no other approved request for the same Discipline and
-        power name (1 + 1 is within the level limit, so two racing requests for one power
-        would otherwise both pass). A single statement is atomic on SQLite and on Turso
-        (each statement runs alone, and writes are serialised), so two approvals cannot
-        both pass, and none of this needs a transaction that spans requests. XP is spent only by an approved row, so
-        a refused approval charges nothing. Raises ApprovalRefused (a ValueError) when it
-        does not apply, for any of those reasons.
+        power name (1 + 1 is within the level limit, so two racing requests for one
+        power would otherwise both pass). A single statement is atomic on SQLite and on
+        Turso (each statement runs alone, and writes are serialised), so two approvals
+        cannot both pass, and none of this needs a transaction that spans requests. XP
+        is spent only by an approved row, so a refused approval charges nothing. Raises
+        ApprovalRefused (a ValueError) when it does not apply, for any of those reasons.
         """
         table = DbSpendRequest.__table__
         other = table.alias('other_ingrained')

@@ -309,7 +309,9 @@ describe("createPdf_nerdbert", () => {
             // A draft stored before the server refused lone surrogates can still hold one, and
             // it would corrupt the PDF's field text. The server's pages show it as U+FFFD too.
             const labels = mysticPickLabels({ powers: ["Shadow\ud800Cast", "Ashes\udc00", "\ud83d\ude00Ashes"] })
-            //            expect(labels).toEqual(["Shadow\ufffdCast", "Ashes\ufffd", "\ud83d\ude00Ashes"])
+            expect(labels).toEqual(["Shadow\ufffdCast", "Ashes\ufffd", "\ud83d\ude00Ashes"])
+            // Halves in the wrong order are two lone ones, not a pair.
+            expect(mysticPickLabels({ powers: ["A\udc00\ud800B"] })).toEqual(["A\ufffd\ufffdB"])
             const text = await meritText(withMystic(["Shadow\ud800Cast", "Ashes\udc00"]))
             expect(text).toContain("Mystic of the Void (Shadow\ufffdCast, Ashes\ufffd): s")
         })
