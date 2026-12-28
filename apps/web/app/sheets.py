@@ -14,12 +14,14 @@ Tabs:
 
 import json
 import logging
+import os
 import re
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Optional
 
+import google.auth
 import gspread
 import requests
 from gspread.exceptions import APIError
@@ -206,6 +208,21 @@ class _Cache:
             self._timestamps.clear()
 
 
+def _key_file_is_missing(path: str) -> bool:
+    """True only when *path* does not exist (ENOENT).
+
+    Not os.path.exists(): that is also False when the path cannot be reached
+    (PermissionError on a parent directory, a path component that is a regular
+    file), and treating those as "absent" would quietly authenticate as the
+    attached service account instead of surfacing a misconfigured key.
+    """
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return True
+    return False
+
+
 class SheetsClient:
     """Primary data access layer for the MCbN XP Tracker."""
 
@@ -215,14 +232,21 @@ class SheetsClient:
                  startup_max_retries: int = 5,
                  startup_retry_base_seconds: float = 1.5,
                  http_timeout_seconds: float = 15.0):
-        # Cloud Run: load credentials from JSON env var; local: from file
+        # An explicit service-account key wins: JSON from the environment, else an
+        # existing key file. With neither, fall back to application default
+        # credentials (the Cloud Run service's attached service account), as gcs.py
+        # and cloud_spend.py do, so an exported key is not required (#492). Only a
+        # key file that is genuinely missing selects ADC; one that is present but
+        # unusable (unreadable, untraversable parent, a directory, ...) still raises.
         if credentials_json:
             info = json.loads(credentials_json)
             creds = Credentials.from_service_account_info(info, scopes=SCOPES)
-        else:
+        elif credentials_file and not _key_file_is_missing(credentials_file):
             creds = Credentials.from_service_account_file(
                 credentials_file, scopes=SCOPES
             )
+        else:
+            creds, _ = google.auth.default(scopes=SCOPES)
         self.gc = gspread.authorize(creds)
         # gspread's HTTPClient has no timeout by default, so a degraded Google
         # API can hang a single call for minutes instead of failing fast into

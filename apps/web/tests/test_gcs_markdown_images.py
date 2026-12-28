@@ -1,6 +1,7 @@
+import hashlib
 from unittest.mock import patch
 
-from app.gcs import mirror_markdown_images
+from app.gcs import _stable_image_key, mirror_markdown_images
 
 
 def test_leaves_non_discord_urls_unchanged():
@@ -152,3 +153,45 @@ def test_cover_object_name_follows_the_image_not_just_the_page(fake_storage, mon
     assert first == resigned
     assert first != other
     assert first.startswith('https://storage.googleapis.com/bkt/wiki-covers/char-alice-')
+
+
+# --- #493: the image key hash is not a security use, and its values must not move ---
+#
+# `_stable_image_key` names objects already uploaded to the bucket. Changing the
+# hash would orphan them and re-upload every mirrored image, so the keys below are
+# pinned. Expected values were computed outside the code under test:
+#   printf '%s' "<path>" | shasum -a 1 | cut -c1-16
+
+
+def test_stable_image_key_values_are_unchanged():
+    cdn = 'https://cdn.discordapp.com'
+    assert _stable_image_key(f'{cdn}/attachments/123/456/image.png') == 'e1e116e2435b613e'
+    assert (
+        _stable_image_key(f'{cdn}/attachments/1168641906356518962/1234567890123456789/map%20of%20nashville.jpg')
+        == '623d2f649bb6d0f6'
+    )
+    assert _stable_image_key(cdn) == 'da39a3ee5e6b4b0d'  # empty path
+
+
+def test_stable_image_key_ignores_the_rotating_signature_query():
+    base = 'https://cdn.discordapp.com/attachments/123/456/image.png'
+    assert (
+        _stable_image_key(base + '?ex=aaa&is=bbb&hm=ccc')
+        == _stable_image_key(base + '?ex=zzz&is=yyy&hm=xxx')
+        == 'e1e116e2435b613e'
+    )
+
+
+def test_stable_image_key_declares_the_hash_is_not_for_security(monkeypatch):
+    """FIPS-restricted OpenSSL builds refuse a bare sha1(); the flag is also the
+    honest label for a dedup key. The digest itself must still be SHA-1."""
+    seen = {}
+    real_sha1 = hashlib.sha1
+
+    def spy(data=b'', **kwargs):
+        seen.update(kwargs)
+        return real_sha1(data, **kwargs)
+
+    monkeypatch.setattr(hashlib, 'sha1', spy)
+    assert _stable_image_key('https://cdn.discordapp.com/attachments/123/456/image.png') == 'e1e116e2435b613e'
+    assert seen == {'usedforsecurity': False}
