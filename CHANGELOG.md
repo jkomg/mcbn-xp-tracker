@@ -9,7 +9,12 @@
   (before, any Hunger 1 was flagged, even on a roll that succeeded); the roll
   modal has an optional **Difficulty** field, and a roll fails when it has
   fewer successes than the difficulty, or, left blank, only on zero successes.
-  The result box shows the label and the margin ("Difficulty 3: missing 2").
+  The result box now leads with "Total Successes: N · label" (for example
+  "Total Successes: 1 · Failed") and the margin ("Difficulty 3: missing 2"),
+  above the icons, and only the icon grid scrolls, so the outcome is never cut
+  off. The roll modal's body scrolls (by keyboard too) instead of clipping on a
+  short window, and on desktop the result box sits above the dice area, so on a
+  short window you scroll to see the dice.
   On a phone the Willpower reroll now rerolls the three lowest failed non-Hunger
   dice, not all of them (the desktop cap was already 3). Unchanged: a lone 10
   still shows its critical icon and counts one success, Hunger and Willpower on
