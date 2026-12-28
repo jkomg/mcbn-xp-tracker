@@ -211,6 +211,17 @@ def test_many_warnings_are_capped_biggest_gap_first_with_an_and_more_line(monkey
     assert len(discipline_power_problems(_held(_power('A', 2, 'dominate'), _power('B', 4, 'auspex')))) == 2
 
 
+def test_the_cap_is_25_lines_and_ties_keep_the_order_each_discipline_first_appears():
+    from app import cc_discipline_powers as module
+    assert module.MAX_LINES == 25
+    # 30 Disciplines each holding one level 2 power (gap 1 apiece), listed in reverse of
+    # alphabetical order so that sorting by name could not pass for the sheet's order.
+    sheet = _held(*[_power(f'Power {i}', 2, f'discipline{i:02d}') for i in range(29, -1, -1)])
+    lines = discipline_power_problems(sheet)
+    assert len(lines) == 26 and lines[-1] == 'and 5 more.'
+    assert [line.split(':')[0] for line in lines[:25]] == [f'Discipline{i:02d}' for i in range(29, 4, -1)]
+
+
 def test_unnamed_powers_are_each_one_dot():
     sheet = _held(*[{'discipline': 'dominate', 'name': n, 'level': 1} for n in ('', None, '  ')],
                   {'discipline': 'dominate', 'name': '', 'level': 3})
@@ -415,7 +426,7 @@ def test_a_spend_reversed_after_the_import_leaves_no_stale_mark_to_hide_the_warn
     assert WARNING in _import_page(imp_app, draft_id)
 
 
-def test_padding_over_2000_entries_cannot_hide_a_power_on_the_draft_review_page(app, real_powers):
+def test_padding_with_thousands_of_entries_cannot_hide_a_power_on_the_draft_review_page(app, real_powers):
     padding = [_power(f'P{i}', 1, 'dominate', summary='') for i in range(2100)]
     draft_id, res = _submit(app, _held(*padding, PLAGUE))
     assert res.status_code == 200, res.get_json()
@@ -435,12 +446,24 @@ def test_a_draft_with_many_warnings_shows_capped_lines_and_and_more(app, monkeyp
     assert 'Celerity: C is a level 3' not in page and 'and 2 more.' in page
 
 
-def test_the_import_review_is_not_hidden_by_padding_and_caps_its_lines(monkeypatch):
+def test_padding_an_import_with_thousands_of_disciplines_cannot_hide_a_power():
+    imp_app = _import_app()
+    _seed(imp_app)
+    # Each Discipline in an import holds one entry per level, so thousands of entries
+    # take thousands of Disciplines: 2100 harmless level 1 powers, then the level 5 one alone.
+    rod = _rod('oblivion', {5: 'Withering Spirit'})
+    rod['disciplines'].update({f'pad{i}': {'name': f'Pad{i}', 'powers': {'1': {'name': f'P{i}', 'description': 'd'}}}
+                               for i in range(2100)})
+    draft_id = _import(imp_app, rod)
+    page = _import_page(imp_app, draft_id)
+    assert WARNING in page and 'Oblivion: Withering Spirit is a level 5 power' in page
+
+
+def test_the_import_review_lists_the_biggest_gap_and_caps_its_lines(monkeypatch):
     from app import cc_discipline_powers as module
     imp_app = _import_app()
     _seed(imp_app)
-    # One Discipline per entry cannot be built by the importer's per-level shape, so pad Dominate
-    # (levels 1..5, one per level) and hold a level 5 Oblivion power alone.
+    # Pad Dominate (levels 1..5, one per level, so it is fine) and hold a level 5 Oblivion power alone.
     rod = _rod('oblivion', {5: 'Withering Spirit'})
     rod['disciplines']['dominate'] = {'name': 'Dominate', 'powers': {str(n): {'name': f'D{n}', 'description': 'd'}
                                                                     for n in range(1, 6)}}

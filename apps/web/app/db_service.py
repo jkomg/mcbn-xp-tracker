@@ -966,9 +966,10 @@ class DBService:
         repeated here as part of the write itself: one UPDATE that sets the status only
         where the request is still Pending and the character's other approved Ingrained
         levels, counted by the same statement, plus this one total three or less. A
-        single statement is atomic on SQLite and on Turso (each statement runs alone,
-        and writes are serialised), so two approvals cannot both pass, and none of this
-        needs a transaction that spans requests. XP is spent only by an approved row, so
+        single statement is atomic on SQLite and on Turso (the first write takes the
+        write lock, and writers are serialised until the request commits), so two
+        approvals cannot both pass, and none of this needs a transaction that spans
+        requests. XP is spent only by an approved row, so
         a refused approval charges nothing. Raises ValueError when it does not apply.
         """
         table = DbSpendRequest.__table__
@@ -1799,8 +1800,8 @@ class DBService:
         blanked than the background has. One statement leaves no window.
 
         The insert is also keyed to this request, so retrying it is safe. Turso
-        commits each statement by itself, which means an insert can land while
-        its response is lost; the error then says nothing about whether the row
+        can apply a write while its response is lost (the insert, or the commit
+        that carries it); the error then says nothing about whether the row
         exists. So after any failure the key is checked first, and a retry
         repeats the same keyed insert, which skips itself if the first one
         landed. A failure that persists tells the player to try again rather

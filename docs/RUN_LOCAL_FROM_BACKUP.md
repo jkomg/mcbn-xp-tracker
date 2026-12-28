@@ -43,7 +43,7 @@ some of its values would let a local copy reach real services:
 | `DATABASE_URL=sqlite:///data/backup-…sqlite` | Point at the restored copy, not your dev DB or Turso. |
 | `SPREADSHEET_ID=` | **Required.** With it set, every local write is mirrored to the real backup Google Sheet. |
 | `DISCORD_WEBHOOK_URL=` | No escalation alerts to the staff channel. |
-| `AUTO_CREATE_PERIODS_ENABLED=false`, `AUTO_CLOSE_PERIODS_ENABLED=false` | No periods opened or closed in the copy. |
+| `AUTO_CREATE_PERIODS_ENABLED=false` | A default only: the copy holds production's Settings toggles, which win over it. Periods are opened or closed only when a bot calls the API, so the real guard is that no bot points at the copy. Auto-close has no environment variable; its Settings toggle lives in the copied database. |
 
 Environment variables win over `.env` (python-dotenv doesn't override what is
 already set), so nothing needs editing.
@@ -54,7 +54,7 @@ already set), so nothing needs editing.
 cd apps/web
 DATABASE_URL=sqlite:///data/backup-prod-2026-10-26.sqlite \
 SPREADSHEET_ID= DISCORD_WEBHOOK_URL= \
-AUTO_CREATE_PERIODS_ENABLED=false AUTO_CLOSE_PERIODS_ENABLED=false \
+AUTO_CREATE_PERIODS_ENABLED=false \
   ./venv/bin/python -m flask --app app:create_app run --port 5001
 ```
 
@@ -67,7 +67,7 @@ Stop the normal dev container first if it is running, since both use port 5001
 docker compose -f compose.web.yml run --rm --service-ports \
   -e DATABASE_URL=sqlite:///data/backup-prod-2026-10-26.sqlite \
   -e SPREADSHEET_ID= -e DISCORD_WEBHOOK_URL= \
-  -e AUTO_CREATE_PERIODS_ENABLED=false -e AUTO_CLOSE_PERIODS_ENABLED=false \
+  -e AUTO_CREATE_PERIODS_ENABLED=false \
   web
 ```
 

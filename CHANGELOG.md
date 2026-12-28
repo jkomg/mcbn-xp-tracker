@@ -73,7 +73,9 @@
   page. That route still accepts such an upload (it now reads as damaged to staff);
   it is not changed here. The draft review page has the same 500 for wrong-typed
   fields (text that is not an object is already handled there) and is not changed
-  here.
+  here. The `cc_admin` blueprint now carries `template_folder='../templates'`, so the
+  sheet-summary partial both the review and Approve draw is found by any app that
+  registers the blueprint, not only one configured with the real templates.
 
 - **Staff are also warned when a held Discipline power's amalgam prerequisite is
   not met (#571, second step).** The same yellow box on the draft review page and
@@ -322,6 +324,21 @@
   additive `packages/` edits the owner has ruled on. They must not stop work to
   wait for an answer, and must check their mode, checkout and disk space before
   starting. `.claude/settings.json` blocks forced worktree removal.
+
+- **Cleanup of wording, docs and test nits (#601).** The "Next Up" calendar card says
+  **Today** instead of "0 days away" on a night's start day before it opens (it counts
+  by date). **`AUTO_CLOSE_PERIODS_ENABLED` is not an environment variable**: `config.py`
+  never read one, so setting it did nothing, and only the Auto-Close Periods toggle in
+  Settings (stored in the database) works. `.env.example`, `ENV_AND_SECRETS.md`,
+  `BOT.md`, `API_ENDPOINTS.md`, `RUN_LOCAL_FROM_BACKUP.md` and the Server Time release
+  notes now say so (Auto-Create does read an environment default, which a Settings value
+  overrides). Comments that said Turso commits each statement on its own were
+  corrected, as was the loresheet-ban module's description of how dots are found, and
+  the Discipline-power warning's tie order is documented. New tests pin the
+  25-line cap and the tie order, a dot's former name under a loresheet ban, and an
+  import padded with thousands of Disciplines; two sheet-import approval tests no longer
+  need another test module to have run first. No behaviour changed apart from the card's
+  wording.
 
 ## [2026-12-26] Agent Fleet Release
 

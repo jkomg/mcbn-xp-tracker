@@ -20,9 +20,11 @@ This module is the server's check, modelled on cc_merit_restrictions (#485):
 * a ban set after a dot was picked therefore holds that draft's next player save and
   its submit until the dot is taken off, exactly as a merit ban does.
 
-Dots are found as held_dots() finds them (Freebies merits and Starting XP
-purchases), plus any pick that names a loresheet id directly, so a ban still bites
-when the catalogue is unreadable or no longer lists the dot.
+Dots are found by held_loresheet_dots(): Starting XP purchases, Freebies merits and
+predator-type grants that name their loresheet by id, and merits or grants named
+``"<Loresheet>: <Dot>"`` (a dot's former names included) or by a bare legacy dot name from
+the catalogue. A pick that names a loresheet id directly is held even when the catalogue
+is unreadable or no longer lists the dot, so a ban still bites.
 """
 from __future__ import annotations
 
