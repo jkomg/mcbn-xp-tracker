@@ -127,7 +127,7 @@ const SuccessResults = ({
                                     label={
                                         isMobile
                                             ? rerollableDiceCount > 0
-                                                ? `Reroll ${rerollableDiceCount} non-success dice (1 willpower)`
+                                                ? `Reroll the ${rerollableDiceCount} lowest failed ${rerollableDiceCount === 1 ? "die" : "dice"} (1 willpower, up to 3)`
                                                 : "No dice to reroll"
                                             : selectedDiceCount > 0
                                               ? `Reroll ${selectedDiceCount} dice (1 willpower)`

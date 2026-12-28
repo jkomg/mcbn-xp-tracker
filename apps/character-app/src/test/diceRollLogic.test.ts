@@ -7,6 +7,7 @@ import {
     isRemorseTestDisabled,
     isRouseCheckDisabled,
     normalizeDifficulty,
+    pickMobileRerollDice,
     remorseDiceCount,
     resolveRemorseTest,
     resolveRouseCheck,
@@ -294,10 +295,33 @@ describe("Willpower reroll", () => {
         expect([...sel]).toEqual([1, 3, 4])
     })
 
-    it("CURRENT BEHAVIOUR: mobile has no 3-die cap (any number of failed dice is rerollable)", () => {
+    it("mobile: a reroll is available whenever any non-Hunger die failed (the cap is applied to the dice picked)", () => {
         expect(
             canWillpowerReroll({ available: 1, isMobile: true, selectedCount: 0, rerollableCount: 7 })
         ).toBe(true)
+    })
+
+    describe("mobile auto-pick (owner Q17: capped at 3)", () => {
+        const die = (id: number, value: number, isBloodDie = false) => ({ id, value, isBloodDie })
+
+        it("rerolls every non-Hunger failed die when there are 3 or fewer", () => {
+            expect(pickMobileRerollDice([die(1, 4), die(2, 9), die(3, 2)]).sort()).toEqual([1, 3])
+        })
+
+        it("caps at 3 dice, picking the lowest-valued failures first", () => {
+            const dice = [die(1, 5), die(2, 3), die(3, 4), die(4, 1), die(5, 2), die(6, 8)]
+            expect(pickMobileRerollDice(dice)).toEqual([4, 5, 2])
+        })
+
+        it("never picks Hunger dice, whatever they show", () => {
+            expect(pickMobileRerollDice([die(1, 1, true), die(2, 2, true), die(3, 5)])).toEqual([3])
+        })
+
+        it("breaks ties by roll order and picks nothing when no die failed", () => {
+            expect(pickMobileRerollDice([die(1, 3), die(2, 3), die(3, 3), die(4, 3)])).toEqual([1, 2, 3])
+            expect(pickMobileRerollDice([die(1, 6), die(2, 10)])).toEqual([])
+            expect(pickMobileRerollDice([])).toEqual([])
+        })
     })
 
     it("mobile needs at least one rerollable die", () => {

@@ -23,6 +23,8 @@ import {
     canWillpowerReroll,
     dieFromUnit,
     hungerDiceCount,
+    MAX_WILLPOWER_REROLL_DICE,
+    pickMobileRerollDice,
     rollD10,
     scoreDice,
     toggleSelectedDie,
@@ -284,7 +286,7 @@ const DiceRollModal = ({
 
         let diceIdsToReroll: Set<number>
         if (isMobile) {
-            diceIdsToReroll = new Set(rerollableDice.map((d) => d.id))
+            diceIdsToReroll = new Set(pickMobileRerollDice(dice))
         } else {
             diceIdsToReroll = selectedDiceIds
             if (diceIdsToReroll.size === 0) return
@@ -699,7 +701,11 @@ const DiceRollModal = ({
                             }
                             canReroll={canReroll}
                             selectedDiceCount={selectedDiceIds.size}
-                            rerollableDiceCount={rerollableDice.length}
+                            rerollableDiceCount={
+                                isMobile
+                                    ? Math.min(rerollableDice.length, MAX_WILLPOWER_REROLL_DICE)
+                                    : rerollableDice.length
+                            }
                             isMobile={isMobile}
                         />
                     ) : null}

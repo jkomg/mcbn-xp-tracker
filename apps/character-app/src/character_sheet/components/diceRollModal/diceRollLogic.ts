@@ -151,7 +151,7 @@ export const availableWillpower = (character: WillpowerTrack): number =>
 
 /**
  * Whether the Willpower reroll button is enabled. Desktop: 1-3 selected dice.
- * Mobile: any non-Hunger failed dice (no cap of 3 is applied).
+ * Mobile: any non-Hunger failed die (`pickMobileRerollDice` applies the cap).
  */
 export const canWillpowerReroll = (args: {
     available: number
@@ -166,6 +166,21 @@ export const canWillpowerReroll = (args: {
         args.selectedCount <= MAX_WILLPOWER_REROLL_DICE
     )
 }
+
+/**
+ * Mobile has no die selection, so the reroll picks for the player: the
+ * lowest-valued non-Hunger dice under 6, at most 3 (owner, #528 Q17), ties
+ * in roll order. Returns the dice ids.
+ */
+export const pickMobileRerollDice = (
+    dice: { id: number; value: number; isBloodDie: boolean }[]
+): number[] =>
+    dice
+        .map((die, order) => ({ die, order }))
+        .filter(({ die }) => !die.isBloodDie && die.value < SUCCESS_THRESHOLD)
+        .sort((x, y) => x.die.value - y.die.value || x.order - y.order)
+        .slice(0, MAX_WILLPOWER_REROLL_DICE)
+        .map(({ die }) => die.id)
 
 /** Toggle a die in the desktop reroll selection (cap of 3). */
 export const toggleSelectedDie = (prev: Set<number>, dieId: number): Set<number> => {
