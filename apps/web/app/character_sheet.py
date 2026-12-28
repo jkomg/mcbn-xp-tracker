@@ -176,14 +176,26 @@ def patch_character_draft(spend) -> bool:
         return False
 
 
+def _find_character_wiki_page(character_name: str):
+    """The character's wiki page: the one 'characters' page titled with the name, in
+    any capital; two pages that differ only by capitals and none exactly the name's
+    gives None (#602) rather than a guess."""
+    from app.db import WikiPage
+    from app.name_match import name_matches, pick_by_name
+
+    pages = WikiPage.query.filter(
+        WikiPage.category == 'characters',
+        name_matches(WikiPage.title, character_name),
+    ).order_by(WikiPage.slug).all()
+    return pick_by_name(pages, character_name, lambda p: p.title)
+
+
 def _find_approved_draft(character_name: str):
     """Return the roster character's approved CharacterDraft row, or None."""
-    from app.db import CharacterDraft, DbCharacter
-    from sqlalchemy import func
+    from app.db import CharacterDraft
+    from app.name_match import find_character
 
-    char_row = DbCharacter.query.filter(
-        func.lower(DbCharacter.character_name) == character_name.lower()
-    ).first()
+    char_row = find_character(character_name)
     if not char_row:
         return None
 
@@ -683,9 +695,6 @@ def _spend_text_unencodable(spend, power_name: str) -> bool:
 
 
 def _do_patch(spend) -> bool:
-    from app.db import WikiPage
-    from sqlalchemy import func
-
     draft = _find_approved_draft(spend.character_name)
     if not draft or not draft.character_data:
         return False
@@ -713,10 +722,7 @@ def _do_patch(spend) -> bool:
     draft.updated_at = datetime.now(timezone.utc)
 
     # Update wiki page stats section if one exists
-    wiki_page = WikiPage.query.filter(
-        WikiPage.category == 'characters',
-        func.lower(WikiPage.title) == spend.character_name.lower(),
-    ).first()
+    wiki_page = _find_character_wiki_page(spend.character_name)
     if wiki_page:
         _update_wiki_stats_section(wiki_page, data)
 
@@ -922,8 +928,7 @@ def reverse_character_sheet_patch(spend) -> bool:
 
 
 def _do_reverse_patch(spend) -> bool:
-    from app.db import db, WikiPage
-    from sqlalchemy import func
+    from app.db import db
 
     draft = _find_approved_draft(spend.character_name)
     if not draft or not draft.character_data:
@@ -948,10 +953,7 @@ def _do_reverse_patch(spend) -> bool:
     draft.character_data = json.dumps(data)
     draft.updated_at = datetime.now(timezone.utc)
 
-    wiki_page = WikiPage.query.filter(
-        WikiPage.category == 'characters',
-        func.lower(WikiPage.title) == spend.character_name.lower(),
-    ).first()
+    wiki_page = _find_character_wiki_page(spend.character_name)
     if wiki_page:
         _update_wiki_stats_section(wiki_page, data)
 
