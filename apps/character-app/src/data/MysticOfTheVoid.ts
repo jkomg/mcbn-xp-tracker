@@ -154,12 +154,18 @@ export const withFinalMysticLevel = <T extends { name: string; level: number }>(
         ? merits
         : merits.map((m) => (isMysticOfTheVoid(m.name) ? { ...m, level: Math.max(m.level, finalLevel) } : m))
 
+// A surrogate code unit with no partner: the high half not followed by a low half, or the low
+// half not preceded by a high one. A real emoji (a pair) is left alone.
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g
+
 /**
  * The chosen powers as the PDF lists them beside the merit (#545): each name cleaned like
- * any displayed free text, anything that is not a non-blank string left out. The sheet is
- * client-authored, so nothing about it is trusted.
+ * any displayed free text, with a lone surrogate (a draft stored before the server refused
+ * them) replaced by U+FFFD as the server's pages do (#570), and anything that is not a
+ * non-blank string left out (the sheets and the wiki show those as "(not a power name)").
+ * The sheet is client-authored, so nothing about it is trusted.
  */
 export const mysticPickLabels = (entry: { powers?: unknown } | undefined): string[] =>
     mysticPicks(entry)
-        .map((pick) => (typeof pick === "string" ? cleanTextDetail(pick) : ""))
+        .map((pick) => (typeof pick === "string" ? cleanTextDetail(pick).replace(LONE_SURROGATE, "\ufffd") : ""))
         .filter((label) => label !== "")

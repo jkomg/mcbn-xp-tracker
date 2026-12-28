@@ -28,7 +28,9 @@ DISCIPLINE_OPTIONS: tuple[str, ...] = tuple(load_json('packages/rules/discipline
 _DETAIL_RULES = load_json('packages/rules/merit_flaw_details.json')
 DETAIL_MAX_LENGTH: int = _DETAIL_RULES['max_length']
 _STRIP_TABLE = {ord(c): ' ' for c in _DETAIL_RULES['strip_characters']}
-# Names needing a free-text detail, with the prompt the creator shows for each.
+# Names needing a text detail, with the prompt the creator shows for each. Most are typed
+# freely; four (Inherited Bane, Baneful Blood, Clan Curse, Discipline Affinity) are picked
+# from a list in the creator but stored and shown as the same cleaned text.
 DETAIL_PROMPTS: dict[str, str] = {i['name']: i['prompt'] for i in _DETAIL_RULES['items']}
 # Those the creator keeps under the sheet's ``backgrounds`` rather than ``merits``.
 _BACKGROUND_NAMES: frozenset[str] = frozenset(i['name'] for i in _DETAIL_RULES['items'] if i.get('background'))
@@ -41,9 +43,10 @@ def needs_text_detail(name: Any) -> bool:
 
 
 def clean_text_detail(raw: Any) -> str:
-    """A free-text detail as it is shown: markup characters and control/line
-    characters become spaces, runs of whitespace one space, ends trimmed,
-    capped at DETAIL_MAX_LENGTH. '' for anything that is not a string.
+    """A text detail (typed, or a list pick stored as text) as it is shown: markup
+    characters and control/line characters become spaces, runs of whitespace one
+    space, ends trimmed, capped at DETAIL_MAX_LENGTH. '' for anything that is not a
+    string.
     """
     if not isinstance(raw, str):
         return ''
