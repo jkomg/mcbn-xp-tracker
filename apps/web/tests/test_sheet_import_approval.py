@@ -133,8 +133,9 @@ def test_review_shows_current_and_proposed():
         res = client.get(f'/cc-admin/sheet-imports/{review_id}')
     assert res.status_code == 200
     kwargs = mock_render.call_args.kwargs
-    assert kwargs['current']['clan'] == 'Old Data'
-    assert kwargs['proposed']['clan'] == 'New Data'
+    # The page is given each sheet already drawn (#592), so what it shows is what approval builds.
+    assert 'Old Data' in kwargs['current_html'] and 'New Data' not in kwargs['current_html']
+    assert 'New Data' in kwargs['proposed_html'] and 'Old Data' not in kwargs['proposed_html']
 
 
 def test_approve_supersedes_prior_approved_and_makes_new_one_live():
