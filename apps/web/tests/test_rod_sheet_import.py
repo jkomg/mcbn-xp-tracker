@@ -54,7 +54,42 @@ def test_an_imported_loresheet_holds_every_dot_up_to_its_rating():
     rows = _loresheets(('Stand-in a', 3), ('Stand-in b', 1))
     assert [(r['name'], r['dot']) for r in rows] == [
         ('Stand-in a', 1), ('Stand-in a', 2), ('Stand-in a', 3), ('Stand-in b', 1)]
-    assert all(r['loresheet_id'] == r['name'] and r['st_approved'] is False for r in rows)
+    assert all(r['st_approved'] is False for r in rows)
+    # 'Stand-in a' is in the test catalogue, so its rows carry the catalogue id (the ban and clan
+    # checks read ids); the printed name stays beside it.
+    assert [r['loresheet_id'] for r in rows] == ['a', 'a', 'a', 'b']
+
+
+def test_a_loresheet_the_catalogue_lacks_is_kept_under_its_printed_name():
+    rows = _loresheets(('Not In Catalogue', 2))
+    assert [(r['loresheet_id'], r['name'], r['dot']) for r in rows] == [
+        ('Not In Catalogue', 'Not In Catalogue', 1), ('Not In Catalogue', 'Not In Catalogue', 2)]
+
+
+@pytest.mark.parametrize('name', [None, 5, ['x']])
+def test_a_loresheet_name_that_is_not_text_is_kept_as_it_was(name):
+    rod = dict(_MINIMAL_ROD, loresheets=[{'name': name, 'rating': 1}])
+    assert _map_rod_to_cc(rod)['loresheet_purchases'][0]['loresheet_id'] == name
+
+
+def test_the_staff_import_review_shows_each_imported_dot_escaped():
+    from tests.test_ingrained_powers import NAME, _app, _player, _seed, _staff
+    from app.db import CharacterDraft
+    app = _app()
+    _seed(app)
+    rod = {'attributes': {'strength': 2}, 'loresheets': [
+        {'name': 'Stand-in a', 'rating': 3}, {'name': '<script>alert(1)</script>', 'rating': 2}]}
+    assert _player(app).post(f'/player/{NAME}/import-sheet',
+                             data={'sheet_json': json.dumps(rod)}).status_code in (200, 302)
+    with app.app_context():
+        draft_id = CharacterDraft.query.filter_by(status='sheet_review').one().id
+    page = _staff(app).get(f'/cc-admin/sheet-imports/{draft_id}').get_data(as_text=True)
+    section = page[page.index('data-testid="import-loresheets"'):]
+    section = section[:section.index('Flaws') if 'Flaws' in section else len(section)]
+    assert section.count('Stand-in a') == 3
+    assert [f'Dot {n}' for n in (1, 2, 3)] == [f'Dot {n}' for n in (1, 2, 3) if f'Dot {n}' in section]
+    assert '<script>alert(1)</script>' not in page
+    assert '&lt;script&gt;alert(1)&lt;/script&gt;' in page
 
 
 @pytest.mark.parametrize('rating,dots', [(1, [1]), (5, [1, 2, 3, 4, 5]), (0, [1]), (None, [1]),

@@ -214,6 +214,29 @@ def test_a_sheet_import_holding_a_staff_banned_loresheet_shows_the_red_warning(r
     assert 'data-testid="loresheet-ban-violations"' in page and 'Closed' in page
 
 
+def test_an_imported_loresheet_is_found_by_the_ban_check_under_its_printed_name(real_loresheets):
+    """#596: the export names a loresheet as printed. A rating of 4 is dots 1-4, so dot 3 (banned in
+    the catalogue) is held, and the warning must fire as it does for the catalogue id."""
+    imp_app, draft_id = _import({'attributes': {'strength': 2},
+                                 'loresheets': [{'name': 'The Week of Nightmares', 'rating': 4}]})
+    page = _import_page(imp_app, draft_id)
+    assert 'data-testid="loresheet-ban-violations"' in page
+    assert 'Week of Nightmares' in page
+    with imp_app.app_context():
+        stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)
+    assert [(p['loresheet_id'], p['dot']) for p in stored['loresheet_purchases']] == \
+        [('week-of-nightmares', n) for n in (1, 2, 3, 4)]
+    # warning only: approval is never blocked by it
+    from tests.approve_helpers import approve_post
+    assert approve_post(_import_staff(imp_app), f'/cc-admin/sheet-imports/{draft_id}/approve').status_code == 302
+
+
+def test_an_imported_rating_below_the_banned_dot_has_no_warning(real_loresheets):
+    imp_app, draft_id = _import({'attributes': {'strength': 2},
+                                 'loresheets': [{'name': 'The Week of Nightmares', 'rating': 2}]})
+    assert 'loresheet-ban-violations' not in _import_page(imp_app, draft_id)
+
+
 def test_a_sheet_import_with_no_banned_loresheet_has_no_warning(real_loresheets):
     imp_app, draft_id = _import({'attributes': {'strength': 2}, 'merits': [{'name': 'Linguistics', 'rating': 1}]})
     assert 'loresheet-ban-violations' not in _import_page(imp_app, draft_id)

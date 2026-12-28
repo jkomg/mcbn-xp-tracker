@@ -6,10 +6,17 @@
   A rating-3 loresheet used to be saved as the single dot 3, so the repeat-purchase
   check (#590) did not know dots 1 and 2 were held and a player could ask for, and be
   charged for, a dot the sheet already had. The import now records dots 1 to the rating,
-  one row per dot, as creation and approved spends do (a missing, zero or unreadable rating
-  is one dot, as before; above five is five). The sheet and the staff review page therefore
-  list one row per dot. **Imports approved before this fix are not repaired**: such a sheet
-  still holds only dot N of that loresheet until it is re-imported or staff correct it.
+  one row per dot, as creation and approved spends do (above five is five). **A change
+  from before: a zero, negative or unreadable rating now becomes one dot** (it used to be
+  saved as that number); staff may prefer zero to mean no dots, which is a one-line
+  change in `_loresheet_rating`. Each row now names the loresheet by its catalogue id when
+  the catalogue identifies it (the same identification the repeat-purchase check uses), so
+  the staff-ban warning fires on an import: "The Week of Nightmares" at rating 4 holds the
+  banned dot 3 and the import review warns, which it would not for the printed name. The
+  warning never blocks approval. The staff import review now lists the loresheet, one row
+  per dot (it did not list loresheets at all). **Imports approved before this fix are not
+  repaired**: such a sheet still holds only dot N, under the printed name, until it is
+  re-imported or staff correct it.
 
 - **Spend approval finds a multi-word skill under whichever key the sheet uses, and
   skips a malformed loresheet catalogue entry (#591, #595).** The creator stores
