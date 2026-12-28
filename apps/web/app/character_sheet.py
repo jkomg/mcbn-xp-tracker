@@ -11,7 +11,7 @@ import logging
 import re
 import unicodedata
 from datetime import datetime, timezone
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from .cc_background_stories import predator_type_grants
 from .cc_merit_detail import clean_detail
@@ -29,6 +29,24 @@ def _normalize_skill_key(name: str) -> str:
     no space handling fails every multiword skill.
     """
     return re.sub(r'\s+', '_', (name or '').strip().lower())
+
+
+def _skill_key(skills: Any, name: str) -> str:
+    """The key of the sheet's ``skills`` dict that holds the skill ``name`` (#591).
+
+    ONE lookup for every read and write of a skill's rating (the stale-rating guard, the
+    patch, the reverse patch, the rating read), so they cannot disagree about which entry
+    is meant. A multi-word skill is "animal ken" in the creator's sheet and "animal_ken" in
+    others (what the sheet template and specialties use); names compare by
+    ``_normalize_skill_key`` (case, whitespace, underscores), and the key the sheet already
+    has wins, the underscore one first if a sheet somehow has both. A skill the sheet does
+    not hold yet is stored under the normalised, underscore key.
+    """
+    wanted = _normalize_skill_key(name)
+    held = [k for k in skills if isinstance(k, str)] if isinstance(skills, dict) else []
+    if wanted in held:
+        return wanted
+    return next((k for k in held if _normalize_skill_key(k) == wanted), wanted)
 
 
 def _merge_cc_specialties(data: dict) -> None:
@@ -225,7 +243,8 @@ def character_skill_rating(character_name: str, skill_name: str) -> int:
     if data is None:
         return 0
     try:
-        return int(data.get('skills', {}).get(_normalize_skill_key(skill_name), 0))
+        skills = data.get('skills')
+        return int(skills.get(_skill_key(skills, skill_name), 0)) if isinstance(skills, dict) else 0
     except (TypeError, ValueError):
         return 0
 
@@ -347,7 +366,7 @@ def _existing_rating(data: dict, category: str, trait_name: str, power_name: str
         raw = attrs.get(trait.lower()) if isinstance(attrs, dict) else None
     elif category in _SKILL_CATEGORIES:
         skills = data.get('skills')
-        raw = skills.get(trait.lower()) if isinstance(skills, dict) else None
+        raw = skills.get(_skill_key(skills, trait)) if isinstance(skills, dict) else None
     elif category == 'Advantage (Merit/Background)':
         key = _effective_advantage_name(trait, power_name).lower()
         for array_name in ('backgrounds', 'merits'):
@@ -733,8 +752,8 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
         return False
 
     if category in _SKILL_CATEGORIES:
-        key = trait_name.lower()
-        data.setdefault('skills', {})[key] = new_dots
+        skills = data.setdefault('skills', {})
+        skills[_skill_key(skills, trait_name)] = new_dots
         return True
 
     if category == INGRAINED_CATEGORY:
@@ -956,8 +975,8 @@ def _apply_reverse_patch(data: dict, category: str, trait_name: str, power_name:
         return False
 
     if category in _SKILL_CATEGORIES:
-        key = trait_name.lower()
         skills = data.get('skills', {})
+        key = _skill_key(skills, trait_name)
         if skills.get(key) == new_dots:
             skills[key] = current_dots
             return True
