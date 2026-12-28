@@ -117,7 +117,7 @@ Requires: `AUTO_PERIOD_CREATOR_ENABLED=true` (bot side) and `AUTO_CREATE_PERIODS
 
 Periodically calls `POST /api/periods/auto-close` (default every 60 min). When the web app closes a period, it returns the list of players who had not submitted a claim; the bot posts close notifications in those characters' cubby channels.
 
-Requires: `AUTO_PERIOD_CLOSER_ENABLED=true` (bot side) and `AUTO_CLOSE_PERIODS_ENABLED=true` (web side).
+Requires: `AUTO_PERIOD_CLOSER_ENABLED=true` (bot side) and the Auto-Close Periods toggle on in Settings (web side). That toggle is stored in the database; there is no environment variable for it.
 
 ### huntConsequenceMonitor
 

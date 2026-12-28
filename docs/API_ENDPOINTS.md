@@ -152,10 +152,6 @@ Costs and limits to know:
   the error, so the log write cannot commit the failed request's partial writes.
   If that rollback itself fails, no error-log row is written for that failure
   (the Discord alert path still runs, but counts only rows that were saved).
-- **Stale comments, left for a cleanup.** These still say Turso commits each
-  statement on its own, which is no longer true of writes:
-  `apps/web/app/db.py:455`, `apps/web/app/db_service.py:911` and `:1745`, and
-  `apps/web/scripts/archive_previous_nights.py:59`.
 
 ## GET /api/health
 
@@ -789,7 +785,7 @@ Returns `closed: false` (not an error) if close is disabled or not yet due.
 }
 ```
 
-Returns `closed: false, reason: "disabled"` if `AUTO_CLOSE_PERIODS_ENABLED` is not `true`.
+Returns `closed: false, reason: "disabled"` unless the Auto-Close Periods toggle in Settings (the database setting `AUTO_CLOSE_PERIODS_ENABLED`) is on. There is no environment variable for it.
 
 ---
 

@@ -56,9 +56,9 @@ def _rows(model) -> list[dict]:
 def _delete_if_unchanged(model, row: dict) -> bool:
     """Delete one row only if every column still holds its archived value.
 
-    A single statement, so it is atomic even where each statement commits on
-    its own (Turso): a concurrent edit either lands first and the row is kept,
-    or lands after and finds the row gone.
+    A single statement, so it is atomic on SQLite and on Turso alike: a
+    concurrent edit either lands first and the row is kept, or lands after and
+    finds the row gone.
     """
     table = model.__table__
     match = and_(*(

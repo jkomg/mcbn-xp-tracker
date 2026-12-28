@@ -52,8 +52,9 @@ class TursoTransactionLostError(sqlite3.OperationalError):
     that writes and then waits longer than that, such as on a slow Sheets call,
     loses everything it wrote since the first write. Nothing from the
     transaction was saved, so this is not a may-have-applied outage: it is a
-    plain OperationalError, which the app answers as an alerting 500 so the slow
-    route gets noticed. Never a silent success.
+    plain OperationalError, which the app answers as an ordinary unhandled 500
+    (logged; Discord is told from the fifth repeat on a route) so the slow route
+    gets noticed. Never a silent success.
     """
 
 

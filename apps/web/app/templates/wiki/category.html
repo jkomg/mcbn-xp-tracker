@@ -68,7 +68,7 @@
             <input type="hidden" name="return_category" value="{{ active_category }}">
             <div class="row g-3">
                 {% for p in pages %}
-                {% set cstatus = char_statuses.get(p.title.lower(), 'active') if char_statuses is defined else 'active' %}
+                {% set cstatus = page_statuses.get(p.slug, 'active') if page_statuses is defined else 'active' %}
                 <div class="col-md-6 col-lg-4 wiki-card-col">
                     {% if is_staff %}
                     <label class="wiki-card-select-label">

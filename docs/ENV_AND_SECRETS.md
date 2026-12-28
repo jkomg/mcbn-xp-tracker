@@ -94,11 +94,10 @@ At least one token must be set for the bot API to function. If only scoped token
 
 | Var | Required | Default | Description |
 |-----|----------|---------|-------------|
-| `AUTO_CREATE_PERIODS_ENABLED` | No | `false` | Allow bot to trigger next-period creation via `/api/periods/auto-create`. |
+| `AUTO_CREATE_PERIODS_ENABLED` | No | `false` | Allow bot to trigger next-period creation via `/api/periods/auto-create`. The Settings toggle (stored in the database) overrides this value once set. |
 | `AUTO_CREATE_PERIODS_OPEN_LEAD_DAYS` | No | `1` | Days before the next period starts to create it. With a Server Time cutover set, the next night's start comes from the calendar; without one, from the last period's end. |
 | `AUTO_CREATE_PERIODS_DEFAULT_LENGTH_DAYS` | No | `14` | Default period length in days. Unused while a Server Time cutover is set (the calendar gives the dates). |
 | `AUTO_CREATE_PERIODS_DEFAULT_GAP_DAYS` | No | `0` | Gap between periods in days. Unused while a Server Time cutover is set. |
-| `AUTO_CLOSE_PERIODS_ENABLED` | No | `false` | Allow bot to trigger period close via `/api/periods/auto-close`. |
 
 ### Optional / Misc
 
@@ -176,7 +175,7 @@ cp apps/bot/.env.example apps/bot/.env
 
 | Var | Required | Default | Description |
 |-----|----------|---------|-------------|
-| `AUTO_PERIOD_CLOSER_ENABLED` | No | `false` | Enable bot-side trigger. Also requires `AUTO_CLOSE_PERIODS_ENABLED=true` on web. |
+| `AUTO_PERIOD_CLOSER_ENABLED` | No | `false` | Enable bot-side trigger. Also requires the Auto-Close Periods toggle on in Settings (web side; no environment variable). |
 | `AUTO_PERIOD_CLOSER_GUILD_ID` | No | falls back to `REVIEW_NOTIFIER_GUILD_ID` | Guild ID for close notifications in character cubby channels. |
 | `AUTO_PERIOD_CLOSER_INTERVAL_MS` | No | `3600000` | Poll interval (ms). |
 
@@ -274,8 +273,8 @@ Behavior notes:
 | `HUNT_CONSEQUENCE_STAFF_CHANNEL_ID` | Conditional | — | Channel to post consequence results to. |
 | `HUNT_CONSEQUENCE_STAFF_ROLE_ID` | No | — | Role to mention when a consequence triggers. |
 | `HUNT_CONSEQUENCE_ELDEST_BOT_ID` | No | `814857851406647309` | Discord ID of the Eldest dice-rolling bot. |
-| `HUNT_CONSEQUENCE_TEST_MODE` | No | `false` | Route all output to `HUNT_CONSEQUENCE_TEST_CHANNEL_ID`. |
-| `HUNT_CONSEQUENCE_TEST_CHANNEL_ID` | No | — | Test channel ID. |
+| `HUNT_CONSEQUENCE_TEST_MODE` | No | `false` | Route the watched channel and the staff post to `HUNT_CONSEQUENCE_TEST_CHANNEL_ID`. For a dev bot only. |
+| `HUNT_CONSEQUENCE_TEST_CHANNEL_ID` | Conditional | — | Test channel ID, required when test mode is on. If test mode is on and this is empty, the bot logs a warning at startup and the monitor stays disabled (it never uses the live channels). |
 
 ### Player-Facing URLs
 

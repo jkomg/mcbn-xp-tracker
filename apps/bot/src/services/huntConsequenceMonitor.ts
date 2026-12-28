@@ -49,6 +49,65 @@ export type HuntConsequenceConfig = {
   staffRoleId: string;
 };
 
+/** The slice of `config` that decides where the hunt consequence monitor listens and posts. */
+export type HuntConsequenceSettings = {
+  huntConsequenceEnabled: boolean;
+  huntConsequenceEldestBotId: string;
+  huntConsequenceChannelIds: string[];
+  huntConsequenceStaffChannelId: string;
+  huntConsequenceStaffRoleId: string;
+  huntConsequenceTestMode: boolean;
+  huntConsequenceTestChannelId: string;
+};
+
+/**
+ * Build the monitor config from the environment settings, honouring test mode.
+ *
+ * Test mode routes both the watched channel and the staff post to
+ * HUNT_CONSEQUENCE_TEST_CHANNEL_ID. If that is empty, `problem` says so and the
+ * returned config is inert (disabled, nothing watched, no staff channel): it
+ * never falls back to the live roll channels or the live staff channel, which
+ * would post test output where players and staff read real consequences.
+ * The caller logs `problem` and does not start the monitor.
+ */
+export function resolveHuntConsequenceConfig(settings: HuntConsequenceSettings): {
+  cfg: HuntConsequenceConfig;
+  problem: string | null;
+} {
+  const testChannelId = settings.huntConsequenceTestChannelId.trim();
+
+  if (settings.huntConsequenceTestMode && !testChannelId) {
+    return {
+      cfg: {
+        enabled: false,
+        eldestBotId: settings.huntConsequenceEldestBotId,
+        monitorChannelIds: new Set<string>(),
+        staffChannelId: '',
+        staffRoleId: settings.huntConsequenceStaffRoleId,
+      },
+      problem:
+        'HUNT_CONSEQUENCE_TEST_MODE is true but HUNT_CONSEQUENCE_TEST_CHANNEL_ID is empty. ' +
+        'Hunt consequence monitoring stays disabled. Set the test channel ID to a channel in ' +
+        'the dev guild, or set HUNT_CONSEQUENCE_TEST_MODE=false.',
+    };
+  }
+
+  return {
+    cfg: {
+      enabled: settings.huntConsequenceEnabled,
+      eldestBotId: settings.huntConsequenceEldestBotId,
+      monitorChannelIds: new Set(
+        settings.huntConsequenceTestMode ? [testChannelId] : settings.huntConsequenceChannelIds,
+      ),
+      staffChannelId: settings.huntConsequenceTestMode
+        ? testChannelId
+        : settings.huntConsequenceStaffChannelId,
+      staffRoleId: settings.huntConsequenceStaffRoleId,
+    },
+    problem: null,
+  };
+}
+
 // ── Button ID helpers ─────────────────────────────────────────────────────────
 
 const BUTTON_ROLL = 'hunt_roll:';

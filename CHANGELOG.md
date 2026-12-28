@@ -2,6 +2,104 @@
 
 ## Unreleased
 
+- **The sheet's dice roller names messy criticals and bestial failures, and
+  takes an optional difficulty (#430, slice 1).** From the owner's answers on
+  #528 (Q15, Q16, Q17): a pair of 10s with at least one Hunger 10 is a
+  **Messy Critical**; a **Bestial Failure** is a *failed* roll with a Hunger 1
+  (before, any Hunger 1 was flagged, even on a roll that succeeded); the roll
+  modal has an optional **Difficulty** field, and a roll fails when it has
+  fewer successes than the difficulty, or, left blank, only on zero successes.
+  The result box now leads with "Total Successes: N · label" (for example
+  "Total Successes: 1 · Failed") and the margin ("Difficulty 3: missing 2"),
+  above the icons, and only the icon grid scrolls, so the outcome is never cut
+  off. The roll modal's body scrolls (by keyboard too) instead of clipping on a
+  short window, and on desktop the result box sits above the dice area, so on a
+  short window you scroll to see the dice.
+  On a phone the Willpower reroll now rerolls the three lowest failed non-Hunger
+  dice, not all of them (the desktop cap was already 3). Unchanged: a lone 10
+  still shows its critical icon and counts one success, Hunger and Willpower on
+  `/sheet` are still kept in the browser (#528 Q18, after go-live), and the
+  shared-roll chat payload has the same shape. Nothing on the server or the bot
+  changed; the Saulot dice commands for Lasombra are not part of this slice.
+
+- **The GCS image-key hash is marked as not a security use (#493, first item).**
+  `_stable_image_key` in `gcs.py` names mirrored Discord images by a SHA-1 of the URL
+  path. It now calls `hashlib.sha1(..., usedforsecurity=False)`, which says what it is
+  (a dedup key) and keeps it working on FIPS-restricted OpenSSL builds. **The hash and
+  every key are unchanged**, so already-mirrored images keep resolving and nothing is
+  re-uploaded; new tests pin three key values computed outside the code and check the
+  rotating signature query is still ignored. **Not done (owner decision, after
+  go-live):** session cookies are still signed with Flask's default HMAC-SHA1
+  (`apps/web/config.py`). Moving them to SHA-256 logs every user out once, so it waits
+  until after the 4 January go-live.
+
+- **The Sheets mirror can authenticate with application default credentials (#492,
+  first item).** `SheetsClient` now picks credentials the way `gcs.py` and
+  `cloud_spend.py` already do: `GOOGLE_CREDENTIALS_JSON` if set, else an existing key
+  file, else application default credentials (the Cloud Run service's attached service
+  account). Before, no JSON and no key file crashed at startup with `FileNotFoundError`.
+  A deployment that sets the JSON or has the key file behaves exactly as before. Only a
+  key file that is genuinely missing selects application default credentials: one that
+  is present but unusable (unreadable, an untraversable parent directory, a path
+  component that is a regular file, a directory) still raises, as before. Tests are
+  mocked or use temporary paths; no Google call is made. **Not done (owner only):** the rest of #492 is
+  IAM, Secret Manager and workflow work: granting the Cloud Run service account access
+  to the sheet, removing `GOOGLE_CREDENTIALS_JSON` from the deploy workflows and
+  Secret Manager, moving GitHub Actions to Workload Identity Federation, and deleting
+  the old keys. Until the owner does that, the exported key stays in use.
+
+- **The hunt consequence monitor refuses to start in test mode with no test channel
+  (#394).** `HUNT_CONSEQUENCE_TEST_MODE=true` sends the watched channel and the staff
+  post to `HUNT_CONSEQUENCE_TEST_CHANNEL_ID`. With that empty (or whitespace) the bot
+  now logs a `hunt_consequence_monitor_disabled` warning at startup, names the variable,
+  and does not start the monitor; it never falls back to the live roll channels or the
+  live staff channel. Behaviour with test mode off, or on with a channel set, is
+  unchanged. `docs/hunt-consequence-monitor.md` no longer says test mode is "currently
+  active" and `apps/bot/.env.example` and `docs/ENV_AND_SECRETS.md` now describe the
+  variables. **Not done (owner only):** the dead channel ID sits in the deployed bot's
+  env files in `home-automation`, outside this repository; delete it there or point it
+  at a dev-guild channel. Test mode itself is kept.
+
+- **Character names with a non-ASCII capital (Éva, Ångström, Ünal) are found by every
+  lookup (#602).** The database's `lower()` folds ASCII letters only, so `lower('Éva')`
+  is still `Éva` while Python's is `éva`, and each query written
+  `lower(name) == name.lower()` or `ilike(name)` missed any character whose stored
+  name has such a capital: **XP totals read 0** for them (so an approval was refused
+  for "not enough XP", or the dashboard showed no XP), the sheet patch found no
+  approved draft or wiki page, a rename left the ledger, spends and backgrounds under
+  the old name, and the Ingrained Discipline limit did not count levels filed under
+  another capital. **One helper, `app/name_match.py`, now makes every one of these
+  matches**: it reads the column's candidate values (for a plain-ASCII name, the
+  ones whose database `lower(trim())` equals its key, plus every value holding a
+  character outside printable ASCII, which the database cannot judge), keeps those
+  whose `name_key` (NFKC, casefold, strip) equals the wanted name's, and queries
+  those exact values, so no capital or Unicode form can hide a row (no schema
+  change). An exact spelling, byte for byte, always wins over the tolerant match
+  (`Eva` and `Eva` followed by a tab are two characters). Changed: the
+  XP totals and dashboard, the claim, spend, ledger, wish-list and background
+  readers, rename, update and delete, spend approval and reversal checks, the sheet
+  patch and its wiki page, the player and roster routes that used `ilike` (which also
+  read `%` and `_` in a name as wildcards), the retirement queue, the API's name
+  lookups and the coterie name check, the wiki character list and XP snapshot, draft
+  approval's roster match, and the blankable-backgrounds list. **Two characters whose
+  names differ only by capitals (`Éva` and `éva`, which the roster's unique index
+  allows) are never merged or guessed between**: the exact spelling of one finds that
+  one and only the rows spelt exactly that way, and any other spelling (`ÉVA`) finds
+  neither, so a rename, delete, approval or patch refuses ("not found") instead of
+  acting on the wrong character, a log line names both, and **every way of creating or
+  renaming a character (roster add and CSV import, the bot's create call, draft
+  approval, rename) counts such a name as taken** instead of adding a third character.
+  A rename resolves the rows it moves after taking the write lock, as before, so an
+  entry written under another capital while it runs is moved too. The Ingrained Discipline limit
+  check in an approval takes the write lock first and then reads the character's current
+  name, so a rename (and a new character taking the old name) between the page load and
+  the approval cannot make it count another character's powers.
+  A rename that changes only capitals (`éva` to `Éva`) is no longer reported as a
+  clash with itself. **Not changed**: ordering by `lower(name)` (sort order only),
+  play-period labels, the wiki's free-text search, and the Google Sheets mirror's
+  Python-side `lower()` comparisons (both sides are Python). Before go-live, a
+  current character with a non-ASCII capital in the name will now count its XP.
+
 - **The staff draft review page no longer 500s on a draft with wrong-typed fields
   (#598).** A draft whose saved data has an `attributes`, `disciplines`, `merits`,
   `flaws`, `skillSpecialties`, `touchstones` (or `rituals`, `ceremonies`,
@@ -125,7 +223,10 @@
   copies the export's attribute values and merit/background ratings across as they
   are, so a player's upload with `"rating": "two"` was stored and 500'd the review
   page. That route now refuses such an upload (#599, below), and the draft review page
-  has the same notice for wrong-typed fields (#598, below).
+  has the same notice for wrong-typed fields (#598, below). The `cc_admin` blueprint now
+  carries `template_folder='../templates'`, so the sheet-summary partial both the review
+  and Approve draw is found by any app that registers the blueprint, not only one
+  configured with the real templates.
 
 - **Staff are also warned when a held Discipline power's amalgam prerequisite is
   not met (#571, second step).** The same yellow box on the draft review page and
@@ -374,6 +475,21 @@
   additive `packages/` edits the owner has ruled on. They must not stop work to
   wait for an answer, and must check their mode, checkout and disk space before
   starting. `.claude/settings.json` blocks forced worktree removal.
+
+- **Cleanup of wording, docs and test nits (#601).** The "Next Up" calendar card says
+  **Today** instead of "0 days away" on a night's start day before it opens (it counts
+  by date). **`AUTO_CLOSE_PERIODS_ENABLED` is not an environment variable**: `config.py`
+  never read one, so setting it did nothing, and only the Auto-Close Periods toggle in
+  Settings (stored in the database) works. `.env.example`, `ENV_AND_SECRETS.md`,
+  `BOT.md`, `API_ENDPOINTS.md`, `RUN_LOCAL_FROM_BACKUP.md` and the Server Time release
+  notes now say so (Auto-Create does read an environment default, which a Settings value
+  overrides). Comments that said Turso commits each statement on its own were
+  corrected, as was the loresheet-ban module's description of how dots are found, and
+  the Discipline-power warning's tie order is documented. New tests pin the
+  25-line cap and the tie order, a dot's former name under a loresheet ban, and an
+  import padded with thousands of Disciplines; two sheet-import approval tests no longer
+  need another test module to have run first. No behaviour changed apart from the card's
+  wording.
 
 ## [2026-12-26] Agent Fleet Release
 

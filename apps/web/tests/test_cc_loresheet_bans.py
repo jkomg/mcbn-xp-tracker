@@ -257,6 +257,29 @@ def test_a_legacy_bare_dot_name_is_held_by_its_loresheet(app, real_loresheets):
         assert not ban_problems(_sheet(merits=[{**PEACOCK, 'name': 'Beautiful'}]))
 
 
+# The Eternal Arena's dot 1 is "Champion's Aura", once "Bloody Ancestry" (formerNames).
+FORMER_NAME = {'name': 'The Eternal Arena: Bloody Ancestry', 'level': 1, 'type': 'merit', 'summary': '', 'excludes': []}
+
+
+def test_a_dots_former_name_is_held_by_its_loresheet(app, real_loresheets):
+    """A draft saved before a dot was renamed still names it by the old name."""
+    _ban(_staff(app), 'the-eternal-arena', 'Closed')
+    with app.app_context():
+        assert ban_problems(_sheet(merits=[FORMER_NAME]))
+        assert ban_problems(_sheet(merits=[{**FORMER_NAME, 'name': "The Eternal Arena: Champion's Aura"}]))
+        assert not ban_problems(_sheet(merits=[{**FORMER_NAME, 'name': 'The Eternal Arena: Not A Dot'}]))
+    draft_id, res = _submit(app, _sheet(merits=[FORMER_NAME]))
+    assert res.status_code == 422 and res.get_json()['code'] == 'loresheet_banned'
+    assert 'The Eternal Arena' in res.get_json()['error'] and 'Closed' in res.get_json()['error']
+    assert _status(app, draft_id) == 'draft'
+
+
+def test_a_former_name_of_a_loresheet_that_is_not_banned_is_not_a_ban(app, real_loresheets):
+    _ban(_staff(app), 'high-clan')
+    with app.app_context():
+        assert ban_problems(_sheet(merits=[FORMER_NAME])) == []
+
+
 def test_submit_refuses_a_banned_legacy_dot_name_and_writes_nothing(app, real_loresheets):
     _ban(_staff(app), 'high-clan', 'Closed')
     draft_id, res = _submit(app, _sheet(merits=[PEACOCK]))

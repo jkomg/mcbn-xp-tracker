@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest"
 import {
     availableWillpower,
     canWillpowerReroll,
+    describeRollOutcome,
     dieFromUnit,
     hungerDiceCount,
     isRemorseTestDisabled,
     isRouseCheckDisabled,
+    normalizeDifficulty,
+    pickMobileRerollDice,
     remorseDiceCount,
     resolveRemorseTest,
     resolveRouseCheck,
@@ -49,7 +52,7 @@ describe("successes", () => {
     it("counts 6-9 as one success each and 1-5 as none", () => {
         for (let v = 1; v <= 5; v++) expect(scoreDice([reg(v)]).totalSuccesses).toBe(0)
         for (let v = 6; v <= 9; v++) {
-            expect(scoreDice([reg(v)])).toEqual({
+            expect(scoreDice([reg(v)])).toMatchObject({
                 totalSuccesses: 1,
                 results: [{ type: "success", value: v }]
             })
@@ -57,14 +60,14 @@ describe("successes", () => {
     })
 
     it("counts a single 10 as one success (a lone critical entry)", () => {
-        expect(scoreDice([reg(10)])).toEqual({
+        expect(scoreDice([reg(10)])).toMatchObject({
             totalSuccesses: 1,
             results: [{ type: "critical", value: 10 }]
         })
     })
 
     it("an empty pool scores nothing", () => {
-        expect(scoreDice([])).toEqual({ totalSuccesses: 0, results: [] })
+        expect(scoreDice([])).toMatchObject({ totalSuccesses: 0, results: [] })
     })
 })
 
@@ -97,7 +100,7 @@ describe("Hunger dice", () => {
     })
 
     it("a Hunger 6-9 is a blood-success worth one success", () => {
-        expect(scoreDice([hun(8)])).toEqual({
+        expect(scoreDice([hun(8)])).toMatchObject({
             totalSuccesses: 1,
             results: [{ type: "blood-success", value: 8 }]
         })
@@ -116,39 +119,165 @@ describe("messy critical", () => {
         expect(results.some((r) => r.type === "blood-critical")).toBe(false)
     })
 
-    it("CURRENT BEHAVIOUR: a lone Hunger 10 (no pair) is labelled blood-critical and scores 1", () => {
-        expect(scoreDice([hun(10)])).toEqual({
+    it("a lone Hunger 10 (no pair) still shows the blood-critical icon and scores 1, but is not a messy critical", () => {
+        const scored = scoreDice([hun(10)])
+        expect(scored).toMatchObject({
             totalSuccesses: 1,
             results: [{ type: "blood-critical", value: 10 }]
         })
+        expect(scored.messyCritical).toBe(false)
     })
 
-    it("CURRENT BEHAVIOUR: the roller has no separate messy-critical flag", () => {
-        const scored = scoreDice([reg(10), hun(10)]) as Record<string, unknown>
-        expect(Object.keys(scored).sort()).toEqual(["results", "totalSuccesses"])
+    it("a pair of 10s with at least one Hunger die is a messy critical (owner Q15)", () => {
+        expect(scoreDice([reg(10), hun(10)]).messyCritical).toBe(true)
+        expect(scoreDice([hun(10), hun(10)]).messyCritical).toBe(true)
+    })
+
+    it("a pair of regular 10s is a critical, not a messy critical", () => {
+        const scored = scoreDice([reg(10), reg(10), hun(3)])
+        expect(scored.totalSuccesses).toBe(4)
+        expect(scored.messyCritical).toBe(false)
+    })
+
+    it("a lone regular 10 with a lone Hunger 10 pair up, so the roll is messy", () => {
+        expect(scoreDice([reg(10), hun(10)]).totalSuccesses).toBe(4)
+        expect(scoreDice([reg(10), hun(10)]).messyCritical).toBe(true)
+    })
+
+    it("a Hunger 10 left over after a regular pair still makes the critical messy, whatever the dice order", () => {
+        expect(scoreDice([reg(10), reg(10), hun(10)]).messyCritical).toBe(true)
+        expect(scoreDice([hun(10), reg(10), reg(10)]).messyCritical).toBe(true)
+        expect(scoreDice([reg(10), reg(10), hun(10)]).totalSuccesses).toBe(5)
+    })
+
+    it("no 10s, or a single 10, is never messy", () => {
+        expect(scoreDice([reg(8), hun(7)]).messyCritical).toBe(false)
+        expect(scoreDice([reg(10), hun(9)]).messyCritical).toBe(false)
     })
 })
 
 describe("bestial failure", () => {
     it("a failed roll with a Hunger 1 yields bestial-failure and 0 successes", () => {
-        expect(scoreDice([reg(4), hun(1)])).toEqual({
+        const scored = scoreDice([reg(4), hun(1)])
+        expect(scored).toMatchObject({
             totalSuccesses: 0,
             results: [{ type: "bestial-failure", value: 1 }]
         })
+        expect(scored.bestialFailure).toBe(true)
     })
 
     it("a regular 1 is not a bestial failure", () => {
-        expect(scoreDice([reg(1), hun(3)]).results).toEqual([])
+        const scored = scoreDice([reg(1), hun(3)])
+        expect(scored.results).toEqual([])
+        expect(scored.bestialFailure).toBe(false)
     })
 
-    it("CURRENT BEHAVIOUR: a Hunger 1 is flagged bestial-failure even when the roll succeeds", () => {
-        const { results, totalSuccesses } = scoreDice([reg(8), reg(9), hun(1)])
-        expect(totalSuccesses).toBe(2)
-        expect(results.map((r) => r.type)).toContain("bestial-failure")
+    it("a Hunger 1 on a roll that succeeds is not a bestial failure (owner Q16)", () => {
+        const scored = scoreDice([reg(8), reg(9), hun(1)])
+        expect(scored.totalSuccesses).toBe(2)
+        expect(scored.failed).toBe(false)
+        expect(scored.bestialFailure).toBe(false)
+        expect(scored.results.map((r) => r.type)).not.toContain("bestial-failure")
     })
 
     it("a Hunger 1 is scored as bestial-failure, never as a success", () => {
         expect(scoreDice([hun(1)]).totalSuccesses).toBe(0)
+    })
+
+    it("with a difficulty, the roll fails when successes fall short of it, and a Hunger 1 is then bestial", () => {
+        const dice = [reg(8), reg(9), hun(1)]
+        const short = scoreDice(dice, 3)
+        expect(short.totalSuccesses).toBe(2)
+        expect(short.failed).toBe(true)
+        expect(short.bestialFailure).toBe(true)
+        expect(short.results.map((r) => r.type)).toContain("bestial-failure")
+
+        const met = scoreDice(dice, 2)
+        expect(met.failed).toBe(false)
+        expect(met.bestialFailure).toBe(false)
+    })
+
+    it("a roll that is not a failure never reports a bestial failure", () => {
+        expect(scoreDice([hun(10), reg(10), hun(1)]).bestialFailure).toBe(false)
+    })
+})
+
+describe("difficulty", () => {
+    it("blank difficulty: only zero successes fails (owner Q16)", () => {
+        expect(scoreDice([reg(2)]).failed).toBe(true)
+        expect(scoreDice([reg(6)]).failed).toBe(false)
+        expect(scoreDice([reg(2)], null).failed).toBe(true)
+        expect(scoreDice([reg(6)], null).failed).toBe(false)
+        expect(scoreDice([reg(6)]).margin).toBeNull()
+        expect(scoreDice([reg(6)]).difficulty).toBeNull()
+    })
+
+    it("with a difficulty, fails on fewer successes than the difficulty and passes on equal or more", () => {
+        const two = [reg(6), reg(7), reg(2)]
+        expect(scoreDice(two, 3).failed).toBe(true)
+        expect(scoreDice(two, 2).failed).toBe(false)
+        expect(scoreDice(two, 1).failed).toBe(false)
+    })
+
+    it("reports the margin against the difficulty (negative when short)", () => {
+        const two = [reg(6), reg(7), reg(2)]
+        expect(scoreDice(two, 3)).toMatchObject({ difficulty: 3, margin: -1 })
+        expect(scoreDice(two, 2)).toMatchObject({ difficulty: 2, margin: 0 })
+        expect(scoreDice(two, 1)).toMatchObject({ difficulty: 1, margin: 1 })
+    })
+
+    it("a critical pair (4 successes) can meet a high difficulty", () => {
+        expect(scoreDice([reg(10), reg(10)], 4).failed).toBe(false)
+        expect(scoreDice([reg(10), reg(10)], 5).failed).toBe(true)
+    })
+
+    it("normalizeDifficulty treats blank, zero, negative and junk as no difficulty", () => {
+        for (const v of [undefined, null, "", "  ", 0, -2, Number.NaN, "abc"]) {
+            expect(normalizeDifficulty(v)).toBeNull()
+        }
+    })
+
+    it("normalizeDifficulty keeps positive whole numbers and rounds fractions down", () => {
+        expect(normalizeDifficulty(3)).toBe(3)
+        expect(normalizeDifficulty("4")).toBe(4)
+        expect(normalizeDifficulty(2.9)).toBe(2)
+        expect(normalizeDifficulty(0.5)).toBeNull()
+    })
+})
+
+describe("roll outcome text", () => {
+    it("labels a bestial failure first, then a messy critical, then a plain failure", () => {
+        expect(describeRollOutcome(scoreDice([reg(3), hun(1)])).label).toBe("Bestial Failure")
+        expect(describeRollOutcome(scoreDice([reg(10), hun(10)])).label).toBe("Messy Critical")
+        expect(describeRollOutcome(scoreDice([reg(3)])).label).toBe("Failed")
+    })
+
+    it("says nothing extra for a plain success with no difficulty", () => {
+        expect(describeRollOutcome(scoreDice([reg(7)]))).toEqual({ label: null, detail: null })
+    })
+
+    it("with a difficulty, a pass is labelled Success and the detail gives the margin", () => {
+        expect(describeRollOutcome(scoreDice([reg(7), reg(8)], 2))).toEqual({
+            label: "Success",
+            detail: "Difficulty 2: margin of 0"
+        })
+        expect(describeRollOutcome(scoreDice([reg(7), reg(8), reg(9)], 2)).detail).toBe(
+            "Difficulty 2: margin of 1"
+        )
+    })
+
+    it("with a difficulty, a miss says how many successes are missing", () => {
+        expect(describeRollOutcome(scoreDice([reg(7), reg(2)], 3))).toEqual({
+            label: "Failed",
+            detail: "Difficulty 3: missing 2"
+        })
+    })
+
+    it("a messy critical that meets its difficulty keeps the Messy Critical label", () => {
+        expect(describeRollOutcome(scoreDice([reg(10), hun(10)], 3))).toEqual({
+            label: "Messy Critical",
+            detail: "Difficulty 3: margin of 1"
+        })
     })
 })
 
@@ -203,10 +332,33 @@ describe("Willpower reroll", () => {
         expect([...sel]).toEqual([1, 3, 4])
     })
 
-    it("CURRENT BEHAVIOUR: mobile has no 3-die cap (any number of failed dice is rerollable)", () => {
+    it("mobile: a reroll is available whenever any non-Hunger die failed (the cap is applied to the dice picked)", () => {
         expect(
             canWillpowerReroll({ available: 1, isMobile: true, selectedCount: 0, rerollableCount: 7 })
         ).toBe(true)
+    })
+
+    describe("mobile auto-pick (owner Q17: capped at 3)", () => {
+        const die = (id: number, value: number, isBloodDie = false) => ({ id, value, isBloodDie })
+
+        it("rerolls every non-Hunger failed die when there are 3 or fewer", () => {
+            expect(pickMobileRerollDice([die(1, 4), die(2, 9), die(3, 2)]).sort()).toEqual([1, 3])
+        })
+
+        it("caps at 3 dice, picking the lowest-valued failures first", () => {
+            const dice = [die(1, 5), die(2, 3), die(3, 4), die(4, 1), die(5, 2), die(6, 8)]
+            expect(pickMobileRerollDice(dice)).toEqual([4, 5, 2])
+        })
+
+        it("never picks Hunger dice, whatever they show", () => {
+            expect(pickMobileRerollDice([die(1, 1, true), die(2, 2, true), die(3, 5)])).toEqual([3])
+        })
+
+        it("breaks ties by roll order and picks nothing when no die failed", () => {
+            expect(pickMobileRerollDice([die(1, 3), die(2, 3), die(3, 3), die(4, 3)])).toEqual([1, 2, 3])
+            expect(pickMobileRerollDice([die(1, 6), die(2, 10)])).toEqual([])
+            expect(pickMobileRerollDice([])).toEqual([])
+        })
     })
 
     it("mobile needs at least one rerollable die", () => {
