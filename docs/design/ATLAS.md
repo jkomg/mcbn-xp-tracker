@@ -146,9 +146,9 @@ kept, so it returns if the character is made active again. B) Deleted when the
 character is retired. C) Kept and shown to staff only.
 Recommended: A.
 Why: nothing is lost if a retirement is reversed, and no one sees a retired
-character's haven. Question 8 covers whether staff can still remove it. Here "retired" means the character is not active, which
-covers both retired and deceased. Deleting a character for good will also
-delete its pin.
+character's haven. Question 8 covers whether staff can still remove it. Here
+"retired" means the character is not active, which covers both retired and
+deceased. Deleting a character for good will also delete its pin.
 
 **5. Copy pins to the Google Sheets backup?**
 Options: A) No. The pin itself stays out of Sheets. B) Copy pins to a new
@@ -163,8 +163,8 @@ Options: A) Yes: approve this design, so the work can be built and put up as a
 code change. B) Not yet: leave pins out for now.
 Recommended: A.
 Why: a new place in the database changes the shared dev site as soon as the
-code change is opened, and the rules say only you approve that. Nothing is built until you answer, and
-not before the 4 January 2027 go-live in any case.
+code change is opened, and the rules say only you approve that. Nothing is
+built until you answer, and not before the 4 January 2027 go-live in any case.
 
 **7. May staff place a pin for a player?**
 Options: A) Yes: staff can place, move and remove a pin on any active
@@ -191,7 +191,7 @@ This is a sketch for the owner to approve or reject, not a specification.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | integer, primary key | |
-| `character_id` | integer, foreign key to `characters.id`, **unique**, not null | The key is the character's id, not its name, so `db_service.rename_character` has no pin row to update. Deleting a character must also delete its pin: see "Deleting a character" below, which covers three app code paths and two scripts, not one. |
+| `character_id` | integer, foreign key to `characters.id`, **unique**, not null | The key is the character's id, not its name, so `db_service.rename_character` has no pin row to update. Deleting a character must also delete its pin: see "Deleting a character" below, which covers three app code paths and three scripts, not one. |
 | `lat`, `lng` | float, not null | Validated server-side: finite numbers, inside a bounding box around the atlas's own GeoJSON extent plus a margin, so a request cannot place a pin in another country or send `NaN`. |
 | `label` | string (80), not null | Plain text only; the page renders it with `textContent`, as the rest of the atlas does. |
 | `description` | string (300), default empty | Same rule. |
@@ -274,9 +274,9 @@ the pin moves or is removed. If the owner wants undo, that needs a separate,
 staff-only history of positions, which this proposal does not include.
 
 **Deleting a character.** A character row is hard-deleted on three paths in the
-web app, and only one goes through `DBService.delete_character`. Two operational
-scripts in `scripts/` delete or clear character rows too (listed after the
-three, with their own requirements):
+web app, and only one goes through `DBService.delete_character`. Three operational
+scripts in `scripts/` delete, clear or replace character rows too (listed after
+the three, with their own requirements):
 
 1. `roster.py`, the staff "delete character" action, calls
    `db_service.delete_character`.
@@ -290,10 +290,20 @@ Other deletions in the app are drafts, not roster rows:
 `roster.py:1191` (staff deleting a living sheet's draft). A search of the whole
 repository (`scripts/`, `apps/`, `infra/`, `docs/`) for `DELETE FROM`,
 `DROP TABLE` and `TRUNCATE` found no other deletion of a character row than the
-three above and the two scripts below, excluding tests and migrations. That search did
-not read `scripts/restore-local-db.sh` (it restores a dump into a local
-database; it matched no delete or drop pattern), so the build should look at it
-too, and should repeat the search. The app does not turn on
+three above and the scripts below, excluding tests and migrations. A second
+search for `INSERT OR REPLACE`, `REPLACE INTO`, `ON CONFLICT` and `merge(` found
+two more hits that touch characters, `seed-dev-turso.py:107` and
+`seed-local-db.py:109`, both covered below. The build should repeat both
+searches. Two scripts were read and need nothing:
+
+- `scripts/restore-local-db.sh` restores a dump into a temporary file and moves
+  it to a new `backup-<db>-<date>.sqlite`; it never touches `data/db.sqlite`, so
+  pins stay with the characters they were dumped with.
+- `apps/web/scripts/migrate_sheets_to_db.py` only adds characters that are not
+  already there (it skips a name that exists) and never deletes, replaces or
+  clears one, so it cannot attach a pin to a different character.
+
+The app does not turn on
 `PRAGMA foreign_keys`, so no database-level foreign key can be relied on to
 refuse the delete or to cascade it. Changing only `delete_character` would leave
 two paths that leave an **orphan pin**. Worse, SQLite can hand a deleted row's
@@ -317,11 +327,11 @@ The bot route and the draft route also need their existing refusals (409 for
 history, the active-character and name-confirmation checks) shown to leave the
 pin alone.
 
-**The two scripts.** Neither goes through the app, so neither is covered by the
-helper or the cascade above. Both write raw SQL to a Turso database, so the
-build must change them and test them without running them against a real
-database (a local SQLite stub standing in for `turso_execute`, in a test of its
-own):
+**The three scripts.** None goes through the app, so none is covered by the
+helper or the cascade above. They write raw SQL to a Turso or local SQLite
+database, so the build must change them and test them without running them
+against a real database (a SQLite stub standing in for the database call, in a
+test of its own):
 
 - `scripts/generate-test-data.py` `--cleanup` (`cleanup_db`) deletes rows whose
   `character_name` starts with a test prefix, from `CLEANUP_TABLES`
@@ -345,7 +355,27 @@ own):
   carries on if a delete fails ("may not exist yet, continuing"), so a failed
   pins clear would be silent: once the table exists, a failure to clear it must
   stop the run. Test: dev with a pin, run the clear and copy against stubs, and
-  check no pin row remains.
+  check no pin row remains. Its copy step also uses `INSERT OR REPLACE`, which
+  is harmless only because the clear ran first; a failed clear is exactly the
+  case the stop rule above is for.
+- `scripts/seed-local-db.py` copies production rows into the local
+  `apps/web/data/db.sqlite` with their ids, for `characters`, `play_periods`,
+  `xp_claims`, `spend_requests` and `ledger_entries`. It does not clear anything
+  first: `seed_table` runs `INSERT OR REPLACE` for each row (line 109), over a
+  plain `sqlite3` connection, where foreign keys are not enforced. A local pin
+  on character id 1 therefore survives and attaches to whichever character the
+  import puts at id 1. `characters.character_name` is also unique, so a replace
+  can delete a local character that has the same name under a different id, and
+  its pin is orphaned. Requirement: before the `characters` step, delete every
+  local pin whose character is about to be replaced (simplest and safest: clear
+  `haven_pins` entirely, since local pins are not production data), and **stop
+  the run before replacing any character if that clear fails**; do not print and
+  continue as the other scripts do. If the table does not exist yet (an older
+  local database), skip the clear. Test: a local database with a pin on id 1,
+  an import that puts a different character at id 1, and a second case with the
+  same name at a different id; afterwards no pin is attached to a character it
+  was not placed for, and a forced failure of the pin clear leaves the
+  characters untouched.
 
 **Payload and visibility.** `/atlas/data.json` is already login-gated, built
 from explicit field allowlists, and sent `private, no-store` with
@@ -400,13 +430,14 @@ Through the real routes, not helpers (`AGENTS.md`, "Verify, don't assert"):
   `is_staff()` is false), the map shows only that player's pins, and staff
   cannot place, move or remove as staff.
 - Retired characters: nobody can place or move a pin for a retired or deceased
-  character, and no response shows it. Then test the answer to question 8: under
+  character, and no response shows it, except the staff remove control under
+  answer A of question 8. Then test the answer to question 8: under
   A, staff can remove it through the character-page control and a player
   cannot; under B, nobody can and the control is absent.
 - Rename: after renaming a character, its pin is still there and its pin audit
   entries follow the new name.
 - Character delete: the route-level tests for all three app deletion paths, and
-  the two script tests, above.
+  the three script tests, above.
 - Migration: the five checks under the table, including the table-absent one run directly.
 - Bounds and text: out-of-range, `NaN` and over-long values are refused with
   nothing stored; markup in a label is shown as text.
