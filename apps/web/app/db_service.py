@@ -249,6 +249,26 @@ class ApprovalRefused(ValueError):
         self.problem = problem
 
 
+# Spend categories that raise the SAME trait, so one can be approved on top of another
+# (#589): a Skill is bought as "New Skill" 0→1 and raised as "Skill" 1→2, and a Discipline
+# is bought in-clan, out-of-clan or as a Caitiff, all on the sheet's one `disciplines`
+# list. Every other category is a track of its own (Attribute, Humanity and Blood Potency
+# are one trait each; rituals, formulas, loresheets, specialties, Ingrained and Ghoul
+# powers are discrete purchases, and Advantages are told apart by trait name).
+_RATING_TRACKS = (
+    frozenset({'Skill', 'New Skill'}),
+    frozenset({'Discipline (In-Clan)', 'Discipline (Out-of-Clan)', 'Caitiff Discipline'}),
+)
+
+
+def _categories_on_one_track(category: str) -> list[str]:
+    """Every spend category whose purchases build on one another with this one's."""
+    for track in _RATING_TRACKS:
+        if category in track:
+            return sorted(track)
+    return [category]
+
+
 class ReversalRefused(ValueError):
     """A reversal that must not go ahead (#589). The message is meant for staff.
 
@@ -1083,6 +1103,7 @@ class DBService:
         if (row.status or '').lower() != 'approved':
             raise ReversalRefused('Only an approved spend request can be reversed.')
         approved = _row_to_spend(row)
+        generation = self._approval_generation(row.character_name)
 
         table = DbSpendRequest.__table__
         result = db.session.execute(
@@ -1107,6 +1128,17 @@ class DBService:
             db.session.expire_all()
             row = db.session.get(DbSpendRequest, row_index)
             self._refuse_reversal_with_dependents(row)
+            # The cost and review date cannot tell two approvals within one second at one
+            # price apart (reversed and approved again while this request waited for the
+            # lock), so the audit trail does: an approval or a reversal always writes an
+            # entry in its own commit, and any of them since the load moves this number.
+            # Checked after the dependents so staff get the more specific reason first.
+            if self._approval_generation(row.character_name) != generation:
+                raise ReversalRefused(
+                    'Cannot reverse: an approval or reversal for this character was saved '
+                    'while this one was being made, so it may no longer be the approval you '
+                    'saw. Reload to see its current state, then try again.'
+                )
 
             spend = _row_to_spend(row)
             # What approval recorded is what the audit entry and the Sheets mirror report.
@@ -1123,6 +1155,20 @@ class DBService:
             raise
         return {'spend': spend, 'sheet_reverted': sheet_reverted}
 
+    @staticmethod
+    def _approval_generation(character_name: str) -> int | None:
+        """The id of the newest approve/reverse audit entry for a character, or None.
+
+        Every approval and reversal of a spend writes one in the same commit that changes
+        the status (#577, #589), so this changes whenever one happens. It is compared
+        before and under the write lock: unlike the review date (whole seconds) it tells
+        a spend that was reversed and approved again from the one the caller loaded.
+        """
+        return db.session.query(func.max(DbAuditLog.id)).filter(
+            func.lower(DbAuditLog.target_character) == (character_name or '').lower(),
+            DbAuditLog.action_type.in_(('approve_spend', 'reverse_spend')),
+        ).scalar()
+
     def _refuse_reversal_with_dependents(self, row: DbSpendRequest) -> None:
         """Raise ReversalRefused if another approved spend was approved on top of this one."""
         dependent = DbSpendRequest.query.filter(
@@ -1138,13 +1184,14 @@ class DBService:
         # Catch sequential purchases of the same trait that were submitted
         # independently (depends_on is optional in the submission UI) — e.g.
         # a 1→2 and a later 2→3 both approved with no declared link between
-        # them. Without this, reversing the 1→2 spend would restore its XP
+        # them, in the same category or another on the same track (a New Skill
+        # 0→1 and a later Skill 1→2: _RATING_TRACKS). Without this, reversing the 1→2 spend would restore its XP
         # and leave the 2→3 spend approved on top of a purchase that's now
         # nominally un-approved.
         implicit_dependent = DbSpendRequest.query.filter(
             DbSpendRequest.id != row.id,
             func.lower(DbSpendRequest.character_name) == row.character_name.lower(),
-            DbSpendRequest.spend_category == row.spend_category,
+            DbSpendRequest.spend_category.in_(_categories_on_one_track(row.spend_category)),
             func.lower(DbSpendRequest.trait_name) == (row.trait_name or '').lower(),
             DbSpendRequest.current_dots == row.new_dots,
             func.lower(DbSpendRequest.status) == 'approved',

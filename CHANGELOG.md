@@ -47,11 +47,30 @@
     takes the write lock and everything after it is read under it. A spend someone
     else has just reversed, or reversed and approved again at another cost or a
     later second, matches nothing: staff get "no longer approved as it was" and
-    nothing is written. Reversing twice, in
-    sequence or at once, therefore changes nothing the second time and writes no
-    second audit row or mirror call. The dependent checks (a declared `depends_on`
-    that is approved, and the same-trait "approved on top of this one" check) run
-    again under the lock, so a spend approved a moment earlier still blocks it.
+    nothing is written. Reversing twice, in sequence or at once, therefore changes
+    nothing the second time and writes no second audit row or mirror call.
+  - **A re-approval within the same second is caught by the audit trail, not the
+    clock (code review, repair round 1).** The review date is whole seconds, so a
+    spend reversed and approved again at the same price inside one second looks
+    identical to the one a waiting reversal loaded. Every approval and reversal
+    writes an audit entry in its own commit, so the reversal compares the id of the
+    newest `approve_spend`/`reverse_spend` entry for the character before and under
+    the lock and refuses if it moved ("an approval or reversal for this character
+    was saved while this one was being made … Reload"). No schema change. The
+    price is a harmless extra refusal when another spend of the same character is
+    approved or reversed in those few milliseconds; staff reload and retry.
+  - **The dependent checks run again under the lock**: a declared `depends_on`
+    that is approved, and the same-trait "approved on top of this one" check, so a
+    spend approved a moment earlier still blocks the reversal. The same-trait check
+    now treats categories that raise one trait as one (code review, repair round 1):
+    `New Skill` and `Skill`, and the three vampire Discipline categories (in-clan,
+    out-of-clan, Caitiff). Before, a `Skill` 1→2 approved on top of a `New Skill`
+    0→1 was not seen, and reversing the first refunded its XP while the second
+    stood. Every other category is a track of its own (see `_RATING_TRACKS`):
+    attributes, Humanity and Blood Potency are one trait each, Advantages are told
+    apart by name, and rituals, formulas, loresheets, specialties, Ingrained and
+    Ghoul Discipline powers are discrete purchases. A category pair not listed there
+    that does build on one another would not be seen; none exists today.
   - **Staff see different messages.** A refusal (`ReversalRefused`: not approved,
     changed by someone else, a dependent) shows its own text. Any other exception
     while undoing the sheet, writing the audit row or committing aborts the
@@ -71,10 +90,6 @@
     differs), the sheet still holds it and #590 refuses a second purchase: fix the
     sheet by hand.
   - **No bulk reversal exists**; `/spends/<id>/reverse` is the only route.
-  - **Known gap, not changed here:** the same-trait dependent check compares the
-    category exactly, so a `Skill` 1→2 approved on top of a `New Skill` 0→1 is not
-    seen as depending on it; reversing the first restores its XP and the sheet
-    undo is skipped (the sheet now holds 2), with the usual warning.
 - **Approving a spend is now all-or-nothing (#577). Tested on SQLite and a fake
   Turso only, not on real Turso: the adapter's transaction behaviour (#587) was
   tested on dev Turso, but this change's all-or-nothing approval has not been.**
