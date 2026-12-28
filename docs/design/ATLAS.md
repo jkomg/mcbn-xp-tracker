@@ -104,7 +104,8 @@ here is approved. It exists so the owner can answer the open questions on
 [#497](https://github.com/jkomg/mcbn-xp-tracker/issues/497) in one pass. Each
 answer below is a recommended default, not a decision. Where this file and
 `docs/ATLAS.md` describe what the atlas does today, they win: haven pins do not
-exist yet.
+exist yet. Nothing here ships before the Server Time go-live on 4 January 2027
+([release notes](../RELEASE_2027-01-04_SERVER_TIME.md)).
 
 ### What is already settled
 
@@ -115,16 +116,62 @@ exist yet.
 - Pins belong to a character the player owns. Shared and coterie havens are not
   part of this proposal (see "Deferred").
 
-### The six open questions
+### The seven questions
 
-| # | Question | Recommended default | Why |
-|---|---|---|---|
-| 1 | Exact point or approximate? | **Exact point** (latitude and longitude as placed). | Only the owner and staff can see a pin, so an exact point costs nothing in privacy, and approximation would be extra work nobody has asked for. The payload builder takes the viewer into account, so rounding or snapping can be added for a wider audience later without a schema change. If the visibility default is ever widened, revisit this first. |
-| 2 | Placed immediately, or staff-approved first? | **Immediate.** | The pin is visible only to its owner and staff, staff can move or remove any pin, and every write is audited. An approval queue adds a state machine for a note that carries no mechanical effect. |
-| 3 | One pin per character, or several? | **One per character**, with a label and an optional description. | Smallest first slice. It is enforced by a unique constraint on the character, so allowing several later is a migration that drops the constraint, not a redesign. |
-| 4 | A retired character's pin? | **Hidden from the map and every payload, but kept in the table.** It reappears if staff set the character active again. | Nothing is lost if a retirement is reversed, and a retired character's haven is not shown to anyone, the owner included. "Retired" means the character record is not active (`characters.active` false: status `retired` or `deceased`). A hard delete of a character removes its pin. |
-| 5 | Mirrored to the Google Sheets backup? | **No mirror.** Log-only. | Sheets is a best-effort backup of game data, and a map marker is not game data. This is the repository's "log-only" pattern (the blanking routes use it too), so the audit entry is written with `log_action` and no `sync_log_action`. The reason belongs in the code comment when the route is written, since silence reads as an oversight. |
-| 6 | Schema approval? | **Needs the owner's approval before any pull request.** | It needs a new table and an Alembic migration. `AGENTS.md` ("Ask before doing these") and `.paddock/RULES.md` reserve schema changes for the owner: a branch that adds a migration or changes `apps/web/app/db.py` may be pushed but gets no PR until the owner approves in `needs-owner`, because every CI pass on an open PR redeploys the shared dev site and runs `flask db upgrade` against the dev database. |
+Six are from #497. Question 7 was added after review, because staff placing
+pins was left unclear. Each one gives the options, the
+recommended one and a one-line reason. Every answer is yours to change.
+
+**1. Exact point or approximate?**
+Options: A) the exact spot the player taps. B) A rounded spot.
+Recommended: A.
+Why: only the owner and staff can see a pin, so exact costs nothing in privacy.
+If pins are ever shown to more people, rounding can be added then.
+
+**2. Placed straight away, or staff approve first?**
+Options: A) Placed immediately. B) Hidden until staff approve.
+Recommended: A.
+Why: only the owner and staff see it, staff can move or remove any pin, every
+change is logged, and a note on a map has no game effect worth an approval queue.
+
+**3. One pin per character, or several?**
+Options: A) One pin, with a label and a short description. B) Several pins.
+Recommended: A.
+Why: smallest first step, and allowing several later is a small change.
+
+**4. What happens to a retired character's pin?**
+Options: A) Hidden from everyone, but kept, so it returns if the character is
+made active again. B) Deleted when the character is retired. C) Kept and shown
+to staff only.
+Recommended: A.
+Why: nothing is lost if a retirement is reversed, and no one sees a retired
+character's haven. Here "retired" means the character is not active, which
+covers both retired and deceased. Deleting a character for good will also
+delete its pin.
+
+**5. Copy pins to the Google Sheets backup?**
+Options: A) No. The pin itself stays out of Sheets. B) Copy pins to a new
+Sheets tab like other game data.
+Recommended: A.
+Why: a map marker is not game data. This does not keep every trace out of
+Sheets: the audit log is copied there as a whole, so the "who placed, moved or
+removed" entries will reach it. Those entries carry no coordinates, label or
+description (see "Audit entries and the Sheets backup" below).
+
+**6. May this be built, given it needs a new database table?**
+Options: A) Yes: approve this design, so a branch can be built and a pull
+request opened. B) Not yet: leave pins out for now.
+Recommended: A.
+Why: a new table changes the shared dev database as soon as a pull request is
+opened, and the rules say only you approve that. Nothing is built until you
+answer, and not before the 4 January 2027 go-live in any case.
+
+**7. May staff place a pin for a player?**
+Options: A) Yes: staff can place, move and remove a pin on any active
+character. B) Staff can only move or remove pins players have placed.
+Recommended: A.
+Why: staff already pass the ownership check on every character's pages, so A
+needs no extra rule, and it lets staff help a player who cannot use the map.
 
 ### Sketch of the change, to be reviewed with question 6
 
@@ -135,42 +182,91 @@ This is a sketch for the owner to approve or reject, not a specification.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | integer, primary key | |
-| `character_id` | integer, foreign key to `characters.id`, **unique**, not null | The key is the character's id, not its name, so `db_service.rename_character` needs no new entry (its list holds only tables keyed by name). `delete_character` must remove the pin, because that method deletes the character row directly: check this when building it, as an existing foreign key does not do it by itself. |
+| `character_id` | integer, foreign key to `characters.id`, **unique**, not null | The key is the character's id, not its name, so `db_service.rename_character` has no pin row to update. `delete_character` deletes the character row directly, so it will have to be changed to delete the pin first; an existing foreign key does not do it by itself, so test it. |
 | `lat`, `lng` | float, not null | Validated server-side: finite numbers, inside a bounding box around the atlas's own GeoJSON extent plus a margin, so a request cannot place a pin in another country or send `NaN`. |
 | `label` | string (80), not null | Plain text only; the page renders it with `textContent`, as the rest of the atlas does. |
 | `description` | string (300), default empty | Same rule. |
 | `created_at`, `updated_at` | datetime | |
 
-The migration needs a hand-written table-exists guard: `db.create_all()` runs
-before Alembic's autogenerate diff, so against a fresh database the generated
-body is empty (`AGENTS.md`, "Database"). It must also be an additive-only,
-backwards-compatible step, because the previous Cloud Run revision is still
-serving while it runs.
+The migration is a hand-written, guarded create-table (check `sqlite_master`
+for `haven_pins` first, as `f4c8b2e6a1d9` does for `wiki_sync_blocks`), because
+`db.create_all()` runs before Alembic on every boot (`AGENTS.md`, "Database").
+It is additive only, so the previous Cloud Run revision, which is still serving
+while it runs, ignores the new table. Verify it on local SQLite only (the
+production and dev databases are off limits to an agent):
+
+1. **Fresh database.** `create_all()` builds the table, startup stamps the head
+   revision, the migration never runs. Check the table has the unique key on
+   `character_id` and matches the model.
+2. **Existing database at the old head.** `create_all()` creates the table
+   first, then `flask db upgrade` runs the migration, which finds the table and
+   does nothing. Check the revision is recorded and no data changed.
+3. **Upgrade twice.** The second run changes nothing and does not error.
+4. **Partial completion.** On Turso, DDL is not transactional, and
+   `a3c7d1e9f2b4` exists because a revision was recorded
+   while its change may not have been committed. Test both states: table present but revision not recorded
+   (upgrade must record it without erroring), and revision recorded but table
+   missing (the next boot's `create_all()` must build it).
+
+Aside, not changed here: `apps/web/migrations/README` ("Production
+(Turso/libsql)") says schema changes must be applied by hand until libsql
+supports Alembic. That looks stale: `entrypoint.sh` runs `flask db upgrade` on
+every deploy. Worth a separate docs fix.
 
 **Routes** (all under the atlas blueprint, none public):
 
 - Place or move a pin, and remove it. The server derives the owner from the
   session and compares it with `characters.player_discord`; it never trusts a
   submitted character id or name. A player acting on another player's character
-  gets a refusal and nothing changes. Staff may move or remove any pin.
-  Retired characters cannot have a pin placed.
+  gets a refusal and nothing changes. Staff may place, move or remove a pin for
+  any character (recommended answer to question 7; `require_character_owner`
+  already lets staff through for every character). If the answer is B, staff
+  lose placement only. Nobody can place a pin for a retired character.
 - Every write is a POST or DELETE with the same CSRF protection as the other
   forms, and writes the pin row and its audit row in **one commit**
   (`DBService.stage_audit_row`, the pattern #549 used), so a failed audit leaves
   no unaudited pin.
 - Audit actions: `haven_placed`, `haven_moved`, `haven_removed`, naming the
-  character; staff actions name the staff user. Log-only (question 5).
+  character; staff actions name the staff user. They are written with
+  `log_action` and never `sync_log_action`, so nothing mirrors the pin table
+  (question 5), but see the next heading: that does not keep them out of Sheets.
+- Add the three new action names to `_character_action_types` in
+  `DBService.rename_character`. That list decides which audit rows follow a
+  renamed character; without them, pin history stays under the old name.
+
+**Audit entries and the Sheets backup.** `SheetsSyncWorker._reconcile_audit()`
+(`sheets_sync.py`) appends every audit row missing from the sheet, with its full
+details, and `DBService.get_all_audit_entries()` has no action filter. So a pin
+audit row will reach Sheets whether or not `sync_log_action` is called. "No
+mirror" therefore means no pin-table mirror, and this proposal accepts that
+audit rows are replicated. The safe rule is an allowlist for what goes into a
+pin audit row:
+
+- Allowed: the action name, the character name, the staff or player user, and a
+  fixed word for `details` (`placed`, `moved` or `removed`).
+- Never: coordinates, label, description, or any text a player typed, in
+  `details` or anywhere else in the row.
+
+The pin table is the record of where a pin is; the audit row only says who did
+what and when.
 
 **Payload and visibility.** `/atlas/data.json` is already login-gated, built
 from explicit field allowlists, and sent `private, no-store` with
-`Vary: Cookie`. Pins join it as a per-viewer layer:
+`Vary: Cookie`. Today `data()` and `_visible_coteries()` in
+`apps/web/app/blueprints/atlas.py` take no viewer; the payload builder can be
+made to take the viewer into account, and doing so is part of this proposal.
+(Rounding, if pins are ever widened under question 1, would go in the same
+place.) Pins join the payload as a per-viewer layer:
 
 - A viewer receives only their own characters' pins; staff receive all of them
   (retired characters excluded for everyone, question 4).
-- A pin's coordinates, label and description appear nowhere else: not in search
-  results, not in the list view's text, not in the page HTML, and not in any
-  response for another viewer. Search and the list are built from the same
-  per-viewer payload so they cannot disagree with the map.
+- A pin's coordinates, label and description reach only a viewer allowed to see
+  that pin: its owner, and staff. Those viewers get the pin on the map, in
+  search, and as a readable entry in the list view (`atlas.js` builds both from
+  feature names and descriptions, so a pin is searchable and readable there). Any
+  other viewer gets none of it, in any response and not in the page HTML. Search
+  and the list are built from the same per-viewer payload, so they cannot
+  disagree with the map or leak what the map hides.
 - The layer list stays the same for everyone. A viewer with no pins sees an
   empty "Havens" layer, not a missing one, so the layer's presence says nothing
   about who has a pin.
@@ -188,13 +284,20 @@ blank dark background would be guesswork.
 Through the real routes, not helpers (`AGENTS.md`, "Verify, don't assert"):
 
 - Ownership: another player submitting a character's id cannot place, move or
-  remove its pin; staff can.
+  remove its pin; staff can place, move and remove one (or, if question 7 is
+  answered B, move and remove only).
 - Visibility: another player's response, and the signed-out response, contain
   no pin coordinates, labels or descriptions anywhere in the JSON or the page.
 - Retirement: a retired or deceased character's pin is absent from every
   payload, present in the table, and back when the character is active again.
 - One pin per character: a second placement moves the existing pin.
-- Audit: each write has its entry, in the same commit as the pin.
+- Audit: each write has its entry, in the same commit as the pin, and the entry
+  contains no coordinates, label or description, including after a run of the
+  Sheets audit reconcile against a fake sheet.
+- Rename: after renaming a character, its pin is still there and its pin audit
+  entries follow the new name.
+- Character delete: deleting a character also deletes its pin.
+- Migration: the four checks under the table.
 - Bounds and text: out-of-range, `NaN` and over-long values are refused with
   nothing stored; markup in a label is shown as text.
 - A fixture built by placing a pin through the route, not by inserting a row.
@@ -216,7 +319,7 @@ From #497, only if the proposal is approved and built:
 |---|---|
 | A player can place, move and remove an owned character's haven; another player cannot edit it by submitting that character's id | Routes and ownership tests above |
 | Visibility holds at the API and payload level, including coordinates, search results and details | Per-viewer payload and visibility tests |
-| Writes have audit entries and an explicit Sheets-mirror decision | Audit in the same commit; question 5 |
+| Writes have audit entries and an explicit Sheets-mirror decision | Audit in the same commit with an allowlisted `details`; question 5 |
 | Entry-point tests cover ownership, visibility and updates; phone width is checked | Tests above plus a manual phone-width check |
 | User and admin documentation explains placement and visibility | `docs/ATLAS.md`, written with the change |
 
