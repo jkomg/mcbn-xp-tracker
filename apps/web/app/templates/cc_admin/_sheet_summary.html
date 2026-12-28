@@ -98,6 +98,23 @@
     </div>
     {% endif %}
 
+    {% set ls = data.get('loresheet_purchases') %}
+    {% if ls and ls is sequence and ls is not string %}
+    <div class="sheet-section-label">Loresheets</div>
+    <div class="mb-2" data-testid="import-loresheets">
+      {% for p in ls if p is mapping %}
+      <div class="sheet-trait-row">
+        <span class="sheet-trait-name">{{ p.get('name') or p.get('loresheet_id') or '?' }}</span>
+        {% set lv = p.get('dot') %}
+        {% if lv is number %}
+        <span class="dot-pips">{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
+        <span class="badge bg-dark border text-muted" style="font-size:0.65rem;">Dot {{ lv }}</span>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
     {% if f %}
     <div class="sheet-section-label">Flaws</div>
     <div class="mb-2">

@@ -1221,6 +1221,41 @@ def _wrong_typed_message(problems: list[str]) -> str:
             f'and paste it again: {shown}{extra}.')
 
 
+_MAX_LORESHEET_RATING = 5   # a loresheet has five dots
+
+
+def _loresheet_rating(value) -> int:
+    """A Realm of Darkness loresheet rating as a number of dots, 1 to 5 (#596).
+
+    A whole number (3, 3.0 or "3") is read as itself; a missing, zero, negative or
+    non-numeric one is one dot, as a missing rating always was; anything above five is five.
+    """
+    if isinstance(value, bool):
+        return 1
+    try:
+        number = int(value)
+        if isinstance(value, float) and number != value:
+            return 1
+    except (TypeError, ValueError, OverflowError):
+        return 1
+    return min(max(number, 1), _MAX_LORESHEET_RATING)
+
+
+def _imported_loresheet_id(name) -> str:
+    """The catalogue id of the loresheet an export names, else the name as printed (#596).
+
+    Identified by the repeat-purchase check's own helper (_identify_loresheet, #590), so an
+    import and a spend agree on which loresheet is meant; a loresheet the catalogue lists
+    twice under one printed name takes the first entry's id. No readable catalogue, or a
+    name it lacks: the name itself, as before.
+    """
+    if not isinstance(name, str):
+        return name
+    from app.character_sheet import _identify_loresheet
+    found = _identify_loresheet(name)
+    return found.entries[0]['id'] if found.entries else name
+
+
 def _map_rod_to_cc(rod: dict, age_category: str = 'ancilla') -> dict:
     """Map a Realm of Darkness V5 sheet export to CC character_data format.
 
@@ -1308,16 +1343,17 @@ def _map_rod_to_cc(rod: dict, age_category: str = 'ancilla') -> dict:
     data['backgrounds'] = [_map_adv(b) for b in (rod.get('backgrounds') or [])]
     data['flaws'] = [_map_adv(f) for f in (rod.get('flaws') or [])]
 
-    # Loresheets
-    data['loresheet_purchases'] = [
-        {
-            'loresheet_id': ls.get('name', ''),
-            'name': ls.get('name', ''),
-            'dot': ls.get('rating', 1),
-            'st_approved': False,
-        }
-        for ls in (rod.get('loresheets') or [])
-    ]
+    # Loresheets: a rating of 3 is dots 1, 2 and 3, one row per dot as creation and approved
+    # spends record them, so the repeat-purchase check knows the lower dots are held (#596).
+    # The row names its loresheet by catalogue id when the catalogue identifies it (the
+    # staff-ban and clan checks read ids), else by the printed name.
+    data['loresheet_purchases'] = []
+    for ls in (rod.get('loresheets') or []):
+        name = ls.get('name', '')
+        ls_id = _imported_loresheet_id(name)
+        for dot in range(1, _loresheet_rating(ls.get('rating', 1)) + 1):
+            data['loresheet_purchases'].append(
+                {'loresheet_id': ls_id, 'name': name, 'dot': dot, 'st_approved': False})
 
     # Willpower / Health totals
     wp = rod.get('willpower', {})

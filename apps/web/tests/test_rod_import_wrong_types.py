@@ -218,3 +218,42 @@ def test_an_outage_under_the_backstop_is_an_ordinary_error_not_a_refusal(monkeyp
     monkeypatch.undo()
     assert _state(app) == before
     assert _post(app, _GOOD).status_code == 302          # once it is over, the same upload goes through
+
+
+# ── with #596 (a loresheet's whole rating is recorded, one row per dot) ───────
+
+def test_a_loresheet_at_rating_three_imports_as_three_dots_and_is_reviewed_and_approved():
+    app = _app()
+    _seed(app)
+    assert _post(app, _rod(loresheets=[{'name': 'The Nictuku', 'rating': 3}])).status_code == 302
+    with app.app_context():
+        draft = CharacterDraft.query.filter_by(status='sheet_review').one()
+        draft_id = draft.id
+        rows = json.loads(draft.character_data)['loresheet_purchases']
+    assert [r['dot'] for r in rows] == [1, 2, 3] and len({r['name'] for r in rows}) == 1
+    page = _staff(app).get(f'/cc-admin/sheet-imports/{draft_id}')
+    assert page.status_code == 200 and b'import-data-damaged' not in page.data
+    resp = _staff(app).post(f'/cc-admin/sheet-imports/{draft_id}/approve',
+                            data={'reviewed_fingerprint': _fingerprint(app, draft_id)})
+    assert resp.status_code == 302
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'approved'
+
+
+@pytest.mark.parametrize('rating', ['two', '3', None, 2.5, True, [3]])
+def test_a_loresheet_rating_that_is_not_a_whole_number_is_refused_not_read_as_one_dot(rating):
+    app = _app()
+    _seed(app)
+    before = _state(app)
+    resp = _post(app, _rod(loresheets=[{'name': 'The Nictuku', 'rating': rating}]))
+    assert resp.status_code == 200 and 'loresheets[0]' in resp.data.decode()
+    assert _state(app) == before
+
+
+def test_a_whole_float_loresheet_rating_still_means_that_many_dots():
+    app = _app()
+    _seed(app)
+    assert _post(app, _rod(loresheets=[{'name': 'The Nictuku', 'rating': 3.0}])).status_code == 302
+    with app.app_context():
+        rows = json.loads(CharacterDraft.query.filter_by(status='sheet_review').one().character_data)['loresheet_purchases']
+    assert [r['dot'] for r in rows] == [1, 2, 3]
