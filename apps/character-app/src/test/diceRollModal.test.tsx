@@ -1,0 +1,120 @@
+/**
+ * The roll modal, rendered on the phone layout (#430 slice 1): the optional
+ * Difficulty field and the 3-die cap on the mobile Willpower reroll.
+ */
+import { MantineProvider } from "@mantine/core"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import DiceRollModal from "~/character_sheet/components/diceRollModal/DiceRollModal"
+import { useDiceRollModalStore } from "~/character_sheet/stores/diceRollModalStore"
+import type { Character } from "~/data/Character"
+import { getBasicTestCharacter } from "./testUtils"
+
+vi.mock("posthog-js", () => ({ default: { capture: vi.fn() } }))
+
+/** The face the next roll will show: crypto is mocked to return these in order. */
+let faces: number[] = []
+const queue = (...values: number[]) => {
+    faces = [...values]
+}
+
+beforeEach(() => {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: true, // every max-width query matches: the phone layout
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+    }))
+    window.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    } as unknown as typeof ResizeObserver
+    vi.spyOn(globalThis.crypto, "getRandomValues").mockImplementation(((arr: Uint32Array) => {
+        const face = faces.shift() ?? 1
+        arr[0] = Math.floor(((face - 1 + 0.5) / 10) * 2 ** 32)
+        return arr
+    }) as typeof crypto.getRandomValues)
+    useDiceRollModalStore.getState().reset()
+})
+
+afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+})
+
+const mount = (character?: Character, setCharacter?: (c: Character) => void) =>
+    render(
+        <MantineProvider>
+            <DiceRollModal
+                opened
+                onClose={() => {}}
+                primaryColor="grape"
+                character={character}
+                setCharacter={setCharacter}
+            />
+        </MantineProvider>
+    )
+
+const roll = async (count: number) => {
+    act(() => useDiceRollModalStore.getState().setDiceCount(count))
+    fireEvent.click(await screen.findByRole("button", { name: "Roll Dice" }))
+}
+
+describe("Difficulty field", () => {
+    it("is optional: blank, a roll with no successes is Failed with no difficulty line", async () => {
+        queue(2, 3)
+        mount()
+        expect(screen.getByLabelText(/Difficulty \(optional\)/)).toHaveProperty("value", "")
+        await roll(2)
+        expect(await screen.findByText("Failed")).toBeTruthy()
+        expect(screen.queryByText(/^Difficulty \d/)).toBeNull()
+    })
+
+    it("a difficulty above the successes fails the roll and shows what is missing", async () => {
+        queue(8, 2)
+        mount()
+        await userEvent.type(screen.getByLabelText(/Difficulty \(optional\)/), "3")
+        await roll(2)
+        expect(await screen.findByText(/Total Successes: 1 · Failed/)).toBeTruthy()
+        expect(screen.getByText("Difficulty 3: missing 2")).toBeTruthy()
+    })
+
+    it("meeting the difficulty is a Success with the margin", async () => {
+        queue(8, 9)
+        mount()
+        await userEvent.type(screen.getByLabelText(/Difficulty \(optional\)/), "1")
+        await roll(2)
+        expect(await screen.findByText(/Total Successes: 2 · Success/)).toBeTruthy()
+        expect(screen.getByText("Difficulty 1: margin of 1")).toBeTruthy()
+    })
+})
+
+describe("mobile Willpower reroll cap", () => {
+    it("rerolls only the 3 lowest failed dice and charges 1 Willpower", async () => {
+        const setCharacter = vi.fn()
+        // Five failed dice, then five 8s waiting: an uncapped reroll would use all of them.
+        queue(5, 3, 4, 1, 2, 8, 8, 8, 8, 8)
+        mount(getBasicTestCharacter(), setCharacter)
+        await roll(5)
+        await screen.findByText("No successes")
+        expect(screen.getByText("3 WP rerollable")).toBeTruthy()
+
+        const refresh = document.querySelector("button .tabler-icon-refresh")?.closest("button")
+        expect(refresh).toBeTruthy()
+        fireEvent.click(refresh as HTMLElement)
+
+        // 1, 2 and 3 were rerolled (to 8s); the 4 and the 5 stayed.
+        await waitFor(() => expect(screen.getByText(/Total Successes: 3/)).toBeTruthy())
+        expect(setCharacter).toHaveBeenCalledTimes(1)
+        expect(
+            setCharacter.mock.calls[0][0].ephemeral.superficialWillpowerDamage
+        ).toBe(1)
+        expect(faces).toEqual([8, 8]) // only 3 dice were rerolled
+    })
+})
