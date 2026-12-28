@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **The GCS image-key hash is marked as not a security use (#493, first item).**
+  `_stable_image_key` in `gcs.py` names mirrored Discord images by a SHA-1 of the URL
+  path. It now calls `hashlib.sha1(..., usedforsecurity=False)`, which says what it is
+  (a dedup key) and keeps it working on FIPS-restricted OpenSSL builds. **The hash and
+  every key are unchanged**, so already-mirrored images keep resolving and nothing is
+  re-uploaded; new tests pin three key values computed outside the code and check the
+  rotating signature query is still ignored. **Not done (owner decision, after
+  go-live):** session cookies are still signed with Flask's default HMAC-SHA1
+  (`apps/web/config.py`). Moving them to SHA-256 logs every user out once, so it waits
+  until after the 4 January go-live.
+
 - **The Sheets mirror can authenticate with application default credentials (#492,
   first item).** `SheetsClient` now picks credentials the way `gcs.py` and
   `cloud_spend.py` already do: `GOOGLE_CREDENTIALS_JSON` if set, else an existing key
