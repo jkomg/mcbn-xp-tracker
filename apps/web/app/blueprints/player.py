@@ -1098,6 +1098,26 @@ def _normalize_sheet_data(data: dict) -> dict:
 _ROSTER_AGE_CATEGORIES = frozenset(c.lower() for c in AGE_CATEGORIES)
 
 
+_MAX_LORESHEET_RATING = 5   # a loresheet has five dots
+
+
+def _loresheet_rating(value) -> int:
+    """A Realm of Darkness loresheet rating as a number of dots, 1 to 5 (#596).
+
+    A whole number (3, 3.0 or "3") is read as itself; a missing, zero, negative or
+    non-numeric one is one dot, as a missing rating always was; anything above five is five.
+    """
+    if isinstance(value, bool):
+        return 1
+    try:
+        number = int(value)
+        if isinstance(value, float) and number != value:
+            return 1
+    except (TypeError, ValueError, OverflowError):
+        return 1
+    return min(max(number, 1), _MAX_LORESHEET_RATING)
+
+
 def _map_rod_to_cc(rod: dict, age_category: str = 'ancilla') -> dict:
     """Map a Realm of Darkness V5 sheet export to CC character_data format.
 
@@ -1182,15 +1202,17 @@ def _map_rod_to_cc(rod: dict, age_category: str = 'ancilla') -> dict:
     data['backgrounds'] = [_map_adv(b) for b in (rod.get('backgrounds') or [])]
     data['flaws'] = [_map_adv(f) for f in (rod.get('flaws') or [])]
 
-    # Loresheets
+    # Loresheets: a rating of 3 is dots 1, 2 and 3, one row per dot as creation and approved
+    # spends record them, so the repeat-purchase check knows the lower dots are held (#596).
     data['loresheet_purchases'] = [
         {
             'loresheet_id': ls.get('name', ''),
             'name': ls.get('name', ''),
-            'dot': ls.get('rating', 1),
+            'dot': dot,
             'st_approved': False,
         }
         for ls in (rod.get('loresheets') or [])
+        for dot in range(1, _loresheet_rating(ls.get('rating', 1)) + 1)
     ]
 
     # Willpower / Health totals
