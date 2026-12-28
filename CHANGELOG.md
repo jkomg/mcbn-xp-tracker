@@ -34,6 +34,47 @@
   powers outside the count, so the owner's rule is to flag for staff rather than
   block ("Unclear cases follow the owner's past choices", `.paddock/RULES.md`).
 
+- **Reversing a spend is now all-or-nothing (#589). Tested on SQLite and a fake
+  Turso only, not on real Turso** (the mirror image of #577's approval, and it
+  relies on the same #533/#587 transactions). The status change back to Pending
+  (which restores the XP, XP being derived from approved spends), the undo of the
+  character-sheet patch and the audit entry are one commit; the Google Sheets
+  mirror runs only after it. Before, the status was committed first and the sheet
+  undo (which swallowed its own errors) and the audit row followed separately, so a
+  crash between them left the XP restored with the sheet still patched. What to know:
+  - **The first write is a status-checked `UPDATE ... WHERE status = 'Approved'`**
+    that also matches the approval staff saw (its cost and review date), so it
+    takes the write lock and everything after it is read under it. A spend someone
+    else has just reversed, or reversed and approved again at another cost or a
+    later second, matches nothing: staff get "no longer approved as it was" and
+    nothing is written. Reversing twice, in
+    sequence or at once, therefore changes nothing the second time and writes no
+    second audit row or mirror call. The dependent checks (a declared `depends_on`
+    that is approved, and the same-trait "approved on top of this one" check) run
+    again under the lock, so a spend approved a moment earlier still blocks it.
+  - **Staff see different messages.** A refusal (`ReversalRefused`: not approved,
+    changed by someone else, a dependent) shows its own text. Any other exception
+    while undoing the sheet, writing the audit row or committing aborts the
+    reversal with "Not reversed — something went wrong while saving": the spend
+    stays Approved, its XP still counts and the sheet is as it was. Before, a sheet
+    error was logged and the reversal went ahead with the sheet left patched. A
+    COMMIT whose reply is lost on Turso says "may have been saved", skips the
+    mirror and raises so the app alerts, as approval does.
+  - **Unchanged:** an undo that merely finds nothing it can safely undo (the sheet
+    no longer holds what approval wrote, such as a hand-raised rating) still
+    reverses, restores the XP, leaves the newer sheet value alone and warns staff to
+    check the sheet. That is deliberately not the approval's "out of date" refusal:
+    a reversal never overwrites the sheet, and refusing would strand an approved
+    spend that staff need to undo. A reversal puts a purchased Discipline power,
+    ritual/formula or loresheet dot off the sheet, so buying it again afterwards is
+    not a repeat purchase (#590). If the undo could not find the entry (its level
+    differs), the sheet still holds it and #590 refuses a second purchase: fix the
+    sheet by hand.
+  - **No bulk reversal exists**; `/spends/<id>/reverse` is the only route.
+  - **Known gap, not changed here:** the same-trait dependent check compares the
+    category exactly, so a `Skill` 1→2 approved on top of a `New Skill` 0→1 is not
+    seen as depending on it; reversing the first restores its XP and the sheet
+    undo is skipped (the sheet now holds 2), with the usual warning.
 - **Approving a spend is now all-or-nothing (#577). Tested on SQLite and a fake
   Turso only, not on real Turso: the adapter's transaction behaviour (#587) was
   tested on dev Turso, but this change's all-or-nothing approval has not been.**

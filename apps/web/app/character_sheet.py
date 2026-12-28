@@ -885,25 +885,42 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
     return False
 
 
-def reverse_character_sheet_patch(spend) -> bool:
-    """Undo an already-applied patch_character_draft() for this spend.
+def stage_character_unpatch(spend) -> bool:
+    """Stage the undo of an approved spend's patch on the session — NO commit, errors raise.
+
+    The mirror of stage_character_patch, for the reversal route (#589): the status
+    change back to Pending, this undo and the audit row have to land in one commit, so
+    the caller owns the commit and rolls everything back if this raises.
 
     Only rolls back a field/entry if it still holds exactly the value this
     spend set — if something else has changed it since (e.g. a later spend
     raised the same trait further), skips rather than clobbering newer state.
     Also regenerates the wiki stats section on success. Returns True if the
-    sheet was rolled back, False if there was nothing to safely undo.
-    Errors are logged but never raised — a reversal must not be blocked by this.
+    sheet was changed, False if there was nothing to safely undo (the reversal
+    stands in that case and staff are warned).
+    """
+    return _do_reverse_patch(spend)
+
+
+def reverse_character_sheet_patch(spend) -> bool:
+    """Undo an already-applied patch_character_draft() for this spend, committing on its own.
+
+    Errors are logged but never raised. NOT for reversing a spend: that has to use
+    stage_character_unpatch inside the reversal's one commit (#589), because this
+    commits separately and swallows a failure.
     """
     try:
-        return _do_reverse_patch(spend)
+        undone = _do_reverse_patch(spend)
+        from app.db import db
+        db.session.commit()
+        return undone
     except Exception as exc:
         logger.warning('character_sheet reverse-patch failed for %s: %s', spend.character_name, exc)
         return False
 
 
 def _do_reverse_patch(spend) -> bool:
-    from app.db import db, WikiPage
+    from app.db import WikiPage
     from sqlalchemy import func
 
     draft = _find_approved_draft(spend.character_name)
@@ -936,7 +953,6 @@ def _do_reverse_patch(spend) -> bool:
     if wiki_page:
         _update_wiki_stats_section(wiki_page, data)
 
-    db.session.commit()
     return True
 
 
