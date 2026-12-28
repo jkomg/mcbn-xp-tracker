@@ -1,0 +1,19 @@
+{# The Archaic Specialties fields in the Approve form (#598): data-dependent, so Approve judges them too. #}
+{% if draft.status in decidable_statuses and is_im_ancilla and specialties %}
+<div class="mb-3 p-3 border border-warning rounded">
+  <div class="fw-semibold small text-warning mb-2">
+    <i class="bi bi-pencil me-1"></i> Edit Archaic Specialties before approving
+  </div>
+  {% for s in specialties %}
+  <div class="d-flex align-items-center gap-2 mb-2">
+    <input type="hidden" name="specialty_{{ loop.index0 }}_skill" value="{{ s.get('skill', '') }}">
+    <span class="text-capitalize text-muted small" style="min-width:100px;">{{ s.get('skill', '?') }}:</span>
+    <input type="text" name="specialty_{{ loop.index0 }}_name"
+           value="{{ s.get('name', '') }}"
+           class="form-control form-control-sm bg-dark text-light border-secondary"
+           style="max-width:220px;"
+           placeholder="archaic specialty">
+  </div>
+  {% endfor %}
+</div>
+{% endif %}

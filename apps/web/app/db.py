@@ -452,8 +452,8 @@ class DbCharacterBackgroundBlank(db.Model):
     created_at = db.Column(String(20), nullable=False, default='')
     created_by = db.Column(String(100), nullable=False, default='')
     # One per blanking request, so retrying the insert cannot record it twice.
-    # Turso commits each statement on its own: an insert can land while its
-    # response is lost, and a blind retry would add a second lot. Null on
+    # On Turso a write can land while its response is lost (the insert, or the
+    # commit that carries it), and a blind retry would add a second lot. Null on
     # backfilled rows, which SQLite's unique index allows any number of.
     request_key = db.Column(String(36), nullable=True)
 

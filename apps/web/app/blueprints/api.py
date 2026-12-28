@@ -18,6 +18,7 @@ from flask import Blueprint, current_app, jsonify, request
 
 from app import db_service, sheets_sync, limiter
 from app.game_calendar import calendar_state
+from app.name_match import find_character, name_is_taken, name_matches
 from app.auth import is_allowed_discord_user
 from app.cc_normalize import scrub_unencodable_text, unencodable_text_problem
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
@@ -1726,8 +1727,7 @@ def upsert_wiki_page():
 @_limit('120 per minute')
 def set_character_status(name):
     """Set a character's status (active/deceased/retired) via the sync script."""
-    from app.db import db, DbCharacter
-    from sqlalchemy import func as _func
+    from app.db import db
     data, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -1746,9 +1746,7 @@ def set_character_status(name):
     if raw_requester is not None and not isinstance(raw_requester, str):
         return jsonify({'error': 'requesterDiscordName must be a string'}), 400
     requester_name = (raw_requester or 'bot').strip() or 'bot'
-    row = DbCharacter.query.filter(
-        _func.lower(DbCharacter.character_name) == name.lower()
-    ).first()
+    row = find_character(name)
     if not row:
         return jsonify({'error': 'character not found'}), 404
     previous_status = row.status or ('active' if row.active else 'retired')
@@ -2061,8 +2059,7 @@ def create_character():
     if consent_level and consent_level not in CONSENT_LEVELS:
         return jsonify({'error': f'Invalid consent_level: {consent_level}'}), 400
 
-    existing = db_service.get_character(character_name)
-    if existing:
+    if name_is_taken(character_name):  # not get_character: an ambiguous name is taken too (#602)
         return jsonify({'error': f'Character "{character_name}" already exists'}), 409
 
     char = Character(
@@ -2099,21 +2096,18 @@ def delete_character(name):
     Refused with 409 if the character has any XP claims, spend requests, or
     ledger entries — those characters should be retired/deceased instead.
     """
-    from app.db import db, DbCharacter, DbXPClaim, DbSpendRequest, DbLedgerEntry
-    from sqlalchemy import func as _func
+    from app.db import db, DbXPClaim, DbSpendRequest, DbLedgerEntry
 
-    row = DbCharacter.query.filter(
-        _func.lower(DbCharacter.character_name) == name.lower()
-    ).first()
+    row = find_character(name)
     if not row:
         return jsonify({'error': 'Character not found'}), 404
 
     char_name = row.character_name
 
     has_history = (
-        DbXPClaim.query.filter(_func.lower(DbXPClaim.character_name) == char_name.lower()).first() or
-        DbSpendRequest.query.filter(_func.lower(DbSpendRequest.character_name) == char_name.lower()).first() or
-        DbLedgerEntry.query.filter(_func.lower(DbLedgerEntry.character_name) == char_name.lower()).first()
+        DbXPClaim.query.filter(name_matches(DbXPClaim.character_name, char_name)).first() or
+        DbSpendRequest.query.filter(name_matches(DbSpendRequest.character_name, char_name)).first() or
+        DbLedgerEntry.query.filter(name_matches(DbLedgerEntry.character_name, char_name)).first()
     )
     if has_history:
         return jsonify({
@@ -2778,7 +2772,6 @@ def activate_coterie():
     (``channel_already_bound``).
     """
     from app.db import Coterie, db
-    from sqlalchemy import func
     data, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -2796,7 +2789,7 @@ def activate_coterie():
     coterie = Coterie.query.filter(Coterie.name == name).first()
     if not coterie:
         loose = Coterie.query.filter(
-            func.lower(Coterie.name) == name.lower()
+            name_matches(Coterie.name, name, characters=False)
         ).all()
         if len(loose) > 1:
             return jsonify({
@@ -2885,12 +2878,11 @@ def get_coterie_for_character(discord_id: str):
     Response: { coterie, character_name, members } or 404.
     """
     from app.db import CoterieMember, DbCharacter
-    from sqlalchemy import func as _func
 
     character_name = request.args.get('character_name', '').strip()
     q = DbCharacter.query.filter_by(player_discord=discord_id, active=True)
     if character_name:
-        q = q.filter(_func.lower(DbCharacter.character_name) == character_name.lower())
+        q = q.filter(name_matches(DbCharacter.character_name, character_name))
     char = q.first()
     if not char:
         return jsonify({'error': 'No active character found for this Discord user'}), 404
@@ -2969,8 +2961,7 @@ def create_boon():
     if error:
         return error
 
-    from app.db import DbBoon, DbCharacter, db
-    from sqlalchemy import func as _func
+    from app.db import DbBoon, db
 
     creditor_name = str(payload.get('creditorCharacterName', '')).strip()
     debtor_name = str(payload.get('debtorCharacterName', '')).strip()
@@ -2982,10 +2973,10 @@ def create_boon():
     if tier not in _BOON_TIERS:
         return jsonify({'error': f'tier must be one of {", ".join(sorted(_BOON_TIERS))}'}), 400
 
-    creditor = DbCharacter.query.filter(_func.lower(DbCharacter.character_name) == creditor_name.lower()).first()
+    creditor = find_character(creditor_name)
     if not creditor or not creditor.active:
         return jsonify({'error': f'No active character found named "{creditor_name}"'}), 404
-    debtor = DbCharacter.query.filter(_func.lower(DbCharacter.character_name) == debtor_name.lower()).first()
+    debtor = find_character(debtor_name)
     if not debtor or not debtor.active:
         return jsonify({'error': f'No active character found named "{debtor_name}"'}), 404
     if creditor.id == debtor.id:
@@ -3016,14 +3007,14 @@ def create_boon():
 def list_boons_for_character(discord_id: str):
     """List boons where one of the requester's characters is creditor or debtor."""
     from app.db import DbBoon, DbCharacter
-    from sqlalchemy import func as _func, or_ as _or
+    from sqlalchemy import or_ as _or
 
     character_name = request.args.get('character_name', '').strip()
     status_filter = request.args.get('status', '').strip().lower()
 
     q = DbCharacter.query.filter_by(player_discord=discord_id, active=True)
     if character_name:
-        q = q.filter(_func.lower(DbCharacter.character_name) == character_name.lower())
+        q = q.filter(name_matches(DbCharacter.character_name, character_name))
     char = q.first()
     if not char:
         return jsonify({'error': 'No active character found for this Discord user'}), 404
@@ -3152,8 +3143,7 @@ def create_scene_request():
     if error:
         return error
 
-    from app.db import DbCharacter, SceneRequest, db
-    from sqlalchemy import func as _func
+    from app.db import SceneRequest, db
 
     character_name = str(payload.get('characterName', '')).strip()
     spc_name = str(payload.get('spcName', '')).strip()
@@ -3163,9 +3153,7 @@ def create_scene_request():
     if not character_name or not spc_name or not justification:
         return jsonify({'error': 'characterName, spcName, and justification are required'}), 400
 
-    character = DbCharacter.query.filter(
-        _func.lower(DbCharacter.character_name) == character_name.lower()
-    ).first()
+    character = find_character(character_name)
     if not character or not character.active:
         return jsonify({'error': f'No active character found named "{character_name}"'}), 404
 
@@ -4081,8 +4069,7 @@ def create_contact_thread():
     if error:
         return error
 
-    from app.db import DbCharacter, DbContactMessage, DbContactParticipant, DbContactThread, db
-    from sqlalchemy import func as _func
+    from app.db import DbContactMessage, DbContactParticipant, DbContactThread, db
 
     sender_name = str(payload.get('senderCharacterName', '')).strip()
     recipient_names = payload.get('recipientCharacterNames') or []
@@ -4095,7 +4082,7 @@ def create_contact_thread():
     if not body:
         return jsonify({'error': 'body is required'}), 400
 
-    sender = DbCharacter.query.filter(_func.lower(DbCharacter.character_name) == sender_name.lower()).first()
+    sender = find_character(sender_name)
     if not sender or not sender.active:
         return jsonify({'error': f'No active character found named "{sender_name}"'}), 404
     if not _requester_can_access_character(sender, effective_discord_id):
@@ -4107,7 +4094,7 @@ def create_contact_thread():
         name = str(raw_name or '').strip()
         if not name:
             continue
-        char = DbCharacter.query.filter(_func.lower(DbCharacter.character_name) == name.lower()).first()
+        char = find_character(name)
         if not char or not char.active:
             unresolved.append(name)
         elif char.id != sender.id:
@@ -4147,12 +4134,11 @@ def create_contact_thread():
 def list_contact_threads_for_character(discord_id: str):
     """List open conversations one of the requester's characters participates in."""
     from app.db import DbCharacter, DbContactParticipant, DbContactThread
-    from sqlalchemy import func as _func
 
     character_name = request.args.get('character_name', '').strip()
     q = DbCharacter.query.filter_by(player_discord=discord_id, active=True)
     if character_name:
-        q = q.filter(_func.lower(DbCharacter.character_name) == character_name.lower())
+        q = q.filter(name_matches(DbCharacter.character_name, character_name))
     char = q.first()
     if not char:
         return jsonify({'error': 'No active character found for this Discord user'}), 404
@@ -4198,8 +4184,7 @@ def reply_to_contact_thread(thread_id: int):
     if error:
         return error
 
-    from app.db import DbCharacter, DbContactMessage, DbContactParticipant, DbContactThread, db
-    from sqlalchemy import func as _func
+    from app.db import DbContactMessage, DbContactParticipant, DbContactThread, db
 
     sender_name = str(payload.get('senderCharacterName', '')).strip()
     body = str(payload.get('body', '')).strip()
@@ -4212,7 +4197,7 @@ def reply_to_contact_thread(thread_id: int):
     if not thread:
         return jsonify({'error': 'Thread not found'}), 404
 
-    sender = DbCharacter.query.filter(_func.lower(DbCharacter.character_name) == sender_name.lower()).first()
+    sender = find_character(sender_name)
     if not sender or not sender.active:
         return jsonify({'error': f'No active character found named "{sender_name}"'}), 404
     if not _requester_can_access_character(sender, effective_discord_id):

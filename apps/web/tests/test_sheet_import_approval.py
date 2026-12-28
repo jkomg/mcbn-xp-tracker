@@ -29,6 +29,16 @@ def login():
     return 'login', 200
 
 
+@pytest.fixture(autouse=True)
+def _db_service(monkeypatch):
+    """The blueprint's ``db_service`` is set by create_app(), which this file's minimal app
+    skips: without it the approval routes fail when this file runs alone (they only passed
+    after another test module had created it). Every test gets its own, put back afterwards."""
+    import app.blueprints.cc_admin as cc_admin_module
+    from app.db_service import DBService
+    monkeypatch.setattr(cc_admin_module, 'db_service', DBService())
+
+
 def _app():
     app = Flask(__name__)
     app.config['TESTING'] = True
@@ -133,8 +143,9 @@ def test_review_shows_current_and_proposed():
         res = client.get(f'/cc-admin/sheet-imports/{review_id}')
     assert res.status_code == 200
     kwargs = mock_render.call_args.kwargs
-    assert kwargs['current']['clan'] == 'Old Data'
-    assert kwargs['proposed']['clan'] == 'New Data'
+    # The page is given each sheet already drawn (#592), so what it shows is what approval builds.
+    assert 'Old Data' in kwargs['current_html'] and 'New Data' not in kwargs['current_html']
+    assert 'New Data' in kwargs['proposed_html'] and 'Old Data' not in kwargs['proposed_html']
 
 
 def test_approve_supersedes_prior_approved_and_makes_new_one_live():
@@ -218,9 +229,6 @@ _INGRAINED_SHEET = json.dumps({
 
 
 def _approve_import(app, review_id, data=None):
-    from app.db_service import DBService
-    import app.blueprints.cc_admin as cc_admin_module
-    cc_admin_module.db_service = DBService()
     with app.test_client() as client:
         with client.session_transaction() as sess:
             sess['authenticated'] = True

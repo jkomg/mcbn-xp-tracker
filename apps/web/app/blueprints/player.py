@@ -23,6 +23,7 @@ from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, u
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.cc_mystic_of_the_void import mystic_powers_display
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
+from app.name_match import find_character
 from app.models import AGE_CATEGORIES, SPEND_CATEGORIES
 from app.game_calendar import get_calendar
 
@@ -245,9 +246,7 @@ def character(name):
     current_night = open_periods[0] if open_periods else None
 
     # Check whether this character has an approved living sheet draft; load data for spend form
-    char_row = DbCharacter.query.filter(
-        DbCharacter.character_name.ilike(name)
-    ).first()
+    char_row = find_character(name)
     has_approved_draft = False
     sheet_data = None
     pending_sheet_review = None
@@ -608,9 +607,7 @@ def submit_spend(name):
             coterie_id = None
 
     if coterie_id is not None:
-        _spend_char_row = DbCharacter.query.filter(
-            DbCharacter.character_name.ilike(name)
-        ).first()
+        _spend_char_row = find_character(name)
         valid_membership = (
             CoterieMember.query
             .filter_by(
@@ -1098,6 +1095,164 @@ def _normalize_sheet_data(data: dict) -> dict:
 _ROSTER_AGE_CATEGORIES = frozenset(c.lower() for c in AGE_CATEGORIES)
 
 
+# The attributes the review page and the sheets draw as dots; any other key an export carries is
+# not read, so it is not judged.
+_RATED_ATTRIBUTES = ('strength', 'dexterity', 'stamina', 'charisma', 'manipulation', 'composure',
+                     'intelligence', 'wits', 'resolve')
+
+_MAX_WRONG_TYPED_SHOWN = 5
+
+
+def _is_whole_number(value) -> bool:
+    """A JSON number with no fraction. Not a bool (``True`` is an ``int`` in Python), not text."""
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, int) or (isinstance(value, float) and value.is_integer())
+
+
+def _describe_value(value) -> str:
+    """What a wrong-typed value is, in words for the player."""
+    if value is None:
+        return 'empty'
+    if isinstance(value, bool):
+        return 'a yes/no value'
+    if isinstance(value, str):
+        shown = value if len(value) <= 24 else value[:21] + '...'
+        return f'text ("{shown}")'
+    if isinstance(value, (int, float)):
+        return 'a number with a fraction' if isinstance(value, float) else 'a number'
+    if isinstance(value, list):
+        return 'a list'
+    return 'an object'
+
+
+def _skill_level(value):
+    """A skill's rating as a whole number, or None when it is not one.
+
+    Empty and null mean unrated (0), as the import always read them; text of ASCII digits is read
+    as the number it spells, as ``int()`` always did for a plain value (it also took signs, spaces
+    and non-ASCII digits, which are refused now).
+    """
+    if value is None or value == '':
+        return 0
+    if _is_whole_number(value):
+        return int(value)
+    if isinstance(value, str):
+        # ASCII digits only: str.isdigit() is also true for '²' and '①', which int() rejects.
+        digits = value.strip()
+        if digits.isascii() and digits.isdigit():
+            try:
+                return int(digits)
+            except ValueError:      # more digits than int() will parse (4300)
+                return None
+    return None
+
+
+def _rod_wrong_typed(rod: dict) -> list[str]:
+    """Where a Realm of Darkness export holds a value of the wrong type, as sentences (#599).
+
+    Looks only at what ``_map_rod_to_cc`` copies across and the sheets read as numbers or lists:
+    attribute dots, skill, merit, background, flaw and loresheet ratings, humanity and blood
+    potency, and the containers those sit in. Anything else an export carries (extra keys, free
+    text, ``generation``) is not judged. An empty result means the export is fine. A missing value is
+    not wrong (it reads as 0, as it always did), nor is a null or empty merit, flaw, background,
+    loresheet or discipline list, or null humanity or blood potency; a null attribute, skill
+    container or rating is.
+
+    This only names values, so the player can fix them: the upload is also held to the staff
+    review page's own rule (``import_would_be_damaged``), which is what decides.
+    """
+    problems: list[str] = []
+
+    def not_a(where, value, kind):
+        problems.append(f'{where} is {_describe_value(value)}, not {kind}')
+
+    attributes = rod.get('attributes')
+    if not isinstance(attributes, dict):
+        not_a('attributes', attributes, 'an object')
+    else:
+        for key in _RATED_ATTRIBUTES:
+            if key in attributes and not _is_whole_number(attributes[key]):
+                not_a(f'attributes.{key}', attributes[key], 'a number')
+    for key in ('humanity', 'blood_potency'):
+        if rod.get(key) is not None and not _is_whole_number(rod[key]):
+            not_a(key, rod[key], 'a number')
+
+    skills = rod.get('skills', {})
+    if not isinstance(skills, dict):
+        not_a('skills', skills, 'an object')
+    for key, value in (skills.items() if isinstance(skills, dict) else ()):
+        level = value.get('value', 0) if isinstance(value, dict) else value
+        if _skill_level(level) is None:
+            not_a(f'skills.{key}', level, 'a number')
+
+    # An empty value of any kind (null, `[]`, `{}`, `""`, 0) reads as "none", as the mapping's
+    # `or` always did: an export with no disciplines may well send `[]`.
+    disciplines = rod.get('disciplines')
+    if disciplines and not isinstance(disciplines, dict):
+        not_a('disciplines', disciplines, 'an object')
+
+    for key in ('merits', 'backgrounds', 'flaws', 'loresheets'):
+        entries = rod.get(key)
+        if not entries:
+            continue
+        if not isinstance(entries, list):
+            not_a(key, entries, 'a list')
+            continue
+        for index, entry in enumerate(entries):
+            where = f'{key}[{index}]'
+            if not isinstance(entry, dict):
+                not_a(where, entry, 'an object')
+            elif 'rating' in entry and not _is_whole_number(entry['rating']):
+                name = entry.get('name')
+                label = f'{where} "{name}"' if isinstance(name, str) and name else where
+                problems.append(f'{label}: rating is {_describe_value(entry["rating"])}, not a number')
+    return problems
+
+
+def _wrong_typed_message(problems: list[str]) -> str:
+    shown = '; '.join(problems[:_MAX_WRONG_TYPED_SHOWN])
+    more = len(problems) - _MAX_WRONG_TYPED_SHOWN
+    extra = f'; and {more} more' if more > 0 else ''
+    return ('This sheet could not be imported, and nothing was saved. Fix these values in the export '
+            f'and paste it again: {shown}{extra}.')
+
+
+_MAX_LORESHEET_RATING = 5   # a loresheet has five dots
+
+
+def _loresheet_rating(value) -> int:
+    """A Realm of Darkness loresheet rating as a number of dots, 1 to 5 (#596).
+
+    A whole number (3, 3.0 or "3") is read as itself; a missing, zero, negative or
+    non-numeric one is one dot, as a missing rating always was; anything above five is five.
+    """
+    if isinstance(value, bool):
+        return 1
+    try:
+        number = int(value)
+        if isinstance(value, float) and number != value:
+            return 1
+    except (TypeError, ValueError, OverflowError):
+        return 1
+    return min(max(number, 1), _MAX_LORESHEET_RATING)
+
+
+def _imported_loresheet_id(name) -> str:
+    """The catalogue id of the loresheet an export names, else the name as printed (#596).
+
+    Identified by the repeat-purchase check's own helper (_identify_loresheet, #590), so an
+    import and a spend agree on which loresheet is meant; a loresheet the catalogue lists
+    twice under one printed name takes the first entry's id. No readable catalogue, or a
+    name it lacks: the name itself, as before.
+    """
+    if not isinstance(name, str):
+        return name
+    from app.character_sheet import _identify_loresheet
+    found = _identify_loresheet(name)
+    return found.entries[0]['id'] if found.entries else name
+
+
 def _map_rod_to_cc(rod: dict, age_category: str = 'ancilla') -> dict:
     """Map a Realm of Darkness V5 sheet export to CC character_data format.
 
@@ -1137,10 +1292,13 @@ def _map_rod_to_cc(rod: dict, age_category: str = 'ancilla') -> dict:
 
     # Skills: RoD uses {skill: {value: n, spec: [...]}} — flatten to {skill: n}
     # and preserve specialties as {skill: [spec, ...]}
-    data['skills'] = {
-        k: (v.get('value', 0) if isinstance(v, dict) else int(v or 0))
-        for k, v in rod.get('skills', {}).items()
-    }
+    def _level(k, v):
+        level = _skill_level(v.get('value', 0) if isinstance(v, dict) else v)
+        if level is None:
+            raise ValueError(f'skill {k} is not a number')   # the route checks first (_rod_wrong_typed)
+        return level
+
+    data['skills'] = {k: _level(k, v) for k, v in rod.get('skills', {}).items()}
     data['skill_specialties'] = {
         k: v.get('spec') or []
         for k, v in rod.get('skills', {}).items()
@@ -1182,16 +1340,17 @@ def _map_rod_to_cc(rod: dict, age_category: str = 'ancilla') -> dict:
     data['backgrounds'] = [_map_adv(b) for b in (rod.get('backgrounds') or [])]
     data['flaws'] = [_map_adv(f) for f in (rod.get('flaws') or [])]
 
-    # Loresheets
-    data['loresheet_purchases'] = [
-        {
-            'loresheet_id': ls.get('name', ''),
-            'name': ls.get('name', ''),
-            'dot': ls.get('rating', 1),
-            'st_approved': False,
-        }
-        for ls in (rod.get('loresheets') or [])
-    ]
+    # Loresheets: a rating of 3 is dots 1, 2 and 3, one row per dot as creation and approved
+    # spends record them, so the repeat-purchase check knows the lower dots are held (#596).
+    # The row names its loresheet by catalogue id when the catalogue identifies it (the
+    # staff-ban and clan checks read ids), else by the printed name.
+    data['loresheet_purchases'] = []
+    for ls in (rod.get('loresheets') or []):
+        name = ls.get('name', '')
+        ls_id = _imported_loresheet_id(name)
+        for dot in range(1, _loresheet_rating(ls.get('rating', 1)) + 1):
+            data['loresheet_purchases'].append(
+                {'loresheet_id': ls_id, 'name': name, 'dot': dot, 'st_approved': False})
 
     # Willpower / Health totals
     wp = rod.get('willpower', {})
@@ -1211,7 +1370,7 @@ def import_sheet(name):
     if not char:
         abort(404)
 
-    char_row = DbCharacter.query.filter(DbCharacter.character_name.ilike(name)).first()
+    char_row = find_character(name)
     if not char_row:
         abort(404)
 
@@ -1243,6 +1402,13 @@ def import_sheet(name):
         flash('This does not look like a V5 character sheet export. Make sure you copied the full JSON.', 'danger')
         return render_template('player/import_sheet.html', char=char)
 
+    # Values of the wrong type are refused, not stored: a rating sent as text would otherwise
+    # reach staff as a damaged import the player never heard about (#599).
+    wrong_typed = _rod_wrong_typed(rod_data)
+    if wrong_typed:
+        flash(_wrong_typed_message(wrong_typed), 'danger')
+        return render_template('player/import_sheet.html', char=char)
+
     try:
         age_category = (char_row.age_category or '').strip().lower()
         cc_data = _map_rod_to_cc(rod_data, age_category=age_category)
@@ -1257,6 +1423,19 @@ def import_sheet(name):
     discord_id = get_player_discord_id()
     discord_name = session.get('discord_name', 'unknown')
     now = datetime.now(timezone.utc)
+
+    # Held to the staff review page's own rule: an import the page cannot build is damaged, and
+    # staff could neither show nor approve it. Checked on a copy that is never added to the
+    # session, before the pending import it would replace is touched. A database or template
+    # failure here is an ordinary error, never a refusal.
+    from app.blueprints.cc_admin import import_would_be_damaged
+    if import_would_be_damaged(CharacterDraft(
+            player_discord_id=discord_id, character_name=char_row.character_name, status='sheet_review',
+            roster_character_id=char_row.id, character_data=json.dumps(cc_data), submitted_at=now)):
+        flash('This sheet could not be read: a value in it is of a kind the review page cannot show '
+              '(a rating or a list of the wrong type). Nothing was saved. Check the export and paste '
+              'it again, or contact staff for help.', 'danger')
+        return render_template('player/import_sheet.html', char=char)
 
     # A fresh submission replaces any prior one still awaiting review, so the
     # staff queue and the player's "pending" banner always reflect the latest.
@@ -1306,7 +1485,7 @@ def view_sheet(name):
     if not char:
         abort(404)
 
-    char_row = DbCharacter.query.filter(DbCharacter.character_name.ilike(name)).first()
+    char_row = find_character(name)
     sheet_data = None
     draft = None
     if char_row:

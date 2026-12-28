@@ -1,5 +1,7 @@
 """XP spend request review and approval routes."""
 
+import logging
+from typing import NamedTuple
 from datetime import datetime, timezone
 
 from flask import (
@@ -10,13 +12,22 @@ from app.auth import require_staff, get_staff_user
 from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_power_problem
 from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
+from app.db_service import ApprovalRefused
 from app.xp_rules import validate_spend_request
 from app.character_sheet import (
-    patch_character_draft, find_trait_sheet_match, subcategory_label_for_trait,
-    character_has_specialty, advantage_sheet_level, priced_spend_category,
+    stage_character_patch, find_trait_sheet_match, subcategory_label_for_trait,
+    character_has_specialty, spend_advantage_sheet_level, spend_staleness_problem, priced_spend_category,
+    already_held_purchase,
 )
 
 bp = Blueprint('spends', __name__)
+logger = logging.getLogger(__name__)
+
+_APPROVAL_FAILED_MESSAGE = (
+    'Not approved — something went wrong while saving, so nothing was changed and '
+    'no XP was charged. The request is still pending; try again, and tell the '
+    'developers if it keeps happening.'
+)
 
 
 def _validate(spend) -> dict:
@@ -150,6 +161,215 @@ def review(row_id):
     )
 
 
+class SpendApprovalFailed(Exception):
+    """An approval aborted by an unexpected error; everything was rolled back."""
+
+
+_APPROVAL_UNKNOWN_MESSAGE = (
+    'The approval may have been saved: the database did not confirm it. Reload the '
+    'pending queue and the history before trying again.'
+)
+
+
+def _commit_may_have_applied(exc: BaseException) -> bool:
+    """Whether a commit error says the commit may have reached the database (Turso)."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if getattr(exc, 'may_have_applied', False):
+            return True
+        exc = getattr(exc, 'orig', None) or exc.__cause__
+    return False
+
+
+class _Problem(NamedTuple):
+    """Why a spend cannot be approved: the wording for the single route and the bulk list."""
+    single: str
+    bulk: str
+
+
+def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
+                      locked=False) -> tuple[_Problem | None, int | None]:
+    """Every precondition for approving `spend`, from fresh reads: (problem or None, cost).
+
+    ONE function, run twice (#577): before anything is written, for a friendly early
+    refusal, and again inside the approval's transaction once its first write (the
+    status-checked UPDATE) holds the write lock, so no check can pass on a read that
+    another approval has since invalidated. A guard added to the approval flow goes
+    here and nowhere else. `locked` is that second run: the row is then already
+    Approved, so its cost is already counted in the XP read. Bulk passes verified_cost=None to
+    derive the price (the validated cost); the locked run passes the price it used and
+    refuses if the cost has changed since.
+    """
+    name = spend.character_name
+    if corrected and spend.spend_category == 'Advantage (Merit/Background)':
+        # The corrected name must refer to a trait currently at spend.current_dots —
+        # otherwise this spend's submitted dot range (and the XP cost derived from it)
+        # no longer describes the entry being patched (a level-3 "Retainer (Bob)" chosen
+        # for a 1→2 spend would be silently lowered). Looked up the way _apply_patch
+        # resolves the name (case-insensitive, backgrounds and merits).
+        matched_level = spend_advantage_sheet_level(spend)
+        if matched_level is not None and matched_level != spend.current_dots:
+            msg = (
+                f'Cannot approve — "{spend.trait_name}" is currently at '
+                f'{matched_level} dots on the sheet, not '
+                f'{spend.current_dots}. Correct the submitted dot range or '
+                'choose the right match.'
+            )
+            return _Problem(msg, 'sheet level changed'), verified_cost
+
+    if spend.depends_on:
+        parent = db_service.get_spend_by_row(spend.depends_on)
+        if not parent or parent.status.lower() != 'approved':
+            return _Problem(
+                f'{name} / {spend.trait_name} depends on another '
+                'spend request that has not been approved yet.',
+                'dependency not yet approved',
+            ), verified_cost
+
+    # A request made from a rating the sheet no longer holds would overwrite later
+    # progress and charge for the wrong step (the same trait approved in between).
+    stale = spend_staleness_problem(spend)
+    if stale:
+        return _Problem(f'Cannot approve — {stale}.', 'out of date: ' + stale.split(': ', 1)[0]), verified_cost
+
+    validation = _validate(spend)
+    if not validation.get('valid', False):
+        return _Problem(
+            f'Cannot approve — {validation.get("message") or "this spend failed cost validation"}.',
+            '',
+        ), verified_cost
+    if bulk:
+        if verified_cost is None:
+            verified_cost = validation['correct_cost']
+        elif verified_cost != validation['correct_cost']:
+            return _Problem(
+                'Cannot approve — its price changed while it was being approved.',
+                'price changed',
+            ), verified_cost
+
+    # A Discipline power, ritual or formula, or loresheet dot the sheet already holds is
+    # never bought twice (#590, owner ruling on #528 Q23). Read live, like the specialty
+    # check below: two pending requests for one item both pass submit, so the second
+    # approval is refused once the first has patched the sheet, here and again under the
+    # lock. Placed before the XP check so staff see "deny it", not "wait for more XP".
+    held = already_held_purchase(spend)
+    if held:
+        return _Problem(
+            f'Cannot approve — {name} already has {held} on the sheet. Buying it again '
+            f'would charge XP for something already held, so deny this request instead.',
+            f'repeat purchase — the sheet already has {held}',
+        ), verified_cost
+
+    # Not skipped under the lock: the approving row is then already counted, so the same
+    # fresh read answers whether the XP still covers it (available stays >= 0).
+    available_xp = db_service.get_xp_totals(name)['available_xp']
+    before_this = available_xp + verified_cost if locked else available_xp
+    if verified_cost > before_this:
+        return _Problem(
+            f'Cannot approve — insufficient XP. {name} has '
+            f'{before_this} XP available, this costs {verified_cost} XP.',
+            f'insufficient XP: has {before_this}, needs {verified_cost}',
+        ), verified_cost
+
+    # Two identical Skill Specialty requests can both pass submit_spend's duplicate
+    # check before either is approved (neither sheet has the specialty yet), so this is
+    # re-read live; the patch would otherwise no-op while the XP is charged.
+    if (
+        spend.spend_category == 'Skill Specialty'
+        and character_has_specialty(name, spend.trait_name, spend.power_name)
+    ):
+        return _Problem(
+            f'Cannot approve — {name} already has a '
+            f'"{spend.power_name}" specialty in {spend.trait_name}. '
+            'This looks like a duplicate of an already-approved request.',
+            f'duplicate "{spend.power_name}" specialty — already approved elsewhere',
+        ), verified_cost
+
+    # A purchase of an orphaned coterie background has to be able to complete at the
+    # price it was offered at, and an Ingrained Discipline power has to fit its limits.
+    blocked = approval_blocker(spend) or _ingrained_blocker(spend)
+    if blocked:
+        return _Problem(f'Cannot approve — {blocked.rstrip(".")}.', blocked), verified_cost
+    return None, verified_cost
+
+
+def _approve_in_one_commit(row_id, verified_cost, staff, notes, trait_name, audit_details_for,
+                           *, bulk=False):
+    """Approve a spend, patch the sheet and write the audit row in ONE commit (#577).
+
+    Order: (1) the status-checked UPDATE takes the write lock (on Turso it opens
+    BEGIN IMMEDIATE) and, still under it, available XP is re-read; (2) the spend is
+    re-loaded and EVERY precondition is re-run against fresh reads (_approval_problem,
+    locked=True), so nothing decided before the lock can be stale; (3) the sheet patch
+    (CharacterDraft.character_data is this app's own database; Google Sheets is only a
+    mirror queued after the commit), a coterie background transfer and the audit entry
+    are staged; (4) one commit. XP is derived from approved spend rows, so any refusal
+    or failure before the commit leaves the request Pending and charges nothing.
+
+    Returns (spend as re-read under the lock, whether the sheet was patched; False means
+    nothing to change and the approval stands). Raises ApprovalRefused (a ValueError,
+    message for staff) when a precondition fails, SpendApprovalFailed for any other
+    error: both after rolling back. If the COMMIT itself fails in a way that may have
+    reached the database (a lost Turso reply) the outcome is unknown: this flashes a
+    warning, does NOT claim nothing was charged, and re-raises so the app's error
+    handler logs and alerts. The session is rolled back in every case.
+    """
+    name = None
+    try:
+        db_service.approve_spend(row_id, verified_cost, staff, notes, trait_name=trait_name,
+                                 commit=False)
+    except ValueError:
+        db.session.rollback()
+        raise
+    except Exception as exc:
+        db.session.rollback()
+        logger.exception('spend approval aborted for row %s', row_id)
+        raise SpendApprovalFailed(str(exc)) from exc
+    try:
+        spend = db_service.get_spend_by_row(row_id)
+        name = f'{spend.character_name} / {spend.trait_name}'
+        problem, _cost = _approval_problem(
+            spend, verified_cost, bulk=bulk, corrected=trait_name is not None, locked=True)
+        if problem:
+            raise ApprovalRefused(problem.single, problem)
+        sheet_patched = stage_character_patch(spend)
+        # claim_purchased_background returns None without a failure ONLY for a spend with
+        # no purchased_background_id; for a purchase it means the transfer is impossible.
+        claimed = claim_purchased_background(spend)
+        if spend.purchased_background_id and claimed is None:
+            raise ApprovalRefused(
+                f'Cannot approve — {spend.trait_name} can no longer be handed to '
+                f'{spend.character_name} (its donor may be back in play, or the character '
+                f'already has it). Nothing was charged.'
+            )
+        db_service.stage_audit_row(
+            staff_user=staff, action_type='approve_spend',
+            target=spend.character_name, details=audit_details_for(spend),
+        )
+    except ApprovalRefused:
+        db.session.rollback()
+        raise
+    except Exception as exc:
+        db.session.rollback()
+        logger.exception('spend approval aborted for %s', name or row_id)
+        raise SpendApprovalFailed(str(exc)) from exc
+    try:
+        db.session.commit()
+    except Exception as exc:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        if _commit_may_have_applied(exc):
+            logger.error('spend approval for %s: commit outcome unknown', name, exc_info=True)
+            flash(_APPROVAL_UNKNOWN_MESSAGE, 'warning')
+            raise
+        logger.exception('spend approval aborted for %s', name)
+        raise SpendApprovalFailed(str(exc)) from exc
+    return spend, sheet_patched
+
+
 @bp.route('/<int:row_id>/approve', methods=['POST'])
 @require_staff
 def approve(row_id):
@@ -171,59 +391,9 @@ def approve(row_id):
     original_trait_name = spend.trait_name
     corrected_trait_name = request.form.get('trait_name', '').strip()[:100]
     if corrected_trait_name and corrected_trait_name != spend.trait_name:
-        # The corrected name must refer to a trait currently at
-        # spend.current_dots — otherwise this spend's submitted dot range
-        # (and the XP cost derived from it) no longer describes the entry
-        # being patched. e.g. selecting a level-3 "Retainer (Bob)" for a
-        # submitted 1→2 spend would charge for 1→2 while patch_character_draft
-        # unconditionally sets that entry to new_dots, silently lowering it.
-        # Looked up the same way _apply_patch itself resolves the name
-        # (case-insensitive, against both backgrounds and merits) — not
-        # find_trait_sheet_match's close_matches, which is prefix-filtered
-        # against the *original* submitted name and can miss a casing
-        # variant or an entry outside that prefix that the patch would still
-        # find and silently overwrite.
-        matched_level = (
-            advantage_sheet_level(spend.character_name, corrected_trait_name)
-            if spend.spend_category == 'Advantage (Merit/Background)'
-            else None
-        )
-        if matched_level is not None and matched_level != spend.current_dots:
-            flash(
-                f'Cannot approve — "{corrected_trait_name}" is currently at '
-                f'{matched_level} dots on the sheet, not '
-                f'{spend.current_dots}. Correct the submitted dot range or '
-                'choose the right match.',
-                'danger',
-            )
-            return redirect(url_for('spends.review', row_id=row_id))
         spend.trait_name = corrected_trait_name
     else:
         corrected_trait_name = None  # signal to approve_spend: no rename needed
-
-    # Same queue-order and cost-validity guards bulk_approve() already
-    # enforces — the single-spend path (both the classic review page and
-    # the inline pending-queue expand panel) posted straight through
-    # without them, letting staff jump a dependency queue or approve a
-    # structurally invalid spend (e.g. unrecognized category) at a
-    # nonsensical system-computed cost of 0 XP.
-    if spend.depends_on:
-        parent = db_service.get_spend_by_row(spend.depends_on)
-        if not parent or parent.status.lower() != 'approved':
-            flash(
-                f'{spend.character_name} / {spend.trait_name} depends on another '
-                'spend request that has not been approved yet.',
-                'danger',
-            )
-            return redirect(url_for('spends.review', row_id=row_id))
-
-    validation = _validate(spend)
-    if not validation.get('valid', False):
-        flash(
-            f'Cannot approve — {validation.get("message") or "this spend failed cost validation"}.',
-            'danger',
-        )
-        return redirect(url_for('spends.review', row_id=row_id))
 
     try:
         verified_cost = int(request.form.get('verified_cost', 0))
@@ -234,69 +404,38 @@ def approve(row_id):
         flash('Verified cost must be between 0 and 200.', 'danger')
         return redirect(url_for('spends.review', row_id=row_id))
 
-    available_xp = db_service.get_xp_totals(spend.character_name)['available_xp']
-    if verified_cost > available_xp:
-        flash(
-            f'Cannot approve — insufficient XP. {spend.character_name} has '
-            f'{available_xp} XP available, this costs {verified_cost} XP.',
-            'danger',
-        )
-        return redirect(url_for('spends.review', row_id=row_id))
-
-    # Two identical Skill Specialty requests can both pass submit_spend's
-    # duplicate check if submitted before either is approved (neither sheet
-    # has the specialty yet). Re-check live, right before charging, so the
-    # second approval is rejected instead of silently charging XP for a
-    # patch that will no-op (character_sheet.py's staleness/duplicate guard).
-    if (
-        spend.spend_category == 'Skill Specialty'
-        and character_has_specialty(spend.character_name, spend.trait_name, spend.power_name)
-    ):
-        flash(
-            f'Cannot approve — {spend.character_name} already has a '
-            f'"{spend.power_name}" specialty in {spend.trait_name}. '
-            'This looks like a duplicate of an already-approved request.',
-            'danger',
-        )
-        return redirect(url_for('spends.review', row_id=row_id))
-
-    # A purchase of an orphaned coterie background has to be able to complete
-    # before the XP is charged — approve_spend and patch_character_draft below
-    # both commit, so discovering the problem afterwards leaves the buyer paying
-    # for a transfer that never happened.
-    purchase_blocked = approval_blocker(spend) or _ingrained_blocker(spend)
-    if purchase_blocked:
-        flash(f'Cannot approve — {purchase_blocked.rstrip(".")}.', 'danger')
+    # Every precondition (corrected name's level, dependency queue order, cost validity,
+    # XP, duplicate specialty, repeat purchase, coterie purchase and Ingrained limits) is one function,
+    # run here for a friendly early refusal and AGAIN inside the approval's transaction
+    # once it holds the write lock, so none can pass on a read gone stale (#577).
+    problem, _cost = _approval_problem(spend, verified_cost, corrected=corrected_trait_name is not None)
+    if problem:
+        flash(problem.single, 'danger')
         return redirect(url_for('spends.review', row_id=row_id))
 
     notes = request.form.get('notes', '')[:1000]
     staff = get_staff_user()
 
+    rename_note = f' (renamed from "{original_trait_name}" to resolve a close-match warning)' if corrected_trait_name else ''
     try:
-        db_service.approve_spend(row_id, verified_cost, staff, notes, trait_name=corrected_trait_name)
+        spend, sheet_patched = _approve_in_one_commit(
+            row_id, verified_cost, staff, notes, corrected_trait_name,
+            lambda locked: (
+                f'Approved spend: {locked.trait_name}{rename_note}{_power_note(locked)} '
+                f'({locked.current_dots}→{locked.new_dots}) '
+                f'for {verified_cost} XP. {notes}'
+            ).strip(),
+        )
     except ValueError as exc:
-        # An Ingrained Discipline power another approval has just taken the levels for
-        # (#530). Nothing was written, so no XP is charged and the sheet is untouched.
+        # Refused under the write lock (another approval got there first, the XP is
+        # gone, a guard no longer holds) or an Ingrained Discipline limit (#530).
+        # Nothing was written, so no XP is charged and the sheet is untouched.
         flash(str(exc), 'danger')
         return redirect(url_for('spends.review', row_id=row_id))
-    sheet_patched = patch_character_draft(spend)
-    # A purchase of a background whose donor left play also moves the coterie's
-    # row to the buyer. The sheet patch above only adds the trait; this is what
-    # gives the coterie's copy a living owner again.
-    claimed = claim_purchased_background(spend)
-    if claimed is not None:
-        db.session.commit()
-    rename_note = f' (renamed from "{original_trait_name}" to resolve a close-match warning)' if corrected_trait_name else ''
-    db_service.log_action(
-        staff_user=staff,
-        action_type='approve_spend',
-        target=spend.character_name,
-        details=(
-            f'Approved spend: {spend.trait_name}{rename_note}{_power_note(spend)} '
-            f'({spend.current_dots}→{spend.new_dots}) '
-            f'for {verified_cost} XP. {notes}'
-        ).strip(),
-    )
+    except SpendApprovalFailed:
+        flash(_APPROVAL_FAILED_MESSAGE, 'danger')
+        return redirect(url_for('spends.review', row_id=row_id))
+    # Committed: only now is the Sheets mirror queued.
     if sheets_sync:
         sheets_sync.sync_approve_spend(
             character_name=spend.character_name,
@@ -493,75 +632,40 @@ def bulk_approve():
     approved_count = 0
     skipped = []
     unpatched = []
+    failed = []
 
     for row_id in row_ids:
         spend = db_service.get_spend_by_row(row_id)
         if not spend or spend.status.lower() != 'pending':
             continue
 
-        if spend.depends_on:
-            parent = db_service.get_spend_by_row(spend.depends_on)
-            if not parent or parent.status.lower() != 'approved':
-                skipped.append(
-                    f'{spend.character_name} / {spend.trait_name} (dependency not yet approved)'
-                )
-                continue
-
-        validation = _validate(spend)
-        if not validation.get('valid', False):
-            skipped.append(f'{spend.character_name} / {spend.trait_name}')
-            continue
-
-        verified_cost = validation['correct_cost']
-
-        available_xp = db_service.get_xp_totals(spend.character_name)['available_xp']
-        if verified_cost > available_xp:
-            skipped.append(
-                f'{spend.character_name} / {spend.trait_name} '
-                f'(insufficient XP: has {available_xp}, needs {verified_cost})'
-            )
-            continue
-
-        # Same re-check as the single-approve path: two identical Skill
-        # Specialty requests can both pass submit_spend's duplicate check
-        # before either is approved, so re-validate live right before
-        # charging rather than trusting the submit-time check still holds.
-        if (
-            spend.spend_category == 'Skill Specialty'
-            and character_has_specialty(spend.character_name, spend.trait_name, spend.power_name)
-        ):
-            skipped.append(
-                f'{spend.character_name} / {spend.trait_name} '
-                f'(duplicate "{spend.power_name}" specialty — already approved elsewhere)'
-            )
-            continue
-
-        purchase_blocked = approval_blocker(spend) or _ingrained_blocker(spend)
-        if purchase_blocked:
-            skipped.append(
-                f'{spend.character_name} / {spend.trait_name} ({purchase_blocked})'
-            )
+        label = f'{spend.character_name} / {spend.trait_name}'
+        # The same preconditions as the single route, from the one function, run again
+        # under the write lock inside _approve_in_one_commit (#577).
+        problem, verified_cost = _approval_problem(spend, None, bulk=True)
+        if problem:
+            skipped.append(f'{label} ({problem.bulk})' if problem.bulk else label)
             continue
 
         try:
-            db_service.approve_spend(row_id, verified_cost, staff, '')
+            spend, sheet_patched = _approve_in_one_commit(
+                row_id, verified_cost, staff, '', None,
+                lambda locked: (
+                    f'Bulk approved spend: {locked.trait_name}{_power_note(locked)} '
+                    f'({locked.current_dots}→{locked.new_dots}) '
+                    f'for {verified_cost} XP'
+                ),
+                bulk=True,
+            )
         except ValueError as exc:
-            skipped.append(f'{spend.character_name} / {spend.trait_name} ({exc})')
+            reason = exc.problem.bulk if getattr(exc, 'problem', None) else str(exc)
+            skipped.append(f'{label} ({reason})' if reason else label)
             continue
-        if not patch_character_draft(spend):
-            unpatched.append(f'{spend.character_name} / {spend.trait_name}')
-        if claim_purchased_background(spend) is not None:
-            db.session.commit()
-        db_service.log_action(
-            staff_user=staff,
-            action_type='approve_spend',
-            target=spend.character_name,
-            details=(
-                f'Bulk approved spend: {spend.trait_name}{_power_note(spend)} '
-                f'({spend.current_dots}→{spend.new_dots}) '
-                f'for {verified_cost} XP'
-            ),
-        )
+        except SpendApprovalFailed:
+            failed.append(label)
+            continue
+        if not sheet_patched:
+            unpatched.append(label)
         if sheets_sync:
             sheets_sync.sync_approve_spend(
                 character_name=spend.character_name,
@@ -594,6 +698,14 @@ def bulk_approve():
             f'could not be patched). Please check the sheet manually: '
             + ', '.join(unpatched),
             'warning',
+        )
+    if failed:
+        flash(
+            f'{len(failed)} spend{"s were" if len(failed) != 1 else " was"} NOT approved because '
+            f'something went wrong while saving; nothing was charged and '
+            f'{"they are" if len(failed) != 1 else "it is"} still pending, so try again: '
+            + ', '.join(failed),
+            'danger',
         )
     if skipped:
         flash(

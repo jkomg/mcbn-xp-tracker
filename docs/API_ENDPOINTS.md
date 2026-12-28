@@ -96,6 +96,63 @@ Read queries outside a transaction are retried once on a dropped connection
 before any of this; timeouts and writes are not retried. See
 `apps/web/app/db_errors.py` and `apps/web/app/turso_http.py`.
 
+### Transactions on Turso
+
+**Status: not yet tested against real Turso.** The behaviour below has been
+exercised only against a fake that models Turso's baton and transaction rules on
+SQLite (`apps/web/tests/fake_turso.py`). A test against the dev database is
+pending the owner's approval.
+
+The adapter mirrors stdlib `sqlite3`: the first `INSERT`/`UPDATE`/`DELETE`/`REPLACE`
+outside a transaction sends `BEGIN IMMEDIATE` and the write together as one
+Hrana `batch` request (the write is conditioned on `BEGIN` succeeding), and every
+later statement, reads included, rides that transaction until the request's
+`commit()` or `rollback()`. So a route that fails after its first write saves
+none of its writes. Plain `SELECT`s before the first write, and DDL and
+`PRAGMA`, still autocommit.
+
+What counts as a write is decided from the statement's first keyword after any
+leading comments: anything not on a short list of reads, DDL and transaction
+control opens a transaction and is never retried. That deliberately includes
+`WITH ...` statements, whether they prefix a read or a write: telling them apart
+means parsing the CTE list, and a wrong guess would send a write down the
+retryable read path, where a lost answer applies it twice. A `WITH ... SELECT`
+therefore opens a transaction and costs one extra round trip, at commit.
+
+Costs and limits to know:
+
+- **The write lock is held for the rest of the request.** `BEGIN IMMEDIATE` takes
+  it at the first write, so concurrent writers wait for each other until the
+  request commits. Keep write requests short.
+- **Idle expiry.** Turso drops a transaction's connection (baton) after about 10
+  seconds without a request. A route that writes, then waits longer than that
+  (for example on a Google Sheets call) before its commit loses the transaction:
+  the next statement or the commit raises `TursoTransactionLostError` and nothing
+  from the transaction is saved. It is an ordinary unhandled error, not a 503: it
+  is logged to the error log, and Discord is alerted only from the fifth
+  occurrence of the same exception on the same route
+  (`discord_alert.ESCALATION_THRESHOLD`). Do slow external calls before the first
+  write or after the commit.
+- **Ending a transaction is matched exactly.** While a transaction is open, only
+  a statement that is exactly `COMMIT`, `END` or `ROLLBACK`, optionally with
+  `TRANSACTION` and a trailing `;`, in any case, ends it and closes the stream.
+  Everything else, including `ROLLBACK TO ...` in any spelling and any statement
+  with comments or unusual whitespace, runs inside the transaction. A plain
+  `ROLLBACK` written with comments is therefore not recognised: the stream stays
+  open and the next commit fails with "COMMIT failed" rather than reporting a save
+  that did not happen. SQLAlchemy and Alembic end transactions through
+  `commit()`/`rollback()`, which send the exact statements.
+- **A `SAVEPOINT` as the first statement.** Savepoints work inside a transaction
+  (SQLAlchemy's `begin_nested()` flushes pending writes first, which opens one).
+  With nothing written yet, the `SAVEPOINT` goes out on a stream that closes
+  straight away, and a later `RELEASE` or `ROLLBACK TO` fails with "no such
+  savepoint". No application code uses savepoints today.
+- **Unhandled exceptions roll back.** The app's unhandled-exception handler
+  (`app/__init__.py`) now rolls the failed request's session back before it logs
+  the error, so the log write cannot commit the failed request's partial writes.
+  If that rollback itself fails, no error-log row is written for that failure
+  (the Discord alert path still runs, but counts only rows that were saved).
+
 ## GET /api/health
 
 No authentication required. Liveness check.
@@ -728,7 +785,7 @@ Returns `closed: false` (not an error) if close is disabled or not yet due.
 }
 ```
 
-Returns `closed: false, reason: "disabled"` if `AUTO_CLOSE_PERIODS_ENABLED` is not `true`.
+Returns `closed: false, reason: "disabled"` unless the Auto-Close Periods toggle in Settings (the database setting `AUTO_CLOSE_PERIODS_ENABLED`) is on. There is no environment variable for it.
 
 ---
 

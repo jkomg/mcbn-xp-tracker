@@ -100,8 +100,9 @@ def _live_spends(character_name: str, exclude_row: int | None, include_pending: 
     spend is Pending)."""
     from sqlalchemy import func
     from app.db import DbSpendRequest
+    from app.name_match import name_matches
     q = DbSpendRequest.query.filter(
-        func.lower(DbSpendRequest.character_name) == character_name.lower(),
+        name_matches(DbSpendRequest.character_name, character_name),
         DbSpendRequest.spend_category == CATEGORY,
         func.lower(DbSpendRequest.status).in_(('pending', 'approved') if include_pending else ('approved',)),
     )

@@ -431,7 +431,7 @@ export const config = {
   huntConsequenceStaffChannelId: env.HUNT_CONSEQUENCE_STAFF_CHANNEL_ID ?? '',
   huntConsequenceStaffRoleId: env.HUNT_CONSEQUENCE_STAFF_ROLE_ID ?? '',
   huntConsequenceTestMode: (env.HUNT_CONSEQUENCE_TEST_MODE ?? 'false').toLowerCase() === 'true',
-  huntConsequenceTestChannelId: env.HUNT_CONSEQUENCE_TEST_CHANNEL_ID ?? '',
+  huntConsequenceTestChannelId: (env.HUNT_CONSEQUENCE_TEST_CHANNEL_ID ?? '').trim(),
   combatSystemHelperRoleId: env.COMBAT_SYSTEM_HELPER_ROLE_ID,
   announcementsChannelId: env.ANNOUNCEMENTS_CHANNEL_ID ?? '',
   sheetsReconcileEnabled: (env.SHEETS_RECONCILE_ENABLED ?? 'false').toLowerCase() === 'true',

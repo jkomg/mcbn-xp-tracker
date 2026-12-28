@@ -384,6 +384,21 @@ def test_before_a_restart_the_player_page_shows_night_1_ahead(api_app, shipped_c
     assert 'Night 1' in res.get_data(as_text=True)
 
 
+def test_the_next_up_card_says_today_not_0_days_away_before_the_start_time(api_app, shipped_calendar, monkeypatch):  # noqa: F811
+    client = api_app.test_client()
+    _staff(client)
+    monkeypatch.setattr(game_calendar, '_now', lambda: ct(2027, 1, 4, 11, 59, 59))
+    entry = game_calendar.get_calendar()[0]
+    assert entry['label'] == 'Night 1' and entry['status'] == 'upcoming' and entry['days_until'] == 0
+    html = client.get('/player/').get_data(as_text=True)
+    assert 'Next Up' in html and '<span class="cal-days-num">Today</span>' in html
+    assert 'days away' not in html
+    # The day before, the count is back to a number of days.
+    monkeypatch.setattr(game_calendar, '_now', lambda: ct(2027, 1, 3, 15))
+    html = client.get('/player/').get_data(as_text=True)
+    assert '<span class="cal-days-num">1</span>' in html and '>day away<' in html
+
+
 def test_the_night_key_says_when_it_stops_being_current(use):
     use(_cal())
     state = game_calendar.calendar_state(ct(2027, 1, 20, 12), ct(2027, 1, 20, 13))

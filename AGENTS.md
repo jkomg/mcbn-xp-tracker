@@ -132,6 +132,15 @@ you were editing for.
 
 **Database**
 
+- **Never match a name with SQL `lower()` or `ilike()`.** SQLite's and libsql's
+  `lower()` fold ASCII only, so `lower('Éva')` is still `Éva` while Python's is `éva`,
+  and a query written `func.lower(col) == name.lower()` silently misses a character
+  with a non-ASCII capital (XP read 0, sheet patch found nothing, #602). Use
+  `app.name_match.name_matches(column, name)`: it matches in Python (NFKC +
+  casefold + strip) and queries exact values. Two characters sharing a key
+  (`Éva`/`éva`) match only by exact spelling; never pick one of them. Test with
+  `Éva`, `ÉVA`, `Ångström`, `Ünal`; `ÉVA` vs `Éva` alone does not show the gap
+  (the ASCII letters fold), `Éva` vs `éva` does.
 - **Turso (libsql) is the production database. Google Sheets is a best-effort
   backup mirror and is never read for primary data.** Any reasoning that treats
   Sheets as a source of truth is wrong.

@@ -12,7 +12,7 @@ The bot watches the following Rolls of Darkness channels for messages from **The
 - `#combat-rolls`
 - `#project-rolls`
 
-> **Test mode is currently active.** All activity is routed through `#bot-testing` instead of the live roll channels. This will be disabled once testing is complete.
+> **Test mode is off by default.** Setting `HUNT_CONSEQUENCE_TEST_MODE=true` on a bot (meant for the dev bot in the dev guild; see [RUN_BOT_DEV.md](RUN_BOT_DEV.md)) routes the watched channel and the staff post to the single channel in `HUNT_CONSEQUENCE_TEST_CHANNEL_ID`. That variable has no default and is not set in this repository. If test mode is on and it is empty, the bot logs a `hunt_consequence_monitor_disabled` warning at startup and the monitor stays off; it never falls back to the live roll channels or the live staff channel.
 
 ---
 

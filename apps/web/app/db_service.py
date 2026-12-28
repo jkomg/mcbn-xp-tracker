@@ -18,7 +18,7 @@ from typing import Optional
 import logging
 import uuid
 
-from sqlalchemy import exists, func, insert, literal, select
+from sqlalchemy import exists, false, func, insert, literal, or_, select, union_all
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.db import (
@@ -40,6 +40,10 @@ from app.cc_ingrained_powers import (
     CATEGORY as INGRAINED_CATEGORY, MAX_TOTAL_LEVELS as INGRAINED_MAX_LEVELS, canonical_discipline_name, canonical_power_name, ingrained_power_problem,
 )
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
+from app.name_match import (
+    assign_names, find_character, name_candidates, name_is_taken, name_key, name_matches,
+    stored_spellings, _character_spellings, _read_values,
+)
 from app.models import Character, PlayPeriod, XPClaim, SpendRequest, LedgerEntry, AuditEntry
 from app import game_calendar
 from app.game_calendar import night_has_started, night_start_date
@@ -236,6 +240,19 @@ def _row_to_ledger(row: DbLedgerEntry) -> LedgerEntry:
     )
 
 
+class ApprovalRefused(ValueError):
+    """An approval that must not go ahead, found under the write lock (#577).
+
+    Raised after the session has been rolled back: nothing was written, no XP is
+    charged, and the message is meant for staff. `problem` is the approval precheck's own
+    record of the refusal (the bulk list words it differently), when it came from there.
+    """
+
+    def __init__(self, message, problem=None):
+        super().__init__(message)
+        self.problem = problem
+
+
 class DBService:
     """SQLAlchemy-backed data service with the same API as SheetsClient."""
 
@@ -254,14 +271,18 @@ class DBService:
         return [_row_to_character(r) for r in rows]
 
     def get_character(self, name: str) -> Optional[Character]:
-        row = DbCharacter.query.filter(
-            func.lower(DbCharacter.character_name) == name.lower()
-        ).first()
+        row = find_character(name)
         return _row_to_character(row) if row else None
 
     def add_character(self, char: Character, commit: bool = True) -> DbCharacter:
         """Insert a roster row. With commit=False it is only flushed, so the caller
-        can make it part of a larger transaction."""
+        can make it part of a larger transaction.
+
+        Refuses a name that is already a roster character's in any capital (#602): the
+        roster's unique index is byte-exact, so it would let 'ÉVA' in beside 'Éva'.
+        """
+        if name_is_taken(char.character_name):
+            raise ValueError(f'A character named "{char.character_name}" already exists.')
         row = DbCharacter(
             character_name=char.character_name,
             player_discord=char.player_discord or '',
@@ -284,9 +305,7 @@ class DBService:
         return row
 
     def update_character(self, name: str, updates: dict) -> None:
-        row = DbCharacter.query.filter(
-            func.lower(DbCharacter.character_name) == name.lower()
-        ).first()
+        row = find_character(name)
         if not row:
             raise ValueError(f'Character not found: {name}')
 
@@ -350,9 +369,7 @@ class DBService:
         db.session.commit()
 
     def delete_character(self, name: str) -> None:
-        row = DbCharacter.query.filter(
-            func.lower(DbCharacter.character_name) == name.lower()
-        ).first()
+        row = find_character(name)
         if not row:
             raise ValueError(f'Character not found: {name}')
         db.session.delete(row)
@@ -360,38 +377,51 @@ class DBService:
 
     def rename_character(self, old_name: str, new_name: str) -> None:
         """Rename a character and update all related records atomically."""
-        char_row = DbCharacter.query.filter(
-            func.lower(DbCharacter.character_name) == old_name.lower()
-        ).first()
+        char_row = find_character(old_name)
         if not char_row:
             raise ValueError(f'Character not found: {old_name}')
+        # Another character under the new name, in any capital: the character being
+        # renamed is not a clash with itself, so a change of capitals alone is allowed.
+        # characters=False: two existing characters already sharing the new name's key
+        # must still count as a clash, not hide each other.
         if DbCharacter.query.filter(
-            func.lower(DbCharacter.character_name) == new_name.lower()
+            name_matches(DbCharacter.character_name, new_name, characters=False),
+            DbCharacter.id != char_row.id,
         ).first():
             raise ValueError(f'A character named "{new_name}" already exists.')
 
+        # Whether another roster character shares this one's key decides which related
+        # rows are this character's. It is read before the roster row changes (after, the
+        # old name is gone), and it concerns the roster only; the related rows are NOT
+        # resolved here.
+        old_exact = char_row.character_name
+        shares_key = any(
+            n != old_exact and name_key(n) == name_key(old_exact)
+            for n in _read_values(DbCharacter.character_name, old_exact, False)[0])
+
+        # The roster UPDATE goes first and is flushed: as on main, that first write is what
+        # takes the write lock (BEGIN IMMEDIATE on Turso, the SQLite write lock), and the
+        # related rows are resolved only after it. Resolved earlier, a ledger entry or
+        # spend written under another spelling between the read and the lock would be left
+        # behind under the old name.
         char_row.character_name = new_name
-        DbXPClaim.query.filter(
-            func.lower(DbXPClaim.character_name) == old_name.lower()
-        ).update({'character_name': new_name}, synchronize_session=False)
-        DbSpendRequest.query.filter(
-            func.lower(DbSpendRequest.character_name) == old_name.lower()
-        ).update({'character_name': new_name}, synchronize_session=False)
-        DbLedgerEntry.query.filter(
-            func.lower(DbLedgerEntry.character_name) == old_name.lower()
-        ).update({'character_name': new_name}, synchronize_session=False)
-        DbWishListItem.query.filter(
-            func.lower(DbWishListItem.character_name) == old_name.lower()
-        ).update({'character_name': new_name}, synchronize_session=False)
-        DbCharacterBackground.query.filter(
-            func.lower(DbCharacterBackground.character_name) == old_name.lower()
-        ).update({'character_name': new_name}, synchronize_session=False)
+        db.session.flush()
+
+        def _rows_of(column):
+            spellings = stored_spellings(column, old_name, characters=False)
+            if shares_key:
+                spellings = [v for v in spellings if v == old_exact]
+            return column.in_(spellings) if spellings else false()
+
+        for model in (DbXPClaim, DbSpendRequest, DbLedgerEntry, DbWishListItem,
+                      DbCharacterBackground):
+            model.query.filter(_rows_of(model.character_name)).update(
+                {'character_name': new_name}, synchronize_session=False)
         # Donated backgrounds record the departed donor by name too, so a
         # rename has to follow them there or the coterie's copy credits a
         # character who no longer exists under that name.
-        DbCharacterBackground.query.filter(
-            func.lower(DbCharacterBackground.orphaned_from) == old_name.lower()
-        ).update({'orphaned_from': new_name}, synchronize_session=False)
+        DbCharacterBackground.query.filter(_rows_of(DbCharacterBackground.orphaned_from)).update(
+            {'orphaned_from': new_name}, synchronize_session=False)
         _character_action_types = {
             'add_character', 'edit_character', 'activate_character',
             'deactivate_character', 'delete_character', 'rename_character',
@@ -413,7 +443,7 @@ class DBService:
             'bot_contact_thread_create', 'bot_contact_reply',
         }
         DbAuditLog.query.filter(
-            func.lower(DbAuditLog.target_character) == old_name.lower(),
+            _rows_of(DbAuditLog.target_character),
             DbAuditLog.action_type.in_(_character_action_types),
         ).update({'target_character': new_name}, synchronize_session=False)
         db.session.commit()
@@ -691,7 +721,7 @@ class DBService:
 
     def get_claims_for_character(self, name: str) -> list[XPClaim]:
         rows = DbXPClaim.query.filter(
-            func.lower(DbXPClaim.character_name) == name.lower()
+            name_matches(DbXPClaim.character_name, name)
         ).order_by(DbXPClaim.id.asc()).all()
         return [_row_to_claim(r) for r in rows]
 
@@ -785,7 +815,7 @@ class DBService:
         """
         # Duplicate check (case-insensitive)
         existing = DbXPClaim.query.filter(
-            func.lower(DbXPClaim.character_name) == character_name.lower(),
+            name_matches(DbXPClaim.character_name, character_name),
             func.lower(DbXPClaim.play_period) == play_period.lower(),
         ).all()
         for c in existing:
@@ -866,7 +896,7 @@ class DBService:
 
     def get_spends_for_character(self, name: str) -> list[SpendRequest]:
         rows = DbSpendRequest.query.filter(
-            func.lower(DbSpendRequest.character_name) == name.lower()
+            name_matches(DbSpendRequest.character_name, name)
         ).order_by(DbSpendRequest.id.asc()).all()
         return [_row_to_spend(r) for r in rows]
 
@@ -875,8 +905,14 @@ class DBService:
         return _row_to_spend(row) if row else None
 
     def approve_spend(self, row_index: int, verified_cost: int,
-                      reviewer: str, notes: str = '', trait_name: str | None = None) -> None:
+                      reviewer: str, notes: str = '', trait_name: str | None = None,
+                      commit: bool = True) -> None:
         """Approve a spend request.
+
+        commit=False stages the approval on the session without committing, for
+        the approval routes (#577): they add the sheet patch and the audit row
+        and commit once, so a failure partway leaves the request Pending. The
+        caller must then commit or roll back.
 
         trait_name, when provided, corrects the stored trait name before the
         sheet patch is applied — lets staff resolve a "close match" warning
@@ -888,40 +924,108 @@ class DBService:
         if not row:
             raise ValueError(f'Spend request not found: {row_index}')
         if row.spend_category == INGRAINED_CATEGORY:
-            self._approve_ingrained_spend(row, verified_cost, reviewer, notes, trait_name)
+            self._approve_ingrained_spend(row, verified_cost, reviewer, notes, trait_name, commit)
             return
+        # The FIRST write is a status-checked UPDATE (#577): on Turso it opens the
+        # transaction (BEGIN IMMEDIATE, the write lock), on SQLite it takes the write
+        # lock, so what is read next is read under that lock. A request someone else
+        # has already approved or denied matches no row and nothing else happens.
+        table = DbSpendRequest.__table__
+        values = {
+            'status': 'Approved', 'verified_cost': verified_cost, 'reviewed_by': reviewer,
+            'review_date': _now_str(), 'st_notes': notes,
+        }
         if trait_name is not None:
-            row.trait_name = trait_name.strip()[:100]
-        row.status = 'Approved'
-        row.verified_cost = verified_cost
-        row.reviewed_by = reviewer
-        row.review_date = _now_str()
-        row.st_notes = notes
-        db.session.commit()
+            values['trait_name'] = trait_name.strip()[:100]
+        result = db.session.execute(
+            table.update().where(table.c.id == row.id, func.lower(table.c.status) == 'pending')
+            .values(**values)
+        )
+        if result.rowcount != 1:
+            db.session.rollback()
+            raise ApprovalRefused(
+                'Cannot approve: this request is no longer pending (another staff member has '
+                'just approved or denied it). Reload to see its current state.'
+            )
+        self._refuse_if_unaffordable(row, verified_cost, commit)
+
+    def _refuse_if_unaffordable(self, row: DbSpendRequest, verified_cost: int, commit: bool) -> None:
+        """Re-read the character's XP under the write lock, with this approval counted.
+
+        The route checked affordability before writing, on a read nothing locked, so
+        another approval can have spent the XP since. The approved row is already in
+        the transaction, so available XP below zero means this cost no longer fits:
+        roll back, charge nothing. Else commit, unless the caller commits (commit=False).
+        """
+        # Everything this session loaded before the write lock is stale: a rename,
+        # for one, can have committed since, and the character's XP is keyed by name.
+        # Expire it all and read the row again, so what follows sees only fresh values.
+        db.session.expire_all()
+        name = db.session.get(DbSpendRequest, row.id).character_name
+        available = self.get_xp_totals(name)['available_xp']
+        if available < 0:
+            db.session.rollback()
+            raise ApprovalRefused(
+                f'Cannot approve — {name} no longer has enough XP '
+                f'(this costs {verified_cost} XP and another approval has used it). '
+                f'Nothing was charged.'
+            )
+        if commit:
+            db.session.commit()
+        db.session.refresh(row)
 
     def _approve_ingrained_spend(self, row: DbSpendRequest, verified_cost: int, reviewer: str,
-                                 notes: str, trait_name: str | None) -> None:
-        """Approve an Ingrained Discipline power, only if the levels stay within the limit.
+                                 notes: str, trait_name: str | None, commit: bool = True) -> None:
+        """Approve an Ingrained Discipline power, only if the levels stay within the limit
+        and the character does not already have this power approved.
 
         The route's check (ingrained_power_problem) reads the other approved levels, and
         another approval can land between that read and this write, so the check is
         repeated here as part of the write itself: one UPDATE that sets the status only
-        where the request is still Pending and the character's other approved Ingrained
-        levels, counted by the same statement, plus this one total three or less. A
-        single statement is atomic on SQLite and on Turso (each statement runs alone,
-        and writes are serialised), so two approvals cannot both pass, and none of this
-        needs a transaction that spans requests. XP is spent only by an approved row, so
-        a refused approval charges nothing. Raises ValueError when it does not apply.
+        where the request is still Pending, the character's other approved Ingrained
+        levels, counted by the same statement, plus this one total three or less, and
+        the same statement finds no other approved request for the same Discipline and
+        power name (1 + 1 is within the level limit, so two racing requests for one
+        power would otherwise both pass). A single statement is atomic on SQLite and on
+        Turso (the first write takes the write lock, and writers are serialised until
+        the request commits), so two approvals cannot both pass, and none of this needs
+        a transaction that spans requests. XP is spent only by an approved row, so a
+        refused approval charges nothing. Raises ApprovalRefused (a ValueError) when it
+        does not apply, for any of those reasons.
         """
         table = DbSpendRequest.__table__
         other = table.alias('other_ingrained')
+        # The write lock is taken FIRST, by a no-op write to this very row (on Turso the
+        # transaction begins at the first write; on SQLite it is the write lock), and only
+        # then is the character's current name read: anything this session loaded before the
+        # lock is stale, and a rename can have landed since (Eva became Evelyn, and a new
+        # character took the name Eva). Resolving the other spellings from the stale name
+        # would count the wrong character's powers (#602). Under the lock nothing can change.
+        locked = db.session.execute(
+            table.update().where(table.c.id == row.id).values(status=table.c.status))
+        if locked.rowcount != 1:
+            db.session.rollback()
+            raise ApprovalRefused(
+                'Cannot approve: this request no longer exists or is no longer pending.')
+        db.session.expire_all()
+        current_name = db.session.get(DbSpendRequest, row.id).character_name
+        # Same character, however its non-ASCII capitals are typed (#602). The database's
+        # lower() cannot tell 'Éva' from 'éva', so the other spellings of the CURRENT name,
+        # found in Python, are added to the comparison the database makes itself: an OR,
+        # so the correlated by-name test still stands as on main, and this only counts more
+        # of the same character's rows (the roster-ambiguity rule keeps it off another's).
+        same_character = or_(
+            func.lower(other.c.character_name) == func.lower(table.c.character_name),
+            other.c.character_name.in_(stored_spellings(DbSpendRequest.character_name,
+                                                        current_name)),
+        )
         approved_elsewhere = (
             select(func.coalesce(func.sum(other.c.new_dots), 0))
             .where(
                 # The target row's own current name, read by the database, not the one this
                 # process loaded: a rename can land between the load and this write, and a
                 # bound Python value would then count a name no spend row carries.
-                func.lower(other.c.character_name) == func.lower(table.c.character_name),
+                same_character,
                 other.c.spend_category == INGRAINED_CATEGORY,
                 func.lower(other.c.status) == 'approved',
                 other.c.id != table.c.id,
@@ -938,7 +1042,7 @@ class DBService:
             select(func.count())
             .select_from(other)
             .where(
-                func.lower(other.c.character_name) == func.lower(table.c.character_name),
+                same_character,
                 other.c.spend_category == INGRAINED_CATEGORY,
                 func.lower(other.c.status) == 'approved',
                 other.c.id != table.c.id,
@@ -967,13 +1071,12 @@ class DBService:
         result = db.session.execute(stmt)
         if result.rowcount != 1:
             db.session.rollback()
-            raise ValueError(
+            raise ApprovalRefused(
                 f'Cannot approve: the request is no longer pending, approving it would take '
                 f'the character past {INGRAINED_MAX_LEVELS} levels of Ingrained Discipline powers, '
                 f'or the character already has this power approved.'
             )
-        db.session.commit()
-        db.session.refresh(row)
+        self._refuse_if_unaffordable(row, verified_cost, commit)
 
     def deny_spend(self, row_index: int, reviewer: str,
                    notes: str = '') -> None:
@@ -1021,9 +1124,9 @@ class DBService:
         # nominally un-approved.
         implicit_dependent = DbSpendRequest.query.filter(
             DbSpendRequest.id != row_index,
-            func.lower(DbSpendRequest.character_name) == row.character_name.lower(),
+            name_matches(DbSpendRequest.character_name, row.character_name),
             DbSpendRequest.spend_category == row.spend_category,
-            func.lower(DbSpendRequest.trait_name) == (row.trait_name or '').lower(),
+            name_matches(DbSpendRequest.trait_name, row.trait_name, characters=False),
             DbSpendRequest.current_dots == row.new_dots,
             func.lower(DbSpendRequest.status) == 'approved',
         ).first()
@@ -1128,7 +1231,7 @@ class DBService:
 
     def get_wish_list_items(self, character_name: str) -> list[dict]:
         rows = DbWishListItem.query.filter(
-            func.lower(DbWishListItem.character_name) == character_name.lower(),
+            name_matches(DbWishListItem.character_name, character_name),
         ).order_by(DbWishListItem.id.asc()).all()
         return [{
             'id': row.id,
@@ -1181,7 +1284,7 @@ class DBService:
     def get_wish_list_item(self, item_id: int, character_name: str) -> Optional[DbWishListItem]:
         return DbWishListItem.query.filter(
             DbWishListItem.id == item_id,
-            func.lower(DbWishListItem.character_name) == character_name.lower(),
+            name_matches(DbWishListItem.character_name, character_name),
         ).first()
 
     def delete_wish_list_item(self, item_id: int, character_name: str) -> bool:
@@ -1194,35 +1297,55 @@ class DBService:
 
     # ── XP Totals (computed) ─────────────────────────────────────────────────
 
+    def _xp_components(self, name: str) -> tuple[int, int, int, int]:
+        """(creation_xp, approved spends, ledger awarded, ledger spent) for `name`, in ONE
+        statement: the roster row, the ledger sums and the approved-spend sums of every
+        row that could be this name (name_candidates, a superset), grouped by exact
+        stored name. Python then keeps the spellings that are the name and applies the
+        two-characters-one-key rule (#602), so no row is missed and a Turso round trip
+        is saved rather than added (it was three queries before)."""
+        key = name_key(name)
+        if not key:
+            return 0, 0, 0, 0
+        zero = literal(0)
+        stmt = union_all(
+            select(literal('r').label('k'), DbCharacter.character_name.label('n'),
+                   func.coalesce(DbCharacter.creation_xp, 0).label('a'), zero.label('b'))
+            .where(name_candidates(DbCharacter.character_name, name)),
+            select(literal('l'), DbLedgerEntry.character_name,
+                   func.coalesce(func.sum(DbLedgerEntry.awarded), 0),
+                   func.coalesce(func.sum(DbLedgerEntry.spent), 0))
+            .where(name_candidates(DbLedgerEntry.character_name, name))
+            .group_by(DbLedgerEntry.character_name),
+            select(literal('s'), DbSpendRequest.character_name,
+                   func.coalesce(func.sum(DbSpendRequest.verified_cost), 0), zero)
+            .where(name_candidates(DbSpendRequest.character_name, name),
+                   func.lower(DbSpendRequest.status) == 'approved')
+            .group_by(DbSpendRequest.character_name),
+        )
+        rows = [r for r in db.session.execute(stmt).all()
+                if isinstance(r.n, str) and name_key(r.n) == key]
+        roster = {r.n: int(r.a or 0) for r in rows if r.k == 'r'}
+        allowed = _character_spellings(key, str(name), list(roster))
+        if allowed is not None:
+            rows = [r for r in rows if r.n in allowed]
+        creation_xp = next((int(r.a or 0) for r in rows if r.k == 'r'), 0)
+        total_spends = sum(int(r.a or 0) for r in rows if r.k == 's')
+        awarded = sum(int(r.a or 0) for r in rows if r.k == 'l')
+        spent = sum(int(r.b or 0) for r in rows if r.k == 'l')
+        return creation_xp, total_spends, awarded, spent
+
     def get_xp_totals(self, name: str) -> dict:
         """Compute XP totals for a character using SQL aggregates.
 
         Returns dict with: earned_xp, total_spends, ledger_awarded,
         ledger_spent, total_xp, available_xp, creation_xp
+
+        Names are matched with name_match (#602): the rows counted are the ones
+        spelt like `name` in any capital, found in Python and then summed by exact
+        value, so a non-ASCII capital cannot hide a row from the total.
         """
-        char_row = DbCharacter.query.filter(
-            func.lower(DbCharacter.character_name) == name.lower()
-        ).first()
-        creation_xp = char_row.creation_xp or 0 if char_row else 0
-
-        # Approved spend totals
-        spend_result = db.session.query(
-            func.coalesce(func.sum(DbSpendRequest.verified_cost), 0)
-        ).filter(
-            func.lower(DbSpendRequest.character_name) == name.lower(),
-            func.lower(DbSpendRequest.status) == 'approved',
-        ).scalar()
-        total_spends = int(spend_result or 0)
-
-        # Ledger aggregates
-        ledger_result = db.session.query(
-            func.coalesce(func.sum(DbLedgerEntry.awarded), 0).label('awarded'),
-            func.coalesce(func.sum(DbLedgerEntry.spent), 0).label('spent'),
-        ).filter(
-            func.lower(DbLedgerEntry.character_name) == name.lower()
-        ).first()
-        ledger_awarded = int(ledger_result.awarded or 0)
-        ledger_spent = int(ledger_result.spent or 0)
+        creation_xp, total_spends, ledger_awarded, ledger_spent = self._xp_components(name)
 
         total_xp = creation_xp + ledger_awarded
         available_xp = total_xp - total_spends - ledger_spent
@@ -1246,45 +1369,38 @@ class DBService:
         """
         characters = DbCharacter.query.all()
 
-        # Ledger aggregates per character
+        # Aggregated per exact stored name, then assigned to roster characters in Python
+        # (name_match.assign_names): SQL lower() folds ASCII only, so grouping on it kept
+        # 'Éva' and 'ÉVA' apart and matched neither to the roster (#602).
         ledger_agg = db.session.query(
-            func.lower(DbLedgerEntry.character_name).label('name_lower'),
+            DbLedgerEntry.character_name.label('name'),
             func.coalesce(func.sum(DbLedgerEntry.awarded), 0).label('earned_xp'),
             func.coalesce(func.sum(DbLedgerEntry.spent), 0).label('ledger_spent'),
             func.max(DbLedgerEntry.timestamp).label('last_submission'),
-        ).group_by(func.lower(DbLedgerEntry.character_name)).all()
+        ).group_by(DbLedgerEntry.character_name).all()
+        ledger_by_name = {row.name: row for row in ledger_agg}
 
-        ledger_by_name: dict[str, dict] = {}
-        for row in ledger_agg:
-            ledger_by_name[row.name_lower] = {
-                'earned_xp': int(row.earned_xp or 0),
-                'ledger_spent': int(row.ledger_spent or 0),
-                'last_submission': row.last_submission or '',
-            }
-
-        # Approved spend aggregates per character
+        # Approved spend aggregates per exact stored name
         spend_agg = db.session.query(
-            func.lower(DbSpendRequest.character_name).label('name_lower'),
+            DbSpendRequest.character_name.label('name'),
             func.coalesce(func.sum(DbSpendRequest.verified_cost), 0).label('total_spends'),
         ).filter(
             func.lower(DbSpendRequest.status) == 'approved'
-        ).group_by(func.lower(DbSpendRequest.character_name)).all()
+        ).group_by(DbSpendRequest.character_name).all()
+        spend_by_name = {row.name: int(row.total_spends or 0) for row in spend_agg}
 
-        spend_by_name: dict[str, int] = {}
-        for row in spend_agg:
-            spend_by_name[row.name_lower] = int(row.total_spends or 0)
+        roster = [c.character_name for c in characters]
+        ledger_names = assign_names(roster, ledger_by_name)
+        spend_names = assign_names(roster, spend_by_name)
 
         result = []
         for char in characters:
-            name_lower = char.character_name.lower()
-            ledger_data = ledger_by_name.get(name_lower, {
-                'earned_xp': 0, 'ledger_spent': 0, 'last_submission': ''
-            })
-            earned_xp = ledger_data['earned_xp']
-            ledger_spent = ledger_data['ledger_spent']
-            last_submission = ledger_data['last_submission']
+            rows = [ledger_by_name[n] for n in ledger_names[char.character_name]]
+            earned_xp = sum(int(r.earned_xp or 0) for r in rows)
+            ledger_spent = sum(int(r.ledger_spent or 0) for r in rows)
+            last_submission = max((r.last_submission or '' for r in rows), default='')
 
-            total_spends = spend_by_name.get(name_lower, 0)
+            total_spends = sum(spend_by_name[n] for n in spend_names[char.character_name])
             creation_xp = char.creation_xp or 0
             total_xp = creation_xp + earned_xp
             available_xp = total_xp - total_spends - ledger_spent
@@ -1310,7 +1426,7 @@ class DBService:
 
     def get_ledger_for_character(self, name: str) -> list[LedgerEntry]:
         rows = DbLedgerEntry.query.filter(
-            func.lower(DbLedgerEntry.character_name) == name.lower()
+            name_matches(DbLedgerEntry.character_name, name)
         ).all()
         entries = [_row_to_ledger(r) for r in rows]
         entries.sort(key=lambda e: _parse_ledger_date(e.date), reverse=True)
@@ -1581,7 +1697,7 @@ class DBService:
 
     def get_character_backgrounds(self, name: str) -> list[dict]:
         rows = DbCharacterBackground.query.filter(
-            func.lower(DbCharacterBackground.character_name) == name.lower(),
+            name_matches(DbCharacterBackground.character_name, name),
         ).order_by(DbCharacterBackground.background_name.asc()).all()
         result: list[dict] = []
         for row in rows:
@@ -1617,7 +1733,7 @@ class DBService:
         all mutations happen through the bot's /prestation command."""
         from sqlalchemy import or_ as _or
 
-        char = DbCharacter.query.filter(func.lower(DbCharacter.character_name) == name.lower()).first()
+        char = find_character(name)
         if not char:
             return []
 
@@ -1654,7 +1770,7 @@ class DBService:
             raise ValueError('Background name is required.')
 
         row = DbCharacterBackground.query.filter(
-            func.lower(DbCharacterBackground.character_name) == character_name.lower(),
+            name_matches(DbCharacterBackground.character_name, character_name),
             DbCharacterBackground.background_key == bg_key,
         ).first()
         total = max(0, int(dots_total))
@@ -1742,8 +1858,8 @@ class DBService:
         blanked than the background has. One statement leaves no window.
 
         The insert is also keyed to this request, so retrying it is safe. Turso
-        commits each statement by itself, which means an insert can land while
-        its response is lost; the error then says nothing about whether the row
+        can apply a write while its response is lost (the insert, or the commit
+        that carries it); the error then says nothing about whether the row
         exists. So after any failure the key is checked first, and a retry
         repeats the same keyed insert, which skips itself if the first one
         landed. A failure that persists tells the player to try again rather
@@ -1843,7 +1959,7 @@ class DBService:
             raise ValueError('Current night number is required for blanking.')
 
         row = DbCharacterBackground.query.filter(
-            func.lower(DbCharacterBackground.character_name) == character_name.lower(),
+            name_matches(DbCharacterBackground.character_name, character_name),
             DbCharacterBackground.background_key == bg_key,
         ).first()
         if not row:
@@ -1948,16 +2064,22 @@ class DBService:
         A donated background is left out: its blanks go through the coterie
         route, which also trims the coterie's share. Read-only.
         """
-        rows = db.session.query(DbCharacterBackground, DbCharacter).join(
-            DbCharacter,
-            func.lower(DbCharacter.character_name) == func.lower(DbCharacterBackground.character_name),
-        ).filter(
+        # Joined to the roster in Python (SQL lower() folds ASCII only, #602); a background
+        # whose name is shared by two roster characters, and is exactly neither, is left
+        # out rather than given to one of them.
+        roster = db.session.query(DbCharacter.character_name, DbCharacter.active).all()
+        everyone = [n for n, _active in roster]
+        active = {n for n, is_active in roster if is_active is True or is_active == 1}
+        backgrounds = DbCharacterBackground.query.filter(
             DbCharacterBackground.donated_coterie_id.is_(None),
-            DbCharacter.active.is_(True),
-        ).order_by(
-            func.lower(DbCharacterBackground.character_name).asc(),
-            DbCharacterBackground.background_name.asc(),
         ).all()
+        owners = assign_names(everyone, {bg.character_name for bg in backgrounds})
+        owner_of = {spelling: name for name, spellings in owners.items() for spelling in spellings}
+        rows = sorted(
+            ((bg, owner_of[bg.character_name]) for bg in backgrounds
+             if owner_of.get(bg.character_name) in active),
+            key=lambda pair: (pair[0].character_name.casefold(), pair[0].background_name or '',
+                              pair[0].id))
         return [
             {
                 'id': bg.id,
@@ -1966,7 +2088,7 @@ class DBService:
                 'dots_total': int(bg.dots_total or 0),
                 'dots_available': bg.dots_available,
             }
-            for bg, _char in rows if bg.dots_available > 0
+            for bg, _owner in rows if bg.dots_available > 0
         ]
 
     def get_recent_audit_entries(self, action_type: str, limit: int = 10) -> list[AuditEntry]:
@@ -2028,7 +2150,7 @@ class DBService:
             entry = released.get(bg.id)
             if entry is None:
                 char = DbCharacter.query.filter(
-                    func.lower(DbCharacter.character_name) == bg.character_name.lower(),
+                    name_matches(DbCharacter.character_name, bg.character_name),
                 ).first()
                 entry = released[bg.id] = {
                     'character_name': bg.character_name,
