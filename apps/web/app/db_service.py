@@ -987,10 +987,11 @@ class DBService:
         the same statement finds no other approved request for the same Discipline and
         power name (1 + 1 is within the level limit, so two racing requests for one
         power would otherwise both pass). A single statement is atomic on SQLite and on
-        Turso (each statement runs alone, and writes are serialised), so two approvals
-        cannot both pass, and none of this needs a transaction that spans requests. XP
-        is spent only by an approved row, so a refused approval charges nothing. Raises
-        ApprovalRefused (a ValueError) when it does not apply, for any of those reasons.
+        Turso (the first write takes the write lock, and writers are serialised until
+        the request commits), so two approvals cannot both pass, and none of this needs
+        a transaction that spans requests. XP is spent only by an approved row, so a
+        refused approval charges nothing. Raises ApprovalRefused (a ValueError) when it
+        does not apply, for any of those reasons.
         """
         table = DbSpendRequest.__table__
         other = table.alias('other_ingrained')
@@ -1857,8 +1858,8 @@ class DBService:
         blanked than the background has. One statement leaves no window.
 
         The insert is also keyed to this request, so retrying it is safe. Turso
-        commits each statement by itself, which means an insert can land while
-        its response is lost; the error then says nothing about whether the row
+        can apply a write while its response is lost (the insert, or the commit
+        that carries it); the error then says nothing about whether the row
         exists. So after any failure the key is checked first, and a retry
         repeats the same keyed insert, which skips itself if the first one
         landed. A failure that persists tells the player to try again rather

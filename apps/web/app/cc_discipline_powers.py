@@ -84,7 +84,9 @@ anywhere in the repo, so no entitlement is guessed.
 
 Every entry is examined (the work is linear) and the dot counts are exact. Only the
 number of warning lines is capped: at most ``MAX_LINES`` are listed, the largest gap
-between level and dots first (then the highest level), then one line "and N more.".
+between level and dots first (then the highest level; ties keep the order each Discipline
+first appears in the sheet, and the sheet's order within a Discipline), then one line
+"and N more.".
 Padding a sheet with harmless entries therefore cannot push a power's line out of view.
 
 Read-only: nothing is saved or refused, and the draft is never changed. Names are
@@ -235,7 +237,7 @@ def discipline_power_report(char_data: Any, honour_ingrained_marker: bool = Fals
         kept = rows.get(name_key)
         if kept is None or (level or 0) > (kept[1] or 0):
             rows[name_key] = (power, level)
-    found: list[tuple[int, int, str]] = []  # (gap, level, line), in sheet order
+    found: list[tuple[int, int, str]] = []  # (gap, level, line), by Discipline in first-appearance order
     for key, rows in groups.items():
         dots = len(rows)
         title = _title(key)
@@ -246,7 +248,7 @@ def discipline_power_report(char_data: Any, honour_ingrained_marker: bool = Fals
             found.append((level - dots, level,
                           f'{title}: {name} is a level {level} power, but the sheet holds only '
                           f'{dots} {title} power{"" if dots == 1 else "s"} ({dots} dot{"" if dots == 1 else "s"}).'))
-    found.sort(key=lambda f: (-f[0], -f[1]))  # stable: sheet order breaks ties
+    found.sort(key=lambda f: (-f[0], -f[1]))  # stable: ties stay in the order above, not sheet order
     # Ratings are the dots counted above; an Ingrained power is checked for its own amalgam
     # prerequisites but never counts toward a rating (honoured only where the server wrote the marker).
     ratings = {key: len(rows) for key, rows in groups.items()}

@@ -234,8 +234,13 @@
                         <div class="cal-hero-dates">{% if next_entry.val.generated %}{{ next_entry.val.start_moment }} – {{ next_entry.val.end_moment }}{% else %}{{ next_entry.val.start_fmt }} – {{ next_entry.val.end_fmt }}{% endif %}</div>
                     </div>
                     <div class="cal-hero-days">
+                        {% if next_entry.val.days_until == 0 %}
+                        {# Counted by date: on the start day, before the start time, "0 days away" reads as already begun. #}
+                        <span class="cal-days-num">Today</span>
+                        {% else %}
                         <span class="cal-days-num">{{ next_entry.val.days_until }}</span>
                         <span class="cal-days-label">day{{ 's' if next_entry.val.days_until != 1 }} away</span>
+                        {% endif %}
                     </div>
                 </div>
             </div>
