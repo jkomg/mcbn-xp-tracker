@@ -44,6 +44,25 @@
   fields (text that is not an object is already handled there) and is not changed
   here.
 
+- **Staff are also warned when a held Discipline power's amalgam prerequisite is
+  not met (#571, second step).** The same yellow box on the draft review page and
+  the sheet-import review page now adds a line such as *Protean: Vicissitude needs
+  Dominate 2 (the sheet holds 0) for its amalgam prerequisite.* The prerequisite
+  is read from the server's own Discipline catalogue by Discipline and name, never
+  from the sheet; the sheet's rating in the other Discipline is its powers held in
+  it, counted as for the dots warning. A held Descendant of Baron Vollgirre 2 dot's
+  substitution (Presence for Dominate or Blood Sorcery in Protean) is honoured as
+  the creator honours it, and the check is skipped when the loresheet catalogue
+  cannot say what the sheet's dots grant. Ingrained powers are checked for their
+  own prerequisites on an import (the flaw does not waive them) but never count
+  toward a rating. **A warning only**: nothing is refused and nothing the server
+  accepts changes. Custom powers not in the catalogue are skipped. The amalgam
+  lines follow the level lines under the same cap of 25 lines and "and N more.".
+  **The power-count check was not added:** a Discipline's dots *are* the powers
+  held in it (no separate dots field exists), so the count cannot differ from the
+  dots, and what a character is entitled to per Discipline is not stated in the
+  repo; no entitlement was guessed.
+
 - **Staff are warned when a draft holds a Discipline power above its Discipline's
   dots (#571).** The draft review page (while the draft awaits a decision) and the
   sheet-import review page now show a yellow warning for a held power whose level

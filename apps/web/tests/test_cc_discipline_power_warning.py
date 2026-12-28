@@ -450,3 +450,171 @@ def test_the_import_review_is_not_hidden_by_padding_and_caps_its_lines(monkeypat
     monkeypatch.setattr(module, 'MAX_LINES', 0)
     page = _import_page(imp_app, draft_id)
     assert 'and 1 more.' in page
+
+
+# ── Amalgam prerequisites (#571, second step): a warning only ────────────────
+
+from tests.test_cc_loresheet_powers import VOLLGIRRE, real_catalog  # noqa: E402,F401  (real_catalog is a fixture)
+
+# Vicissitude is Protean 2 and its catalogue entry asks for Dominate 2 (an amalgam prerequisite).
+EYES = _power('Eyes of the Beast', 1, 'protean')
+VICISSITUDE = _power('Vicissitude', 2, 'protean')
+AMALGAM_LINE = ('Protean: Vicissitude needs Dominate 2 (the sheet holds 0) for its amalgam prerequisite.')
+
+
+def _dominate(n):
+    return [_power(f'Custom Dominate {i}', i, 'dominate') for i in range(1, n + 1)]
+
+
+def test_a_power_without_its_amalgam_prerequisite_is_a_problem(real_powers):
+    assert discipline_power_problems(_held(EYES, VICISSITUDE)) == [AMALGAM_LINE]
+
+
+def test_a_partly_met_prerequisite_says_what_the_sheet_holds(real_powers):
+    assert discipline_power_problems(_held(EYES, VICISSITUDE, *_dominate(1))) == [
+        'Protean: Vicissitude needs Dominate 2 (the sheet holds 1) for its amalgam prerequisite.']
+
+
+def test_a_met_prerequisite_is_no_problem(real_powers):
+    assert discipline_power_problems(_held(EYES, VICISSITUDE, *_dominate(2))) == []
+
+
+def test_a_power_with_two_unmet_prerequisites_is_one_line(monkeypatch):
+    from app import cc_discipline_powers as module
+    monkeypatch.setattr(module, '_catalogue_prerequisites',
+                        lambda: {('protean', 'twofold'): [('dominate', 1), ('auspex', 2)]})
+    assert discipline_power_problems(_held(_power('Twofold', 1, 'protean'))) == [
+        'Protean: Twofold needs Dominate 1 (the sheet holds 0) and Auspex 2 (the sheet holds 0) '
+        'for its amalgam prerequisites.']
+
+
+def test_the_prerequisite_comes_from_the_catalogue_not_the_sheet(real_powers):
+    # The sheet claims no prerequisite and a level 1; the server's own data still applies, by name.
+    liar = _power(' vicissitude ', 1, 'PROTEAN', amalgamPrerequisites=[])
+    assert discipline_power_problems(_held(EYES, liar)) == [AMALGAM_LINE.replace('Vicissitude', 'vicissitude')]
+
+
+def test_a_custom_power_not_in_the_catalogue_is_skipped(real_powers):
+    assert discipline_power_problems(_held(EYES, _power('My Own Power', 2, 'protean'))) == []
+
+
+def test_with_no_catalogue_no_amalgam_is_warned(monkeypatch):
+    from app import cc_ingrained_powers
+    monkeypatch.setattr(cc_ingrained_powers, 'power_catalog', lambda: ([], 'missing'))
+    assert discipline_power_problems(_held(EYES, VICISSITUDE)) == []
+
+
+def test_ratings_are_counted_once_per_power_so_duplicates_do_not_meet_a_prerequisite(real_powers):
+    dup = [_power('Custom Dominate 1', 1, 'dominate')] * 3
+    assert discipline_power_problems(_held(EYES, VICISSITUDE, *dup)) == [
+        'Protean: Vicissitude needs Dominate 2 (the sheet holds 1) for its amalgam prerequisite.']
+
+
+def test_a_draft_cannot_meet_a_prerequisite_with_an_ingrained_marker_on_the_wrong_side(real_powers):
+    # On a draft every power counts whatever its marker, so these two do meet it.
+    marked = [_power(f'D{i}', i, 'dominate', source='ingrained') for i in (1, 2)]
+    assert discipline_power_problems(_held(EYES, VICISSITUDE, *marked)) == []
+    # On an import the server's marker is honoured: they add no dot, so the prerequisite is unmet.
+    assert discipline_power_problems(_held(EYES, VICISSITUDE, *marked), honour_ingrained_marker=True) == [
+        AMALGAM_LINE]
+
+
+def test_an_ingrained_power_is_checked_for_its_own_prerequisite_on_an_import(real_powers):
+    sheet = _held(EYES, _power('Vicissitude', 2, 'protean', source='ingrained'))
+    assert discipline_power_problems(sheet, honour_ingrained_marker=True) == [AMALGAM_LINE]
+
+
+def test_vollgirres_substitute_stands_in_for_the_named_discipline(real_powers, real_catalog):
+    presence = [_power('Custom Presence 1', 1, 'presence'), _power('Custom Presence 2', 2, 'presence')]
+    purchases = [{'loresheet_id': VOLLGIRRE, 'dot': 2}]
+    with_dot = _held(EYES, VICISSITUDE, *presence, loresheet_purchases=purchases)
+    assert discipline_power_problems(with_dot) == []
+    # No loresheet dot, no substitution.
+    assert discipline_power_problems(_held(EYES, VICISSITUDE, *presence)) == [AMALGAM_LINE]
+    # The substitute covers Dominate and Blood Sorcery in Protean, and nothing else.
+    fortitude_rule = _held(EYES, _power('The Heart of Darkness', 5, 'protean'),
+                           _power('B', 3, 'protean'), _power('C', 4, 'protean'), _power('D', 5, 'protean'),
+                           *presence, loresheet_purchases=purchases)
+    assert any('Fortitude 2' in line for line in discipline_power_problems(fortitude_rule))
+
+
+def test_the_amalgam_check_is_skipped_when_loresheet_effects_are_unknown(real_powers, monkeypatch):
+    from app import cc_background_stories
+    monkeypatch.setattr(cc_background_stories, '_read_catalog', lambda: ([], 'missing'))
+    sheet = _held(EYES, VICISSITUDE, loresheet_purchases=[{'loresheet_id': VOLLGIRRE, 'dot': 2}])
+    assert discipline_power_problems(sheet) == []
+
+
+def test_level_lines_come_first_and_one_cap_covers_both_kinds(real_powers, monkeypatch):
+    from app import cc_discipline_powers as module
+    monkeypatch.setattr(module, 'MAX_LINES', 2)
+    # PLAGUE: a level line; then two amalgam lines in sheet order (Presence asks for Protean 1, then Auspex 2).
+    sheet = _held(PLAGUE, _power('Eyes of the Serpent', 1, 'presence'), _power('Custom Presence', 2, 'presence'),
+                  _power('Passion Leech', 3, 'presence'))
+    lines = discipline_power_problems(sheet)
+    assert lines == [PLAGUE_LINE,
+                     'Presence: Eyes of the Serpent needs Protean 1 (the sheet holds 0) for its amalgam prerequisite.',
+                     'and 1 more.']
+
+
+def test_every_amalgam_entry_is_examined_behind_padding(real_powers):
+    padding = [_power(f'P{i}', 1, 'dominate') for i in range(2500)]
+    # 2500 Dominate powers meet the prerequisite; a Presence power asking for Auspex 1 is still found.
+    sheet = _held(*padding, _power('Thrown Voice', 3, 'presence'), _power('X', 1, 'presence'), _power('Y', 1, 'presence'))
+    assert discipline_power_problems(sheet) == [
+        'Presence: Thrown Voice needs Auspex 1 (the sheet holds 0) for its amalgam prerequisite.']
+
+
+@pytest.mark.parametrize('entry', [
+    {'discipline': 'protean', 'name': None, 'level': 2},
+    {'discipline': 'protean', 'name': 5, 'level': 2},
+    {'discipline': 7, 'name': 'Vicissitude', 'level': 2},
+    {'discipline': 'protean', 'name': 'Vicissitude', 'level': 'two'},
+    {'discipline': ['protean'], 'name': ['Vicissitude']},
+    {'discipline': 'protean', 'name': 'Vicissitude', 'level': 2, 'source': {'x': 1}},
+])
+def test_a_malformed_entry_among_amalgam_powers_never_raises(real_powers, entry):
+    discipline_power_problems(_held(EYES, entry, VICISSITUDE))
+    discipline_power_problems(_held(EYES, entry, VICISSITUDE), honour_ingrained_marker=True)
+
+
+def test_a_damaged_catalogue_prerequisite_is_skipped_not_raised(monkeypatch):
+    from app import cc_ingrained_powers
+    entries = [{'discipline': 'protean', 'name': 'Vicissitude', 'level': 2, 'amalgamPrerequisites': [
+        'x', None, {'discipline': 3, 'level': 1}, {'discipline': 'dominate', 'level': '2'},
+        {'discipline': 'dominate', 'level': True}, {'discipline': 'dominate'}]},
+        {'discipline': 'protean', 'name': 'Shapechange', 'level': 1, 'amalgamPrerequisites': 'bad'}]
+    monkeypatch.setattr(cc_ingrained_powers, 'power_catalog', lambda: (entries, None))
+    assert discipline_power_problems(_held(EYES, VICISSITUDE, _power('Shapechange', 1, 'protean'))) == []
+
+
+def test_loresheet_substitute_data_that_is_damaged_is_skipped_not_raised(real_powers, monkeypatch):
+    from app import cc_loresheet_powers
+    monkeypatch.setattr(cc_loresheet_powers, '_effects', lambda *_a: [({}, {}, {'instead': 5, 'use': None})])
+    assert discipline_power_problems(_held(EYES, VICISSITUDE)) == [AMALGAM_LINE]
+
+
+# ── The real routes ──────────────────────────────────────────────────────────
+
+def test_submit_still_accepts_a_missing_amalgam_prerequisite_and_the_review_page_warns(app, real_powers):
+    draft_id, res = _submit(app, _held(EYES, VICISSITUDE))
+    assert res.status_code == 200, res.get_json()
+    assert _status(app, draft_id) == 'submitted'
+    page = _staff(app).get(f'/cc-admin/drafts/{draft_id}').get_data(as_text=True)
+    assert WARNING in page and AMALGAM_LINE in page
+
+
+def test_the_review_page_has_no_amalgam_warning_when_the_prerequisite_is_met(app, real_powers):
+    assert WARNING not in _review(app, _held(EYES, VICISSITUDE, *_dominate(2)))
+
+
+def test_an_import_missing_an_amalgam_prerequisite_shows_the_warning_and_approves_anyway(real_powers):
+    from tests.approve_helpers import approve_post
+    imp_app = _import_app()
+    _seed(imp_app)
+    draft_id = _import(imp_app, _rod('protean', {1: 'Eyes of the Beast', 2: 'Vicissitude'}))
+    page = _import_page(imp_app, draft_id)
+    assert WARNING in page and AMALGAM_LINE in page
+    assert approve_post(_import_staff(imp_app), f'/cc-admin/sheet-imports/{draft_id}/approve').status_code == 302
+    with imp_app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'approved'

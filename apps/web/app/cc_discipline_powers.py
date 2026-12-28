@@ -60,10 +60,26 @@ count as dots (loresheet effects only open Disciplines or set prices), so no
 special case is made for them. If one turns out to put a power above the dots, the
 warning will show and staff will judge it.
 
-Not checked, deliberately: the *number* of powers against the dots (a power count
-is the dots in this data model, so there is nothing to compare), and amalgam
-prerequisites (no book text in the repo; Descendant of Baron Vollgirre's
-substitution rule makes them a judgement call).
+Amalgam prerequisites (#571, second step, still a warning only). A held power whose
+catalogue entry names amalgam prerequisites (``amalgamPrerequisites``: another
+Discipline at a level) is warned about when the sheet's rating in that Discipline,
+counted as above, is below the level. The prerequisites are read from the server's
+own catalogue by Discipline and name, never from the sheet. A held loresheet dot's
+``amalgamSubstitute`` effect (Descendant of Baron Vollgirre 2, #478) is honoured the
+way the creator honours it (``ccPurchases.powerProblem``): the substitute Discipline's
+rating stands in for the named one. If the loresheet catalogue cannot say what the
+sheet's dots grant, the amalgam check is skipped rather than guessed. Skipped, never
+warned about: a power not in the catalogue (a custom one), a catalogue entry with no
+usable prerequisite data, and an unnamed entry. Ingrained powers are checked too
+(their amalgam prerequisites are not waived, cc_ingrained_powers), against ordinary
+powers only. Amalgam lines follow the level lines.
+
+Not checked, deliberately: the *number* of powers against the dots. In this data
+model a Discipline's dots *are* the powers held in it (there is no separate dots
+field, and the creator's ``disciplineRating`` is that count), so the two cannot
+differ and there is nothing to compare. What a character is entitled to in total
+(clan Disciplines at creation, XP, loresheets, merits) is not stated per Discipline
+anywhere in the repo, so no entitlement is guessed.
 
 Every entry is examined (the work is linear) and the dot counts are exact. Only the
 number of warning lines is capped: at most ``MAX_LINES`` are listed, the largest gap
@@ -87,6 +103,10 @@ def _key(value: Any) -> str:
     return value.strip().casefold() if isinstance(value, str) else ''
 
 
+def _title(key: str) -> str:
+    return ' '.join(w[:1].upper() + w[1:] for w in key.split(' '))
+
+
 def _level(value: Any) -> int | None:
     """The level a sheet claims, read from an int, a whole float or a digit string."""
     if isinstance(value, bool):
@@ -104,6 +124,74 @@ def _catalogue_levels() -> dict[tuple[str, str], int]:
     from .cc_ingrained_powers import power_catalog  # the server's own Discipline data
     entries, _problem = power_catalog()
     return {(_key(e['discipline']), _key(e['name'])): e['level'] for e in entries}
+
+
+def _catalogue_prerequisites() -> dict[tuple[str, str], list[tuple[str, int]]]:
+    """(Discipline, power) -> its usable amalgam prerequisites, from the server's catalogue."""
+    from .cc_ingrained_powers import power_catalog
+    entries, _problem = power_catalog()
+    out: dict[tuple[str, str], list[tuple[str, int]]] = {}
+    for e in entries:
+        needs = e.get('amalgamPrerequisites')
+        if not isinstance(needs, list):
+            continue
+        usable = [(_key(n['discipline']), n['level']) for n in needs
+                  if isinstance(n, dict) and _key(n.get('discipline'))
+                  and isinstance(n.get('level'), int) and not isinstance(n.get('level'), bool)]
+        if usable:
+            out[(_key(e['discipline']), _key(e['name']))] = usable
+    return out
+
+
+def _substitutes(char_data: dict, discipline_key: str) -> list[tuple[str, set[str]]] | None:
+    """``(use, instead)`` for each held amalgamSubstitute of a Discipline; None when the
+    loresheet catalogue cannot say what the sheet's dots grant."""
+    try:
+        from .cc_background_stories import _read_catalog
+        from .cc_loresheet_effects import effects_unavailable
+        from .cc_loresheet_powers import _effects
+        entries, problem = _read_catalog()
+        if effects_unavailable(char_data, entries, problem):
+            return None
+        out = []
+        for _entry, _dot, effect in _effects(char_data, 'amalgamSubstitute'):
+            instead = effect.get('instead')
+            if _key(effect.get('discipline')) == discipline_key and _key(effect.get('use')) \
+                    and isinstance(instead, list):
+                out.append((_key(effect['use']), {_key(i) for i in instead if _key(i)}))
+        return out
+    except Exception:  # a damaged sheet or catalogue must never break the review page
+        return None
+
+
+def _amalgam_lines(char_data: dict, held: list, ratings: dict[str, int]) -> list[str]:
+    """One line per held power whose catalogue amalgam prerequisites the sheet's ratings do not meet."""
+    prerequisites = _catalogue_prerequisites()
+    if not prerequisites:
+        return []
+    lines: list[str] = []
+    seen: set[tuple[str, str]] = set()
+    for power in held:
+        if not isinstance(power, dict):
+            continue
+        discipline, name = _key(power.get('discipline')), _key(power.get('name'))
+        needs = prerequisites.get((discipline, name))
+        if not needs or (discipline, name) in seen:
+            continue
+        seen.add((discipline, name))
+        substitutes = _substitutes(char_data, discipline)
+        if substitutes is None:
+            return []  # loresheet effects unknown: skip the check rather than guess
+        missing = []
+        for need, level in needs:
+            have = max([ratings.get(need, 0)] + [ratings.get(use, 0) for use, instead in substitutes if need in instead])
+            if have < level:
+                missing.append(f'{_title(need)} {level} (the sheet holds {have})')
+        if missing:
+            shown = power['name'].strip()
+            lines.append(f'{_title(discipline)}: {shown} needs {" and ".join(missing)} for its amalgam prerequisite'
+                         f'{"" if len(missing) == 1 else "s"}.')
+    return lines
 
 
 def _effective_level(power: dict, discipline_key: str, catalogue: dict[tuple[str, str], int]) -> int | None:
@@ -141,7 +229,7 @@ def discipline_power_problems(char_data: Any, honour_ingrained_marker: bool = Fa
     found: list[tuple[int, int, str]] = []  # (gap, level, line), in sheet order
     for key, rows in groups.items():
         dots = len(rows)
-        title = ' '.join(w[:1].upper() + w[1:] for w in key.split(' '))
+        title = _title(key)
         for power, level in rows.values():
             if level is None or level <= dots:
                 continue
@@ -150,7 +238,11 @@ def discipline_power_problems(char_data: Any, honour_ingrained_marker: bool = Fa
                           f'{title}: {name} is a level {level} power, but the sheet holds only '
                           f'{dots} {title} power{"" if dots == 1 else "s"} ({dots} dot{"" if dots == 1 else "s"}).'))
     found.sort(key=lambda f: (-f[0], -f[1]))  # stable: sheet order breaks ties
-    lines = [line for _gap, _level, line in found[:MAX_LINES]]
-    if len(found) > MAX_LINES:
-        lines.append(f'and {len(found) - MAX_LINES} more.')
+    # Ratings are the dots counted above; an Ingrained power is checked for its own amalgam
+    # prerequisites but never counts toward a rating (honoured only where the server wrote the marker).
+    ratings = {key: len(rows) for key, rows in groups.items()}
+    everything = [f[2] for f in found] + _amalgam_lines(char_data, held, ratings)
+    lines = everything[:MAX_LINES]
+    if len(everything) > MAX_LINES:
+        lines.append(f'and {len(everything) - MAX_LINES} more.')
     return lines

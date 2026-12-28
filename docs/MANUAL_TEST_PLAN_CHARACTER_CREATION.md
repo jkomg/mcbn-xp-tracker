@@ -622,6 +622,9 @@ Use a dev draft you edit as staff (the draft editor), or a Realm of Darkness imp
 | 19.5 | Name a power `<b>x</b>` at level 4 alone in its Discipline | The box shows the name as plain text |
 | 19.6 | Open the review page of the same draft once approved or rejected | No box: it is news only while the draft awaits a decision |
 | 19.7 | As the player, import a Realm of Darkness sheet with a level 4 power and nothing under it in its Discipline, then open it under **Sheet imports** as staff | The same yellow box on the import page; **Approve Import** still works |
+| 19.8 | Give a draft Protean *Eyes of the Beast* and *Vicissitude* and no Dominate, submit it, open its review page | Submit succeeds. The box says *Protean: Vicissitude needs Dominate 2 (the sheet holds 0) for its amalgam prerequisite.* **Approve** still works. Add two Dominate powers: the line goes. With one: *(the sheet holds 1)* |
+| 19.9 | Repeat 19.8 with Descendant of Baron Vollgirre dot 2 and two Presence powers instead of Dominate | No amalgam line (Presence stands in for Dominate). Without the dot the line returns |
+| 19.10 | Import a Realm of Darkness sheet with Protean 1 *Eyes of the Beast* and 2 *Vicissitude* and no Dominate | The same amalgam line on the import page; **Approve Import** still works |
 
 ## Recording results
 
