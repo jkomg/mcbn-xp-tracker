@@ -153,17 +153,16 @@ delete its pin.
 Options: A) No. The pin itself stays out of Sheets. B) Copy pins to a new
 Sheets tab like other game data.
 Recommended: A.
-Why: a map marker is not game data. This does not keep every trace out of
-Sheets: the audit log is copied there as a whole, so the "who placed, moved or
-removed" entries will reach it. Those entries carry no coordinates, label or
-description (see "Audit entries and the Sheets backup" below).
+Why: the pin stays out of Sheets, but a short who/when log line still goes
+there. That line carries no coordinates, label or description (see "Audit
+entries and the Sheets backup" below).
 
-**6. May this be built, given it needs a new database table?**
-Options: A) Yes: approve this design, so a branch can be built and a pull
-request opened. B) Not yet: leave pins out for now.
+**6. May this be built, given it needs a new place in the database?**
+Options: A) Yes: approve this design, so the work can be built and put up as a
+code change. B) Not yet: leave pins out for now.
 Recommended: A.
-Why: a new table changes the shared dev database as soon as a pull request is
-opened, and the rules say only you approve that. Nothing is built until you
+Why: a new place in the database changes the shared dev site as soon as the
+code change is opened, and the rules say only you approve that. Nothing is built until you
 answer, and not before the 4 January 2027 go-live in any case.
 
 **7. May staff place a pin for a player?**
@@ -182,7 +181,7 @@ This is a sketch for the owner to approve or reject, not a specification.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | integer, primary key | |
-| `character_id` | integer, foreign key to `characters.id`, **unique**, not null | The key is the character's id, not its name, so `db_service.rename_character` has no pin row to update. `delete_character` deletes the character row directly, so it will have to be changed to delete the pin first; an existing foreign key does not do it by itself, so test it. |
+| `character_id` | integer, foreign key to `characters.id`, **unique**, not null | The key is the character's id, not its name, so `db_service.rename_character` has no pin row to update. Deleting a character must also delete its pin: see "Deleting a character" below, which covers three code paths, not one. |
 | `lat`, `lng` | float, not null | Validated server-side: finite numbers, inside a bounding box around the atlas's own GeoJSON extent plus a margin, so a request cannot place a pin in another country or send `NaN`. |
 | `label` | string (80), not null | Plain text only; the page renders it with `textContent`, as the rest of the atlas does. |
 | `description` | string (300), default empty | Same rule. |
@@ -202,7 +201,13 @@ production and dev databases are off limits to an agent):
    first, then `flask db upgrade` runs the migration, which finds the table and
    does nothing. Check the revision is recorded and no data changed.
 3. **Upgrade twice.** The second run changes nothing and does not error.
-4. **Partial completion.** On Turso, DDL is not transactional, and
+4. **Table-absent branch.** Normal startup runs `create_all()` first, so checks
+   1 to 3 can pass with a broken `op.create_table`. Add a test that never lets
+   `create_all()` build the table: start from a database at the old head with no
+   `haven_pins`, run the migration's `upgrade()` directly, and check the table,
+   its unique key on `character_id` and its foreign key all exist and match the
+   model.
+5. **Partial completion.** On Turso, DDL is not transactional, and
    `a3c7d1e9f2b4` exists because a revision was recorded
    while its change may not have been committed. Test both states: table present but revision not recorded
    (upgrade must record it without erroring), and revision recorded but table
@@ -248,7 +253,45 @@ pin audit row:
   `details` or anywhere else in the row.
 
 The pin table is the record of where a pin is; the audit row only says who did
-what and when.
+what and when. Known limit: because the audit row holds no coordinates, a move
+or removal cannot be undone from audit history. The old position is gone once
+the pin moves or is removed. If the owner wants undo, that needs a separate,
+staff-only history of positions, which this proposal does not include.
+
+**Deleting a character.** A character row is hard-deleted on three paths, and
+only one goes through `DBService.delete_character`:
+
+1. `roster.py`, the staff "delete character" action, calls
+   `db_service.delete_character`.
+2. `api.py`, `DELETE /roster/character/<name>` (the bot's route), calls
+   `db.session.delete(row)` itself.
+3. `cc_admin.py`, `draft_delete` with "also delete the roster entry", calls
+   `db.session.delete(roster_row)` itself.
+
+(`character_creator.py` also deletes, but a draft, not a roster row. A search of
+`apps/web/app` and `apps/web/scripts` found no other deletion of a character
+row; the build should repeat that search.) The app does not turn on
+`PRAGMA foreign_keys`, so no database-level foreign key can be relied on to
+refuse the delete or to cascade it. Changing only `delete_character` would leave
+two paths that leave an **orphan pin**. Worse, SQLite can hand a deleted row's
+integer id to the next character created, so an old private pin could end up on a
+different character and be shown to that character's owner.
+
+So the change must make all three paths clean up the pin, by one of:
+
+- **A. One shared helper** (recommended): a single function that deletes a
+  character's pin, called by all three paths in the same commit as the character
+  delete. A fourth path added later has to call it too, so add a test that fails
+  if a character row can be deleted with a pin left behind.
+- **B. An ORM cascade** on the character-to-pin relationship, with the cascade
+  shown by a test on each path. This must not rely on the database foreign key,
+  for the reason above.
+
+Either way, each path needs a route-level test, through the real route: place a
+pin, delete the character, and check no pin row remains and that a character
+created afterwards, including one that reuses the id, has no pin. The bot route
+and the draft route also need their existing refusals (409 for history, the
+active-character and name-confirmation checks) shown to leave the pin alone.
 
 **Payload and visibility.** `/atlas/data.json` is already login-gated, built
 from explicit field allowlists, and sent `private, no-store` with
@@ -261,10 +304,10 @@ place.) Pins join the payload as a per-viewer layer:
 - A viewer receives only their own characters' pins; staff receive all of them
   (retired characters excluded for everyone, question 4).
 - A pin's coordinates, label and description reach only a viewer allowed to see
-  that pin: its owner, and staff. Those viewers get the pin on the map, in
-  search, and as a readable entry in the list view (`atlas.js` builds both from
-  feature names and descriptions, so a pin is searchable and readable there). Any
-  other viewer gets none of it, in any response and not in the page HTML. Search
+  that pin: its owner, and staff. Those viewers get the pin on the map, its name in
+  the list view, and its description in the detail panel and in search
+  (`renderList` in `atlas.js` shows names only; the description is in the detail
+  panel and is matched by search). Any other viewer gets none of it, in any response and not in the page HTML. Search
   and the list are built from the same per-viewer payload, so they cannot
   disagree with the map or leak what the map hides.
 - The layer list stays the same for everyone. A viewer with no pins sees an
@@ -294,10 +337,20 @@ Through the real routes, not helpers (`AGENTS.md`, "Verify, don't assert"):
 - Audit: each write has its entry, in the same commit as the pin, and the entry
   contains no coordinates, label or description, including after a run of the
   Sheets audit reconcile against a fake sheet.
+- Rejected writes: a refused request (another player's character, a retired
+  character, a bad value, a missing login) returns an error that contains no pin
+  data, not even the existing pin's coordinates or label.
+- Staff preview: while staff are previewing as a player (`view_as`, where
+  `is_staff()` is false), the map shows only that player's pins, and staff
+  cannot place, move or remove as staff.
+- Retired characters: nobody can place or move a pin for a retired or deceased
+  character, because it is hidden and cannot be seen to act on. Staff can still
+  remove it (recommended, so cleanup is possible). Both outcomes are tested, and
+  neither shows the pin.
 - Rename: after renaming a character, its pin is still there and its pin audit
   entries follow the new name.
-- Character delete: deleting a character also deletes its pin.
-- Migration: the four checks under the table.
+- Character delete: the route-level tests for all three deletion paths above.
+- Migration: the five checks under the table, including the table-absent one run directly.
 - Bounds and text: out-of-range, `NaN` and over-long values are refused with
   nothing stored; markup in a label is shown as text.
 - A fixture built by placing a pin through the route, not by inserting a row.
