@@ -12,8 +12,9 @@ Ingrained Discipline and Mystic of the Void, free or blanked powers and rituals
 can all put a power on a sheet outside the plain "one power per dot" count, and
 nothing in the repo says how many powers each dot gives.
 
-What is warned about, and nothing else: a held power whose level is greater than
-the dots in its Discipline. There is no separate dots field on a sheet: as the
+What is warned about, and nothing else: (1) a held power whose level is greater than
+the dots in its Discipline, and (2) a held power whose amalgam prerequisite is not met
+(see "Amalgam prerequisites" below). There is no separate dots field on a sheet: as the
 creator counts it (ccPurchases ``disciplineRating``, mirrored by
 ``cc_merit_detail.rating_power_count``) a Discipline's dots are the powers held
 in it that count toward the rating. The creator itself refuses a power above
@@ -267,4 +268,3 @@ def discipline_power_heading(kinds: Any, subject: str) -> str:
     else:
         what = 'Discipline power problems'
     return f'This {subject} holds {what}.'
-

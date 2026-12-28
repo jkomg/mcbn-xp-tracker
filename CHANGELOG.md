@@ -92,8 +92,9 @@
   warning lines are listed, largest gap first, then "and N more.", so padding a
   sheet with harmless entries cannot hide a power. The routes through loresheet dots and In Memoriam era XP are **not covered by tests**; from the code they add ordinary powers that count as dots, but if one does not, the warning could show falsely and staff should judge it. Mystic of the
   Void picks live on the merit, so they never warn. Not done: comparing the *number* of
-  powers with the dots, and amalgam prerequisites; no book text in the repo says
-  how many powers each dot gives, and loresheets, merits and rulings can add
+  powers with the dots (a Discipline's dots are the powers held, so they cannot
+  differ; amalgam prerequisites are now warned about, see the entry above); no
+  book text in the repo says how many powers each dot gives, and loresheets, merits and rulings can add
   powers outside the count, so the owner's rule is to flag for staff rather than
   block ("Unclear cases follow the owner's past choices", `.paddock/RULES.md`).
 
