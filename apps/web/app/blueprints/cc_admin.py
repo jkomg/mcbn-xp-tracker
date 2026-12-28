@@ -578,19 +578,15 @@ def draft_list():
     )
 
 
-@bp.route('/cc-admin/drafts/<draft_id>')
-@require_staff
-def draft_review(draft_id):
-    """Staff view: review a single character draft."""
-    draft = db.session.get(CharacterDraft, draft_id)
-    if draft is None:
-        abort(404)
-    catalog = _load_loresheet_catalog()
+def _render_draft_review(draft, char_data, catalog, catalog_problem, template):
+    """The staff review page for one draft, as HTML, built from ``char_data`` (#598).
+
+    Everything the page shows is computed here, so a draft the page cannot draw fails in one
+    place: ``_draft_review_page`` decides whether that failure is the data's.
+    """
     catalog_by_id = {e['id']: e for e in catalog}
-    char_data = _safe_char_data(draft)
     # Read-only: flags loresheet dots the clan cannot take. Approval is not
     # blocked on it, and the draft is not changed.
-    catalog_problem = _read_loresheet_catalog()[1]
     loresheet_check = loresheet_clan_check(char_data, catalog, catalog_problem)
     # Computed server-side with the same maths approval uses, so the figure
     # staff sign off on is the figure that lands on the roster.
@@ -598,10 +594,15 @@ def draft_review(draft_id):
     cc_xp_spent = compute_spent(char_data)
     _power_lines, _power_kinds = (discipline_power_report(char_data) if draft.status in _DECIDABLE_STATUSES
                                   else ([], []))
+    # The Archaic Specialties the page lists (and the Approve form lets staff edit).
+    in_memoriam = char_data.get('in_memoriam')
     return render_template(
-        'cc_admin/draft_review.html',
+        template,
         draft=draft,
         char_data=char_data,
+        specialties=char_data.get('skillSpecialties', []),
+        is_im_ancilla=(char_data.get('age_category') == 'ancilla' and isinstance(in_memoriam, dict)
+                       and bool(in_memoriam) and not in_memoriam.get('use_standard', True)),
         catalog_by_id=catalog_by_id,
         loresheet_check=loresheet_check,
         background_stories=background_story_rows(char_data),
@@ -656,6 +657,68 @@ def draft_review(draft_id):
         schema_current_version=CURRENT_SCHEMA_VERSION,
         schema_changes=schema_changes_since(char_data),
     )
+
+
+def _draft_review_page(draft, template='cc_admin/draft_review.html'):
+    """The review page's HTML for a draft, or None when its saved data is damaged (#598).
+
+    **A draft is damaged if and only if building its review page raises a data-shaped error**
+    (``_is_data_damage``): the page is attempted, so there is no second description of what it
+    can draw to drift from it (the lesson of #603, where two hand-written checkers each refused
+    sheets the page drew). The review route and Approve both call this, so whatever the page
+    draws can be approved and whatever it cannot is refused.
+
+    Two things keep the verdict about the data and nothing else:
+
+    * An error that is not data-shaped, such as the database failing under a warning check or a
+      template that cannot be loaded, is re-raised, so an outage stays an ordinary retryable
+      error and never tells staff to send a good draft back. The catalogue is read first, outside
+      the try.
+    * A data-shaped error only counts if the page then builds from an empty draft. If it does
+      not, the page itself is broken (a bug, not the player's data), and the original error is
+      raised so it is loud.
+
+    ``template`` is what is built. The route builds the page; Approve builds the probe, which is
+    the page's data-dependent parts (the sheet, and the Archaic Specialties fields of the Approve
+    form) without the site around it, the header, or the forms' URLs and CSRF tokens, none of
+    which read the draft's data. So judging a draft draws no navigation and takes no flashed
+    messages waiting for the next page. Nothing here writes. Unreadable text and JSON that is
+    not an object are not damage: they read as an empty draft (``_safe_char_data``), as they
+    always did.
+    """
+    catalog = _load_loresheet_catalog()
+    catalog_problem = _read_loresheet_catalog()[1]
+    try:
+        return _render_draft_review(draft, _safe_char_data(draft), catalog, catalog_problem, template)
+    except Exception as exc:
+        if not _is_data_damage(exc):
+            raise
+        damage = exc
+    try:
+        _render_draft_review(draft, {}, catalog, catalog_problem, template)
+    except Exception:
+        raise damage
+    logger.error('Draft %s: the review page cannot be built from its saved data', draft.id, exc_info=damage)
+    return None
+
+
+def _draft_is_damaged(draft) -> bool:
+    """True when ``_draft_review_page`` finds the draft's saved data damaged, for Approve (#598)."""
+    return _draft_review_page(draft, 'cc_admin/_draft_review_probe.html') is None
+
+
+@bp.route('/cc-admin/drafts/<draft_id>')
+@require_staff
+def draft_review(draft_id):
+    """Staff view: review a single character draft."""
+    draft = db.session.get(CharacterDraft, draft_id)
+    if draft is None:
+        abort(404)
+    html = _draft_review_page(draft)
+    if html is None:
+        # Nothing here writes: staff are told, and can still send the draft back or delete it.
+        return render_template('cc_admin/draft_review_damaged.html', draft=draft)
+    return html
 
 
 def _review_clan(char_data):
@@ -729,6 +792,15 @@ def draft_approve(draft_id):
     if text_problem:
         flash('Approval aborted: ' + UNENCODABLE_TEXT_MESSAGE.format(where=text_problem)
               + ' Send the draft back so the player can fix it.', 'danger')
+        return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+
+    # A draft whose review page cannot be built is damaged (#598): approving it would put
+    # data nobody saw on the roster. The page shows no Approve form for one; this holds
+    # against a stale or hand-built request, and is the page's own build, so whatever the page
+    # can draw can be approved. The draft stays as it was, for staff to send back.
+    if _draft_is_damaged(draft):
+        flash('Approval aborted: this draft\'s saved data is damaged. '
+              'Send the draft back so the player can fix it.', 'danger')
         return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
 
     # Loresheet backgrounds on the roster come from the catalogue (#479).
@@ -1115,6 +1187,15 @@ def _import_review_context(draft):
             raise
         logger.exception('Sheet import %s: the review page cannot be built from its saved data', draft.id)
         return None
+
+
+def import_would_be_damaged(draft) -> bool:
+    """True when staff could not review this import: its review page cannot be built (#599).
+
+    For the player's upload, so a sheet is refused when it is sent and not found damaged later.
+    It is the review page's own build, so the two cannot disagree. ``draft`` need not be saved.
+    """
+    return _import_review_context(draft) is None
 
 
 def _drawn_current_sheet(draft, current_draft, summary):
