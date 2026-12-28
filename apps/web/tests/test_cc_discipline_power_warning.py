@@ -450,11 +450,17 @@ def test_padding_an_import_with_thousands_of_disciplines_cannot_hide_a_power():
     imp_app = _import_app()
     _seed(imp_app)
     # Each Discipline in an import holds one entry per level, so thousands of entries
-    # take thousands of Disciplines: 2100 harmless level 1 powers, then the level 5 one alone.
-    rod = _rod('oblivion', {5: 'Withering Spirit'})
-    rod['disciplines'].update({f'pad{i}': {'name': f'Pad{i}', 'powers': {'1': {'name': f'P{i}', 'description': 'd'}}}
-                               for i in range(2100)})
+    # take thousands of Disciplines: 2100 harmless level 1 powers first, then the level 5
+    # one alone, LAST, so a check that only looked at the first 2000 entries would miss it.
+    rod = {'attributes': {'strength': 2}, 'disciplines': {
+        f'pad{i}': {'name': f'Pad{i}', 'powers': {'1': {'name': f'P{i}', 'description': 'd'}}}
+        for i in range(2100)}}
+    rod['disciplines']['oblivion'] = {'name': 'Oblivion', 'powers': {'5': {'name': 'Withering Spirit', 'description': 'd'}}}
     draft_id = _import(imp_app, rod)
+    with imp_app.app_context():
+        stored = json.loads(db.session.get(CharacterDraft, draft_id).character_data)['disciplines']
+    assert len(stored) == 2101 and stored[-1]['name'] == 'Withering Spirit'
+    assert [i for i, p in enumerate(stored) if p['discipline'] == 'oblivion'] == [2100]
     page = _import_page(imp_app, draft_id)
     assert WARNING in page and 'Oblivion: Withering Spirit is a level 5 power' in page
 
