@@ -259,8 +259,12 @@ Then approve and check the roster row:
   tests** and could still warn falsely. The staff draft
   review page, while the draft awaits a decision, and the sheet-import review page
   show a yellow `discipline-power-warnings` box naming the Discipline, power,
-  level and dots. Approval is never blocked. Not checked: the number of powers
-  against the dots, and amalgam prerequisites (`app/cc_discipline_powers.py`).
+  level and dots. Approval is never blocked. The same box also warns of a held power whose
+  catalogue amalgam prerequisite (another Discipline at a level) the sheet's
+  ratings do not meet, honouring a held Vollgirre 2 substitution and skipping
+  custom powers; amalgam lines follow the level lines under the same cap. Not
+  checked: the number of powers against the dots, since the dots are the powers
+  held (`app/cc_discipline_powers.py`).
 - **Submit** (`POST .../submit`) has one more refusal. Its status change is a
   single `UPDATE` bound to the status and the exact `character_data` the
   checks read. If a save changed either in between, no row matches: nothing is

@@ -65,7 +65,7 @@ from app.cc_background_stories import (
 )
 from app import cc_merit_restrictions as merit_rules
 from app.cc_ceremonies import ceremony_prerequisite_problems
-from app.cc_discipline_powers import discipline_power_problems
+from app.cc_discipline_powers import discipline_power_heading, discipline_power_report
 from app.cc_ingrained_powers import ingrained_orphan_flags, missing_bought_flags, reconcile_imported_sheet
 from app.cc_loresheet_bans import ban_problems
 from app.cc_loresheet_powers import required_power_problems, staff_power_notes
@@ -595,6 +595,8 @@ def draft_review(draft_id):
     # staff sign off on is the figure that lands on the roster.
     cc_xp_budget = compute_budget(char_data)
     cc_xp_spent = compute_spent(char_data)
+    _power_lines, _power_kinds = (discipline_power_report(char_data) if draft.status in _DECIDABLE_STATUSES
+                                  else ([], []))
     return render_template(
         'cc_admin/draft_review.html',
         draft=draft,
@@ -629,7 +631,8 @@ def draft_review(draft_id):
         ceremony_prerequisite_problems=(ceremony_prerequisite_problems(char_data)
                                         if draft.status in _DECIDABLE_STATUSES else []),
         # Held powers above the dots behind them (#571): a warning only, never a refusal.
-        discipline_power_warnings=(discipline_power_problems(char_data) if draft.status in _DECIDABLE_STATUSES else []),
+        discipline_power_warnings=_power_lines,
+        discipline_power_heading=discipline_power_heading(_power_kinds, 'draft'),
         # A power a held loresheet dot requires and the sheet lacks (#478): a warning only.
         loresheet_power_problems=(required_power_problems(char_data) if draft.status in _DECIDABLE_STATUSES else []),
         # Power rules no repo data can check (Ankou 2's information powers): staff judge them.
@@ -1079,6 +1082,8 @@ def _import_review_context(draft):
     try:
         proposed_html, _ = _drawn_import_sheet(draft.character_data, summary)
         current_html, current_damaged, first_time = _drawn_current_sheet(draft, current_draft, summary)
+        _power_lines, _power_kinds = discipline_power_report(
+            _reconciled_import_copy(draft), honour_ingrained_marker=True)
         return dict(
             proposed_html=proposed_html,
             current_html=current_html,
@@ -1096,8 +1101,8 @@ def _import_review_context(draft):
             # or imported, so a warning only, like the draft review's.
             loresheet_ban_violations=ban_problems(_safe_char_data(draft)),
             # Powers above the dots behind them (#571): a warning only.
-            discipline_power_warnings=discipline_power_problems(
-                _reconciled_import_copy(draft), honour_ingrained_marker=True),
+            discipline_power_warnings=_power_lines,
+            discipline_power_heading=discipline_power_heading(_power_kinds, 'import'),
             reviewed_fingerprint=review_fingerprint(draft),
         )
     except Exception as exc:
