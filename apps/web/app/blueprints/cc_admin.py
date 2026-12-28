@@ -25,9 +25,10 @@ import os
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
-from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, flash, get_template_attribute, jsonify, redirect, render_template, request, session, url_for
+from jinja2 import TemplateError, TemplateRuntimeError
 from sqlalchemy import func, update
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 import logging
 
@@ -202,7 +203,10 @@ def _load_loresheet_catalog():
         for e in entries
     ]
 
-bp = Blueprint('cc_admin', __name__)
+# The blueprint carries the app's templates folder so the sheet-summary partial the import review
+# and Approve both draw (#592) is found by any app that registers it, not only one configured
+# with the real templates; otherwise a missing template would read as damaged data.
+bp = Blueprint('cc_admin', __name__, template_folder='../templates')
 
 def review_fingerprint(draft) -> str:
     """A hash of what a reviewer was shown: the draft's stored name and character data.
@@ -977,55 +981,160 @@ def sheet_import_list():
     return render_template('cc_admin/sheet_imports.html', rows=rows)
 
 
-@bp.route('/cc-admin/sheet-imports/<draft_id>')
-@require_staff
-def sheet_import_review(draft_id):
-    """Staff view: review a pending sheet import against the character's current live sheet."""
+_MISSING = object()
+
+
+def _level_order(entry):
+    """A sort key for a discipline entry that cannot raise, whatever its level is.
+
+    Entries with no level first, then numbers, then text (case ignored, as Jinja's sort
+    did), then anything else. For levels of one kind this is the order the template's own
+    ``|sort(attribute='level')`` gave; it differs only where that sort raised (a missing
+    level beside a present one, a number beside text).
+    """
+    level = entry.get('level', _MISSING)
+    if level is _MISSING:
+        return (0, 0)
+    if isinstance(level, (int, float)):
+        return (1, level)
+    if isinstance(level, str):
+        return (2, level.lower())
+    return (3, 0)
+
+
+def _by_level(entries):
+    """A discipline list ordered by level, or the list as it is when it is not one the page can sort.
+
+    Anything that is not a list of objects is left for the page to fail on, as it did.
+    """
+    if isinstance(entries, list) and all(isinstance(e, dict) for e in entries):
+        return sorted(entries, key=_level_order)
+    return entries
+
+
+def _drawn_import_sheet(raw, summary):
+    """The stored import sheet drawn by the review page's own summary: (HTML, the sheet) (#592).
+
+    Draws what main drew: the sheet as stored, normalised as it always was, and nothing
+    judged or rewritten (the only change is the discipline order, which cannot raise). Raises
+    when the stored text is empty, is not a JSON object, normalising it fails, or the summary
+    cannot draw it. (Main swallowed a normalising failure and drew an empty "No sheet data" card
+    for a sheet that has data; that is no faithful display, so here it is damage.)
+    """
     from app.blueprints.player import _normalize_sheet_data
+    data = json.loads(raw) if raw else None
+    if not isinstance(data, dict):
+        raise ValueError('the stored sheet is not a JSON object')
+    data = _normalize_sheet_data(data)
+    if 'disciplines' in data:
+        data['disciplines'] = _by_level(data['disciplines'])
+    return summary(data), data
 
-    draft = db.session.get(CharacterDraft, draft_id)
-    if draft is None or draft.status != 'sheet_review':
-        abort(404)
 
-    proposed = {}
-    if draft.character_data:
-        try:
-            proposed = _normalize_sheet_data(json.loads(draft.character_data))
-        except (json.JSONDecodeError, TypeError):
-            proposed = {}
+def _is_data_damage(exc: BaseException) -> bool:
+    """True when an exception while building an import's review is the stored data's fault (#592).
 
-    current = None
+    Data-shaped failures are the ones a malformed sheet causes: a wrong type, a missing key
+    or attribute, a bad index or value, arithmetic on a number that is not one, or Jinja
+    failing on a value (``UndefinedError`` is a ``TemplateRuntimeError``). Anything that
+    reports the system, not the sheet, is never damage, however it was raised: the database
+    (``SQLAlchemyError``, including ones that also subclass ``KeyError``), the template
+    loader and compiler (``TemplateNotFound``, ``TemplateSyntaxError``, other ``TemplateError``
+    that are not runtime errors), the filesystem, memory. Those, and anything not listed, are
+    re-raised by the caller, so an outage is an ordinary retryable error and never "damaged".
+    """
+    if isinstance(exc, (SQLAlchemyError, OSError, MemoryError)):
+        return False
+    if isinstance(exc, TemplateError) and not isinstance(exc, TemplateRuntimeError):
+        return False
+    return isinstance(exc, (TypeError, ValueError, KeyError, AttributeError, IndexError, RecursionError,
+                            ArithmeticError, TemplateRuntimeError))
+
+
+def _import_review_context(draft):
+    """What the review page shows for a pending import, or None when it cannot be built (#592).
+
+    **A sheet import is damaged if and only if drawing its stored sheet raises a data-shaped
+    error**: building the page for the stored sheet is attempted, so there is no second
+    description of what the page can draw to drift from it. The review page and the Approve
+    route both call this, so they cannot disagree: anything the page draws can be approved,
+    and an import it cannot draw is refused approval, which would put it on the character's
+    living sheet. The damage is logged with its traceback.
+
+    What is not the data stays outside that verdict. The reads that need only the database or
+    the template loader (the template, the current approved sheet) happen first, before the
+    try, so a failure there is an ordinary error. Inside it, an exception that is not
+    data-shaped (``_is_data_damage``), such as the database failing under a warning check,
+    is re-raised, never reported as damage: a transient outage must not tell staff to deny
+    a good import, nor refuse its approval. The final template render is left outside too,
+    so a bug in the page shell stays a loud error. Nothing here writes.
+    """
+    summary = get_template_attribute('cc_admin/_sheet_summary.html', 'sheet_summary')
+    current_draft = None
     if draft.roster_character_id:
         current_draft = CharacterDraft.query.filter_by(
             roster_character_id=draft.roster_character_id,
             status='approved',
         ).first()
-        if current_draft and current_draft.character_data:
-            try:
-                current = _normalize_sheet_data(json.loads(current_draft.character_data))
-            except (json.JSONDecodeError, TypeError):
-                current = None
+    try:
+        proposed_html, _ = _drawn_import_sheet(draft.character_data, summary)
+        current_html, current_damaged, first_time = _drawn_current_sheet(draft, current_draft, summary)
+        return dict(
+            proposed_html=proposed_html,
+            current_html=current_html,
+            current_damaged=current_damaged,
+            first_time=first_time,
+            ingrained_consent=ingrained_consent_discipline(_safe_char_data(draft)),
+            # The RoD export carries no merit/flaw detail; staff set it here (#532).
+            detail_slots=import_detail_slots(_safe_char_data(draft)),
+            detail_flags=detail_review_flags(_safe_char_data(draft)),
+            discipline_options=DISCIPLINE_OPTIONS,
+            detail_max_length=DETAIL_MAX_LENGTH,
+            # Powers bought through Ingrained Discipline that this import does not list (#530).
+            ingrained_missing_flags=missing_bought_flags(_safe_char_data(draft), draft.character_name or ''),
+            # Banned loresheets the import holds (#568): the character was already approved
+            # or imported, so a warning only, like the draft review's.
+            loresheet_ban_violations=ban_problems(_safe_char_data(draft)),
+            # Powers above the dots behind them (#571): a warning only.
+            discipline_power_warnings=discipline_power_problems(
+                _reconciled_import_copy(draft), honour_ingrained_marker=True),
+            reviewed_fingerprint=review_fingerprint(draft),
+        )
+    except Exception as exc:
+        if not _is_data_damage(exc):
+            raise
+        logger.exception('Sheet import %s: the review page cannot be built from its saved data', draft.id)
+        return None
 
-    return render_template(
-        'cc_admin/sheet_import_review.html',
-        draft=draft,
-        proposed=proposed,
-        current=current,
-        ingrained_consent=ingrained_consent_discipline(_safe_char_data(draft)),
-        # The RoD export carries no merit/flaw detail; staff set it here (#532).
-        detail_slots=import_detail_slots(_safe_char_data(draft)),
-        detail_flags=detail_review_flags(_safe_char_data(draft)),
-        discipline_options=DISCIPLINE_OPTIONS,
-        detail_max_length=DETAIL_MAX_LENGTH,
-        # Powers bought through Ingrained Discipline that this import does not list (#530).
-        ingrained_missing_flags=missing_bought_flags(_safe_char_data(draft), draft.character_name or ''),
-        # Banned loresheets the import holds (#568): the character was already approved
-        # or imported, so a warning only, like the draft review's.
-        loresheet_ban_violations=ban_problems(_safe_char_data(draft)),
-        # Powers above the dots behind them (#571): a warning only.
-        discipline_power_warnings=discipline_power_problems(_reconciled_import_copy(draft), honour_ingrained_marker=True),
-        reviewed_fingerprint=review_fingerprint(draft),
-    )
+
+def _drawn_current_sheet(draft, current_draft, summary):
+    """(html, damaged, first_time) for the "Currently Live" card of an import's review."""
+    if not (current_draft and current_draft.character_data):
+        return summary(None), False, True
+    try:
+        html, data = _drawn_import_sheet(current_draft.character_data, summary)
+    except Exception as exc:
+        if not _is_data_damage(exc):
+            raise
+        # One damaged live sheet does not stop the import beside it being reviewed.
+        logger.exception('Sheet import %s: the current approved sheet cannot be drawn', draft.id)
+        return '', True, False
+    return html, False, not data  # an empty current sheet still reads as no prior sheet
+
+
+@bp.route('/cc-admin/sheet-imports/<draft_id>')
+@require_staff
+def sheet_import_review(draft_id):
+    """Staff view: review a pending sheet import against the character's current live sheet."""
+    draft = db.session.get(CharacterDraft, draft_id)
+    if draft is None or draft.status != 'sheet_review':
+        abort(404)
+
+    context = _import_review_context(draft)
+    if context is None:
+        # Nothing here writes: staff are told, and can still deny the import.
+        return render_template('cc_admin/sheet_import_review.html', draft=draft, import_damaged=True)
+    return render_template('cc_admin/sheet_import_review.html', draft=draft, **context)
 
 
 def _reconciled_import_copy(draft) -> dict:
@@ -1125,6 +1234,14 @@ def sheet_import_approve(draft_id):
     if text_problem:
         flash('Approval aborted: ' + UNENCODABLE_TEXT_MESSAGE.format(where=text_problem)
               + ' Deny the import so the player can submit a corrected one.', 'danger')
+        return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
+    # An import the review page cannot be built for is damaged (#592): approving it would
+    # replace the living sheet with it. The page shows no Approve form for one; this holds
+    # against a stale or hand-built request, and is the page's own build, so what the page can
+    # draw can be approved. The import stays pending, for staff to deny.
+    if _import_review_context(draft) is None:
+        flash('Approval aborted: this import\'s saved review data is damaged. '
+              'Deny it and ask the player for a re-import.', 'danger')
         return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
     consent_to, refusal = _ingrained_consent_check(_safe_char_data(draft))
     if refusal:
