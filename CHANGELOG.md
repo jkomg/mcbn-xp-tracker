@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+- **The GCS image-key hash is marked as not a security use (#493, first item).**
+  `_stable_image_key` in `gcs.py` names mirrored Discord images by a SHA-1 of the URL
+  path. It now calls `hashlib.sha1(..., usedforsecurity=False)`, which says what it is
+  (a dedup key) and keeps it working on FIPS-restricted OpenSSL builds. **The hash and
+  every key are unchanged**, so already-mirrored images keep resolving and nothing is
+  re-uploaded; new tests pin three key values computed outside the code and check the
+  rotating signature query is still ignored. **Not done (owner decision, after
+  go-live):** session cookies are still signed with Flask's default HMAC-SHA1
+  (`apps/web/config.py`). Moving them to SHA-256 logs every user out once, so it waits
+  until after the 4 January go-live.
+
+- **The Sheets mirror can authenticate with application default credentials (#492,
+  first item).** `SheetsClient` now picks credentials the way `gcs.py` and
+  `cloud_spend.py` already do: `GOOGLE_CREDENTIALS_JSON` if set, else an existing key
+  file, else application default credentials (the Cloud Run service's attached service
+  account). Before, no JSON and no key file crashed at startup with `FileNotFoundError`.
+  A deployment that sets the JSON or has the key file behaves exactly as before. Only a
+  key file that is genuinely missing selects application default credentials: one that
+  is present but unusable (unreadable, an untraversable parent directory, a path
+  component that is a regular file, a directory) still raises, as before. Tests are
+  mocked or use temporary paths; no Google call is made. **Not done (owner only):** the rest of #492 is
+  IAM, Secret Manager and workflow work: granting the Cloud Run service account access
+  to the sheet, removing `GOOGLE_CREDENTIALS_JSON` from the deploy workflows and
+  Secret Manager, moving GitHub Actions to Workload Identity Federation, and deleting
+  the old keys. Until the owner does that, the exported key stays in use.
+
+- **The hunt consequence monitor refuses to start in test mode with no test channel
+  (#394).** `HUNT_CONSEQUENCE_TEST_MODE=true` sends the watched channel and the staff
+  post to `HUNT_CONSEQUENCE_TEST_CHANNEL_ID`. With that empty (or whitespace) the bot
+  now logs a `hunt_consequence_monitor_disabled` warning at startup, names the variable,
+  and does not start the monitor; it never falls back to the live roll channels or the
+  live staff channel. Behaviour with test mode off, or on with a channel set, is
+  unchanged. `docs/hunt-consequence-monitor.md` no longer says test mode is "currently
+  active" and `apps/bot/.env.example` and `docs/ENV_AND_SECRETS.md` now describe the
+  variables. **Not done (owner only):** the dead channel ID sits in the deployed bot's
+  env files in `home-automation`, outside this repository; delete it there or point it
+  at a dev-guild channel. Test mode itself is kept.
+
 - **Character names with a non-ASCII capital (Éva, Ångström, Ünal) are found by every
   lookup (#602).** The database's `lower()` folds ASCII letters only, so `lower('Éva')`
   is still `Éva` while Python's is `éva`, and each query written

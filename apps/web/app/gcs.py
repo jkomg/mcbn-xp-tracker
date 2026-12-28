@@ -139,7 +139,10 @@ def _stable_image_key(url: str) -> str:
     import hashlib
 
     path = urlparse(url).path
-    return hashlib.sha1(path.encode()).hexdigest()[:16]
+    # A dedup key, not a security use of SHA-1. The digest must stay SHA-1: it
+    # names objects already in the bucket, and any other hash would orphan them
+    # and re-upload every mirrored image (#493).
+    return hashlib.sha1(path.encode(), usedforsecurity=False).hexdigest()[:16]
 
 
 def mirror_markdown_images(markdown: str, slug: str, config) -> str:
