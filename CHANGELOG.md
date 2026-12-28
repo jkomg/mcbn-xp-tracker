@@ -124,10 +124,11 @@
     reload and check, the error reaches the usual alerting, and the Sheets mirror is
     not run. In bulk approval this stops the loop: the items before it are already
     committed (and mirrored), the items after it are left Pending.
-  - **Not fixed here:** reversing a spend still commits separately (#589); two
-    pending requests for the same Discipline power, ritual or loresheet could both
-    be approved and charged (#590, fixed in the next entry); multi-word skill names
-    can be keyed differently by the sheet and the patch (#591).
+  - **Not fixed here:** reversing a spend still commits separately (#589, fixed in
+    the entry above); two pending requests for the same Discipline power, ritual or
+    loresheet could both be approved and charged (#590, fixed in the next entry);
+    multi-word skill names can be keyed differently by the sheet and the patch
+    (#591).
 
 - **A repeat purchase of a Discipline power, ritual, formula or loresheet dot is
   refused at approval (#590, the owner's ruling on #528 Q23).** Two pending
