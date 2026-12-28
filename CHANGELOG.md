@@ -49,7 +49,7 @@
     staff get "no longer approved" and nothing is written. Reversing twice, in
     sequence or at once, therefore changes nothing the second time and writes no
     second audit row or mirror call.
-  - **Last in, first out (code review, repair rounds 2 to 4).** A reversal is
+  - **Last in, first out (code review, repair rounds 2 to 5).** A reversal is
     refused, before anything is saved, if the same character has any other
     approved spend approved *after* it; the message names those spends and their
     request numbers. Staff reverse the newer spends first, then this one. The
