@@ -14,12 +14,14 @@ Tabs:
 
 import json
 import logging
+import os
 import re
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Optional
 
+import google.auth
 import gspread
 import requests
 from gspread.exceptions import APIError
@@ -215,14 +217,20 @@ class SheetsClient:
                  startup_max_retries: int = 5,
                  startup_retry_base_seconds: float = 1.5,
                  http_timeout_seconds: float = 15.0):
-        # Cloud Run: load credentials from JSON env var; local: from file
+        # An explicit service-account key wins: JSON from the environment, else an
+        # existing key file. With neither, fall back to application default
+        # credentials (the Cloud Run service's attached service account), as gcs.py
+        # and cloud_spend.py do, so an exported key is not required (#492). A key
+        # file that exists but is unusable still raises rather than being skipped.
         if credentials_json:
             info = json.loads(credentials_json)
             creds = Credentials.from_service_account_info(info, scopes=SCOPES)
-        else:
+        elif credentials_file and os.path.exists(credentials_file):
             creds = Credentials.from_service_account_file(
                 credentials_file, scopes=SCOPES
             )
+        else:
+            creds, _ = google.auth.default(scopes=SCOPES)
         self.gc = gspread.authorize(creds)
         # gspread's HTTPClient has no timeout by default, so a degraded Google
         # API can hang a single call for minutes instead of failing fast into

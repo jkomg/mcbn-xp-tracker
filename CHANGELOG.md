@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **The Sheets mirror can authenticate with application default credentials (#492,
+  first item).** `SheetsClient` now picks credentials the way `gcs.py` and
+  `cloud_spend.py` already do: `GOOGLE_CREDENTIALS_JSON` if set, else an existing key
+  file, else application default credentials (the Cloud Run service's attached service
+  account). Before, no JSON and no key file crashed at startup with `FileNotFoundError`.
+  A deployment that sets the JSON or has the key file behaves exactly as before, and a
+  key file that exists but is unusable still raises rather than being skipped. Tests
+  are mocked; no Google call is made. **Not done (owner only):** the rest of #492 is
+  IAM, Secret Manager and workflow work: granting the Cloud Run service account access
+  to the sheet, removing `GOOGLE_CREDENTIALS_JSON` from the deploy workflows and
+  Secret Manager, moving GitHub Actions to Workload Identity Federation, and deleting
+  the old keys. Until the owner does that, the exported key stays in use.
+
 - **The hunt consequence monitor refuses to start in test mode with no test channel
   (#394).** `HUNT_CONSEQUENCE_TEST_MODE=true` sends the watched channel and the staff
   post to `HUNT_CONSEQUENCE_TEST_CHANNEL_ID`. With that empty (or whitespace) the bot
