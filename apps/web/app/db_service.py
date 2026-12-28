@@ -1167,8 +1167,10 @@ class DBService:
 
         "After" is the order of the approvals' audit entries (each carries its spend id,
         tag_approval_details), so same-second approvals are ordered exactly. An approval
-        from before the tags (no tagged entry) counts as earlier than every tagged one,
-        and two such are ordered by review date, then spend id.
+        from before the tags has no tagged entry: it is provably earlier than any tagged
+        approval, and two such are ordered by review date. Two from the same second (or
+        with no date) cannot be ordered, and the other one is then treated as LATER, so
+        neither can be reversed here: refusing is safe, guessing refunded XP.
         """
         name = (row.character_name or '').lower()
         others = DbSpendRequest.query.filter(
@@ -1187,22 +1189,48 @@ class DBService:
             if tag:
                 approved_at[int(tag.group(1))] = entry_id
 
-        def order(spend: DbSpendRequest) -> tuple:
-            if spend.id in approved_at:
-                return (1, approved_at[spend.id])
-            return (0, spend.review_date or '', spend.id)
+        def after(other: DbSpendRequest) -> tuple[bool, bool]:
+            """(approved after row, provably so or by refusing to guess)."""
+            mine, theirs = approved_at.get(row.id), approved_at.get(other.id)
+            if mine is not None and theirs is not None:
+                return theirs > mine, True
+            if mine is not None:                 # theirs predates the tags
+                return False, True
+            if theirs is not None:               # mine does
+                return True, True
+            mine_date, their_date = row.review_date or '', other.review_date or ''
+            if mine_date and their_date and mine_date != their_date:
+                return their_date > mine_date, True
+            return True, False                   # a tie: cannot be ordered
 
-        later = sorted((o for o in others if order(o) > order(row)), key=order, reverse=True)
-        if later:
-            listed = '; '.join(
-                f'{o.trait_name} ({o.current_dots}→{o.new_dots}, request #{o.id})' for o in later[:5]
+        later = []
+        unordered = []
+        for other in others:
+            is_after, proven = after(other)
+            if is_after:
+                later.append(other)
+                if not proven:
+                    unordered.append(other)
+        if not later:
+            return
+        later.sort(key=lambda o: (approved_at.get(o.id, -1), o.review_date or '', o.id), reverse=True)
+        listed = '; '.join(
+            f'{o.trait_name} ({o.current_dots}→{o.new_dots}, request #{o.id})' for o in later[:5]
+        )
+        more = f' and {len(later) - 5} more' if len(later) > 5 else ''
+        message = (
+            f'Cannot reverse {row.trait_name} ({row.current_dots}→{row.new_dots}): '
+            f'{row.character_name} has {"a spend" if len(later) == 1 else "spends"} '
+            f'approved after it that must be reversed first, newest first: {listed}{more}.'
+        )
+        if unordered:
+            message += (
+                ' Some of these were approved in the same second as this one, before the '
+                'order of approvals was recorded, so which came first cannot be told: they '
+                'are treated as later, and none of them can be reversed here. Ask a '
+                'developer if one has to be undone.'
             )
-            more = f' and {len(later) - 5} more' if len(later) > 5 else ''
-            raise ReversalRefused(
-                f'Cannot reverse {row.trait_name} ({row.current_dots}→{row.new_dots}): '
-                f'{row.character_name} has {"a spend" if len(later) == 1 else "spends"} '
-                f'approved after it that must be reversed first, newest first: {listed}{more}.'
-            )
+        raise ReversalRefused(message)
 
     def get_spend_dependents(self, row_index: int) -> list[SpendRequest]:
         """Return pending spends that declare they depend on row_index."""

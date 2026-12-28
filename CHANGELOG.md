@@ -49,12 +49,13 @@
     staff get "no longer approved" and nothing is written. Reversing twice, in
     sequence or at once, therefore changes nothing the second time and writes no
     second audit row or mirror call.
-  - **Last in, first out (code review, repair rounds 1 and 3).** A reversal is
+  - **Last in, first out (code review, repair rounds 2 to 4).** A reversal is
     refused, before anything is saved, if the same character has any other
     approved spend approved *after* it; the message names those spends (newest
     first, by request number). Staff reverse the newer spends first, then this one.
     Why a blunt rule: purchases rest on each other in ways no check can list, and
-    two rounds of per-category rules each missed more. The review reproduced a
+    the original per-category check and its one repair both failed, each missing
+    more. The review reproduced a
     New Skill and a later Skill raise, an Advantage under another label ("Status"
     with "Tremere" and "Status (Tremere)"), Humanity and Blood Potency under other
     labels, a ghoul Discipline power under a vampire one, a skill and its
@@ -65,11 +66,17 @@
     "approved after" order is read from the audit log, not from dates (review
     dates are whole seconds, so approvals in the same second tie): from now on each
     `approve_spend` audit entry ends with ` [spend #N]` naming its spend, and the
-    order is the order of those entries' ids. Approvals from before this change
-    have no tag: they count as earlier than any tagged approval, and two of them
-    are ordered by review date, then request number (a same-second tie among old
-    approvals is therefore a guess by request number). The dependency checks this
-    replaces (a declared `depends_on`, and a same-trait check by category) are gone.
+    order is the order of those entries' ids. The tag is part of the audit text,
+    so the Google Sheets mirror is sent the same text (the nightly audit
+    reconciliation matches rows on their first 80 characters). Approvals from
+    before this change have no tag. An untagged approval is provably earlier than
+    any tagged one, and two untagged ones are ordered by review date. **Two
+    untagged approvals from the same second cannot be ordered, so each counts as
+    later than the other and neither can be reversed here** (the message says so
+    and to ask a developer): refusing is safe, ordering them by request number
+    refunded XP while the upgrade stood. Anything approved or re-approved after
+    this change is tagged and ordered exactly. The dependency checks this replaces
+    (a declared `depends_on`, and a same-trait check by category) are gone.
   - **A reversal that overlaps another approval or reversal is refused.** The
     route reads the id of the newest `approve_spend`/`reverse_spend` audit entry
     anywhere before it reads anything else, and the reversal refuses under the

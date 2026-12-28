@@ -480,15 +480,17 @@ def approve(row_id):
     staff = get_staff_user()
 
     rename_note = f' (renamed from "{original_trait_name}" to resolve a close-match warning)' if corrected_trait_name else ''
+
+    def audit_details(locked):
+        return (
+            f'Approved spend: {locked.trait_name}{rename_note}{_power_note(locked)} '
+            f'({locked.current_dots}→{locked.new_dots}) '
+            f'for {verified_cost} XP. {notes}'
+        ).strip()
+
     try:
         spend, sheet_patched = _approve_in_one_commit(
-            row_id, verified_cost, staff, notes, corrected_trait_name,
-            lambda locked: (
-                f'Approved spend: {locked.trait_name}{rename_note}{_power_note(locked)} '
-                f'({locked.current_dots}→{locked.new_dots}) '
-                f'for {verified_cost} XP. {notes}'
-            ).strip(),
-        )
+            row_id, verified_cost, staff, notes, corrected_trait_name, audit_details)
     except ValueError as exc:
         # Refused under the write lock (another approval got there first, the XP is
         # gone, a guard no longer holds) or an Ingrained Discipline limit (#530).
@@ -515,11 +517,9 @@ def approve(row_id):
             staff_user=staff,
             action_type='approve_spend',
             target=spend.character_name,
-            details=(
-                f'Approved spend: {spend.trait_name}{_power_note(spend)} '
-                f'({spend.current_dots}→{spend.new_dots}) '
-                f'for {verified_cost} XP. {notes}'
-            ).strip(),
+            # The exact text the database holds, tag included: the nightly reconciliation
+            # matches the two on their first 80 characters.
+            details=tag_approval_details(audit_details(spend), row_id),
         )
 
     flash(
@@ -711,16 +711,16 @@ def bulk_approve():
             skipped.append(f'{label} ({problem.bulk})' if problem.bulk else label)
             continue
 
+        def audit_details(locked, verified_cost=verified_cost):
+            return (
+                f'Bulk approved spend: {locked.trait_name}{_power_note(locked)} '
+                f'({locked.current_dots}→{locked.new_dots}) '
+                f'for {verified_cost} XP'
+            )
+
         try:
             spend, sheet_patched = _approve_in_one_commit(
-                row_id, verified_cost, staff, '', None,
-                lambda locked: (
-                    f'Bulk approved spend: {locked.trait_name}{_power_note(locked)} '
-                    f'({locked.current_dots}→{locked.new_dots}) '
-                    f'for {verified_cost} XP'
-                ),
-                bulk=True,
-            )
+                row_id, verified_cost, staff, '', None, audit_details, bulk=True)
         except ValueError as exc:
             reason = exc.problem.bulk if getattr(exc, 'problem', None) else str(exc)
             skipped.append(f'{label} ({reason})' if reason else label)
@@ -745,11 +745,7 @@ def bulk_approve():
                 staff_user=staff,
                 action_type='approve_spend',
                 target=spend.character_name,
-                details=(
-                    f'Bulk approved spend: {spend.trait_name}{_power_note(spend)} '
-                    f'({spend.current_dots}→{spend.new_dots}) '
-                    f'for {verified_cost} XP'
-                ),
+                details=tag_approval_details(audit_details(spend), row_id),   # as stored
             )
         approved_count += 1
 

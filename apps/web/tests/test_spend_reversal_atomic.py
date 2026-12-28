@@ -467,27 +467,95 @@ def test_an_approval_from_before_the_tags_counts_as_earlier_than_a_tagged_one(mo
     assert 'XP restored' in _text(_reverse(app, row_id=1))
 
 
-def test_two_approvals_from_before_the_tags_are_ordered_by_date_then_id(monkeypatch, mirror):
+def test_two_approvals_from_before_the_tags_are_ordered_by_date_and_a_tie_is_refused(mirror):
     app = _app()
     _seed(app)
     _submit_skill(app)
     _submit_any(app, 'New Skill', 'Medicine', 0, 1)
     _submit_any(app, 'New Skill', 'Stealth', 0, 1)
-    ticks = {1: '20261227 12:00:00', 2: '20261227 12:00:00', 3: '20261227 12:00:05'}
     for rid in (1, 2, 3):
         _approve(app, row_id=rid, cost=3)
     with app.app_context():                    # as an old database would hold them
-        for rid, when in ticks.items():
+        for rid, when in {1: '20261227 12:00:00', 2: '20261227 12:00:00',
+                          3: '20261227 12:00:05'}.items():
             db.session.get(DbSpendRequest, rid).review_date = when
         db.session.commit()
     for rid in (1, 2, 3):
         _strip_approval_tags(app, rid)
+    before = _state(app)
 
-    assert 'request #3' in _text(_reverse(app, row_id=2))        # the latest date stands: refused
-    assert 'request #2' in _text(_reverse(app, row_id=1))        # tie with 2, 2 has the higher id
-    assert 'XP restored' in _text(_reverse(app, row_id=3))
+    resp = _text(_reverse(app, row_id=2))
+    assert 'request #3' in resp and 'request #1' in resp         # later date, and the tie
+    assert 'cannot be told' in resp and 'Ask a developer' in resp
+    assert 'request #3' in _text(_reverse(app, row_id=1))
+    assert _state(app) == before
+    assert 'XP restored' in _text(_reverse(app, row_id=3))      # provably the latest
+    # 1 and 2 were approved in the same second, before approvals were tagged: neither can
+    # be shown to be first, so neither is reversed here.
+    again = _text(_reverse(app, row_id=2))
+    assert 'cannot be told' in again and 'request #1' in again
+    assert 'cannot be told' in _text(_reverse(app, row_id=1))
+    assert _state(app)['statuses'] == ['Approved', 'Approved', 'Pending']
+
+
+# The code review's reproductions: approved in the opposite order to their request numbers,
+# within one second, before approvals were tagged. Ordering them by request number refunded
+# the prerequisite while the upgrade stood.
+_LEGACY_TIES = {
+    'strength': (
+        {'attributes': {'strength': 1}},
+        ('Attribute', 'Strength', 1, 2, '', 10), ('Attribute', 'Strength', 2, 3, '', 15)),
+    'skill': (
+        None, ('New Skill', 'Firearms', 0, 1, '', 3), ('Skill', 'Firearms', 1, 2, '', 6)),
+}
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+@pytest.mark.parametrize('case', sorted(_LEGACY_TIES))
+def test_same_second_approvals_from_before_the_tags_are_never_ordered_by_request_number(
+        tmp_path, monkeypatch, mirror, backend, case):
+    sheet, prerequisite, upgrade = _LEGACY_TIES[case]
+    _frozen_clock(monkeypatch)
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _seed(app, sheet)
+    # request 1 is the upgrade and request 2 its prerequisite, but the prerequisite is
+    # approved first
+    _submit_any(app, *_submit_args(upgrade))
+    _submit_any(app, *_submit_args(prerequisite))
+    _approve(app, row_id=2, cost=prerequisite[5])
+    _approve(app, row_id=1, cost=upgrade[5])
+    _strip_approval_tags(app, 1)
+    _strip_approval_tags(app, 2)
+    before = _state(app)
+    assert before['statuses'] == ['Approved', 'Approved']
+    mirror.reset_mock()
+
+    resp = _text(_reverse(app, row_id=2))
+
+    assert 'cannot be told' in resp and 'request #1' in resp
+    assert _state(app) == before
+    mirror.sync_reverse_spend.assert_not_called()
+
+
+def _submit_args(spec):
+    category, trait, current, new, power, _cost = spec
+    return category, trait, current, new, power
+
+
+def test_tagged_same_second_approvals_are_still_ordered_exactly_when_an_older_one_is_untagged(
+        monkeypatch, mirror):
+    """An untagged approval is provably older than a tagged one, whatever the dates say."""
+    _frozen_clock(monkeypatch)
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    _submit_any(app, 'New Skill', 'Medicine', 0, 1)
+    _approve(app, row_id=2, cost=3)
+    _approve(app, row_id=1, cost=3)
+    _strip_approval_tags(app, 2)                  # request 2 predates the tags, 1 does not
+
+    assert 'XP restored' in _text(_reverse(app, row_id=1))      # 2 is earlier: no block
     assert 'XP restored' in _text(_reverse(app, row_id=2))
-    assert 'XP restored' in _text(_reverse(app, row_id=1))
 
 
 # ── The same-second reapproval race (the review's P2) ────────────────────────
@@ -576,6 +644,70 @@ def test_a_reversal_that_starts_after_a_reapproval_reverses_that_approval_cohere
     assert json.loads(state['sheet'])['skills'].get('firearms', 0) == 0
     assert state['reversals'] == 2
     mirror.sync_reverse_spend.assert_called_once()
+
+
+# ── The Sheets audit mirror matches the database text (code review round 3) ─────────
+
+def _mirrored_audit(mirror):
+    from app.models import AuditEntry
+    return [AuditEntry(timestamp='', staff_user=c.kwargs['staff_user'],
+                       action_type=c.kwargs['action_type'], target_character=c.kwargs['target'],
+                       details=c.kwargs['details'])
+            for c in mirror.sync_log_action.call_args_list]
+
+
+def _reconcile_audit_appended(app, mirror):
+    """Run the real reconcile against a Sheets holding exactly what the mirror was sent."""
+    from app.sheets_sync import SheetsSyncWorker
+    from tests.test_sheets_reconcile_pairing import FakeSheets
+    with app.app_context():
+        # Every other kind of entry (a player's submission) is taken as already mirrored, so
+        # only what the approval and reversal routes send is under test.
+        others = [e for e in app_module.db_service.get_all_audit_entries()
+                  if e.action_type not in ('approve_spend', 'reverse_spend')]
+    sheets = FakeSheets(audit=others + _mirrored_audit(mirror))
+    with app.app_context():
+        summary = SheetsSyncWorker(sheets).reconcile(app_module.db_service)
+    return summary, sheets
+
+
+def test_the_mirrored_audit_text_is_the_text_the_database_holds(mirror):
+    """Single approval, bulk approval and reversal each send the mirror the stored text, so the
+    reconciliation (it matches on the first 80 characters) appends nothing."""
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    _submit_any(app, 'New Skill', 'Medicine', 0, 1)
+    _approve(app, row_id=1, cost=3)
+    assert b'Approved 1 spend request' in _staff(app).post(
+        '/spends/bulk-approve', data={'spend_ids': ['2']}, follow_redirects=True).data
+    _reverse(app, row_id=2)
+
+    summary, sheets = _reconcile_audit_appended(app, mirror)
+
+    assert summary['audit_appended'] == 0, [e.details for e in sheets.appended_audit]
+    assert summary['errors'] == []
+    sent = _mirrored_audit(mirror)
+    assert [e.action_type for e in sent] == ['approve_spend', 'approve_spend', 'reverse_spend']
+    with app.app_context():
+        stored = [(e.action_type, e.details) for e in DbAuditLog.query.order_by(DbAuditLog.id)
+                  if e.action_type in ('approve_spend', 'reverse_spend')]
+    assert [(e.action_type, e.details) for e in sent] == stored
+    assert stored[0][1].endswith(' [spend #1]') and stored[1][1].endswith(' [spend #2]')
+
+
+def test_a_renamed_approval_is_mirrored_with_the_text_the_database_holds(mirror):
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    resp = _approve(app, row_id=1, cost=3, trait_name='Firearm')
+    with app.app_context():
+        assert db.session.get(DbSpendRequest, 1).status == 'Approved', _text(resp)[-800:]
+
+    summary, _sheets = _reconcile_audit_appended(app, mirror)
+
+    assert summary['audit_appended'] == 0
+    assert 'renamed from' in _mirrored_audit(mirror)[0].details
 
 
 # ── The Turso adapter ────────────────────────────────────────────────────────
