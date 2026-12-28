@@ -444,7 +444,8 @@ def spellings_catalogue(tmp_path, monkeypatch):
                dict(_stand_in('book-of-nod', 1, 2, 3), name='The Book of Nod'),
                dict(_stand_in('fires-and-floods', 1, 2, 3), name="Fires and Floods and Devil's Night"),
                dict(_stand_in('blacksite-24', 1, 2, 3), name='Blacksite 24'),
-               dict(_stand_in('st-paul', 1, 2, 3), name='St. Paul')]
+               dict(_stand_in('st-paul', 1, 2, 3), name='St. Paul'),
+               dict(_stand_in('cafe-noir', 1, 2, 3), name='Caf\u00e9 Noir')]
     path = tmp_path / 'spellings-loresheet-catalog.json'
     path.write_text(json.dumps(entries), encoding='utf-8')
     monkeypatch.setattr(cc_admin, '_CATALOG_JSON', str(path))
@@ -478,6 +479,23 @@ _SPELLINGS = [
     ('blacksite-24', 'Blacksite24', 'Blacksite 24'),
     ('St.Paul', 'St. Paul', 'St. Paul'), ('St. Paul', 'St.Paul', 'St. Paul'),
     ('St Paul', 'st-paul', 'St. Paul'),
+    # "The" glued to the name, either way round (the catalogue decides, see _identify_loresheet)
+    ('TheBahari', 'The Bahari', 'The Bahari'), ('The Bahari', 'TheBahari', 'The Bahari'),
+    ('thebahari', 'Bahari', 'The Bahari'), ('Bahari', 'THEBAHARI', 'The Bahari'),
+    ('TheCirculatory System', 'The Circulatory System', 'The Circulatory System'),
+    ('The Circulatory System', 'TheCirculatory System', 'The Circulatory System'),
+    ('TheCirculatory System', 'circulatory-system', 'The Circulatory System'),
+    # Unicode: a modifier-letter apostrophe, full-width letters, a decomposed accent
+    ("Fires and Floods and Devil\u02bcs Night", "Fires and Floods and Devil's Night",
+     "Fires and Floods and Devil's Night"),
+    ("Fires and Floods and Devil's Night", "Fires and Floods and Devil\u02bcs Night",
+     "Fires and Floods and Devil's Night"),
+    ('\uff22ahari', 'The Bahari', 'The Bahari'),
+    ('The Bahari', '\uff34\uff48\uff45 \uff22ahari', 'The Bahari'),
+    ('Cafe\u0301 Noir', 'Caf\u00e9 Noir', 'Caf\u00e9 Noir'),
+    ('Caf\u00e9 Noir', 'Cafe\u0301 Noir', 'Caf\u00e9 Noir'),
+    ('Cafe Noir', 'Cafe\u0301 Noir', 'Caf\u00e9 Noir'),
+    ('The\u0301o Bell', 'Theo Bell', 'Theo Bell'),     # a decomposed accent must not eat the "The"
 ]
 
 
@@ -548,7 +566,10 @@ def test_a_creator_dot_held_under_either_catalogue_entry_counts(
     # R2-N1, kept as tested behaviour: a name the catalogue lacks that merely extends a
     # catalogue name is a different loresheet, in either direction.
     ('Bahari Loresheet', 'Bahari'), ('The Bahari', 'Bahari Loresheet'),
-    ('Circulatory System', 'First Inquisition'), ('Theo Bell', 'Theo Bell Junior')])
+    ('Circulatory System', 'First Inquisition'), ('Theo Bell', 'Theo Bell Junior'),
+    # starting with "the" is not being "The": none of these loses its first letters
+    ('Theo Bell', 'Bahari'), ('The Bahari', 'Theo Bell'), ('Theo Bell', 'Theodore'),
+    ('Theatre', 'Thematic'), ('The Ology', 'Theology'), ('TheBahari', 'Theo Bell')])
 def test_a_different_loresheet_with_a_similar_name_is_still_approved(
         tmp_path, monkeypatch, mirror, spellings_catalogue, backend, bulk, held, asked):
     app = _backend_app(backend, tmp_path, monkeypatch)
@@ -614,7 +635,13 @@ def test_the_loresheet_key():
     assert loresheet_key('Theo Bell') == loresheet_key('theo_bell') == 'theobell', 'the "the" goes before the spaces do'
     assert loresheet_key('The Theo Bell') == 'theobell' and loresheet_key('Theodore') == 'theodore'
     assert loresheet_key('The') == 'the' and loresheet_key(None) == '' and loresheet_key('!!') == ''
-    assert loresheet_key('Th\u00e9o Bell') == 'th\u00e9obell', 'letters outside ASCII are kept'
+    assert {loresheet_key(v) for v in ('Th\u00e9o Bell', 'The\u0301o Bell', 'Theo Bell')} == {'theobell'}, \
+        'an accent is split off and dropped, whichever way it was typed, and never eats the "the"'
+    assert {loresheet_key(v) for v in ("Devil\u02bcs", "Devil\u2019s", "Devil\u00b4s", "Devil`s", 'Devils',
+                                       "Devil\uff07s")} == {'devils'}
+    assert loresheet_key('\uff22\uff41\uff48\uff41\uff52\uff49') == 'bahari', 'full-width letters'
+    assert loresheet_key('THE\u00a0Bahari') == loresheet_key('The-Bahari') == 'bahari'
+    assert loresheet_key('TheBahari') == 'thebahari', 'the key alone cannot tell this from "Theodore"'
     assert loresheet_key('The Bahari') != loresheet_key('The The Bahari'), 'a word added is another key'
 
 
@@ -637,7 +664,33 @@ def test_the_real_catalogue_has_no_two_loresheets_that_one_key_cannot_tell_apart
     owners = {}
     for e in entries:
         for k in (loresheet_key(e['id']), loresheet_key(e['name'])):
-            owners.setdefault(k, set()).add(loresheet_key(e['name']))
+            # each key, and the same with "the" glued on (what _identify_loresheet also accepts)
+            for spelling in (k, 'the' + k):
+                owners.setdefault(spelling, set()).add(loresheet_key(e['name']))
     assert {k: v for k, v in owners.items() if len(v) > 1} == {}, 'one key names two loresheets'
     assert [(a, b) for a in owners for b in owners
             if a != b and b.startswith(a) and owners[a] != owners[b]] == []
+
+
+def test_the_catalogue_decides_whether_a_leading_the_is_the_word(spellings_catalogue):
+    """"TheBahari" is "The Bahari" because the catalogue knows "Bahari"; "Theo Bell" and
+    "Theatre" start with the letters t-h-e and are not touched."""
+    from app.character_sheet import _identify_loresheet
+    assert [e['id'] for e in _identify_loresheet('TheBahari').entries] == ['bahari']
+    assert [e['id'] for e in _identify_loresheet('thecirculatorysystem').entries] == ['circulatory-system']
+    assert [e['id'] for e in _identify_loresheet('Theo Bell').entries] == ['theo-bell']
+    assert [e['id'] for e in _identify_loresheet('TheTheo Bell').entries] == ['theo-bell']
+    for name in ('Theatre', 'Thematic', 'The', 'Theology', 'Theodore'):
+        assert _identify_loresheet(name).entries == (), name
+    assert 'thebahari' in _identify_loresheet('Bahari').spellings
+
+
+def test_the_patch_adds_a_dot_once_under_a_glued_the_or_a_unicode_spelling(spellings_catalogue):
+    from app.character_sheet import _apply_patch
+    for held, asked in (('TheBahari', 'bahari'), ('The Bahari', 'TheBahari'),
+                        ("Fires and Floods and Devil\u02bcs Night", "Fires and Floods and Devil's Night"),
+                        ('Cafe\u0301 Noir', 'Caf\u00e9 Noir')):
+        data = {'loresheet_purchases': [{'loresheet_id': held, 'dot': 1}]}
+        assert _apply_patch(data, 'Loresheet', asked, '', 1) is True
+        assert data['loresheet_purchases'] == [{'loresheet_id': held, 'dot': 1}], (held, asked)
+

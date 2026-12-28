@@ -115,13 +115,21 @@
     loresheet, among Freebies and Starting XP dots as well. A spend stores the
     loresheet as typed, so one loresheet is on sheets under many spellings. One
     comparison key is used everywhere (the guard, the sheet patch's own same-dot
-    test, and the catalogue lookups): case-insensitive, punctuation (hyphens,
-    underscores, apostrophes, full stops) becomes a space, a leading "the" is dropped,
-    and then all spaces are removed. So "The Circulatory System", "Circulatory
+    test, and the catalogue lookups): Unicode is folded (full-width letters become
+    ordinary ones; an accent is split off its letter and dropped, so a pasted
+    "Cafe\u0301" and "Caf\u00e9" agree), case-insensitive, apostrophe-like letters such
+    as U+02BC are deleted, other punctuation (hyphens, underscores, apostrophes, full
+    stops) becomes a space, a leading "the" is dropped, and then all spaces are
+    removed. So "The Circulatory System", "Circulatory
     System" and `circulatory-system` are one loresheet, as are "Devil's" and "Devils",
     "Blacksite 24" and "Blacksite24", "St. Paul" and "St.Paul"; a dot bought as one
-    is refused when asked for as another. The key folds spelling only: a name with a
-    word added or dropped is a different name. A loresheet is identified by its printed name, so the
+    is refused when asked for as another. A "The" typed without its space
+    ("TheBahari") cannot be told from a name like "Theodore" by the key alone, so the
+    catalogue decides: if the name is not identified, it is tried once without the
+    leading "the" and counts only if that identifies a catalogue loresheet. "Theo
+    Bell" and "Theatre" are never shortened. The key folds spelling only: a name with
+    a word added or dropped, "&" for "and", or a number written as a word is a
+    different name. A loresheet is identified by its printed name, so the
     catalogue's two "The Book of Nod" entries (`the-book-of-nod`, `book-of-nod`) are
     one, and a dot held under either counts. The patch's own same-dot test used to
     check only whether a stored id starts with the typed text; it now uses this
@@ -132,8 +140,8 @@
     Different loresheets with similar names stay different: a stored "Bahari
     Loresheet" (a name the catalogue lacks) does not make a request for "Bahari" a
     repeat. A test over the built catalogue checks that no key names two different
-    loresheets and no loresheet's key is a string prefix of another's, so a future
-    entry that breaks this fails loudly. Without a readable catalogue only the purchases on
+    loresheets and no loresheet's key is a string prefix of another's (the keys with
+    "the" glued on included), so a future entry that breaks this fails loudly. Without a readable catalogue only the purchases on
     the sheet are matched.
   - **Not duplicates, still approved:** a different power, ritual or formula at
     the same level, another dot of a loresheet the sheet holds, the same dot of

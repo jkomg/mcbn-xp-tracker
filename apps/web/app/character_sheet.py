@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import NamedTuple
 
@@ -457,21 +458,33 @@ def already_held_purchase(spend) -> str | None:
     return None
 
 
+# Letters that are apostrophes in all but category: they are word characters to ``\w``, so
+# they have to be deleted by name or "Devil\u02bcs" would not fold to "Devils".
+_APOSTROPHE_LETTERS = re.compile('[\u02b9\u02bb\u02bc\u02bd\u02c8\u02ca\u02cb]')
+
+
 def loresheet_key(value) -> str:
     """THE normalised form of a loresheet's name, for every comparison of one (#590).
 
-    Case-insensitive; every run of punctuation (hyphens, underscores, apostrophes, full
-    stops, ...) becomes a space; a leading "the" word is dropped; then ALL spaces are
-    removed, so the key has no word breaks to disagree about. "The Circulatory System",
-    "Circulatory System" and the catalogue id ``circulatory-system`` are one key
-    (``circulatorysystem``), and so are "Devil's" and "Devils", "Blacksite 24" and
-    "Blacksite24", "St. Paul" and "St.Paul". The leading "the" has to go BEFORE the
-    spaces do, or "Theo Bell" would lose its "the" and become ``obell``. Used on what
-    the player typed, on a stored purchase's ``loresheet_id`` and ``name``, and on the
-    catalogue's ids and printed names; nothing else compares loresheet names. It folds
-    spelling only: a name with a word added or dropped is another key.
+    Unicode is folded first (NFKD: full-width letters become ordinary ones and an accent
+    is split off its letter, then dropped, so a name pasted in either form agrees);
+    case-insensitive; apostrophe-like letters (U+02BC and kin) are deleted; every run of
+    other punctuation (hyphens, underscores, apostrophes, full stops, ...) becomes a
+    space; a leading "the" word is dropped; then ALL spaces are removed, so the key has
+    no word breaks to disagree about. "The Circulatory System", "Circulatory System"
+    and the catalogue id ``circulatory-system`` are one key (``circulatorysystem``), and
+    so are "Devil's", "Devils" and "Devil\u02bcs", "Blacksite 24" and "Blacksite24", "St.
+    Paul" and "St.Paul". The leading "the" has to go BEFORE the spaces do, or "Theo Bell"
+    would lose its "the" and become ``obell``; a "The" glued to the name ("TheBahari")
+    cannot be told from "Theodore" by the key alone, so _identify_loresheet lets the
+    catalogue decide. Used on what the player typed, on a stored purchase's
+    ``loresheet_id`` and ``name``, and on the catalogue's ids and printed names; nothing
+    else compares loresheet names. It folds spelling only: a name with a word added or
+    dropped is another key.
     """
-    key = re.sub(r'[\W_]+', ' ', str(value or '').casefold()).strip()
+    text = unicodedata.normalize('NFKD', str(value or '')).casefold()
+    text = ''.join(c for c in text if unicodedata.category(c) != 'Mn')
+    key = re.sub(r'[\W_]+', ' ', _APOSTROPHE_LETTERS.sub('', text)).strip()
     if key.startswith('the '):
         key = key[4:]
     return key.replace(' ', '')
@@ -489,18 +502,27 @@ def _identify_loresheet(trait_name: str) -> _Loresheet:
     A loresheet is identified by its printed name: what was typed identifies it when its key
     is the key of an entry's id or printed name, and then every entry with that printed name
     is the same loresheet (the catalogue lists "The Book of Nod" twice, as ``the-book-of-nod``
-    and ``book-of-nod``). Its spellings are the keys of all their ids and names. Not
-    identified (no readable catalogue, or a name it lacks): no spellings, no entries.
+    and ``book-of-nod``). Its spellings are the keys of all their ids and names, each also
+    with "the" glued on the front ("TheBahari"). A typed name that is not identified is tried
+    once more without a leading "the" glued to it, and only that catalogue match counts, so
+    "TheBahari" is "The Bahari" while "Theatre" never becomes ``atre``. Not identified (no
+    readable catalogue, or a name it lacks): no spellings, no entries.
     """
     from app.cc_background_stories import _read_catalog
 
     typed = loresheet_key(trait_name)
     entries = [e for e in _read_catalog()[0] if isinstance(e, dict)]
-    printed = {loresheet_key(e.get('name')) for e in entries
-               if typed and typed in (loresheet_key(e.get('id')), loresheet_key(e.get('name')))}
-    same = tuple(e for e in entries if loresheet_key(e.get('name')) in printed)
-    spellings = frozenset(k for e in same for k in (loresheet_key(e.get('id')), loresheet_key(e.get('name'))))
-    return _Loresheet(typed, spellings, same)
+    keys = [(e, loresheet_key(e.get('id')), loresheet_key(e.get('name'))) for e in entries]
+
+    def printed_names(wanted: str) -> set[str]:
+        return {name for _e, ident, name in keys if wanted and wanted in (ident, name)}
+
+    printed = printed_names(typed)
+    if not printed and len(typed) > 3 and typed.startswith('the'):
+        printed = printed_names(typed[3:])
+    same = tuple(e for e, _ident, name in keys if name in printed)
+    spellings = {k for e, ident, name in keys if name in printed for k in (ident, name)}
+    return _Loresheet(typed, frozenset(spellings | {'the' + k for k in spellings}), same)
 
 
 def loresheet_purchase_matches(lp, trait_name: str, dot, identified=None) -> bool:
