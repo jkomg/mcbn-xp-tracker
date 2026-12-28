@@ -1,10 +1,10 @@
 """A damaged ``sheet_review`` row must not 500 the import review page (#592).
 
-A stored import can be damaged by a hand edit of the database, and also by a
-player's own upload: the import route copies an export's ratings across as sent.
-The fixtures build a real import through the player's route, then damage the
-stored text the way a hand edit would (or upload the bad value, in the tests that
-say so), and read the staff review page through its real route.
+A stored import can be damaged by a hand edit of the database. (Before #599 a player's own
+upload could damage it too: the import route copied an export's ratings across as sent. It now
+refuses wrong-typed values, so only an edit reaches here.) The fixtures build a real import
+through the player's route, then damage the stored text the way a hand edit would, and read the
+staff review page through its real route.
 
 The contract: an import is damaged if and only if building the review page for its stored
 sheet raises. The page and the approval guard call the same function, so whatever the page
@@ -37,9 +37,8 @@ _UNREADABLE = [
     pytest.param('{"attributes": "x"', id='truncated-json'),
 ]
 
-# Valid JSON object whose fields have the types the page cannot draw. A player's
-# own upload can store these too (the import route copies ratings across as they
-# are), not only a hand edit of the database.
+# Valid JSON object whose fields have the types the page cannot draw: what a hand edit of the
+# database leaves (the player's route refuses these uploads since #599).
 _WRONG_TYPED = [
     pytest.param({'attributes': 'strong'}, id='attributes-string'),
     pytest.param({'attributes': None}, id='attributes-null'),
@@ -209,16 +208,16 @@ def test_a_damaged_import_cannot_be_approved_over_the_live_sheet(raw):
         assert CharacterDraft.query.filter_by(character_name=NAME, status='approved').count() == 1
 
 
-def test_an_import_a_player_uploaded_with_a_string_rating_reads_as_damaged():
-    """Through the real player route, with no database edit: the upload is stored as sent."""
+def test_an_upload_with_a_string_rating_is_refused_at_the_player_route_and_never_reaches_review():
+    """Through the real player route. It used to be stored as sent and read as damaged here (#592);
+    since #599 the player is told, and no import is created (test_rod_import_wrong_types.py)."""
     app = _app()
     _seed(app)
+    before = _snapshot(app)
     rod = {'attributes': {'strength': 'x'}, 'merits': [{'name': 'Linguistics', 'rating': 'two'}]}
     resp = _player(app).post(f'/player/{NAME}/import-sheet', data={'sheet_json': json.dumps(rod)})
-    assert resp.status_code == 302
-    with app.app_context():
-        draft_id = CharacterDraft.query.filter_by(status='sheet_review').first().id
-    _assert_damaged_page(_page(app, draft_id))
+    assert resp.status_code == 200 and b'could not be imported' in resp.data
+    assert _snapshot(app) == before
 
 
 def test_a_sheet_missing_every_key_still_renders():
