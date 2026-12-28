@@ -1,4 +1,4 @@
-import { Button, Group, Stack, Text, useMantineTheme } from "@mantine/core"
+import { Button, Group, NumberInput, Stack, Text, useMantineTheme } from "@mantine/core"
 import { rollSpecialties } from "../../utils/rollSpecialties"
 import { useMediaQuery } from "@mantine/hooks"
 import { notifications } from "@mantine/notifications"
@@ -21,8 +21,12 @@ import { getSelectedMeritFlawModifierBonus } from "../../utils/meritFlawMatcher"
 import {
     availableWillpower,
     canWillpowerReroll,
+    describeRollOutcome,
     dieFromUnit,
     hungerDiceCount,
+    MAX_WILLPOWER_REROLL_DICE,
+    normalizeDifficulty,
+    pickMobileRerollDice,
     rollD10,
     scoreDice,
     toggleSelectedDie,
@@ -66,6 +70,8 @@ const DiceRollModal = ({
         dice,
         setDice,
         diceCount,
+        difficulty,
+        setDifficulty,
         activeTab,
         setActiveTab,
         reset: resetModal
@@ -74,6 +80,8 @@ const DiceRollModal = ({
             dice: state.dice,
             setDice: state.setDice,
             diceCount: state.diceCount,
+            difficulty: state.difficulty,
+            setDifficulty: state.setDifficulty,
             activeTab: state.activeTab,
             setActiveTab: state.setActiveTab,
             reset: state.reset
@@ -284,7 +292,7 @@ const DiceRollModal = ({
 
         let diceIdsToReroll: Set<number>
         if (isMobile) {
-            diceIdsToReroll = new Set(rerollableDice.map((d) => d.id))
+            diceIdsToReroll = new Set(pickMobileRerollDice(dice))
         } else {
             diceIdsToReroll = selectedDiceIds
             if (diceIdsToReroll.size === 0) return
@@ -338,7 +346,7 @@ const DiceRollModal = ({
                 currentRollIdRef.current
             ) {
                 try {
-                    const { results, totalSuccesses } = scoreDice(newDice)
+                    const { results, totalSuccesses } = scoreDice(newDice, difficulty)
 
                     const rollData = {
                         dice: newDice.map((d) => ({
@@ -431,7 +439,7 @@ const DiceRollModal = ({
                         currentRollIdRef.current
                     ) {
                         try {
-                            const { results, totalSuccesses } = scoreDice(newDice)
+                            const { results, totalSuccesses } = scoreDice(newDice, difficulty)
 
                             const rollData = {
                                 dice: newDice.map((d) => ({
@@ -494,11 +502,11 @@ const DiceRollModal = ({
 
     const calculateSuccesses = useMemo(() => {
         if (dice.length === 0 || dice.some((d) => d.isRolling)) {
-            return { totalSuccesses: 0, results: [] }
+            return scoreDice([], difficulty)
         }
 
-        return scoreDice(dice)
-    }, [dice])
+        return scoreDice(dice, difficulty)
+    }, [dice, difficulty])
 
     useEffect(() => {
         if (
@@ -628,8 +636,15 @@ const DiceRollModal = ({
                     flexDirection: "column",
                     flex: 1,
                     minHeight: 0,
-                    overflow: "hidden"
+                    // Scrolls rather than clips (#430): nothing in the modal may be
+                    // unreachable on a short window.
+                    overflowY: "auto",
+                    overflowX: "hidden"
                 }}
+                // On the phone layout the wrapper below is the scroll region.
+                tabIndex={isMobile ? undefined : 0}
+                aria-label={isMobile ? undefined : "Dice roller"}
+                data-testid={isMobile ? undefined : "dice-modal-body"}
             >
                 {activeTab === "custom" ? (
                     <CustomDicePoolControls primaryColor={primaryColor} />
@@ -640,6 +655,21 @@ const DiceRollModal = ({
                         skillSpecialties={skillSpecialties}
                     />
                 )}
+
+                <NumberInput
+                    label="Difficulty (optional)"
+                    description="Leave blank: the roll fails only on zero successes"
+                    placeholder="None"
+                    min={1}
+                    allowDecimal={false}
+                    allowNegative={false}
+                    clampBehavior="strict"
+                    size="xs"
+                    value={difficulty ?? ""}
+                    onChange={(value) => setDifficulty(normalizeDifficulty(value))}
+                    style={{ flexShrink: 0 }}
+                    data-testid="dice-difficulty"
+                />
 
                 <Group
                     gap="xs"
@@ -676,21 +706,13 @@ const DiceRollModal = ({
                     )}
                 </Group>
 
-                {isMobile ? null : (
-                    <DiceContainer
-                        primaryColor={primaryColor}
-                        onDieClick={handleDieClick}
-                        selectedDiceIds={selectedDiceIds}
-                        isMobile={isMobile}
-                    />
-                )}
-
                 <AnimatePresence>
                     {dice.length > 0 && !dice.some((d) => d.isRolling) ? (
                         <SuccessResults
                             key="success-results"
                             results={calculateSuccesses.results}
                             totalSuccesses={calculateSuccesses.totalSuccesses}
+                            outcome={describeRollOutcome(calculateSuccesses)}
                             primaryColor={primaryColor}
                             onReroll={
                                 nonBloodDice.length > 0 && character && setCharacter
@@ -699,11 +721,24 @@ const DiceRollModal = ({
                             }
                             canReroll={canReroll}
                             selectedDiceCount={selectedDiceIds.size}
-                            rerollableDiceCount={rerollableDice.length}
+                            rerollableDiceCount={
+                                isMobile
+                                    ? Math.min(rerollableDice.length, MAX_WILLPOWER_REROLL_DICE)
+                                    : rerollableDice.length
+                            }
                             isMobile={isMobile}
                         />
                     ) : null}
                 </AnimatePresence>
+
+                {isMobile ? null : (
+                    <DiceContainer
+                        primaryColor={primaryColor}
+                        onDieClick={handleDieClick}
+                        selectedDiceIds={selectedDiceIds}
+                        isMobile={isMobile}
+                    />
+                )}
             </Stack>
         </>
     )
@@ -755,7 +790,12 @@ const DiceRollModal = ({
                         pointerEvents: "auto"
                     }}
                 >
-                    <div style={{ overflowY: "auto", flex: 1, minHeight: 0, paddingTop: "0.5rem" }}>
+                    <div
+                        style={{ overflowY: "auto", flex: 1, minHeight: 0, paddingTop: "0.5rem" }}
+                        tabIndex={0}
+                        aria-label="Dice roller"
+                        data-testid="dice-modal-body"
+                    >
                         {modalContent}
                     </div>
                 </motion.div>

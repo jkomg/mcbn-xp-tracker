@@ -9,9 +9,12 @@ type SetDiceFunction = {
 type DiceRollModalStore = {
     dice: DieResult[]
     diceCount: number
+    /** Optional difficulty; null means none (a roll then fails only on zero successes). */
+    difficulty: number | null
     activeTab: string | null
     setDice: SetDiceFunction
     setDiceCount: (count: number) => void
+    setDifficulty: (difficulty: number | null) => void
     setActiveTab: (tab: string | null) => void
     reset: () => void
 }
@@ -19,6 +22,7 @@ type DiceRollModalStore = {
 const initialState = {
     dice: [] as DieResult[],
     diceCount: 1,
+    difficulty: null as number | null,
     activeTab: "custom" as string | null
 }
 
@@ -30,6 +34,7 @@ export const useDiceRollModalStore = create<DiceRollModalStore>((set) => ({
         }))
     }) as SetDiceFunction,
     setDiceCount: (count) => set({ diceCount: count }),
+    setDifficulty: (difficulty) => set({ difficulty }),
     setActiveTab: (tab) => set({ activeTab: tab }),
     reset: () => set(initialState)
 }))

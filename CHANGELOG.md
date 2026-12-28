@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **The sheet's dice roller names messy criticals and bestial failures, and
+  takes an optional difficulty (#430, slice 1).** From the owner's answers on
+  #528 (Q15, Q16, Q17): a pair of 10s with at least one Hunger 10 is a
+  **Messy Critical**; a **Bestial Failure** is a *failed* roll with a Hunger 1
+  (before, any Hunger 1 was flagged, even on a roll that succeeded); the roll
+  modal has an optional **Difficulty** field, and a roll fails when it has
+  fewer successes than the difficulty, or, left blank, only on zero successes.
+  The result box now leads with "Total Successes: N · label" (for example
+  "Total Successes: 1 · Failed") and the margin ("Difficulty 3: missing 2"),
+  above the icons, and only the icon grid scrolls, so the outcome is never cut
+  off. The roll modal's body scrolls (by keyboard too) instead of clipping on a
+  short window, and on desktop the result box sits above the dice area, so on a
+  short window you scroll to see the dice.
+  On a phone the Willpower reroll now rerolls the three lowest failed non-Hunger
+  dice, not all of them (the desktop cap was already 3). Unchanged: a lone 10
+  still shows its critical icon and counts one success, Hunger and Willpower on
+  `/sheet` are still kept in the browser (#528 Q18, after go-live), and the
+  shared-roll chat payload has the same shape. Nothing on the server or the bot
+  changed; the Saulot dice commands for Lasombra are not part of this slice.
+
 - **The GCS image-key hash is marked as not a security use (#493, first item).**
   `_stable_image_key` in `gcs.py` names mirrored Discord images by a SHA-1 of the URL
   path. It now calls `hashlib.sha1(..., usedforsecurity=False)`, which says what it is
