@@ -116,11 +116,12 @@ exist yet. Nothing here ships before the Server Time go-live on 4 January 2027
 - Pins belong to a character the player owns. Shared and coterie havens are not
   part of this proposal (see "Deferred").
 
-### The seven questions
+### The eight questions
 
-Six are from #497. Question 7 was added after review, because staff placing
-pins was left unclear. Each one gives the options, the
-recommended one and a one-line reason. Every answer is yours to change.
+Six are from #497. Questions 7 and 8 were added after review, because staff
+placing pins and staff removing a retired character's pin were left unclear.
+Each one gives the options, the recommended one and a one-line reason. Every
+answer is yours to change.
 
 **1. Exact point or approximate?**
 Options: A) the exact spot the player taps. B) A rounded spot.
@@ -140,12 +141,12 @@ Recommended: A.
 Why: smallest first step, and allowing several later is a small change.
 
 **4. What happens to a retired character's pin?**
-Options: A) Hidden from everyone, but kept, so it returns if the character is
-made active again. B) Deleted when the character is retired. C) Kept and shown
-to staff only.
+Options: A) Hidden on the map, in search and in the list for everyone, but
+kept, so it returns if the character is made active again. B) Deleted when the
+character is retired. C) Kept and shown to staff only.
 Recommended: A.
 Why: nothing is lost if a retirement is reversed, and no one sees a retired
-character's haven. Here "retired" means the character is not active, which
+character's haven. Question 8 covers whether staff can still remove it. Here "retired" means the character is not active, which
 covers both retired and deceased. Deleting a character for good will also
 delete its pin.
 
@@ -162,8 +163,8 @@ Options: A) Yes: approve this design, so the work can be built and put up as a
 code change. B) Not yet: leave pins out for now.
 Recommended: A.
 Why: a new place in the database changes the shared dev site as soon as the
-code change is opened, and the rules say only you approve that. Nothing is built until you
-answer, and not before the 4 January 2027 go-live in any case.
+code change is opened, and the rules say only you approve that. Nothing is built until you answer, and
+not before the 4 January 2027 go-live in any case.
 
 **7. May staff place a pin for a player?**
 Options: A) Yes: staff can place, move and remove a pin on any active
@@ -171,6 +172,15 @@ character. B) Staff can only move or remove pins players have placed.
 Recommended: A.
 Why: staff already pass the ownership check on every character's pages, so A
 needs no extra rule, and it lets staff help a player who cannot use the map.
+
+**8. Can staff remove a retired character's pin?** (Please confirm.)
+Options: A) Yes: staff can remove it, but not place or move it, from the staff
+character page. B) No: nobody can touch it, and it goes only when the
+character is deleted.
+Recommended: A.
+Why: a stale private pin would otherwise be stuck on the map data for good.
+Under A the pin is still hidden from everyone, staff included, on the atlas; the
+only way to reach it is the removal control on the character page.
 
 ### Sketch of the change, to be reviewed with question 6
 
@@ -181,7 +191,7 @@ This is a sketch for the owner to approve or reject, not a specification.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | integer, primary key | |
-| `character_id` | integer, foreign key to `characters.id`, **unique**, not null | The key is the character's id, not its name, so `db_service.rename_character` has no pin row to update. Deleting a character must also delete its pin: see "Deleting a character" below, which covers three code paths, not one. |
+| `character_id` | integer, foreign key to `characters.id`, **unique**, not null | The key is the character's id, not its name, so `db_service.rename_character` has no pin row to update. Deleting a character must also delete its pin: see "Deleting a character" below, which covers three app code paths and two scripts, not one. |
 | `lat`, `lng` | float, not null | Validated server-side: finite numbers, inside a bounding box around the atlas's own GeoJSON extent plus a margin, so a request cannot place a pin in another country or send `NaN`. |
 | `label` | string (80), not null | Plain text only; the page renders it with `textContent`, as the rest of the atlas does. |
 | `description` | string (300), default empty | Same rule. |
@@ -226,7 +236,12 @@ every deploy. Worth a separate docs fix.
   gets a refusal and nothing changes. Staff may place, move or remove a pin for
   any character (recommended answer to question 7; `require_character_owner`
   already lets staff through for every character). If the answer is B, staff
-  lose placement only. Nobody can place a pin for a retired character.
+  lose placement only. Nobody can place or move a pin for a retired
+  character. Under the recommended answer to question 8, staff can remove one:
+  the same remove route accepts a retired character when the caller is staff
+  (not in player preview), and the control is a "remove haven pin" button on the
+  staff character page (`roster.detail`), not on the atlas. Under B, that button
+  does not exist.
 - Every write is a POST or DELETE with the same CSRF protection as the other
   forms, and writes the pin row and its audit row in **one commit**
   (`DBService.stage_audit_row`, the pattern #549 used), so a failed audit leaves
@@ -258,8 +273,10 @@ or removal cannot be undone from audit history. The old position is gone once
 the pin moves or is removed. If the owner wants undo, that needs a separate,
 staff-only history of positions, which this proposal does not include.
 
-**Deleting a character.** A character row is hard-deleted on three paths, and
-only one goes through `DBService.delete_character`:
+**Deleting a character.** A character row is hard-deleted on three paths in the
+web app, and only one goes through `DBService.delete_character`. Two operational
+scripts in `scripts/` delete or clear character rows too (listed after the
+three, with their own requirements):
 
 1. `roster.py`, the staff "delete character" action, calls
    `db_service.delete_character`.
@@ -268,9 +285,15 @@ only one goes through `DBService.delete_character`:
 3. `cc_admin.py`, `draft_delete` with "also delete the roster entry", calls
    `db.session.delete(roster_row)` itself.
 
-(`character_creator.py` also deletes, but a draft, not a roster row. A search of
-`apps/web/app` and `apps/web/scripts` found no other deletion of a character
-row; the build should repeat that search.) The app does not turn on
+Other deletions in the app are drafts, not roster rows:
+`character_creator.py:548` (a player deleting their own draft) and
+`roster.py:1191` (staff deleting a living sheet's draft). A search of the whole
+repository (`scripts/`, `apps/`, `infra/`, `docs/`) for `DELETE FROM`,
+`DROP TABLE` and `TRUNCATE` found no other deletion of a character row than the
+three above and the two scripts below, excluding tests and migrations. That search did
+not read `scripts/restore-local-db.sh` (it restores a dump into a local
+database; it matched no delete or drop pattern), so the build should look at it
+too, and should repeat the search. The app does not turn on
 `PRAGMA foreign_keys`, so no database-level foreign key can be relied on to
 refuse the delete or to cascade it. Changing only `delete_character` would leave
 two paths that leave an **orphan pin**. Worse, SQLite can hand a deleted row's
@@ -287,11 +310,42 @@ So the change must make all three paths clean up the pin, by one of:
   shown by a test on each path. This must not rely on the database foreign key,
   for the reason above.
 
-Either way, each path needs a route-level test, through the real route: place a
-pin, delete the character, and check no pin row remains and that a character
-created afterwards, including one that reuses the id, has no pin. The bot route
-and the draft route also need their existing refusals (409 for history, the
-active-character and name-confirmation checks) shown to leave the pin alone.
+Either way, each of the three paths needs a route-level test, through the real
+route: place a pin, delete the character, and check no pin row remains and that
+a character created afterwards, including one that reuses the id, has no pin.
+The bot route and the draft route also need their existing refusals (409 for
+history, the active-character and name-confirmation checks) shown to leave the
+pin alone.
+
+**The two scripts.** Neither goes through the app, so neither is covered by the
+helper or the cascade above. Both write raw SQL to a Turso database, so the
+build must change them and test them without running them against a real
+database (a local SQLite stub standing in for `turso_execute`, in a test of its
+own):
+
+- `scripts/generate-test-data.py` `--cleanup` (`cleanup_db`) deletes rows whose
+  `character_name` starts with a test prefix, from `CLEANUP_TABLES`
+  (`character_drafts`, `xp_claims`, `spend_requests`, `characters`) through
+  `turso_delete_prefixed`. `haven_pins` has no `character_name`, so it cannot
+  join that loop as it is. Add a pins step that selects pins through their
+  parent characters, for example `DELETE FROM haven_pins WHERE character_id IN
+  (SELECT id FROM characters WHERE substr(character_name, 1, ?) = ?)`, and run
+  it **before** the `characters` delete for each prefix; afterwards the parents
+  are gone and the pins can no longer be found. Test: a pinned `ZZTest_`
+  character and a pinned real one; after cleanup the first pin is gone, the
+  second is untouched, and a later character that reuses an id has no pin.
+- `scripts/seed-dev-turso.py` copies prod rows into dev with their ids. It
+  clears dev by running `DELETE FROM` for each name in `TABLES` in reverse
+  order, then copies the tables in order. Dev pins left behind would attach to
+  whichever characters now have those ids. Add `haven_pins` to the clear, in the
+  right place: `TABLES` lists `characters` first, so a table added **after**
+  `characters` is cleared **before** it. Recommended: clear pins but do not copy
+  production pins into dev, since they are private and dev has no need of them
+  (a clear-only list beside `TABLES`). Also note that the clear loop prints and
+  carries on if a delete fails ("may not exist yet, continuing"), so a failed
+  pins clear would be silent: once the table exists, a failure to clear it must
+  stop the run. Test: dev with a pin, run the clear and copy against stubs, and
+  check no pin row remains.
 
 **Payload and visibility.** `/atlas/data.json` is already login-gated, built
 from explicit field allowlists, and sent `private, no-store` with
@@ -302,7 +356,9 @@ made to take the viewer into account, and doing so is part of this proposal.
 place.) Pins join the payload as a per-viewer layer:
 
 - A viewer receives only their own characters' pins; staff receive all of them
-  (retired characters excluded for everyone, question 4).
+  (a retired character's pin is left off the map, search and list for everyone,
+  question 4; question 8 only decides whether staff can remove it from the
+  character page).
 - A pin's coordinates, label and description reach only a viewer allowed to see
   that pin: its owner, and staff. Those viewers get the pin on the map, its name in
   the list view, and its description in the detail panel and in search
@@ -344,12 +400,13 @@ Through the real routes, not helpers (`AGENTS.md`, "Verify, don't assert"):
   `is_staff()` is false), the map shows only that player's pins, and staff
   cannot place, move or remove as staff.
 - Retired characters: nobody can place or move a pin for a retired or deceased
-  character, because it is hidden and cannot be seen to act on. Staff can still
-  remove it (recommended, so cleanup is possible). Both outcomes are tested, and
-  neither shows the pin.
+  character, and no response shows it. Then test the answer to question 8: under
+  A, staff can remove it through the character-page control and a player
+  cannot; under B, nobody can and the control is absent.
 - Rename: after renaming a character, its pin is still there and its pin audit
   entries follow the new name.
-- Character delete: the route-level tests for all three deletion paths above.
+- Character delete: the route-level tests for all three app deletion paths, and
+  the two script tests, above.
 - Migration: the five checks under the table, including the table-absent one run directly.
 - Bounds and text: out-of-range, `NaN` and over-long values are refused with
   nothing stored; markup in a label is shown as text.
