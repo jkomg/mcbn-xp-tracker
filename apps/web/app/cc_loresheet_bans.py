@@ -77,11 +77,11 @@ def _name_owners(entries: list[dict]) -> dict[str, dict[str, tuple[dict, dict | 
     """``{merit name: {id key: (entry, dot)}}`` for every loresheet a dot name belongs
     to: ``"<Loresheet>: <Dot>"`` (former names included) and the catalogue's bare
     ``legacyMeritNames`` (name -> dot number). A name two loresheets share maps to both."""
-    from app.cc_loresheet_effects import dot_merit_names
+    from app.cc_loresheet_effects import dot_merit_names, entry_dots
 
     owners: dict[str, dict[str, tuple[dict, dict | None]]] = {}
     for entry in entries:
-        dots = [d for d in entry.get('dots') or [] if isinstance(d, dict)]
+        dots = entry_dots(entry)
         for d in dots:
             for n in dot_merit_names(entry, d):
                 if isinstance(n, str):
@@ -103,7 +103,7 @@ def _tagged_dot(item: Any, by_id: dict[str, dict]) -> tuple[dict, dict] | None:
     number = item.get('loresheet_dot')
     if entry is None or isinstance(number, bool) or not isinstance(number, int):
         return None
-    dot = next((d for d in entry.get('dots') or [] if isinstance(d, dict) and d.get('dot') == number), None)
+    dot = next((d for d in entry_dots(entry) if d.get('dot') == number), None)
     return (entry, dot) if dot is not None else None
 
 

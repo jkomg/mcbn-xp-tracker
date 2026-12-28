@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Spend approval finds a multi-word skill under whichever key the sheet uses, and
+  skips a malformed loresheet catalogue entry (#591, #595).** The creator stores
+  "animal ken" and other sheets store `animal_ken`; the stale-rating guard looked the
+  skill up as typed, so on an `animal_ken` sheet it missed the real rating and the patch
+  wrote a stray `animal ken` key beside the real one. One resolver (`_skill_key` in
+  `character_sheet.py`) now finds the key the sheet already has (names compare by case,
+  whitespace and underscores; a skill the sheet lacks is added as `animal_ken`), and the
+  guard, the patch, the reverse patch and `character_skill_rating` all use it.
+  **Sheets that already got a stray key are not repaired by this change**: staff can spot
+  one as a second, space-spelled skill key on an approved sheet. A loresheet catalogue
+  entry whose `dots` is not a list used to raise out of `held_dots()`, which blocked every
+  approval that reads the catalogue; one reader (`entry_dots` in `cc_loresheet_effects.py`)
+  now treats such an entry as having no dots, everywhere the catalogue's dots are read
+  (effects, clan and ruling checks, staff bans, the repeat-purchase check).
+
 - **The sheet-import review page no longer 500s on an import whose saved data is
   damaged (#592).** The page now tells staff *"This import's saved review data is
   damaged"* and offers only **Deny**, so they can send it back with a note and ask
