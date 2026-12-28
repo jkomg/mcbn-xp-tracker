@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **The sheet's dice roller names messy criticals and bestial failures, and
+  takes an optional difficulty (#430, slice 1).** From the owner's answers on
+  #528 (Q15, Q16, Q17): a pair of 10s with at least one Hunger 10 is a
+  **Messy Critical**; a **Bestial Failure** is a *failed* roll with a Hunger 1
+  (before, any Hunger 1 was flagged, even on a roll that succeeded); the roll
+  modal has an optional **Difficulty** field, and a roll fails when it has
+  fewer successes than the difficulty, or, left blank, only on zero successes.
+  The result box shows the label and the margin ("Difficulty 3: missing 2").
+  On a phone the Willpower reroll now rerolls the three lowest failed non-Hunger
+  dice, not all of them (the desktop cap was already 3). Unchanged: a lone 10
+  still shows its critical icon and counts one success, Hunger and Willpower on
+  `/sheet` are still kept in the browser (#528 Q18, after go-live), and the
+  shared-roll chat payload has the same shape. Nothing on the server or the bot
+  changed; the Saulot dice commands for Lasombra are not part of this slice.
 - **Only `main` queues a production deploy.** Every successful dev deploy,
   feature branches included, used to queue one, and each new one replaced the
   run already queued: 82 of the 85 production runs from 23 to 27 December were
