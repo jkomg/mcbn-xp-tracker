@@ -175,7 +175,7 @@ cp apps/bot/.env.example apps/bot/.env
 
 | Var | Required | Default | Description |
 |-----|----------|---------|-------------|
-| `AUTO_PERIOD_CLOSER_ENABLED` | No | `false` | Enable bot-side trigger. Also requires `AUTO_CLOSE_PERIODS_ENABLED=true` on web. |
+| `AUTO_PERIOD_CLOSER_ENABLED` | No | `false` | Enable bot-side trigger. Also requires the Auto-Close Periods toggle on in Settings (web side; no environment variable). |
 | `AUTO_PERIOD_CLOSER_GUILD_ID` | No | falls back to `REVIEW_NOTIFIER_GUILD_ID` | Guild ID for close notifications in character cubby channels. |
 | `AUTO_PERIOD_CLOSER_INTERVAL_MS` | No | `3600000` | Poll interval (ms). |
 
