@@ -162,7 +162,10 @@ npx playwright install --with-deps chromium && npm run test:e2e
 Vite only and does not type-check. The E2E run needs a Playwright browser
 installed, so it is the slow one; run it before pushing anything touching this
 app. `npm run e2e:live` is a different, manual suite against a real deployment
-and is not a CI gate.
+and is not a CI gate. `npm run e2e:local` starts the real Flask app on a throwaway
+SQLite database and drives it with Playwright, with no `.env`, credentials or
+Discord login; it is also not a CI gate. See
+[docs/LOCAL_E2E_RUNNER.md](docs/LOCAL_E2E_RUNNER.md).
 
 ### Shared contract (`packages/`)
 

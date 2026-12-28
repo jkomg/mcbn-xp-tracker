@@ -20,6 +20,11 @@ separate Discord OAuth app. Nothing you do here touches production data.
 > gate on purpose, so previewing as a player in `staff` mode shows no button
 > unless that player's id is on the pilot list.
 
+> **No Discord account, or dev is busy?** `npm run e2e:local` (in `apps/character-app`)
+> runs the creator and staff review against a throwaway local Flask and SQLite
+> database, signed in as a made-up staff user. It covers one neonate from the
+> wizard to the roster, not the manual plan. See [LOCAL_E2E_RUNNER.md](LOCAL_E2E_RUNNER.md).
+
 ## Getting in
 
 1. Go to `https://dev.mcbn.jkomg.us` and sign in with Discord. Dev uses its own
