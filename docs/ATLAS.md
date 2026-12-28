@@ -36,3 +36,9 @@ the coterie name, its wiki summary and its wiki link leave the server.
 
 There is no in-app editor yet. Design and next steps:
 [design/ATLAS.md](design/ATLAS.md).
+
+Haven pins (a player marking where a character's haven is) do not exist yet.
+A design proposal with recommended answers to the open questions is in the
+[addendum to the design record](design/ATLAS.md#addendum-haven-pins-proposal);
+it needs the owner's approval, including a database change, before anything is
+built.
