@@ -83,11 +83,14 @@ Failure output (traces, screenshots, video) goes to
    `TMPDIR` and `TERM`.
 5. Waits for the launcher to report a port, then checks `/api/health`.
 6. Runs Playwright with `playwright.local.config.ts`, which refuses any host but
-   `127.0.0.1` or `localhost`.
-7. Closes the launcher's stdin, its cue to shut down, and waits for it. Only a
-   launcher that has not stopped after 5 seconds gets `SIGTERM`, and only one
-   that ignores that for 3 more gets `SIGKILL`. Then it removes the scratch
-   directory.
+   `127.0.0.1` or `localhost`. Playwright is started as the leader of its own
+   process group, so one signal reaches its workers, Chromium and ffmpeg.
+7. When Playwright finishes, or the runner is told to stop: sends the Playwright
+   group `SIGTERM`, then `SIGKILL` after 5 seconds if it has not exited, and a
+   final `SIGKILL` to whatever is left in the group. Then it closes the
+   launcher's stdin, its cue to shut down, and waits for it; only a launcher
+   that has not stopped after 5 seconds gets `SIGTERM`, and only one that
+   ignores that for 3 more gets `SIGKILL`. Then it removes the scratch directory.
 
 `server.py` (the launcher) does the following:
 
@@ -113,7 +116,10 @@ Failure output (traces, screenshots, video) goes to
 - Signs one session cookie, with the same fields the Discord callback writes, and
   saves it as a Playwright storage state in the scratch directory.
 - Serves on `127.0.0.1` with an OS-chosen port, and shuts down when its stdin
-  closes.
+  closes or it gets `SIGTERM` or `SIGHUP`. On the way out it kills the Playwright
+  process group named in `<scratch>/tests.pid` (the runner deletes that file once
+  it has stopped the group itself, so this only acts when the runner died first)
+  and deletes the scratch directory.
 
 `test_server_isolation.py` runs the launcher's environment setup and the real
 `create_app()` in a process whose environment is deliberately poisoned (a bucket
@@ -134,7 +140,7 @@ config keys, and HTTP, Google and Turso client use.
 |-------------|-------|----------------|
 | Google Sheets mirror | `sheets.py`, `sheets_sync.py` | `SPREADSHEET_ID`, `GOOGLE_CREDENTIALS_JSON` and `GOOGLE_CREDENTIALS_FILE` are empty, so no client or worker is created; the guard checks both |
 | Turso | `turso_http.py` | `DATABASE_URL` is the scratch SQLite file, `TURSO_AUTH_TOKEN` is empty; the guard checks `TURSO_CONNECT_URL` |
-| Google Cloud Storage (wiki cover and image mirroring) | `gcs.py`, `wiki.py`, `blueprints/api.py` | `GCS_BUCKET_NAME` is empty, application-default credentials are unreachable (`HOME`, `CLOUDSDK_CONFIG`, `GOOGLE_APPLICATION_CREDENTIALS`, metadata server), and the test shows `google.auth.default()` finds nothing and a Discord cover URL is returned unchanged with no download |
+| Google Cloud Storage (wiki cover and image mirroring) | `gcs.py`, `wiki.py`, `blueprints/api.py` | `GCS_BUCKET_NAME` is empty, application-default credentials are unreachable (`HOME`, `CLOUDSDK_CONFIG`, `GOOGLE_APPLICATION_CREDENTIALS`, metadata server). An empty bucket does not stop `mirror_to_gcs` from running: it still builds a storage client, and stops at `google.auth.default()` finding no credentials because `HOME` and `CLOUDSDK_CONFIG` are redirected. The proper guard (refusing to mirror with an empty bucket) belongs in `apps/web`, which this runner does not change. The test shows `google.auth.default()` finds nothing and a Discord cover URL is returned unchanged with no download |
 | Cloud spend (BigQuery) | `cloud_spend.py`, settings | `CLOUD_SPEND_BILLING_TABLE` and `CLOUD_SPEND_ADMIN_DISCORD_IDS` are empty, so the page is closed and the code stops before it asks for credentials |
 | Discord alerts | `discord_alert.py` | `DISCORD_WEBHOOK_URL` is empty |
 | Discord sign-in | `blueprints/dashboard.py` | `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` are empty. `/auth/discord` would send a person's own browser to discord.com with no client id; the server calls Discord only in the callback, which needs a Discord code the run never has |
@@ -159,11 +165,28 @@ approach stops being enough, ask the owner first.
 
 ### Cleanup
 
-A normal run, a failed run, Ctrl-C and `SIGTERM` all stop the server and remove
-the scratch directory, and the runner stays responsive to a second signal while
-it waits. If the runner is killed with `SIGKILL`, the server still
-exits (its stdin closes), but a small `mcbn-e2e-local-*` directory is left in the
-system temp directory. Delete it by hand.
+A normal run, a failed run, `SIGINT`, `SIGTERM` and `SIGHUP` sent to the runner
+alone (not to its process group, which is what a harness or `timeout` does) all
+stop the Playwright run with its workers and browsers, stop the server, and
+remove the scratch directory. A second signal while it is stopping ends it at
+once, and the exit handler still kills what is left.
+
+`SIGKILL` of the runner cannot be handled, so the launcher covers it: its stdin
+closes, and it kills the Playwright group named in `tests.pid`, stops, and deletes
+the scratch directory. That relies on the launcher itself surviving; if
+something kills both, a small `mcbn-e2e-local-*` directory stays in the system
+temp directory and any browser it started may run until it times out. Delete the
+directory by hand. The group id comes from a file, so in principle it could
+name a recycled process group if the runner and launcher both died long before
+the launcher read it; the launcher only reads it within moments of the runner
+going away.
+
+To re-check it by hand, start `node e2e-local/run.mjs --skip-build --repeat-each=60`
+(a run long enough that the signal lands mid-test), send `kill -TERM <pid>` to that
+node pid only, and look with `ps -axo pid,ppid,pgid,command` for a leftover
+`@playwright/test/cli.js`, `chrome-headless-shell`, `ffmpeg` or `e2e-local/server.py`.
+Do not search with a `pgrep -f` pattern typed into the same shell line: it matches
+that line.
 
 ## Safe for agents on a fresh worktree
 

@@ -13,7 +13,7 @@
  * production site. It is not part of CI. See docs/LOCAL_E2E_RUNNER.md.
  */
 import { spawn, spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { delimiter, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -73,7 +73,9 @@ async function runStep(label, command, args) {
 
 let scratch = null
 let server = null
+let tests = null // the Playwright run, in its own process group
 let serverLog = ""
+let shuttingDown = null
 
 const hasExited = (proc) => proc.exitCode !== null || proc.signalCode !== null
 
@@ -108,20 +110,61 @@ async function stopServer() {
     await waitForExit(proc, 2_000)
 }
 
-async function cleanup() {
-    await stopServer()
-    if (scratch && !flags.keep) rmSync(scratch, { recursive: true, force: true })
-    else if (scratch) log(`kept scratch directory: ${scratch}`)
-    scratch = null
+/** Send `signal` to the Playwright process group (its workers, Chromium and ffmpeg too). */
+function signalTests(signal) {
+    if (!tests || tests.pid === undefined) return
+    try {
+        process.kill(-tests.pid, signal)
+    } catch {
+        // ESRCH: the group is already gone.
+    }
+}
+
+/**
+ * Stop the Playwright run and everything it started. It is spawned detached, so
+ * it leads its own process group and a signal to this process alone would not
+ * reach it; this does. SIGTERM first, SIGKILL after a few seconds, and a final
+ * sweep of the group for browser processes that outlived their parent.
+ */
+async function stopTests() {
+    const proc = tests
+    if (!proc) return
+    if (!hasExited(proc)) {
+        signalTests("SIGTERM")
+        if (!(await waitForExit(proc, 5_000))) {
+            log("the Playwright run did not stop on SIGTERM; sending SIGKILL.")
+            signalTests("SIGKILL")
+            await waitForExit(proc, 2_000)
+        }
+    }
+    signalTests("SIGKILL") // whatever is left in the group
+    tests = null
+    // The launcher kills a group named here if this process dies without getting
+    // this far. Nothing is left to kill now, so take the name away.
+    if (scratch) rmSync(join(scratch, "tests.pid"), { force: true })
+}
+
+function cleanup() {
+    shuttingDown ??= (async () => {
+        await stopTests()
+        await stopServer()
+        if (scratch && !flags.keep) rmSync(scratch, { recursive: true, force: true })
+        else if (scratch) log(`kept scratch directory: ${scratch}`)
+        scratch = null
+    })()
+    return shuttingDown
 }
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.on(signal, () => {
+        // A second signal means "now": the exit handler below kills what is left.
+        if (shuttingDown) process.exit(130)
         void fail(`received ${signal}, shutting down.`, 130)
     })
 }
 // Last resort for a path that skipped cleanup(): only synchronous work is allowed here.
 process.on("exit", () => {
+    signalTests("SIGKILL")
     if (server && !hasExited(server)) server.kill("SIGKILL")
     if (scratch && !flags.keep) rmSync(scratch, { recursive: true, force: true })
 })
@@ -160,7 +203,7 @@ if (selfCheck.status !== 0) {
 scratch = mkdtempSync(join(tmpdir(), "mcbn-e2e-local-"))
 log(`scratch directory: ${scratch}`)
 
-server = spawn(python, [join(here, "server.py"), "--scratch", scratch], {
+server = spawn(python, [join(here, "server.py"), "--scratch", scratch, ...(flags.keep ? [] : ["--cleanup-scratch"])], {
     cwd: scratch,
     // The launcher rebuilds its own environment; hand it as little as possible.
     env: Object.fromEntries(["PATH", "LANG", "LC_ALL", "TMPDIR", "TERM"].filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]])),
@@ -191,7 +234,7 @@ if (!health || !health.ok) {
     await fail(`GET /api/health did not answer 200.\n${serverLog}`)
 }
 
-const playwright = spawn(
+tests = spawn(
     process.execPath,
     [join(appDir, "node_modules/@playwright/test/cli.js"), "test", "--config=playwright.local.config.ts", ...playwrightArgs],
     {
@@ -202,11 +245,18 @@ const playwright = spawn(
             E2E_LOCAL_STORAGE_STATE: join(scratch, "storage-state.json"),
         },
         stdio: "inherit",
+        // Its own process group, so one signal reaches the workers and browsers too.
+        detached: true,
     }
 )
+// Written for the launcher's watchdog: if this process is killed outright, the
+// launcher sees its stdin close and kills this group before it removes the scratch directory.
+writeFileSync(join(scratch, "tests.pid"), String(tests.pid))
 const exitCode = await new Promise((done) => {
-    playwright.on("exit", (code, signal) => done(code ?? (signal ? 1 : 0)))
+    tests.on("exit", (code, signal) => done(code ?? (signal ? 1 : 0)))
 })
+// A signal handler is already stopping everything and will exit with its own code.
+if (shuttingDown) await new Promise(() => {})
 
 if (exitCode !== 0 && serverLog.trim()) {
     console.error(`[e2e-local] server output (tail):\n${serverLog.slice(-4000)}`)

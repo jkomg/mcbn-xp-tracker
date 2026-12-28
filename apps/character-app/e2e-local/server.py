@@ -25,7 +25,9 @@ Isolation, in the order it matters:
   5. After create_app() builds the app, the launcher checks the result and
      refuses to serve if any of that did not hold (check_isolation).
   6. It exits when its stdin closes, so a runner that dies cannot leave a
-     server behind.
+     server behind. On the way out it also kills the Playwright process group
+     named in <scratch>/tests.pid (the runner removes that file once it has
+     stopped the group itself) and, with --cleanup-scratch, deletes --scratch.
 
 test_server_isolation.py pins 1-5; run.mjs runs it before every start.
 """
@@ -36,6 +38,8 @@ import argparse
 import json
 import os
 import secrets
+import shutil
+import signal
 import sys
 import threading
 from pathlib import Path
@@ -187,10 +191,22 @@ def mint_staff_storage_state(app, host: str) -> dict:
     }
 
 
+def kill_stray_tests(scratch: Path) -> None:
+    """Kill the Playwright process group a dead runner left behind, if any."""
+    try:
+        pgid = int((scratch / 'tests.pid').read_text(encoding='utf-8').strip())
+        if pgid > 1 and hasattr(os, 'killpg'):
+            os.killpg(pgid, signal.SIGKILL)
+    except (OSError, ValueError):
+        pass  # no file, already gone, or not ours to signal
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--scratch', required=True, help='empty directory for the database and outputs')
     parser.add_argument('--host', default='127.0.0.1')
+    parser.add_argument('--cleanup-scratch', action='store_true',
+                        help='delete --scratch on the way out')
     args = parser.parse_args()
     if args.host not in ('127.0.0.1', 'localhost'):
         raise SystemExit('This launcher only binds to loopback.')
@@ -223,14 +239,21 @@ def main() -> int:
     thread.start()
     print(f'e2e-local server on http://{args.host}:{port} (scratch {scratch})', flush=True)
 
+    # SIGTERM and SIGHUP take the same orderly exit as EOF on stdin.
+    for name in ('SIGTERM', 'SIGHUP'):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
     try:
         # The runner holds our stdin open; EOF means it is gone or is done.
         sys.stdin.read()
     except KeyboardInterrupt:
         pass
     finally:
+        kill_stray_tests(scratch)
         server.shutdown()
         thread.join(timeout=10)
+        if args.cleanup_scratch:
+            shutil.rmtree(scratch, ignore_errors=True)
     return 0
 
 
