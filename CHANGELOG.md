@@ -2,6 +2,55 @@
 
 ## Unreleased
 
+- **The staff draft review page no longer 500s on a draft with wrong-typed fields
+  (#598).** A draft whose saved data has an `attributes`, `disciplines`, `merits`,
+  `flaws`, `skillSpecialties`, `touchstones` (or `rituals`, `ceremonies`,
+  `loresheet_purchases`...) of the wrong kind, such as text where a list belongs, gave
+  a 500: the draft save route stores `character_data` without a structural check, so
+  a player or a bad client could reach it. The page now says *"This draft's saved data
+  is damaged"* and offers only **Request Revision** and **Delete Draft**. **The rule is
+  #592's: a draft is damaged if and only if building its review page raises a
+  data-shaped error**, the page's own build rather than a checker that mirrors it. **Approve** makes
+  the same attempt (the page's sheet and the Archaic Specialties fields of its form,
+  without the site around them, so judging a draft takes no flashed messages) and
+  refuses a damaged draft before anything is written: the draft stays as it was, no roster
+  character is made, nothing is audited. **An outage is never reported as damage**: the
+  database failing under a warning check, or a template that cannot be loaded, is an
+  ordinary error, as is a bug in the page itself (a data-shaped error only counts if the
+  page then builds from an empty draft). The damage is logged with its traceback.
+  Unchanged: text that is not JSON and JSON that is not an object still read as an
+  empty draft (they never 500ed), and a draft the page could draw is still drawn
+  and approved. The page template moved into partials so Approve can judge the data-dependent
+  parts; what it draws is unchanged. **Not done:** the draft save route still stores
+  such data without a structural check (the issue's second option), so a player is
+  still not told at save time; the character creator's own draft pages are not covered.
+
+- **A player's sheet import now refuses wrong-typed values instead of storing them
+  (#599).** A Realm of Darkness upload with a rating sent as text (`"rating": "two"`), a
+  null or a list, or an attribute or skill that is not a number, was accepted and stored
+  as sent, and staff then saw the import as damaged (#592) while the player was never
+  told. The form now comes back with *"This sheet could not be imported, and nothing was
+  saved"* and the values named (`merits[0] "Linguistics": rating is text ("two"), not a
+  number`; up to five, then a count). Nothing is stored: no pending import, an import
+  already waiting is left alone, no audit entry. Checked: the nine attributes' values,
+  skill values, merit, background, flaw and loresheet ratings, humanity and blood
+  potency, and the containers (a list where an object belongs and back; an empty or null merit,
+  flaw, background, loresheet or discipline section still reads as none, as before).
+  **Narrower than before, on purpose:** a rating that main stored and the review page drew
+  (text such as `"2"`, `true`, a fraction such as `2.5`, null) is now refused, since each
+  is a value of the wrong type; a null `skills` is still refused, now with a reason instead
+  of "could not parse". **Not checked,
+  so still accepted as sent:** extra keys an export carries, `generation`, willpower
+  and health totals, free text. A rating must be a whole number (`2` or `2.0`; not text,
+  not `true`, not null); a missing one still reads as 0. A skill empty or `null` still
+  reads as unrated, and a skill given as digit text (`"2"`) is now stored as the number
+  2 for both forms of the skill (it was only the plain form before). **Behind that
+  readable check sits staff's own rule**: an upload is also refused (with a generic
+  message) when the review page could not be built from it, the same attempt
+  `sheet_import_review` makes, so anything staff would see as damaged is refused here
+  and what the page draws is accepted. A database or template failure under that check
+  is an ordinary error, not a refusal.
+
 - **The sheet-import review page no longer 500s on an import whose saved data is
   damaged (#592).** The page now tells staff *"This import's saved review data is
   damaged"* and offers only **Deny**, so they can send it back with a note and ask
@@ -39,10 +88,8 @@
   writes nothing. **This was not only a database edit**: the player's import route
   copies the export's attribute values and merit/background ratings across as they
   are, so a player's upload with `"rating": "two"` was stored and 500'd the review
-  page. That route still accepts such an upload (it now reads as damaged to staff);
-  it is not changed here. The draft review page has the same 500 for wrong-typed
-  fields (text that is not an object is already handled there) and is not changed
-  here.
+  page. That route now refuses such an upload (#599, below), and the draft review page
+  has the same notice for wrong-typed fields (#598, below).
 
 - **Staff are also warned when a held Discipline power's amalgam prerequisite is
   not met (#571, second step).** The same yellow box on the draft review page and

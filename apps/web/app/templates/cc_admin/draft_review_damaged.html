@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block title %}Review — {{ draft.character_name or 'Draft' }}{% endblock %}
+
+{# What the review page shows for a draft whose saved data it cannot draw (#598). #}
+{% block content %}
+<div class="container mt-4" style="max-width: 900px;">
+
+  <div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+    <div>
+      <a href="{{ url_for('cc_admin.draft_list') }}" class="text-muted small mb-1 d-inline-block">
+        ← Back to drafts
+      </a>
+      <h2 class="mb-0">{{ draft.character_name or '(unnamed)' }}</h2>
+      <div class="text-muted small mt-1">
+        Player: <span class="font-monospace">{{ draft.player_discord_id }}</span>
+        {% if draft.submitted_at %}
+          · Submitted {{ draft.submitted_at.strftime('%Y-%m-%d %H:%M') }} UTC
+        {% endif %}
+      </div>
+    </div>
+    <div><span class="badge bg-secondary fs-6">{{ draft.status }}</span></div>
+  </div>
+
+  <div class="alert alert-danger" data-testid="draft-data-damaged">
+    <strong>This draft's saved data is damaged</strong>, so it cannot be shown or approved.
+    A field of the sheet holds the wrong kind of value (a list where a number belongs, text where
+    a list belongs). Send it back with a note so the player can open it in the creator and fix it,
+    or delete it.
+  </div>
+
+  {% if draft.status in ('submitted', 'revision_requested') %}
+  <div class="card mb-4">
+    <div class="card-header py-2 fw-semibold">ST Actions</div>
+    <div class="card-body">
+      <form method="post" action="{{ url_for('cc_admin.draft_request_revision', draft_id=draft.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-2">
+          <label for="revision_notes" class="form-label small text-muted mb-1">
+            Revision notes for the player
+          </label>
+          <textarea id="revision_notes" name="revision_notes" rows="4"
+                    class="form-control form-control-sm bg-dark text-light border-secondary"
+                    placeholder="Explain what needs to be changed…"></textarea>
+        </div>
+        <button type="submit" class="btn btn-outline-warning btn-sm">
+          <i class="bi bi-arrow-return-left me-1"></i> Request Revision
+        </button>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="card mb-4 border-danger">
+    <div class="card-header py-2 fw-semibold text-danger">Danger Zone</div>
+    <div class="card-body">
+      <form method="post" action="{{ url_for('cc_admin.draft_delete', draft_id=draft.id) }}"
+            onsubmit="return confirm('Permanently delete this draft? This cannot be undone.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-outline-danger btn-sm">
+          <i class="bi bi-trash me-1"></i> Delete Draft
+        </button>
+      </form>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
