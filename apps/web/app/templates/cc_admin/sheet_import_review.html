@@ -22,6 +22,13 @@
     <span class="badge bg-danger fs-6">Awaiting Review</span>
   </div>
 
+  {% if import_damaged %}
+  <div class="alert alert-danger" data-testid="import-data-damaged">
+    <strong>This import's saved review data is damaged</strong>, so it cannot be shown or approved.
+    Deny it with a note, and ask the player for a re-import.
+  </div>
+  {% endif %}
+
   {% if ingrained_missing_flags %}
   <div class="alert alert-warning py-2 small" data-testid="ingrained-missing-warning">
     <strong>Ingrained Discipline powers missing from this import.</strong>
@@ -54,7 +61,7 @@
   </div>
   {% endif %}
 
-  {% if not current %}
+  {% if not current and not current_damaged and not import_damaged %}
   <div class="alert alert-info small mb-3">
     <i class="bi bi-info-circle"></i> This character has no prior approved sheet — this is a first-time import.
   </div>
@@ -171,11 +178,16 @@
     {% endif %}
   {% endmacro %}
 
+  {% if not import_damaged %}
   <div class="row g-3 mb-4">
     <div class="col-lg-6">
       <div class="card h-100">
         <div class="card-header py-2 fw-semibold">Currently Live</div>
-        <div class="card-body">{{ sheet_summary(current) }}</div>
+        <div class="card-body">
+          {% if current_damaged %}
+          <p class="text-danger fst-italic mb-0" data-testid="current-sheet-damaged">This character's current approved sheet is damaged and cannot be shown.</p>
+          {% else %}{{ sheet_summary(current) }}{% endif %}
+        </div>
       </div>
     </div>
     <div class="col-lg-6">
@@ -185,6 +197,8 @@
       </div>
     </div>
   </div>
+
+  {% endif %}
 
   {% if detail_slots %}
   <div class="card border-warning mb-3" data-testid="import-detail-card">
@@ -230,6 +244,7 @@
 
   {# ── Actions ── #}
   <div class="row g-3">
+    {% if not import_damaged %}
     <div class="col-md-6">
       <div class="card border-success">
         <div class="card-body">
@@ -251,6 +266,7 @@
         </div>
       </div>
     </div>
+    {% endif %}
     <div class="col-md-6">
       <div class="card border-danger">
         <div class="card-body">

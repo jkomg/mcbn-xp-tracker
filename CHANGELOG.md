@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **The sheet-import review page no longer 500s on an import whose saved data is
+  damaged (#592).** The page now tells staff *"This import's saved review data is
+  damaged"* and offers only **Deny**, so they can send it back with a note and ask
+  the player for a re-import. It was a 500 for stored text that is not a JSON
+  object (a list or a string) and for an object whose ratings the page cannot
+  draw: `attributes`, `skills`, `skill_specialties` or the discipline, merit, flaw
+  and background lists with the wrong type, or a `level` that is not a number
+  (null, a string). Text that is not JSON at all, or empty, drew a blank sheet
+  beside an **Approve** form; it now gets the message too. If the character's
+  *current* approved sheet is the damaged one, that card says so and the import
+  beside it still shows, instead of claiming a first-time import. The page writes
+  nothing. **This was not only a database edit**: the player's import route
+  copies the export's attribute values and merit/background ratings across as
+  they are, so a player's upload with `"rating": "two"` was stored and 500'd the
+  review page. That route still accepts such an upload (it now reads as damaged to
+  staff); it is not changed here. **Approving a damaged import is now refused**
+  server-side too, with the import left pending: it used to supersede the
+  character's living sheet with the damaged one, and for text that is not JSON the
+  page offered the Approve form. The draft review page has the same 500 for
+  wrong-typed fields (text that is not an object is already handled there) and is
+  not changed here.
+
 - **Staff are warned when a draft holds a Discipline power above its Discipline's
   dots (#571).** The draft review page (while the draft awaits a decision) and the
   sheet-import review page now show a yellow warning for a held power whose level

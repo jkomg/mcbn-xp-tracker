@@ -977,40 +977,84 @@ def sheet_import_list():
     return render_template('cc_admin/sheet_imports.html', rows=rows)
 
 
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float))
+
+
+def _is_rated_entry(entry) -> bool:
+    return isinstance(entry, dict) and ('level' not in entry or _is_number(entry['level']))
+
+
+def _readable_import_sheet(raw):
+    """A stored import sheet as the review page can draw it, or None when it is damaged (#592).
+
+    The page assumes a JSON object whose attributes and skills are rating maps and
+    whose discipline, merit, flaw and background lists hold objects with a numeric
+    ``level``. The player's import route copies the export's values across as they
+    are, so an upload can break those assumptions as well as a hand edit of the
+    database. Checked here, not by catching whatever the page raises: a bug in the
+    page itself should stay a loud error, not read as damaged data.
+    """
+    try:
+        data = json.loads(raw) if raw else None
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    for key in ('attributes', 'skills'):
+        if key in data and not (isinstance(data[key], dict) and all(_is_number(v) for v in data[key].values())):
+            return None
+    specialties = data.get('skill_specialties')
+    if 'skill_specialties' in data and not (
+            isinstance(specialties, dict) and all(isinstance(v, list) for v in specialties.values())):
+        return None
+    for key in ('disciplines', 'merits', 'flaws'):
+        if key in data and not (isinstance(data[key], list) and all(_is_rated_entry(e) for e in data[key])):
+            return None
+    # The page skips a background entry that is not an object (#538), so only the
+    # objects among them need a level it can draw.
+    if 'backgrounds' in data and not (
+            isinstance(data['backgrounds'], list)
+            and all(_is_rated_entry(e) for e in data['backgrounds'] if isinstance(e, dict))):
+        return None
+    try:
+        from app.blueprints.player import _normalize_sheet_data
+        return _normalize_sheet_data(data)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
 @bp.route('/cc-admin/sheet-imports/<draft_id>')
 @require_staff
 def sheet_import_review(draft_id):
     """Staff view: review a pending sheet import against the character's current live sheet."""
-    from app.blueprints.player import _normalize_sheet_data
-
     draft = db.session.get(CharacterDraft, draft_id)
     if draft is None or draft.status != 'sheet_review':
         abort(404)
 
-    proposed = {}
-    if draft.character_data:
-        try:
-            proposed = _normalize_sheet_data(json.loads(draft.character_data))
-        except (json.JSONDecodeError, TypeError):
-            proposed = {}
+    proposed = _readable_import_sheet(draft.character_data)
+    if proposed is None:
+        # Nothing here writes: staff are told, and can still deny the import.
+        logger.warning('Sheet import %s has damaged saved review data', draft.id)
+        return render_template('cc_admin/sheet_import_review.html', draft=draft, import_damaged=True)
 
     current = None
+    current_damaged = False
     if draft.roster_character_id:
         current_draft = CharacterDraft.query.filter_by(
             roster_character_id=draft.roster_character_id,
             status='approved',
         ).first()
         if current_draft and current_draft.character_data:
-            try:
-                current = _normalize_sheet_data(json.loads(current_draft.character_data))
-            except (json.JSONDecodeError, TypeError):
-                current = None
+            current = _readable_import_sheet(current_draft.character_data)
+            current_damaged = current is None
 
     return render_template(
         'cc_admin/sheet_import_review.html',
         draft=draft,
         proposed=proposed,
         current=current,
+        current_damaged=current_damaged,
         ingrained_consent=ingrained_consent_discipline(_safe_char_data(draft)),
         # The RoD export carries no merit/flaw detail; staff set it here (#532).
         detail_slots=import_detail_slots(_safe_char_data(draft)),
@@ -1125,6 +1169,13 @@ def sheet_import_approve(draft_id):
     if text_problem:
         flash('Approval aborted: ' + UNENCODABLE_TEXT_MESSAGE.format(where=text_problem)
               + ' Deny the import so the player can submit a corrected one.', 'danger')
+        return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
+    # A damaged import would replace the character's living sheet with it (#592).
+    # The review page shows no Approve form for one; this holds against a stale or
+    # hand-built request. The import stays pending, for staff to deny.
+    if _readable_import_sheet(draft.character_data) is None:
+        flash('Approval aborted: this import\'s saved review data is damaged. '
+              'Deny it and ask the player for a re-import.', 'danger')
         return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
     consent_to, refusal = _ingrained_consent_check(_safe_char_data(draft))
     if refusal:
