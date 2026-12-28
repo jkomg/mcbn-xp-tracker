@@ -56,7 +56,9 @@
   cannot say what the sheet's dots grant. Ingrained powers are checked for their
   own prerequisites on an import (the flaw does not waive them) but never count
   toward a rating. **A warning only**: nothing is refused and nothing the server
-  accepts changes. Custom powers not in the catalogue are skipped. The amalgam
+  accepts changes. Custom powers not in the catalogue are skipped. The box's
+  heading is chosen from what is present: *above the dots*, *amalgam prerequisite
+  is not met*, or *Discipline power problems* for both. The amalgam
   lines follow the level lines under the same cap of 25 lines and "and N more.".
   **The power-count check was not added:** a Discipline's dots *are* the powers
   held in it (no separate dots field exists), so the count cannot differ from the

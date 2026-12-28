@@ -201,14 +201,22 @@ def _effective_level(power: dict, discipline_key: str, catalogue: dict[tuple[str
 
 
 def discipline_power_problems(char_data: Any, honour_ingrained_marker: bool = False) -> list[str]:
-    """One line per held power whose level is above its Discipline's dots; ``[]`` when none.
+    """The warning lines alone; see ``discipline_power_report``."""
+    return discipline_power_report(char_data, honour_ingrained_marker)[0]
+
+
+def discipline_power_report(char_data: Any, honour_ingrained_marker: bool = False) -> tuple[list[str], list[str]]:
+    """``(lines, kinds)``: the warning lines and which kinds are present before the line cap
+    (``'level'`` and/or ``'amalgam'``), so a page can head its box accurately.
+
+    One line per held power whose level is above its Discipline's dots; ``[]`` when none.
 
     ``honour_ingrained_marker`` is for sheets whose marker the server wrote (a sheet
     import); a draft's marker is client-authored and is ignored. See the module docstring.
     """
     held = char_data.get('disciplines') if isinstance(char_data, dict) else None
     if not isinstance(held, list):
-        return []
+        return [], []
     catalogue = _catalogue_levels()
     # Grouped by Discipline, in the order each first appears, one entry per named
     # power (every unnamed entry is its own), each at its effective level. Linear:
@@ -241,8 +249,22 @@ def discipline_power_problems(char_data: Any, honour_ingrained_marker: bool = Fa
     # Ratings are the dots counted above; an Ingrained power is checked for its own amalgam
     # prerequisites but never counts toward a rating (honoured only where the server wrote the marker).
     ratings = {key: len(rows) for key, rows in groups.items()}
-    everything = [f[2] for f in found] + _amalgam_lines(char_data, held, ratings)
+    amalgam = _amalgam_lines(char_data, held, ratings)
+    everything = [f[2] for f in found] + amalgam
     lines = everything[:MAX_LINES]
     if len(everything) > MAX_LINES:
         lines.append(f'and {len(everything) - MAX_LINES} more.')
-    return lines
+    return lines, [k for k, present in (('level', found), ('amalgam', amalgam)) if present]
+
+
+def discipline_power_heading(kinds: Any, subject: str) -> str:
+    """The warning box's heading for what is present; ``subject`` is "draft" or "import"."""
+    kinds = set(kinds or ())
+    if kinds == {'level'}:
+        what = 'Discipline powers above the dots behind them'
+    elif kinds == {'amalgam'}:
+        what = 'Discipline powers whose amalgam prerequisite is not met'
+    else:
+        what = 'Discipline power problems'
+    return f'This {subject} holds {what}.'
+

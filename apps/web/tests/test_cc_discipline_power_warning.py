@@ -618,3 +618,50 @@ def test_an_import_missing_an_amalgam_prerequisite_shows_the_warning_and_approve
     assert approve_post(_import_staff(imp_app), f'/cc-admin/sheet-imports/{draft_id}/approve').status_code == 302
     with imp_app.app_context():
         assert db.session.get(CharacterDraft, draft_id).status == 'approved'
+
+
+# ── The box's heading says what is actually wrong (repair 1) ─────────────────
+
+LEVEL_HEADING = 'holds Discipline powers above the dots behind them.'
+AMALGAM_HEADING = 'holds Discipline powers whose amalgam prerequisite is not met.'
+BOTH_HEADING = 'holds Discipline power problems.'
+LEVEL_ONLY = (PLAGUE,)
+AMALGAM_ONLY = (EYES, VICISSITUDE)
+BOTH = (PLAGUE, EYES, VICISSITUDE)
+HEADINGS = {'level': (LEVEL_ONLY, LEVEL_HEADING), 'amalgam': (AMALGAM_ONLY, AMALGAM_HEADING),
+            'both': (BOTH, BOTH_HEADING)}
+
+
+@pytest.mark.parametrize('case', HEADINGS)
+def test_the_draft_review_heading_matches_the_kinds_present(app, real_powers, case):
+    powers, heading = HEADINGS[case]
+    body = _review(app, _held(*powers))
+    assert f'This draft {heading}' in body
+    for other, (_p, other_heading) in HEADINGS.items():
+        if other != case:
+            assert f'This draft {other_heading}' not in body
+
+
+@pytest.mark.parametrize('case', HEADINGS)
+def test_the_import_review_heading_matches_the_kinds_present(real_powers, case):
+    rods = {'level': {4: 'Necrotic Plague'}, 'amalgam': {1: 'Eyes of the Beast', 2: 'Vicissitude'}}
+    imp_app = _import_app()
+    _seed(imp_app)
+    if case == 'both':
+        rod = _rod('protean', {1: 'Eyes of the Beast', 2: 'Vicissitude'})
+        rod['disciplines'].update(_rod('oblivion', {4: 'Necrotic Plague'})['disciplines'])
+    else:
+        rod = _rod('protean' if case == 'amalgam' else 'oblivion', rods[case])
+    page = _import_page(imp_app, _import(imp_app, rod))
+    _powers, heading = HEADINGS[case]
+    assert f'This import {heading}' in page
+    for other, (_p, other_heading) in HEADINGS.items():
+        if other != case:
+            assert f'This import {other_heading}' not in page
+
+
+def test_the_kinds_are_reported_before_the_line_cap(real_powers, monkeypatch):
+    from app import cc_discipline_powers as module
+    monkeypatch.setattr(module, 'MAX_LINES', 1)
+    lines, kinds = module.discipline_power_report(_held(*BOTH))
+    assert len(lines) == 2 and lines[1] == 'and 1 more.' and kinds == ['level', 'amalgam']
