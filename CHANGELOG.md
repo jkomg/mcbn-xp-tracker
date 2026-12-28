@@ -84,9 +84,75 @@
     not run. In bulk approval this stops the loop: the items before it are already
     committed (and mirrored), the items after it are left Pending.
   - **Not fixed here:** reversing a spend still commits separately (#589); two
-    pending requests for the same Discipline power, ritual or loresheet can both be
-    approved and charged (#590); multi-word skill names can be keyed differently by
-    the sheet and the patch (#591).
+    pending requests for the same Discipline power, ritual or loresheet could both
+    be approved and charged (#590, fixed in the next entry); multi-word skill names
+    can be keyed differently by the sheet and the patch (#591).
+
+- **A repeat purchase of a Discipline power, ritual, formula or loresheet dot is
+  refused at approval (#590, the owner's ruling on #528 Q23).** Two pending
+  requests for the same item both passed submit, and approving both either
+  re-levelled the power or skipped the entry on the sheet while the XP was charged
+  each time. Now approval (single and bulk, early and again under the write lock
+  from #577) refuses a request when the sheet already holds the item, with a
+  reason naming it, for example: *Cannot approve — Iron Ivan already has the
+  Dominate power "Mesmerize" (level 2) on the sheet. Buying it again would charge
+  XP for something already held, so deny this request instead.* The request stays
+  Pending, nothing is charged and nothing is logged; staff deny it. In a bulk batch
+  it is listed under "Skipped" as "repeat purchase". It is checked before the XP
+  check, so a player short of XP is told to deny it, not to wait. What counts as
+  held:
+  - **A Discipline power** (In-Clan, Out-of-Clan, Caitiff and Ghoul): a power of that
+    name on the sheet, whatever its level, found by name alone, as the patch finds
+    it (so a mistyped Discipline cannot get a held power re-levelled). That
+    includes a power the sheet holds because it was bought through the Ingrained
+    Discipline flaw: an ordinary purchase of it is now refused too (before, the patch
+    re-levelled the Ingrained entry and charged XP, but the Discipline's rating did not
+    go up because Ingrained powers are not counted in it). Buying an Ingrained power
+    again through the flaw already had its own refusal ("already has") and is unchanged.
+  - **A ritual or Thin-Blood formula**: one of that name on the sheet, at any level.
+  - **A loresheet dot**: the same loresheet and dot number, found among the
+    sheet's `loresheet_purchases` and, when the loresheet catalogue identifies the
+    loresheet, among Freebies and Starting XP dots as well. A spend stores the
+    loresheet as typed, so one loresheet is on sheets under many spellings. One
+    comparison key is used everywhere (the guard, the sheet patch's own same-dot
+    test, and the catalogue lookups): Unicode is folded (full-width letters become
+    ordinary ones; an accent is split off its letter and dropped, so a pasted
+    "Cafe\u0301" and "Caf\u00e9" agree), case-insensitive, apostrophe-like letters such
+    as U+02BC are deleted, other punctuation (hyphens, underscores, apostrophes, full
+    stops) becomes a space, a leading "the" is dropped, and then all spaces are
+    removed. So "The Circulatory System", "Circulatory
+    System" and `circulatory-system` are one loresheet, as are "Devil's" and "Devils",
+    "Blacksite 24" and "Blacksite24", "St. Paul" and "St.Paul"; a dot bought as one
+    is refused when asked for as another. A "The" typed without its space
+    ("TheBahari") cannot be told from a name like "Theodore" by the key alone, so the
+    catalogue decides: if the name is not identified, it is tried once without the
+    leading "the" and counts only if that identifies a catalogue loresheet. "Theo
+    Bell" and "Theatre" are never shortened. The key folds spelling only: a name with
+    a word added or dropped, "&" for "and", or a number written as a word is a
+    different name. A loresheet is identified by its printed name, so the
+    catalogue's two "The Book of Nod" entries (`the-book-of-nod`, `book-of-nod`) are
+    one, and a dot held under either counts. The patch's own same-dot test used to
+    check only whether a stored id starts with the typed text; it now uses this
+    key too. A name the catalogue cannot identify keeps that older loose test
+    (a stored loresheet id whose key starts with the key of what was typed) and the
+    refusal names the stored purchase, not the text typed; it is never applied to an
+    identified loresheet.
+    Different loresheets with similar names stay different: a stored "Bahari
+    Loresheet" (a name the catalogue lacks) does not make a request for "Bahari" a
+    repeat. A test over the built catalogue checks that no key names two different
+    loresheets and no loresheet's key is a string prefix of another's (the keys with
+    "the" glued on included), so a future entry that breaks this fails loudly. Without a readable catalogue only the purchases on
+    the sheet are matched.
+  - **Not duplicates, still approved:** a different power, ritual or formula at
+    the same level, another dot of a loresheet the sheet holds, the same dot of
+    another loresheet, and everything repeatable (Skills, Attributes, Advantages,
+    Humanity, Blood Potency, which have their own out-of-date check).
+  - **Old data:** a request approved twice before this change stays approved; it is
+    not reversed or flagged. A character with no approved sheet is not refused (there
+    is nothing to check against), as with the other sheet checks.
+  - Prices and submission rules are unchanged: a repeat can still be submitted and
+    is refused only when staff come to approve it. The sheet patch changed in one
+    place only: its same-loresheet-dot test, described above.
 
 - **Loresheet bans now cover sheet imports and the catalogue's own bans (#568).**
   Two gaps left by #540. A Realm of Darkness import awaiting review

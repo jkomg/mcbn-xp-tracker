@@ -17,6 +17,7 @@ from app.xp_rules import validate_spend_request
 from app.character_sheet import (
     stage_character_patch, find_trait_sheet_match, subcategory_label_for_trait,
     character_has_specialty, spend_advantage_sheet_level, spend_staleness_problem, priced_spend_category,
+    already_held_purchase,
 )
 
 bp = Blueprint('spends', __name__)
@@ -247,6 +248,19 @@ def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
                 'price changed',
             ), verified_cost
 
+    # A Discipline power, ritual or formula, or loresheet dot the sheet already holds is
+    # never bought twice (#590, owner ruling on #528 Q23). Read live, like the specialty
+    # check below: two pending requests for one item both pass submit, so the second
+    # approval is refused once the first has patched the sheet, here and again under the
+    # lock. Placed before the XP check so staff see "deny it", not "wait for more XP".
+    held = already_held_purchase(spend)
+    if held:
+        return _Problem(
+            f'Cannot approve — {name} already has {held} on the sheet. Buying it again '
+            f'would charge XP for something already held, so deny this request instead.',
+            f'repeat purchase — the sheet already has {held}',
+        ), verified_cost
+
     # Not skipped under the lock: the approving row is then already counted, so the same
     # fresh read answers whether the XP still covers it (available stays >= 0).
     available_xp = db_service.get_xp_totals(name)['available_xp']
@@ -391,7 +405,7 @@ def approve(row_id):
         return redirect(url_for('spends.review', row_id=row_id))
 
     # Every precondition (corrected name's level, dependency queue order, cost validity,
-    # XP, duplicate specialty, coterie purchase and Ingrained limits) is one function,
+    # XP, duplicate specialty, repeat purchase, coterie purchase and Ingrained limits) is one function,
     # run here for a friendly early refusal and AGAIN inside the approval's transaction
     # once it holds the write lock, so none can pass on a read gone stale (#577).
     problem, _cost = _approval_problem(spend, verified_cost, corrected=corrected_trait_name is not None)
