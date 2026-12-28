@@ -16,6 +16,315 @@
   `/sheet` are still kept in the browser (#528 Q18, after go-live), and the
   shared-roll chat payload has the same shape. Nothing on the server or the bot
   changed; the Saulot dice commands for Lasombra are not part of this slice.
+- **A Realm of Darkness import records a loresheet's whole rating, not one dot (#596).**
+  A rating-3 loresheet used to be saved as the single dot 3, so the repeat-purchase
+  check (#590) did not know dots 1 and 2 were held and a player could ask for, and be
+  charged for, a dot the sheet already had. The import now records dots 1 to the rating,
+  one row per dot, as creation and approved spends do (above five is five). **A change
+  from before: a zero, negative or unreadable rating now becomes one dot** (it used to be
+  saved as that number); staff may prefer zero to mean no dots, which is a one-line
+  change in `_loresheet_rating`. Each row now names the loresheet by its catalogue id when
+  the catalogue identifies it (the same identification the repeat-purchase check uses), so
+  the staff-ban warning fires on an import: "The Week of Nightmares" at rating 4 holds the
+  banned dot 3 and the import review warns, which it would not for the printed name. The
+  warning never blocks approval. The staff import review now lists the loresheet, one row
+  per dot (it did not list loresheets at all). **Imports approved before this fix are not
+  repaired**: such a sheet still holds only dot N, under the printed name, until it is
+  re-imported or staff correct it.
+
+- **Spend approval finds a multi-word skill under whichever key the sheet uses, and
+  skips a malformed loresheet catalogue entry (#591, #595).** The creator stores
+  "animal ken" and other sheets store `animal_ken`; the stale-rating guard looked the
+  skill up as typed, so on an `animal_ken` sheet it missed the real rating and the patch
+  wrote a stray `animal ken` key beside the real one. One resolver (`_skill_key` in
+  `character_sheet.py`) now finds the key the sheet already has (names compare by case,
+  whitespace and underscores; a skill the sheet lacks is added as `animal_ken`), and the
+  guard, the patch, the reverse patch and `character_skill_rating` all use it.
+  **Sheets that already got a stray key are not repaired by this change**: staff can spot
+  one as a second, space-spelled skill key on an approved sheet. A loresheet catalogue
+  entry whose `dots` is not a list used to raise out of `held_dots()`, which blocked every
+  approval that reads the catalogue; one reader (`entry_dots` in `cc_loresheet_effects.py`)
+  now treats such an entry as having no dots, everywhere the catalogue's dots are read
+  (effects, clan and ruling checks, staff bans, the repeat-purchase check).
+
+- **The sheet-import review page no longer 500s on an import whose saved data is
+  damaged (#592).** The page now tells staff *"This import's saved review data is
+  damaged"* and offers only **Deny**, so they can send it back with a note and ask
+  the player for a re-import. **The rule: an import is damaged if and only if
+  drawing its stored sheet raises a data-shaped error.** The page draws the
+  sheet exactly as it did before (the stored values, nothing judged or rewritten),
+  inside that attempt, and the **Approve** route makes the same attempt through the
+  same function, so the page and approval cannot disagree: anything the page
+  draws can be approved, and an import it cannot draw is refused approval
+  (approving it used to replace the character's living sheet with it) and stays
+  pending. The damage is logged on the server with its traceback. **An outage is
+  never reported as damage**: the template and the current approved sheet are read
+  before the attempt, and inside it only data-shaped errors (a wrong type, a
+  missing key or attribute, a bad index, value or number, Jinja failing on a value)
+  count. A database error (including one from a warning check), a template that
+  cannot be loaded, a filesystem error or running out of memory propagates as an
+  ordinary error, so staff are never told to deny a good import and its approval
+  is not refused; the same import approves once the fault clears. The only change to what is drawn is that Disciplines
+  are ordered by a sort that cannot raise: a Discipline with no `level` beside one
+  with a level used to crash the page, and now draws (a missing level first, still
+  shown as `L?`). Shapes the page already drew still draw and approve: keys it does
+  not read, unrated skills (`null`, empty), specialties it never reads, a Discipline
+  level that is words or null (it is printed as a label), a null list, a float
+  level. Shapes it crashed on are the damaged ones (a rating that is not a number
+  on an attribute, merit, flaw or background, a section of the wrong kind, an entry
+  that is not an object). **Two things main drew that are now called damaged**,
+  because there is no sheet to show: stored text that is not a JSON object (text
+  that is not JSON, empty, a bare number, `null`, `true`), which drew an empty
+  "No sheet data" card beside an Approve form, and a `skillSpecialties` (or a
+  predator type's `pickedSpecialties`) that is a number or `true`, where the page
+  swallowed the error and drew the same empty card for a sheet that has data. If
+  the character's *current* approved sheet is the damaged one, that card says so and
+  the import beside it still shows, instead of claiming a first-time import (a
+  current row whose text is empty or `{}` still says first-time, as it did). The page
+  writes nothing. **This was not only a database edit**: the player's import route
+  copies the export's attribute values and merit/background ratings across as they
+  are, so a player's upload with `"rating": "two"` was stored and 500'd the review
+  page. That route still accepts such an upload (it now reads as damaged to staff);
+  it is not changed here. The draft review page has the same 500 for wrong-typed
+  fields (text that is not an object is already handled there) and is not changed
+  here.
+
+- **Staff are also warned when a held Discipline power's amalgam prerequisite is
+  not met (#571, second step).** The same yellow box on the draft review page and
+  the sheet-import review page now adds a line such as *Protean: Vicissitude needs
+  Dominate 2 (the sheet holds 0) for its amalgam prerequisite.* The prerequisite
+  is read from the server's own Discipline catalogue by Discipline and name, never
+  from the sheet; the sheet's rating in the other Discipline is its powers held in
+  it, counted as for the dots warning. A held Descendant of Baron Vollgirre 2 dot's
+  substitution (Presence for Dominate or Blood Sorcery in Protean) is honoured as
+  the creator honours it, and the check is skipped when the loresheet catalogue
+  cannot say what the sheet's dots grant. Ingrained powers are checked for their
+  own prerequisites on an import (the flaw does not waive them) but never count
+  toward a rating. **A warning only**: nothing is refused and nothing the server
+  accepts changes. Custom powers not in the catalogue are skipped. The box's
+  heading is chosen from what is present: *above the dots*, *amalgam prerequisite
+  is not met*, or *Discipline power problems* for both. The amalgam
+  lines follow the level lines under the same cap of 25 lines and "and N more.".
+  **The power-count check was not added:** a Discipline's dots *are* the powers
+  held in it (no separate dots field exists), so the count cannot differ from the
+  dots, and what a character is entitled to per Discipline is not stated in the
+  repo; no entitlement was guessed.
+
+- **Staff are warned when a draft holds a Discipline power above its Discipline's
+  dots (#571).** The draft review page (while the draft awaits a decision) and the
+  sheet-import review page now show a yellow warning for a held power whose level
+  is greater than the dots in that Discipline, such as
+  `disciplines=[{discipline:"oblivion",name:"Necrotic Plague",level:4}]` with
+  nothing under it: *Oblivion: Necrotic Plague is a level 4 power, but the sheet
+  holds only 1 Oblivion power (1 dot).* A sheet has no separate dots field; as
+  the creator counts it, a Discipline's dots are the powers held in it.
+  **Nothing is refused and nothing the server accepts changes**: submit, save and
+  approval behave as before, including the Ceremony prerequisite check (#545),
+  which still accepts that power. On a sheet import, powers bought through
+  Ingrained Discipline are neither counted nor judged: the server re-marks them
+  from its own approved spends. A draft's own `source: "ingrained"` marker is
+  ignored, as in the loresheet required-power check, so a player cannot hide the
+  warning with it, and duplicate entries of one power count once. A power is
+  judged at the higher of the level the sheet claims and the level in the
+  server's own Discipline catalogue, so writing the wrong level, a string or none
+  does not hide it (a custom power not in the catalogue uses its claimed level);
+  unnamed powers each count as a dot; and the import page checks the Ingrained
+  marks as approval would store them, from the spends approved now. Our importer
+  (`player.py`, `_map_rod_to_cc`) reads an export's powers as one per level per
+  Discipline, so an import cannot hold two powers at one level and a real sheet
+  with two can warn falsely; this is how our importer reads exports, not a claim
+  about all of them. Every entry is examined and the dot counts are exact; at most 25
+  warning lines are listed, largest gap first, then "and N more.", so padding a
+  sheet with harmless entries cannot hide a power. The routes through loresheet dots and In Memoriam era XP are **not covered by tests**; from the code they add ordinary powers that count as dots, but if one does not, the warning could show falsely and staff should judge it. Mystic of the
+  Void picks live on the merit, so they never warn. Not done: comparing the *number* of
+  powers with the dots (a Discipline's dots are the powers held, so they cannot
+  differ; amalgam prerequisites are now warned about, see the entry above); no
+  book text in the repo says how many powers each dot gives, and loresheets, merits and rulings can add
+  powers outside the count, so the owner's rule is to flag for staff rather than
+  block ("Unclear cases follow the owner's past choices", `.paddock/RULES.md`).
+
+- **Approving a spend is now all-or-nothing (#577). Tested on SQLite and a fake
+  Turso only, not on real Turso: the adapter's transaction behaviour (#587) was
+  tested on dev Turso, but this change's all-or-nothing approval has not been.**
+  The status change to Approved, the character-sheet patch, a coterie background
+  transfer and the audit entry are one commit; Google Sheets mirror calls run only
+  after it. Before, the status was committed first, so a crash or timeout before
+  the patch left the request Approved (its XP counted, XP being derived from
+  approved spends) with the sheet never patched. Applies to every spend type, to
+  single and bulk approval. The approval relies on #533/#587's transaction on
+  Turso, which is live. What to know:
+  - **Staff see different messages.** The text of a refusal reaches staff only when
+    the approval refused it on purpose (`ApprovalRefused`: no longer pending, XP
+    gone, coterie purchase unavailable or re-rated, out of date, a precondition no
+    longer holding) or when `approve_spend` refused (an Ingrained Discipline limit).
+    Any other exception while patching, claiming or logging aborts the approval
+    with the generic "Not approved — something went wrong" message and is logged.
+    Before, such an error was logged and the approval stood unpatched. A patch that
+    merely finds nothing to change still approves and warns, as before. The
+    Ingrained Discipline race protection (#530) is unchanged.
+  - **The first write is a status-checked `UPDATE ... WHERE status = 'Pending'`**,
+    so everything after it runs under the write lock. The session is then expired
+    and the spend re-read, XP is re-read, and every approval precondition (corrected
+    name's sheet level, dependency order, out-of-date rating, cost validity and bulk
+    price, XP, duplicate Skill Specialty, a coterie purchase's availability and
+    price, Ingrained Discipline limits) runs again, as one function that also runs
+    before the write for an early message. So a request someone else has just
+    decided, XP another approval used, a character renamed meanwhile, a twin
+    specialty, or a background re-rated after the check are all refused, instead of
+    being approved on a read that had gone stale.
+  - **Correcting a typo in an Advantage's name** now looks up the entry the way the
+    patch does (with its subcategory), so it can no longer lower `Status (Tremere)`
+    from 3 to 2 while charging for it.
+  - **An out-of-date request is refused when the sheet holds the trait at any other
+    rating than the one the request was made from, above or below** (Attributes,
+    Skills, Advantages, Humanity, Blood Potency). That includes a sheet staff
+    changed by hand: one lowered by hand, or one raised or re-imported so that it
+    already shows the new dot, blocks approval. The refusal says "Deny it and ask
+    the player to submit a new one"; that is wrong when the sheet already shows the
+    new dot, because a new request would charge for the next dot. In that case staff
+    should deny the request and settle the XP by hand. The patch itself also no
+    longer lowers or rewrites a rating the sheet holds at or above the new one.
+  - **A malformed Advantage entry on a sheet** (one with no name, or one that is not
+    an object) now aborts that character's Advantage approvals until the sheet is
+    fixed, instead of being swallowed. With two Advantages of the same name, the
+    first is used; a request against the second is refused as out of date.
+  - **If the COMMIT's reply is lost** the approval may be saved: staff are told to
+    reload and check, the error reaches the usual alerting, and the Sheets mirror is
+    not run. In bulk approval this stops the loop: the items before it are already
+    committed (and mirrored), the items after it are left Pending.
+  - **Not fixed here:** reversing a spend still commits separately (#589); two
+    pending requests for the same Discipline power, ritual or loresheet could both
+    be approved and charged (#590, fixed in the next entry); multi-word skill names
+    can be keyed differently by the sheet and the patch (#591).
+
+- **A repeat purchase of a Discipline power, ritual, formula or loresheet dot is
+  refused at approval (#590, the owner's ruling on #528 Q23).** Two pending
+  requests for the same item both passed submit, and approving both either
+  re-levelled the power or skipped the entry on the sheet while the XP was charged
+  each time. Now approval (single and bulk, early and again under the write lock
+  from #577) refuses a request when the sheet already holds the item, with a
+  reason naming it, for example: *Cannot approve — Iron Ivan already has the
+  Dominate power "Mesmerize" (level 2) on the sheet. Buying it again would charge
+  XP for something already held, so deny this request instead.* The request stays
+  Pending, nothing is charged and nothing is logged; staff deny it. In a bulk batch
+  it is listed under "Skipped" as "repeat purchase". It is checked before the XP
+  check, so a player short of XP is told to deny it, not to wait. What counts as
+  held:
+  - **A Discipline power** (In-Clan, Out-of-Clan, Caitiff and Ghoul): a power of that
+    name on the sheet, whatever its level, found by name alone, as the patch finds
+    it (so a mistyped Discipline cannot get a held power re-levelled). That
+    includes a power the sheet holds because it was bought through the Ingrained
+    Discipline flaw: an ordinary purchase of it is now refused too (before, the patch
+    re-levelled the Ingrained entry and charged XP, but the Discipline's rating did not
+    go up because Ingrained powers are not counted in it). Buying an Ingrained power
+    again through the flaw already had its own refusal ("already has") and is unchanged.
+  - **A ritual or Thin-Blood formula**: one of that name on the sheet, at any level.
+  - **A loresheet dot**: the same loresheet and dot number, found among the
+    sheet's `loresheet_purchases` and, when the loresheet catalogue identifies the
+    loresheet, among Freebies and Starting XP dots as well. A spend stores the
+    loresheet as typed, so one loresheet is on sheets under many spellings. One
+    comparison key is used everywhere (the guard, the sheet patch's own same-dot
+    test, and the catalogue lookups): Unicode is folded (full-width letters become
+    ordinary ones; an accent is split off its letter and dropped, so a pasted
+    "Cafe\u0301" and "Caf\u00e9" agree), case-insensitive, apostrophe-like letters such
+    as U+02BC are deleted, other punctuation (hyphens, underscores, apostrophes, full
+    stops) becomes a space, a leading "the" is dropped, and then all spaces are
+    removed. So "The Circulatory System", "Circulatory
+    System" and `circulatory-system` are one loresheet, as are "Devil's" and "Devils",
+    "Blacksite 24" and "Blacksite24", "St. Paul" and "St.Paul"; a dot bought as one
+    is refused when asked for as another. A "The" typed without its space
+    ("TheBahari") cannot be told from a name like "Theodore" by the key alone, so the
+    catalogue decides: if the name is not identified, it is tried once without the
+    leading "the" and counts only if that identifies a catalogue loresheet. "Theo
+    Bell" and "Theatre" are never shortened. The key folds spelling only: a name with
+    a word added or dropped, "&" for "and", or a number written as a word is a
+    different name. A loresheet is identified by its printed name, so the
+    catalogue's two "The Book of Nod" entries (`the-book-of-nod`, `book-of-nod`) are
+    one, and a dot held under either counts. The patch's own same-dot test used to
+    check only whether a stored id starts with the typed text; it now uses this
+    key too. A name the catalogue cannot identify keeps that older loose test
+    (a stored loresheet id whose key starts with the key of what was typed) and the
+    refusal names the stored purchase, not the text typed; it is never applied to an
+    identified loresheet.
+    Different loresheets with similar names stay different: a stored "Bahari
+    Loresheet" (a name the catalogue lacks) does not make a request for "Bahari" a
+    repeat. A test over the built catalogue checks that no key names two different
+    loresheets and no loresheet's key is a string prefix of another's (the keys with
+    "the" glued on included), so a future entry that breaks this fails loudly. Without a readable catalogue only the purchases on
+    the sheet are matched.
+  - **Not duplicates, still approved:** a different power, ritual or formula at
+    the same level, another dot of a loresheet the sheet holds, the same dot of
+    another loresheet, and everything repeatable (Skills, Attributes, Advantages,
+    Humanity, Blood Potency, which have their own out-of-date check).
+  - **Old data:** a request approved twice before this change stays approved; it is
+    not reversed or flagged. A character with no approved sheet is not refused (there
+    is nothing to check against), as with the other sheet checks.
+  - Prices and submission rules are unchanged: a repeat can still be submitted and
+    is refused only when staff come to approve it. The sheet patch changed in one
+    place only: its same-loresheet-dot test, described above.
+
+- **Loresheet bans now cover sheet imports and the catalogue's own bans (#568).**
+  Two gaps left by #540. A Realm of Darkness import awaiting review
+  (`sheet_review`) now shows the same red staff warning as the draft review page
+  when it holds a banned loresheet; the character was already approved or
+  imported, so it never blocks approval. And a loresheet the catalogue itself
+  bans (`status: banned`, the whole sheet or a single dot, which the creator
+  already refuses to pick) is now refused at a player's submit and at a player's
+  save to a submitted or revision-requested draft, with the same `422`
+  `loresheet_banned` as a staff ban; a loresheet that is both is listed once with
+  the staff reason. Staff saves and approval stay exempt and the staff review
+  page keeps its warning. A single-dot catalogue ban is found the same ways a
+  staff ban is: by id, by qualified or former name, by legacy bare name, as a
+  Freebies merit, a Starting XP purchase or a player-supplied predator-type grant.
+
+- **A route that fails partway should no longer leave half its writes saved on
+  Turso (#533). Not yet tested against real Turso: a dev-database test is
+  pending, and the fix has only run against a fake that models Turso's
+  transaction rules on SQLite.** The Turso adapter committed every statement as
+  it ran, so a failure after a route's first write, such as draft approval's
+  roster row before its backgrounds, kept the earlier writes. Now the first
+  `INSERT`/`UPDATE`/`DELETE`/`REPLACE` opens a transaction (`BEGIN IMMEDIATE`,
+  sent with that write in one conditioned batch) that lasts until the request
+  commits or rolls back. Plain `SELECT`s before it, DDL and `PRAGMA` are
+  unchanged. What to know:
+  - **`BEGIN IMMEDIATE` holds the database's write lock for the rest of the
+    request**, so concurrent writers wait for each other until it commits
+    (before, each write held it for one statement).
+  - **A transaction that sits idle for about 10 seconds is dropped by Turso.** A
+    route that writes and then waits longer than that (for example on a Google
+    Sheets call) before committing now fails at the next statement or the commit
+    with `TursoTransactionLostError` and saves nothing, instead of half-saving.
+    It is an ordinary unhandled error: it is logged, and Discord is alerted only
+    from the fifth occurrence of the same error on the same route.
+  - **Every `WITH ...` statement opens a transaction, even a read**, costing one
+    extra round trip at commit. Telling a CTE read from a CTE write would mean
+    parsing SQL, and a wrong guess could retry a write.
+  - **Only an exact `COMMIT`, `END` or `ROLLBACK`** (optionally followed by
+    `TRANSACTION` and a `;`) ends a transaction. `ROLLBACK TO ...` and statements
+    written with comments or odd spacing run inside it. A plain `ROLLBACK`
+    written with comments is therefore not recognised and fails at the next
+    commit; it never loses data silently. SQLAlchemy and Alembic are unaffected.
+  - **A `SAVEPOINT` that is the first statement of a request** (nothing written
+    yet) is not inside a transaction, so a later `ROLLBACK TO` or `RELEASE`
+    fails with "no such savepoint". No application code uses savepoints today.
+  - **The unhandled-exception handler (`app/__init__.py`) now rolls the failed
+    request's session back before logging the error.** It used to log on the same
+    session and commit, which also committed the request's partial writes. If
+    the rollback itself fails, no error-log row is written for that failure.
+  Requesting a revision now checks the draft's status in the `UPDATE` itself, so
+  it can no longer turn an approved draft back into `revision_requested`.
+  Left for a cleanup: comments in `app/db.py:455`, `app/db_service.py:911` and
+  `:1745` and `scripts/archive_previous_nights.py:59` still say Turso commits
+  each statement on its own.
+- **The In-Memoriam era-XP picker shows which Ceremonies you cannot take
+  yet (#572).** It offered every Ceremony up to your Oblivion level, and the
+  server then refused the draft at submit (`ceremony_prerequisite_missing`). A
+  Ceremony whose prerequisite power you lack is now greyed out with "needs X or
+  Y", as in the free-Ceremony step. An Oblivion power bought with era XP in the
+  same session counts, and Confirm stays off while a picked Ceremony has lost
+  its prerequisite. Names are matched exactly, like the other Ceremony pickers,
+  so a hand-edited save with odd spelling is left to the server's refusal at
+  submit.
 - **Only `main` queues a production deploy.** Every successful dev deploy,
   feature branches included, used to queue one, and each new one replaced the
   run already queued: 82 of the 85 production runs from 23 to 27 December were
@@ -181,6 +490,10 @@ Release notes:
     folded overflow row small enough to fit its field, and rethrows any
     error other than a missing field; Era XP no longer counts ingrained
     powers in a Discipline's level.
+  - *Repair round 3.* The same conditional UPDATE counts a character's other
+    approved Ingrained levels under the request's own current character name,
+    read by the database, so a rename landing between loading the request and
+    approving it cannot make the limit count under a name no spend row carries.
   - *Repair round 4.* The same conditional UPDATE also refuses a duplicate
     power, so two racing requests for one power cannot both be approved.
 - **The staff draft editor can set a merit or flaw's detail (#531).** On
@@ -292,9 +605,11 @@ Release notes:
   of the Void (Ashes to Ashes): ...*), and the Chronicle Wiki stats block gets
   a *Mystic of the Void:* line after Merits & Backgrounds. Names are cleaned
   like other free text (markup, mentions and control characters removed, lone
-  surrogates replaced), and a `powers` field of any shape (a string, a number,
-  an object, non-string entries) is skipped or shown as *(not a power name)*,
-  never an error. Nothing is stored or changed, so no audit entry or Sheets
+  surrogates replaced; the staff draft review page scrubs them too, and so does
+  the PDF, #570), and a `powers` field of any shape (a string, a number, an
+  object, non-string entries) never raises an error: the sheets, the wiki and
+  the review pages show a non-string entry as *(not a power name)*, while the
+  PDF leaves it out. Nothing is stored or changed, so no audit entry or Sheets
   mirror applies. The server's Ceremony prerequisite check followed in the
   entry above (#545 item 2).
 

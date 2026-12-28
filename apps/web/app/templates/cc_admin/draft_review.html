@@ -136,6 +136,17 @@
     </ul>
   </div>
   {% endif %}
+  {% if discipline_power_warnings %}
+  <div class="alert alert-warning py-2 small" data-testid="discipline-power-warnings">
+    <strong>{{ discipline_power_heading }}</strong>
+    A Discipline's dots are the powers held in it. Loresheets, merits and Storyteller rulings can
+    explain a power like this, so nothing is refused: check it before you approve.
+    This is a warning only: it does not block approval or change the draft.
+    <ul class="mb-0 mt-1">
+      {% for line in discipline_power_warnings %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
   {% if loresheet_power_problems %}
   <div class="alert alert-danger py-2 small" data-testid="loresheet-required-power-problems">
     <strong>This draft lacks a power a loresheet dot requires.</strong>

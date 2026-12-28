@@ -133,7 +133,7 @@ These are the behaviors most recently changed. Each has an expected result.
 | Take **Folkloric Bane** (or Grief Phobia, Object of Power, ...) and leave its box empty | Confirm on Freebies and **Submit for Review** stay disabled and name it. A direct submit is `422` `missing_merit_detail` (set 12 in the manual plan) |
 | Give a detail `**bold** @everyone <script>alert(1)</script>` | Reads as plain words on the review page, both Flask sheet pages, the character app, the PDF and the wiki block: no markup, no ping, no script |
 | Take **Baneful Blood**, **Inherited Bane**, **Clan Curse** or (as a Thin-blood) **Discipline Affinity** | A list, not a text box. Baneful Blood offers only the seven clans its catalogue text names; the other clan merits offer the 14 clans (not Caitiff or Thin-blood); Discipline Affinity offers the Disciplines. All four are required. Old free text in a draft still shows and is accepted (set 12.20-12.22 in the manual plan, #538) |
-| Open a sheet with a `Banned From...` background that has a detail | Reads **Banned From... (Prague)** on the review page, import review, character page and the playable sheet (12.19; the character app and CC Admin pages) |
+| Open a sheet with a `Banned From...` background that has a detail | Reads **Banned From... (Prague)** on the CC Admin review page, the import review, and the character app's playable sheet and Me page (12.19; not the Flask player pages, which do not list `backgrounds` rows) |
 | On the character app's sheet, add a merit or flaw that needs a detail | The window asks for it, as Freebies does, and **Add** waits (12.23) |
 
 ### Optional coterie pick
@@ -223,7 +223,7 @@ Then approve and check the roster row:
   after an approval is `409` instead of overwriting it. A save whose
   `character_data` holds Ingrained Discipline, a merit or flaw that needs a
   detail (#482), a merit or flaw staff ban or cap (#485), a loresheet staff
-  ban (#540), Mystic of the Void with its powers wrong (#481; taken with
+  ban (#540) or the catalogue's own ban (#568), Mystic of the Void with its powers wrong (#481; taken with
   no Oblivion dots it is allowed and only flagged for staff, as is Umbrous
   Clutch), a Ceremony none of whose prerequisite powers is known (#545), a
   power a loresheet dot requires and the sheet lacks (#478), no
@@ -246,6 +246,25 @@ Then approve and check the roster row:
   `source: "ingrained"` marker: a creation draft never legitimately carries
   it, so tagging a power with it does not lower the Protean count (a known
   Vicissitude counts whatever its source). The rule is for creation only.
+- **Discipline powers above their dots are a warning, not a refusal (#571).**
+  Submit and save accept a sheet whose `disciplines` hold a power of a higher
+  level than the Discipline's dots (the powers held in it). On a sheet import,
+  powers the server marked `source: "ingrained"` are neither counted nor judged, so
+  the "holds only N powers" count leaves them out; on a draft that marker is
+  ignored. Duplicate entries of a power count once, unnamed powers count each, a
+  power is judged at the higher of its claimed level and its catalogue level, and
+  every entry is examined but at most 25 warning lines are listed, largest gap
+  first, then "and N more.". The
+  routes through loresheet dots and In Memoriam era XP are **not covered by
+  tests** and could still warn falsely. The staff draft
+  review page, while the draft awaits a decision, and the sheet-import review page
+  show a yellow `discipline-power-warnings` box naming the Discipline, power,
+  level and dots. Approval is never blocked. The same box also warns of a held power whose
+  catalogue amalgam prerequisite (another Discipline at a level) the sheet's
+  ratings do not meet, honouring a held Vollgirre 2 substitution and skipping
+  custom powers; amalgam lines follow the level lines under the same cap. Not
+  checked: the number of powers against the dots, since the dots are the powers
+  held (`app/cc_discipline_powers.py`).
 - **Submit** (`POST .../submit`) has one more refusal. Its status change is a
   single `UPDATE` bound to the status and the exact `character_data` the
   checks read. If a save changed either in between, no row matches: nothing is

@@ -9,7 +9,9 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from datetime import datetime, timezone
+from typing import Any, NamedTuple
 
 from .cc_background_stories import predator_type_grants
 from .cc_merit_detail import clean_detail
@@ -27,6 +29,24 @@ def _normalize_skill_key(name: str) -> str:
     no space handling fails every multiword skill.
     """
     return re.sub(r'\s+', '_', (name or '').strip().lower())
+
+
+def _skill_key(skills: Any, name: str) -> str:
+    """The key of the sheet's ``skills`` dict that holds the skill ``name`` (#591).
+
+    ONE lookup for every read and write of a skill's rating (the stale-rating guard, the
+    patch, the reverse patch, the rating read), so they cannot disagree about which entry
+    is meant. A multi-word skill is "animal ken" in the creator's sheet and "animal_ken" in
+    others (what the sheet template and specialties use); names compare by
+    ``_normalize_skill_key`` (case, whitespace, underscores), and the key the sheet already
+    has wins, the underscore one first if a sheet somehow has both. A skill the sheet does
+    not hold yet is stored under the normalised, underscore key.
+    """
+    wanted = _normalize_skill_key(name)
+    held = [k for k in skills if isinstance(k, str)] if isinstance(skills, dict) else []
+    if wanted in held:
+        return wanted
+    return next((k for k in held if _normalize_skill_key(k) == wanted), wanted)
 
 
 def _merge_cc_specialties(data: dict) -> None:
@@ -126,15 +146,31 @@ _DOT = '\u25cf'
 _EMPTY = '\u25cb'
 
 
-def patch_character_draft(spend) -> bool:
-    """Apply an approved spend to the character's CharacterDraft.character_data.
+def stage_character_patch(spend) -> bool:
+    """Stage an approved spend's patch on the session — NO commit, errors raise.
 
-    Also regenerates the character's wiki page stats section if a wiki page exists.
-    Returns True if the draft was found and patched, False otherwise.
-    Errors are logged but never raised — spend approval must not be blocked.
+    For the approval routes (#577): the status change, this patch, a coterie
+    background transfer and the audit row have to land in one commit, so the
+    caller owns the commit and rolls everything back if this raises. Returns
+    True if the draft was found and changed, False if there was nothing to
+    change (no draft, unparsable data, unencodable text, no matching entry) —
+    the approval stands in that case and staff are warned.
+    """
+    return _do_patch(spend)
+
+
+def patch_character_draft(spend) -> bool:
+    """Apply an approved spend's patch and commit it on its own.
+
+    Errors are logged but never raised. NOT for approving a spend: that has to
+    use stage_character_patch inside the approval's one commit (#577), because
+    this commits separately and swallows a failure.
     """
     try:
-        return _do_patch(spend)
+        patched = _do_patch(spend)
+        from app.db import db
+        db.session.commit()
+        return patched
     except Exception as exc:
         logger.warning('character_sheet patch failed for %s: %s', spend.character_name, exc)
         return False
@@ -207,7 +243,8 @@ def character_skill_rating(character_name: str, skill_name: str) -> int:
     if data is None:
         return 0
     try:
-        return int(data.get('skills', {}).get(_normalize_skill_key(skill_name), 0))
+        skills = data.get('skills')
+        return int(skills.get(_skill_key(skills, skill_name), 0)) if isinstance(skills, dict) else 0
     except (TypeError, ValueError):
         return 0
 
@@ -309,6 +346,268 @@ def advantage_sheet_level(character_name: str, trait_name: str, power_name: str 
     return None
 
 
+def _existing_rating(data: dict, category: str, trait_name: str, power_name: str) -> int | None:
+    """The rating the sheet already holds for the trait a spend raises, or None.
+
+    ONE lookup for the guard (spend_staleness_problem) and the patch (_apply_patch),
+    so they cannot disagree about which entry is meant: the same keys the patch
+    writes (lowercased trait name for attributes and skills, the effective
+    "Status (Tremere)" name across backgrounds and merits, the fixed vital fields).
+    None means the sheet holds no such rating: a first purchase, or a category whose
+    spend has no sheet rating (Disciplines and powers, rituals, loresheets,
+    specialties, Ingrained powers), which is never stale on this test.
+    """
+    trait = (trait_name or '').strip()
+    if not trait:
+        return None
+    raw = None
+    if category == 'Attribute':
+        attrs = data.get('attributes')
+        raw = attrs.get(trait.lower()) if isinstance(attrs, dict) else None
+    elif category in _SKILL_CATEGORIES:
+        skills = data.get('skills')
+        raw = skills.get(_skill_key(skills, trait)) if isinstance(skills, dict) else None
+    elif category == 'Advantage (Merit/Background)':
+        key = _effective_advantage_name(trait, power_name).lower()
+        for array_name in ('backgrounds', 'merits'):
+            items = data.get(array_name)
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if isinstance(item, dict) and (item.get('name') or '').lower() == key:
+                    raw = item.get('level')
+                    break
+            if raw is not None:
+                break
+    elif category in _VITAL_SHEET_FIELDS:
+        raw = data.get(_VITAL_SHEET_FIELDS[category])
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def spend_staleness_problem(spend) -> str | None:
+    """Why this request is out of date against the sheet, or None (#577).
+
+    A request is priced and patched from its `current_dots`, the rating the player
+    saw. If the sheet already holds the trait at another rating, an approval would
+    charge for the wrong step and overwrite the sheet's progress: two requests for the
+    same trait, the later one approved first, then the earlier one. Only categories
+    that patch a rating are checked (see _existing_rating); a trait the sheet does not
+    hold yet, a sheet that cannot be read, and every other category return None.
+    """
+    data = _load_approved_sheet_data(spend.character_name)
+    if data is None:
+        return None
+    power_name = (getattr(spend, 'power_name', '') or '').strip()
+    held = _existing_rating(data, spend.spend_category, spend.trait_name, power_name)
+    if held is None or held == spend.current_dots:
+        return None
+    return (
+        f'{spend.trait_name} is already at {held} dot{"s" if held != 1 else ""} on '
+        f'{spend.character_name}\'s sheet, but this request was made from '
+        f'{spend.current_dots}: it is out of date. Deny it and ask the player to '
+        f'submit a new one'
+    )
+
+
+_RITUAL_KINDS = {'Blood Sorcery Ritual': 'ritual', 'Thin-Blood Alchemy Formula': 'formula'}
+
+
+def _name_key(value) -> str:
+    """How sheet names are compared here: trimmed, case-insensitive, any type (a sheet is client-authored)."""
+    return str(value or '').strip().lower()
+
+
+def _list(value) -> list:
+    """``value`` if it is a list, else an empty one: a sheet's lists are client-authored."""
+    return value if isinstance(value, list) else []
+
+
+def _level_suffix(level) -> str:
+    return f' (level {level})' if isinstance(level, int) and not isinstance(level, bool) else ''
+
+
+def already_held_purchase(spend) -> str | None:
+    """What the sheet already holds that this spend would buy a second time, or None (#590).
+
+    The owner ruled (#528, Q23) that a repeat purchase of a Discipline power, a
+    ritual or formula, or a loresheet dot is refused at approval, so the player is
+    never charged twice for something the sheet holds. Skills, attributes and the
+    like are not here: buying them again is the normal way to raise them, and a
+    request made from a stale rating is refused by spend_staleness_problem. An
+    Ingrained Discipline power has its own check (ingrained_power_problem).
+
+    Returns the held thing in words, for the refusal ("the Dominate power "Compel"
+    (level 1)"). Matching is deliberately the patch's own (and, for a loresheet,
+    wider), so the refusal covers at least the cases where _apply_patch would
+    re-level or silently skip the entry while the XP was charged: a power is the same power by name alone (the patch finds
+    it by name), a ritual or formula by name alone, a loresheet dot by the
+    loresheet and its dot number. The level of a held power or ritual does not
+    matter: a repeat at another level is a repeat. Nothing found, no approved sheet
+    or an unreadable one: None, as every other sheet guard.
+    """
+    data = _load_approved_sheet_data(spend.character_name)
+    if data is None:
+        return None
+    category = spend.spend_category
+    trait = (spend.trait_name or '').strip()
+    power = (getattr(spend, 'power_name', '') or '').strip()
+
+    if category in _DISCIPLINE_CATEGORIES:
+        wanted = _name_key(power)
+        for p in _list(data.get('disciplines')):
+            if isinstance(p, dict) and wanted and _name_key(p.get('name')) == wanted:
+                discipline = str(p.get('discipline') or trait).strip().title()
+                return f'the {discipline} power "{str(p.get("name")).strip()}"{_level_suffix(p.get("level"))}'
+        return None
+
+    if category in _RITUAL_KINDS:
+        wanted = _name_key(trait)
+        for r in _list(data.get('rituals')):
+            if isinstance(r, dict) and wanted and _name_key(r.get('name')) == wanted:
+                return f'the {_RITUAL_KINDS[category]} "{str(r.get("name")).strip()}"{_level_suffix(r.get("level"))}'
+        return None
+
+    if category == 'Loresheet':
+        return _held_loresheet_dot(data, trait, spend.new_dots)
+    return None
+
+
+# Letters that are apostrophes in all but category: they are word characters to ``\w``, so
+# they have to be deleted by name or "Devil\u02bcs" would not fold to "Devils".
+_APOSTROPHE_LETTERS = re.compile('[\u02b9\u02bb\u02bc\u02bd\u02c8\u02ca\u02cb]')
+
+
+def loresheet_key(value) -> str:
+    """THE normalised form of a loresheet's name, for every comparison of one (#590).
+
+    Unicode is folded first (NFKD: full-width letters become ordinary ones and an accent
+    is split off its letter, then dropped, so a name pasted in either form agrees);
+    case-insensitive; apostrophe-like letters (U+02BC and kin) are deleted; every run of
+    other punctuation (hyphens, underscores, apostrophes, full stops, ...) becomes a
+    space; a leading "the" word is dropped; then ALL spaces are removed, so the key has
+    no word breaks to disagree about. "The Circulatory System", "Circulatory System"
+    and the catalogue id ``circulatory-system`` are one key (``circulatorysystem``), and
+    so are "Devil's", "Devils" and "Devil\u02bcs", "Blacksite 24" and "Blacksite24", "St.
+    Paul" and "St.Paul". The leading "the" has to go BEFORE the spaces do, or "Theo Bell"
+    would lose its "the" and become ``obell``; a "The" glued to the name ("TheBahari")
+    cannot be told from "Theodore" by the key alone, so _identify_loresheet lets the
+    catalogue decide. Used on what the player typed, on a stored purchase's
+    ``loresheet_id`` and ``name``, and on the catalogue's ids and printed names; nothing
+    else compares loresheet names. It folds spelling only: a name with a word added or
+    dropped is another key.
+    """
+    text = unicodedata.normalize('NFKD', str(value or '')).casefold()
+    text = ''.join(c for c in text if unicodedata.category(c) != 'Mn')
+    key = re.sub(r'[\W_]+', ' ', _APOSTROPHE_LETTERS.sub('', text)).strip()
+    if key.startswith('the '):
+        key = key[4:]
+    return key.replace(' ', '')
+
+
+class _Loresheet(NamedTuple):
+    typed: str                  # loresheet_key of what was typed
+    spellings: frozenset        # every key that is this loresheet (empty when unidentified)
+    entries: tuple              # the catalogue entries that are it (usually one)
+
+
+def _identify_loresheet(trait_name: str) -> _Loresheet:
+    """What the catalogue says the typed loresheet is.
+
+    A loresheet is identified by its printed name: what was typed identifies it when its key
+    is the key of an entry's id or printed name, and then every entry with that printed name
+    is the same loresheet (the catalogue lists "The Book of Nod" twice, as ``the-book-of-nod``
+    and ``book-of-nod``). Its spellings are the keys of all their ids and names, each also
+    with "the" glued on the front ("TheBahari"). A typed name that is not identified is tried
+    once more without a leading "the" glued to it, and only that catalogue match counts, so
+    "TheBahari" is "The Bahari" while "Theatre" never becomes ``atre``. Not identified (no
+    readable catalogue, or a name it lacks): no spellings, no entries.
+    """
+    from app.cc_background_stories import _read_catalog
+
+    typed = loresheet_key(trait_name)
+    entries = [e for e in _read_catalog()[0] if isinstance(e, dict)]
+    keys = [(e, loresheet_key(e.get('id')), loresheet_key(e.get('name'))) for e in entries]
+
+    def printed_names(wanted: str) -> set[str]:
+        return {name for _e, ident, name in keys if wanted and wanted in (ident, name)}
+
+    printed = printed_names(typed)
+    if not printed and len(typed) > 3 and typed.startswith('the'):
+        printed = printed_names(typed[3:])
+    same = tuple(e for e, _ident, name in keys if name in printed)
+    spellings = {k for e, ident, name in keys if name in printed for k in (ident, name)}
+    return _Loresheet(typed, frozenset(spellings | {'the' + k for k in spellings}), same)
+
+
+def loresheet_purchase_matches(lp, trait_name: str, dot, identified=None) -> bool:
+    """Whether a ``loresheet_purchases`` entry is dot ``dot`` of the loresheet ``trait_name`` names.
+
+    THE one comparison, used by the repeat-purchase guard and by the spend patch's own
+    same-dot test (#590), so they cannot disagree about which purchase is meant. A spend
+    stores the loresheet as typed and an import as printed, so one loresheet is on sheets
+    under many spellings: the entry matches when its ``loresheet_id`` or ``name`` has the
+    key of any spelling of the loresheet (see _identify_loresheet). Only when the
+    catalogue cannot identify what was typed does the loose test apply (a stored id whose
+    key starts with the typed key), as the patch has always skipped a loresheet it could
+    not tell apart. It is never applied to an identified loresheet, so "Bahari" does not
+    match a different loresheet whose name merely starts with it.
+    """
+    if not isinstance(lp, dict) or lp.get('dot') != dot:
+        return False
+    found = identified or _identify_loresheet(trait_name)
+    if not found.typed:
+        return False
+    stored = [k for k in (loresheet_key(lp.get('loresheet_id')), loresheet_key(lp.get('name'))) if k]
+    if found.entries:
+        return any(k in found.spellings for k in stored)
+    return any(k == found.typed for k in stored) or \
+        (bool(stored) and loresheet_key(lp.get('loresheet_id')).startswith(found.typed))
+
+
+def _held_loresheet_dot(data: dict, trait: str, dot) -> str | None:
+    """The loresheet dot the sheet holds that a purchase of ``dot`` of ``trait`` repeats, or None.
+
+    Found among the sheet's own ``loresheet_purchases`` by loresheet_purchase_matches (the
+    patch's matcher), and, when the catalogue identifies the loresheet, among the dots
+    catalogue held_dots() finds (Freebies merits, Starting XP purchases by exact id) under
+    any entry that is this loresheet. The message names what the sheet holds: the
+    catalogue's printed name, else the stored purchase's own name.
+    """
+    if isinstance(dot, bool) or not isinstance(dot, int):
+        return None
+    found = _identify_loresheet(trait)
+    for lp in _list(data.get('loresheet_purchases')):
+        if loresheet_purchase_matches(lp, trait, dot, found):
+            held = found.entries[0]['name'] if found.entries else \
+                str(lp.get('loresheet_id') or lp.get('name') or trait).strip()
+            return f'dot {dot} of the loresheet "{held}"'
+    if found.entries:
+        from app.cc_background_stories import _read_catalog
+        from app.cc_loresheet_effects import held_dots
+        ids = {e['id'] for e in found.entries}
+        entries = [e for e in _read_catalog()[0] if isinstance(e, dict)]
+        for held_entry, held_dot in held_dots(data, entries):
+            if held_entry['id'] in ids and held_dot.get('dot') == dot:
+                return f'dot {dot} of the loresheet "{found.entries[0]["name"]}"'
+    return None
+
+
+def spend_advantage_sheet_level(spend) -> int | None:
+    """The sheet's current level of the Advantage entry this spend's patch would overwrite.
+
+    Takes the spend itself and builds the name exactly as _do_patch does (stripped
+    power_name folded in as the sub-category, "Status (Tremere)"), so a guard that
+    calls this and the patch cannot look at different entries.
+    """
+    power_name = (getattr(spend, 'power_name', '') or '').strip()
+    return advantage_sheet_level(spend.character_name, spend.trait_name, power_name)
+
+
 def find_trait_sheet_match(
     character_name: str, category: str, trait_name: str, power_name: str = '',
 ) -> dict | None:
@@ -384,7 +683,7 @@ def _spend_text_unencodable(spend, power_name: str) -> bool:
 
 
 def _do_patch(spend) -> bool:
-    from app.db import db, WikiPage
+    from app.db import WikiPage
     from sqlalchemy import func
 
     draft = _find_approved_draft(spend.character_name)
@@ -421,7 +720,6 @@ def _do_patch(spend) -> bool:
     if wiki_page:
         _update_wiki_stats_section(wiki_page, data)
 
-    db.session.commit()
     return True
 
 
@@ -438,6 +736,13 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
     if not trait_name:
         return False
 
+    # Never lower or rewrite a rating the sheet already holds at or above this one:
+    # the request is out of date (the approval routes refuse it first, under the
+    # write lock; this is the patch's own backstop).
+    held = _existing_rating(data, category, trait_name, power_name)
+    if held is not None and held >= new_dots:
+        return False
+
     if category == 'Attribute':
         key = trait_name.lower()
         attrs = data.get('attributes', {})
@@ -447,8 +752,8 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
         return False
 
     if category in _SKILL_CATEGORIES:
-        key = trait_name.lower()
-        data.setdefault('skills', {})[key] = new_dots
+        skills = data.setdefault('skills', {})
+        skills[_skill_key(skills, trait_name)] = new_dots
         return True
 
     if category == INGRAINED_CATEGORY:
@@ -572,10 +877,11 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
 
     if category == 'Loresheet':
         purchases = data.setdefault('loresheet_purchases', [])
-        # Avoid adding the same loresheet+dot twice
-        for lp in purchases:
-            if lp.get('dot') == new_dots and lp.get('loresheet_id', '').lower().startswith(trait_name.lower()):
-                return True
+        # Avoid adding the same loresheet+dot twice (the same matcher as the approval's
+        # repeat-purchase guard, #590)
+        found = _identify_loresheet(trait_name)
+        if any(loresheet_purchase_matches(lp, trait_name, new_dots, found) for lp in purchases):
+            return True
         purchases.append({'loresheet_id': trait_name, 'dot': new_dots})
         return True
 
@@ -669,8 +975,8 @@ def _apply_reverse_patch(data: dict, category: str, trait_name: str, power_name:
         return False
 
     if category in _SKILL_CATEGORIES:
-        key = trait_name.lower()
         skills = data.get('skills', {})
+        key = _skill_key(skills, trait_name)
         if skills.get(key) == new_dots:
             skills[key] = current_dots
             return True

@@ -236,6 +236,19 @@ def _row_to_ledger(row: DbLedgerEntry) -> LedgerEntry:
     )
 
 
+class ApprovalRefused(ValueError):
+    """An approval that must not go ahead, found under the write lock (#577).
+
+    Raised after the session has been rolled back: nothing was written, no XP is
+    charged, and the message is meant for staff. `problem` is the approval precheck's own
+    record of the refusal (the bulk list words it differently), when it came from there.
+    """
+
+    def __init__(self, message, problem=None):
+        super().__init__(message)
+        self.problem = problem
+
+
 class DBService:
     """SQLAlchemy-backed data service with the same API as SheetsClient."""
 
@@ -875,8 +888,14 @@ class DBService:
         return _row_to_spend(row) if row else None
 
     def approve_spend(self, row_index: int, verified_cost: int,
-                      reviewer: str, notes: str = '', trait_name: str | None = None) -> None:
+                      reviewer: str, notes: str = '', trait_name: str | None = None,
+                      commit: bool = True) -> None:
         """Approve a spend request.
+
+        commit=False stages the approval on the session without committing, for
+        the approval routes (#577): they add the sheet patch and the audit row
+        and commit once, so a failure partway leaves the request Pending. The
+        caller must then commit or roll back.
 
         trait_name, when provided, corrects the stored trait name before the
         sheet patch is applied — lets staff resolve a "close match" warning
@@ -888,30 +907,73 @@ class DBService:
         if not row:
             raise ValueError(f'Spend request not found: {row_index}')
         if row.spend_category == INGRAINED_CATEGORY:
-            self._approve_ingrained_spend(row, verified_cost, reviewer, notes, trait_name)
+            self._approve_ingrained_spend(row, verified_cost, reviewer, notes, trait_name, commit)
             return
+        # The FIRST write is a status-checked UPDATE (#577): on Turso it opens the
+        # transaction (BEGIN IMMEDIATE, the write lock), on SQLite it takes the write
+        # lock, so what is read next is read under that lock. A request someone else
+        # has already approved or denied matches no row and nothing else happens.
+        table = DbSpendRequest.__table__
+        values = {
+            'status': 'Approved', 'verified_cost': verified_cost, 'reviewed_by': reviewer,
+            'review_date': _now_str(), 'st_notes': notes,
+        }
         if trait_name is not None:
-            row.trait_name = trait_name.strip()[:100]
-        row.status = 'Approved'
-        row.verified_cost = verified_cost
-        row.reviewed_by = reviewer
-        row.review_date = _now_str()
-        row.st_notes = notes
-        db.session.commit()
+            values['trait_name'] = trait_name.strip()[:100]
+        result = db.session.execute(
+            table.update().where(table.c.id == row.id, func.lower(table.c.status) == 'pending')
+            .values(**values)
+        )
+        if result.rowcount != 1:
+            db.session.rollback()
+            raise ApprovalRefused(
+                'Cannot approve: this request is no longer pending (another staff member has '
+                'just approved or denied it). Reload to see its current state.'
+            )
+        self._refuse_if_unaffordable(row, verified_cost, commit)
+
+    def _refuse_if_unaffordable(self, row: DbSpendRequest, verified_cost: int, commit: bool) -> None:
+        """Re-read the character's XP under the write lock, with this approval counted.
+
+        The route checked affordability before writing, on a read nothing locked, so
+        another approval can have spent the XP since. The approved row is already in
+        the transaction, so available XP below zero means this cost no longer fits:
+        roll back, charge nothing. Else commit, unless the caller commits (commit=False).
+        """
+        # Everything this session loaded before the write lock is stale: a rename,
+        # for one, can have committed since, and the character's XP is keyed by name.
+        # Expire it all and read the row again, so what follows sees only fresh values.
+        db.session.expire_all()
+        name = db.session.get(DbSpendRequest, row.id).character_name
+        available = self.get_xp_totals(name)['available_xp']
+        if available < 0:
+            db.session.rollback()
+            raise ApprovalRefused(
+                f'Cannot approve — {name} no longer has enough XP '
+                f'(this costs {verified_cost} XP and another approval has used it). '
+                f'Nothing was charged.'
+            )
+        if commit:
+            db.session.commit()
+        db.session.refresh(row)
 
     def _approve_ingrained_spend(self, row: DbSpendRequest, verified_cost: int, reviewer: str,
-                                 notes: str, trait_name: str | None) -> None:
-        """Approve an Ingrained Discipline power, only if the levels stay within the limit.
+                                 notes: str, trait_name: str | None, commit: bool = True) -> None:
+        """Approve an Ingrained Discipline power, only if the levels stay within the limit
+        and the character does not already have this power approved.
 
         The route's check (ingrained_power_problem) reads the other approved levels, and
         another approval can land between that read and this write, so the check is
         repeated here as part of the write itself: one UPDATE that sets the status only
-        where the request is still Pending and the character's other approved Ingrained
-        levels, counted by the same statement, plus this one total three or less. A
-        single statement is atomic on SQLite and on Turso (each statement runs alone,
-        and writes are serialised), so two approvals cannot both pass, and none of this
-        needs a transaction that spans requests. XP is spent only by an approved row, so
-        a refused approval charges nothing. Raises ValueError when it does not apply.
+        where the request is still Pending, the character's other approved Ingrained
+        levels, counted by the same statement, plus this one total three or less, and
+        the same statement finds no other approved request for the same Discipline and
+        power name (1 + 1 is within the level limit, so two racing requests for one
+        power would otherwise both pass). A single statement is atomic on SQLite and on
+        Turso (each statement runs alone, and writes are serialised), so two approvals
+        cannot both pass, and none of this needs a transaction that spans requests. XP
+        is spent only by an approved row, so a refused approval charges nothing. Raises
+        ApprovalRefused (a ValueError) when it does not apply, for any of those reasons.
         """
         table = DbSpendRequest.__table__
         other = table.alias('other_ingrained')
@@ -967,13 +1029,12 @@ class DBService:
         result = db.session.execute(stmt)
         if result.rowcount != 1:
             db.session.rollback()
-            raise ValueError(
+            raise ApprovalRefused(
                 f'Cannot approve: the request is no longer pending, approving it would take '
                 f'the character past {INGRAINED_MAX_LEVELS} levels of Ingrained Discipline powers, '
                 f'or the character already has this power approved.'
             )
-        db.session.commit()
-        db.session.refresh(row)
+        self._refuse_if_unaffordable(row, verified_cost, commit)
 
     def deny_spend(self, row_index: int, reviewer: str,
                    notes: str = '') -> None:
