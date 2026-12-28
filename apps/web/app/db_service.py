@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from datetime import date as _date_type, datetime, timedelta
 from typing import Optional
 
@@ -253,6 +254,16 @@ class ApprovalRefused(ValueError):
 # be read back exactly from the audit log's ids (#589): an audit row otherwise names the
 # character but not the spend, and review dates are whole seconds, so ties are common.
 _APPROVAL_TAG = re.compile(r' \[spend #(\d+)\]$')
+
+
+def _name_key(name) -> str:
+    """The one way the reversal code compares character names: NFKC, casefolded, stripped.
+
+    Not SQL lower(), which SQLite and libsql apply to ASCII only: a character renamed to
+    "Éva" is "Éva" to the database and "éva" to Python, and a query on one side matched
+    nothing of the other (#589).
+    """
+    return unicodedata.normalize('NFKC', str(name or '')).casefold().strip()
 
 
 def tag_approval_details(details: str, spend_id: int) -> str:
@@ -1172,45 +1183,48 @@ class DBService:
         with no date) cannot be ordered, and the other one is then treated as LATER, so
         neither can be reversed here: refusing is safe, guessing refunded XP.
         """
-        name = (row.character_name or '').lower()
-        others = DbSpendRequest.query.filter(
-            func.lower(DbSpendRequest.character_name) == name,
-            func.lower(DbSpendRequest.status) == 'approved',
-            DbSpendRequest.id != row.id,
-        ).all()
+        name = _name_key(row.character_name)
+        # Names are compared here, in Python, with _name_key; the status test is ASCII.
+        approved = [
+            o for o in DbSpendRequest.query.filter(
+                func.lower(DbSpendRequest.status) == 'approved').all()
+            if _name_key(o.character_name) == name
+        ]
+        others = [o for o in approved if o.id != row.id]
         if not others:
             return
+        # An approval's audit entry is found by the spend id in its tag, not by the
+        # character's name, so a rename or a spelling of the name cannot hide it.
+        wanted = {o.id for o in approved}
         approved_at: dict[int, int] = {}      # spend id -> id of its newest approval entry
         for entry_id, details in db.session.query(DbAuditLog.id, DbAuditLog.details).filter(
-            func.lower(DbAuditLog.target_character) == name,
             DbAuditLog.action_type == 'approve_spend',
         ).order_by(DbAuditLog.id):
             tag = _APPROVAL_TAG.search(details or '')
-            if tag:
+            if tag and int(tag.group(1)) in wanted:
                 approved_at[int(tag.group(1))] = entry_id
 
-        def after(other: DbSpendRequest) -> tuple[bool, bool]:
-            """(approved after row, provably so or by refusing to guess)."""
+        def unordered(a: DbSpendRequest, b: DbSpendRequest) -> bool:
+            """Both untagged and approved in the same second (or undated): no order."""
+            if a.id in approved_at or b.id in approved_at:
+                return False
+            da, db_ = a.review_date or '', b.review_date or ''
+            return not da or not db_ or da == db_
+
+        def after(other: DbSpendRequest) -> bool:
+            """Whether `other` was approved after row, counting what cannot be told as after."""
             mine, theirs = approved_at.get(row.id), approved_at.get(other.id)
             if mine is not None and theirs is not None:
-                return theirs > mine, True
+                return theirs > mine
             if mine is not None:                 # theirs predates the tags
-                return False, True
+                return False
             if theirs is not None:               # mine does
-                return True, True
-            mine_date, their_date = row.review_date or '', other.review_date or ''
-            if mine_date and their_date and mine_date != their_date:
-                return their_date > mine_date, True
-            return True, False                   # a tie: cannot be ordered
+                return True
+            if unordered(row, other):
+                return True                      # a tie: refuse rather than guess
+            return (other.review_date or '') > (row.review_date or '')
 
-        later = []
-        unordered = []
-        for other in others:
-            is_after, proven = after(other)
-            if is_after:
-                later.append(other)
-                if not proven:
-                    unordered.append(other)
+        later = [o for o in others if after(o)]
         if not later:
             return
         later.sort(key=lambda o: (approved_at.get(o.id, -1), o.review_date or '', o.id), reverse=True)
@@ -1221,14 +1235,22 @@ class DBService:
         message = (
             f'Cannot reverse {row.trait_name} ({row.current_dots}→{row.new_dots}): '
             f'{row.character_name} has {"a spend" if len(later) == 1 else "spends"} '
-            f'approved after it that must be reversed first, newest first: {listed}{more}.'
+            f'approved after it that must be reversed first: {listed}{more}.'
         )
-        if unordered:
+        # A spend that cannot be ordered against another approval cannot be reversed at all,
+        # so "reverse them first" is no way out: say so, naming them.
+        stuck = sorted(
+            a.id for a in approved if any(b is not a and unordered(a, b) for b in approved)
+        )
+        blocking = sorted(o.id for o in later if o.id in stuck)
+        if blocking:
+            names = ', '.join(f'#{i}' for i in blocking)
             message += (
-                ' Some of these were approved in the same second as this one, before the '
-                'order of approvals was recorded, so which came first cannot be told: they '
-                'are treated as later, and none of them can be reversed here. Ask a '
-                'developer if one has to be undone.'
+                f' Request {names} cannot be reversed here: approved in the same second as '
+                f'another of this character\'s spends, before the order of approvals was '
+                f'recorded, so which came first cannot be told. '
+                f'{"Neither can this one" if row.id in stuck else "So this one cannot be reversed either"}'
+                f'. Ask a developer if one has to be undone.'
             )
         raise ReversalRefused(message)
 

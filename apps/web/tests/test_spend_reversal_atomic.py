@@ -558,6 +558,101 @@ def test_tagged_same_second_approvals_are_still_ordered_exactly_when_an_older_on
     assert 'XP restored' in _text(_reverse(app, row_id=2))
 
 
+# ── Names are compared in Python, not with SQL lower() (code review round 4) ───────────
+
+def _raise_firearms(app, name=NAME):
+    """Request 2: Firearms 1→2, as a `Skill` (the first dot was a `New Skill`)."""
+    _submit_any(app, 'Skill', 'Firearms', 1, 2, name=name)
+    assert b'Approved Firearms spend' in _approve(app, row_id=2, cost=6).data
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+@pytest.mark.parametrize('new_name', ['Éva', 'Ivan Prime', 'ÉVA ÅNGSTRÖM'])
+def test_a_character_renamed_after_its_approvals_still_has_its_order_checked(
+        tmp_path, monkeypatch, mirror, backend, new_name):
+    """SQLite and libsql lower() only ASCII, so a stored "Éva" never equalled Python's "éva",
+    the later approval was not found and the earlier one was refunded under it."""
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _approved_firearms(app)
+    _raise_firearms(app)
+    with app.app_context():
+        app_module.db_service.rename_character(NAME, new_name)
+    before = _state_for(app, new_name)
+    mirror.reset_mock()
+
+    resp = _reverse(app, row_id=1)
+
+    assert 'approved after it that must be reversed first' in _text(resp)
+    assert 'request #2' in _text(resp)
+    assert _state_for(app, new_name) == before
+    assert before['statuses'] == ['Approved', 'Approved'] and before['xp_spent'] == 9
+    mirror.sync_reverse_spend.assert_not_called()
+    _reverse(app, row_id=2)                                  # newest first still works
+    assert _state_for(app, new_name)['statuses'] == ['Approved', 'Pending']
+
+
+def _state_for(app, name):
+    with app.app_context():
+        return {
+            'statuses': [r.status for r in DbSpendRequest.query.order_by(DbSpendRequest.id)],
+            'xp_spent': sum(r.verified_cost or 0 for r in DbSpendRequest.query
+                            if (r.status or '').lower() == 'approved'),
+            'reversals': DbAuditLog.query.filter_by(action_type='reverse_spend').count(),
+        }
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+def test_a_spelling_of_the_name_in_another_case_still_counts_as_the_same_character(
+        tmp_path, monkeypatch, mirror, backend):
+    """The player form stores the name as it was typed in the URL."""
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _approved_firearms(app)
+    _raise_firearms(app, name=NAME.upper())
+    with app.app_context():
+        assert db.session.get(DbSpendRequest, 2).character_name == NAME.upper()
+
+    assert 'request #2' in _text(_reverse(app, row_id=1))
+    assert _state(app)['statuses'] == ['Approved', 'Approved']
+
+
+def test_the_name_comparison_is_unicode_aware_and_ignores_case_and_edge_spaces():
+    from app.db_service import _name_key
+    assert _name_key('Éva') == _name_key('éva') == _name_key('ÉVA') == _name_key('  Éva ')
+    assert _name_key('E\u0301va') == _name_key('Éva')                      # combining accent
+    assert _name_key('Ｉron Ivan') == _name_key('iron ivan')               # full-width letter
+    assert _name_key('Straße') == _name_key('STRASSE')
+    assert _name_key(None) == '' and _name_key('Iron Ivan') != _name_key('Iron Ivanson')
+
+
+def test_the_refusal_says_so_when_what_blocks_it_cannot_be_reversed_either(monkeypatch, mirror):
+    """An older untagged approval is blocked by two same-second untagged ones that cannot be
+    reversed: "reverse them first" would be no way out, so the message says that."""
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    _submit_any(app, 'New Skill', 'Medicine', 0, 1)
+    _submit_any(app, 'New Skill', 'Stealth', 0, 1)
+    for rid in (1, 2, 3):
+        _approve(app, row_id=rid, cost=3)
+    with app.app_context():
+        for rid, when in {1: '20261227 11:00:00', 2: '20261227 12:00:00',
+                          3: '20261227 12:00:00'}.items():
+            db.session.get(DbSpendRequest, rid).review_date = when
+        db.session.commit()
+    for rid in (1, 2, 3):
+        _strip_approval_tags(app, rid)
+    before = _state(app)
+
+    older = _text(_reverse(app, row_id=1))
+
+    assert 'request #2' in older and 'request #3' in older
+    assert 'Request #2, #3 cannot be reversed here' in older
+    assert 'So this one cannot be reversed either' in older and 'Ask a developer' in older
+    tied = _text(_reverse(app, row_id=2))
+    assert 'Request #3 cannot be reversed here' in tied and 'Neither can this one' in tied
+    assert _state(app) == before
+
+
 # ── The same-second reapproval race (the review's P2) ────────────────────────
 
 def _once_before(monkeypatch, target, name, action):

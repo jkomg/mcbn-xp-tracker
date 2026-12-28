@@ -51,8 +51,11 @@
     second audit row or mirror call.
   - **Last in, first out (code review, repair rounds 2 to 4).** A reversal is
     refused, before anything is saved, if the same character has any other
-    approved spend approved *after* it; the message names those spends (newest
-    first, by request number). Staff reverse the newer spends first, then this one.
+    approved spend approved *after* it; the message names those spends and their
+    request numbers. Staff reverse the newer spends first, then this one. The
+    character is matched in Python (NFKC, case-folded, trimmed), not with SQL
+    `lower()`, which only folds ASCII: a character renamed to "Éva" was otherwise
+    never matched, and its earlier spend could be refunded under a later one.
     Why a blunt rule: purchases rest on each other in ways no check can list, and
     the original per-category check and its one repair both failed, each missing
     more. The review reproduced a
@@ -73,7 +76,10 @@
     any tagged one, and two untagged ones are ordered by review date. **Two
     untagged approvals from the same second cannot be ordered, so each counts as
     later than the other and neither can be reversed here** (the message says so
-    and to ask a developer): refusing is safe, ordering them by request number
+    and to ask a developer). **That also blocks every older untagged approval of
+    that character**: it is refused because those two are "later", and they cannot
+    be reversed, so "reverse the newer ones first" is no way out; the message names
+    the ones that cannot be reversed and says to ask a developer. Refusing is safe, ordering them by request number
     refunded XP while the upgrade stood. Anything approved or re-approved after
     this change is tagged and ordered exactly. The dependency checks this replaces
     (a declared `depends_on`, and a same-trait check by category) are gone.
