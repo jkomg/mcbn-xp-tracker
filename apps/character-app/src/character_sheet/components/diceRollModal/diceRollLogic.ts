@@ -1,7 +1,8 @@
 /**
  * Pure dice-rolling logic extracted from DiceRollModal, RouseCheckButton and
  * RemorseTestButton so it can be tested with an injected random source.
- * Behaviour is intentionally identical to the inline code it replaced.
+ * Scoring follows the owner's rulings on #528 (Q15 messy critical, Q16 bestial
+ * failure and optional difficulty); the rest is as the inline code had it.
  */
 
 export type ResultType =
@@ -30,20 +31,54 @@ export const hungerDiceCount = (hunger: number, poolSize: number): number =>
     Math.min(hunger, poolSize)
 
 /**
- * Score a rolled pool. Hunger 1 is always a bestial-failure entry; 6-9 are
- * successes; every 10 is a critical entry, and each pair of 10s is worth 4
- * successes (a leftover 10 is worth 1).
+ * An optional difficulty (owner, #528 Q16). Blank, zero, negative or
+ * non-numeric means "no difficulty"; fractions round down.
+ */
+export const normalizeDifficulty = (value: unknown): number | null => {
+    if (typeof value === "string" && value.trim() === "") return null
+    if (value === null || value === undefined) return null
+    const n = typeof value === "number" ? value : Number(value)
+    if (!Number.isFinite(n)) return null
+    const whole = Math.floor(n)
+    return whole >= 1 ? whole : null
+}
+
+export type ScoredRoll = {
+    totalSuccesses: number
+    results: DieResultEntry[]
+    /** The difficulty used, or null when none was set. */
+    difficulty: number | null
+    /** successes - difficulty; null when no difficulty was set. */
+    margin: number | null
+    /** Fewer successes than the difficulty; with no difficulty, zero successes. */
+    failed: boolean
+    /** A critical pair (two 10s) in which at least one 10 is a Hunger die. */
+    messyCritical: boolean
+    /** A failed roll on which a Hunger die shows 1. */
+    bestialFailure: boolean
+}
+
+/**
+ * Score a rolled pool. 6-9 are successes; every 10 is a critical entry, and
+ * each pair of 10s is worth 4 successes (a leftover 10 is worth 1).
+ *
+ * The roll fails when it has fewer successes than `difficulty`; with no
+ * difficulty it fails only on zero successes. A Hunger 1 is a bestial failure
+ * only on a failed roll, and a pair of 10s with a Hunger 10 is a messy
+ * critical.
  */
 export const scoreDice = (
-    dice: ScorableDie[]
-): { totalSuccesses: number; results: DieResultEntry[] } => {
+    dice: ScorableDie[],
+    difficulty?: number | null
+): ScoredRoll => {
     const results: DieResultEntry[] = []
     const allTens: ScorableDie[] = []
     let totalSuccesses = 0
+    let hungerOne = false
 
     dice.forEach((die) => {
         if (die.isBloodDie && die.value === 1) {
-            results.push({ type: "bestial-failure", value: die.value })
+            hungerOne = true
         } else if (die.value >= SUCCESS_THRESHOLD) {
             if (die.value === 10) {
                 allTens.push(die)
@@ -57,8 +92,13 @@ export const scoreDice = (
         }
     })
 
+    // Hunger 10s pair first, so a Hunger 10 is always inside a pair whenever a
+    // pair exists, whatever order the dice were rolled in.
+    allTens.sort((x, y) => Number(y.isBloodDie) - Number(x.isBloodDie))
+
     const totalCritPairs = Math.floor(allTens.length / 2)
     const remainingTens = allTens.length % 2
+    const messyCritical = totalCritPairs > 0 && allTens.some((d) => d.isBloodDie)
 
     for (let i = 0; i < totalCritPairs; i++) {
         const die1 = allTens[i * 2]
@@ -74,7 +114,26 @@ export const scoreDice = (
         totalSuccesses += 1
     }
 
-    return { totalSuccesses, results }
+    const target = normalizeDifficulty(difficulty)
+    const failed = totalSuccesses < (target ?? 1)
+    const bestialFailure = failed && hungerOne
+    if (bestialFailure) {
+        dice.forEach((die) => {
+            if (die.isBloodDie && die.value === 1) {
+                results.push({ type: "bestial-failure", value: 1 })
+            }
+        })
+    }
+
+    return {
+        totalSuccesses,
+        results,
+        difficulty: target,
+        margin: target === null ? null : totalSuccesses - target,
+        failed,
+        messyCritical,
+        bestialFailure
+    }
 }
 
 type WillpowerTrack = {
