@@ -18,7 +18,7 @@ from typing import Optional
 import logging
 import uuid
 
-from sqlalchemy import exists, func, insert, literal, or_, select
+from sqlalchemy import exists, func, insert, literal, or_, select, union_all
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.db import (
@@ -40,7 +40,10 @@ from app.cc_ingrained_powers import (
     CATEGORY as INGRAINED_CATEGORY, MAX_TOTAL_LEVELS as INGRAINED_MAX_LEVELS, canonical_discipline_name, canonical_power_name, ingrained_power_problem,
 )
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
-from app.name_match import assign_names, name_matches, roster_names, stored_spellings
+from app.name_match import (
+    assign_names, find_character, name_candidates, name_key, name_matches, stored_spellings,
+    _character_spellings,
+)
 from app.models import Character, PlayPeriod, XPClaim, SpendRequest, LedgerEntry, AuditEntry
 from app import game_calendar
 from app.game_calendar import night_has_started, night_start_date
@@ -268,9 +271,7 @@ class DBService:
         return [_row_to_character(r) for r in rows]
 
     def get_character(self, name: str) -> Optional[Character]:
-        row = DbCharacter.query.filter(
-            name_matches(DbCharacter.character_name, name)
-        ).first()
+        row = find_character(name)
         return _row_to_character(row) if row else None
 
     def add_character(self, char: Character, commit: bool = True) -> DbCharacter:
@@ -298,9 +299,7 @@ class DBService:
         return row
 
     def update_character(self, name: str, updates: dict) -> None:
-        row = DbCharacter.query.filter(
-            name_matches(DbCharacter.character_name, name)
-        ).first()
+        row = find_character(name)
         if not row:
             raise ValueError(f'Character not found: {name}')
 
@@ -364,9 +363,7 @@ class DBService:
         db.session.commit()
 
     def delete_character(self, name: str) -> None:
-        row = DbCharacter.query.filter(
-            name_matches(DbCharacter.character_name, name)
-        ).first()
+        row = find_character(name)
         if not row:
             raise ValueError(f'Character not found: {name}')
         db.session.delete(row)
@@ -374,9 +371,7 @@ class DBService:
 
     def rename_character(self, old_name: str, new_name: str) -> None:
         """Rename a character and update all related records atomically."""
-        char_row = DbCharacter.query.filter(
-            name_matches(DbCharacter.character_name, old_name)
-        ).first()
+        char_row = find_character(old_name)
         if not char_row:
             raise ValueError(f'Character not found: {old_name}')
         # Another character under the new name, in any capital: the character being
@@ -1262,6 +1257,44 @@ class DBService:
 
     # ── XP Totals (computed) ─────────────────────────────────────────────────
 
+    def _xp_components(self, name: str) -> tuple[int, int, int, int]:
+        """(creation_xp, approved spends, ledger awarded, ledger spent) for `name`, in ONE
+        statement: the roster row, the ledger sums and the approved-spend sums of every
+        row that could be this name (name_candidates, a superset), grouped by exact
+        stored name. Python then keeps the spellings that are the name and applies the
+        two-characters-one-key rule (#602), so no row is missed and a Turso round trip
+        is saved rather than added (it was three queries before)."""
+        key = name_key(name)
+        if not key:
+            return 0, 0, 0, 0
+        zero = literal(0)
+        stmt = union_all(
+            select(literal('r').label('k'), DbCharacter.character_name.label('n'),
+                   func.coalesce(DbCharacter.creation_xp, 0).label('a'), zero.label('b'))
+            .where(name_candidates(DbCharacter.character_name, name)),
+            select(literal('l'), DbLedgerEntry.character_name,
+                   func.coalesce(func.sum(DbLedgerEntry.awarded), 0),
+                   func.coalesce(func.sum(DbLedgerEntry.spent), 0))
+            .where(name_candidates(DbLedgerEntry.character_name, name))
+            .group_by(DbLedgerEntry.character_name),
+            select(literal('s'), DbSpendRequest.character_name,
+                   func.coalesce(func.sum(DbSpendRequest.verified_cost), 0), zero)
+            .where(name_candidates(DbSpendRequest.character_name, name),
+                   func.lower(DbSpendRequest.status) == 'approved')
+            .group_by(DbSpendRequest.character_name),
+        )
+        rows = [r for r in db.session.execute(stmt).all()
+                if isinstance(r.n, str) and name_key(r.n) == key]
+        roster = {r.n: int(r.a or 0) for r in rows if r.k == 'r'}
+        allowed = _character_spellings(key, str(name), list(roster))
+        if allowed is not None:
+            rows = [r for r in rows if r.n in allowed]
+        creation_xp = next((int(r.a or 0) for r in rows if r.k == 'r'), 0)
+        total_spends = sum(int(r.a or 0) for r in rows if r.k == 's')
+        awarded = sum(int(r.a or 0) for r in rows if r.k == 'l')
+        spent = sum(int(r.b or 0) for r in rows if r.k == 'l')
+        return creation_xp, total_spends, awarded, spent
+
     def get_xp_totals(self, name: str) -> dict:
         """Compute XP totals for a character using SQL aggregates.
 
@@ -1272,30 +1305,7 @@ class DBService:
         spelt like `name` in any capital, found in Python and then summed by exact
         value, so a non-ASCII capital cannot hide a row from the total.
         """
-        roster = roster_names()
-        char_row = DbCharacter.query.filter(
-            name_matches(DbCharacter.character_name, name, roster=roster)
-        ).first()
-        creation_xp = char_row.creation_xp or 0 if char_row else 0
-
-        # Approved spend totals
-        spend_result = db.session.query(
-            func.coalesce(func.sum(DbSpendRequest.verified_cost), 0)
-        ).filter(
-            name_matches(DbSpendRequest.character_name, name, roster=roster),
-            func.lower(DbSpendRequest.status) == 'approved',
-        ).scalar()
-        total_spends = int(spend_result or 0)
-
-        # Ledger aggregates
-        ledger_result = db.session.query(
-            func.coalesce(func.sum(DbLedgerEntry.awarded), 0).label('awarded'),
-            func.coalesce(func.sum(DbLedgerEntry.spent), 0).label('spent'),
-        ).filter(
-            name_matches(DbLedgerEntry.character_name, name, roster=roster)
-        ).first()
-        ledger_awarded = int(ledger_result.awarded or 0)
-        ledger_spent = int(ledger_result.spent or 0)
+        creation_xp, total_spends, ledger_awarded, ledger_spent = self._xp_components(name)
 
         total_xp = creation_xp + ledger_awarded
         available_xp = total_xp - total_spends - ledger_spent
@@ -1683,7 +1693,7 @@ class DBService:
         all mutations happen through the bot's /prestation command."""
         from sqlalchemy import or_ as _or
 
-        char = DbCharacter.query.filter(name_matches(DbCharacter.character_name, name)).first()
+        char = find_character(name)
         if not char:
             return []
 
@@ -2017,8 +2027,9 @@ class DBService:
         # Joined to the roster in Python (SQL lower() folds ASCII only, #602); a background
         # whose name is shared by two roster characters, and is exactly neither, is left
         # out rather than given to one of them.
-        active = {c.character_name for c in DbCharacter.query.filter(DbCharacter.active.is_(True))}
-        everyone = [n for (n,) in db.session.query(DbCharacter.character_name)]
+        roster = db.session.query(DbCharacter.character_name, DbCharacter.active).all()
+        everyone = [n for n, _active in roster]
+        active = {n for n, is_active in roster if is_active is True or is_active == 1}
         backgrounds = DbCharacterBackground.query.filter(
             DbCharacterBackground.donated_coterie_id.is_(None),
         ).all()

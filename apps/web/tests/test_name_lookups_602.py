@@ -480,3 +480,42 @@ def test_a_blank_or_missing_name_matches_nothing_and_does_not_crash(ctx):
     for asked in ('', '   ', None):
         assert _svc().get_character(asked) is None
         assert _svc().get_xp_totals(asked)['total_xp'] == 0
+
+
+# ── The SQL pre-filter (name_candidates) never hides a row ───────────────────
+
+@pytest.mark.parametrize('stored, asked', [
+    ('\u212aelvin', 'Kelvin'),          # Kelvin sign casefolds to k
+    ('Kelvin', '\u212aELVIN'),
+    ('Stra\u00dfe', 'STRASSE'),         # ß casefolds to ss
+    ('\uff25\uff36\uff21', 'eva'),      # fullwidth letters, NFKC to ASCII
+    ('E\u0301va', 'Éva'),               # decomposed accent
+    ('Éva', 'E\u0301VA'),
+    (' Eva', 'eva'),                    # padding
+    ('Eva\t', 'EVA'),
+    ('EVA', 'eva'),
+    ('eva', 'EVA'),
+])
+def test_the_prefilter_finds_every_spelling_python_says_is_the_name(ctx, stored, asked):
+    _char('Somebody Else')
+    _ledger(stored, awarded=7)
+    _ledger('Another Person', awarded=100)
+    assert _svc().get_xp_totals(asked)['ledger_awarded'] == 7
+    assert len(_svc().get_ledger_for_character(asked)) == 1
+    assert stored_spellings(DbLedgerEntry.character_name, asked) == [stored]
+
+
+def test_get_xp_totals_is_one_round_trip_on_turso(tmp_path, monkeypatch):
+    server = FakeTurso(tmp_path / 'trips.sqlite')
+    server.install(monkeypatch)
+    app = _build(SQLALCHEMY_DATABASE_URI='sqlite+pysqlite:///:memory:',
+                 SQLALCHEMY_ENGINE_OPTIONS={'creator': server.connect, 'poolclass': NullPool})
+    with app.app_context():
+        _char('Éva', xp=10)
+        _ledger('éva', awarded=5)
+        server.calls.clear()
+        assert _svc().get_xp_totals('ÉVA')['available_xp'] == 15
+        assert len(server.sql_sent()) == 1, server.sql_sent()
+        server.calls.clear()
+        assert _svc().get_character('éva').character_name == 'Éva'
+        assert len(server.sql_sent()) == 1, server.sql_sent()

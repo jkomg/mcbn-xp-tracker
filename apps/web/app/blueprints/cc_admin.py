@@ -81,7 +81,7 @@ from app.cc_normalize import (  # noqa: F401  (normalize_* re-exported)
 )
 from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows, trade_among_equals_pick
 from app.db import CharacterDraft, CcRestriction, DbCharacter, DbCharacterBackground, db
-from app.name_match import ambiguous_character_names, name_matches
+from app.name_match import ambiguous_character_names, find_character
 from app import db_service, sheets_sync
 from app.db_service import _background_key as background_key
 from app.models import Character
@@ -675,7 +675,7 @@ def _find_roster_row(draft, char_name):
     # name as wildcards, and SQL lower() folds ASCII only (#602): the match is made
     # in Python (name_match), which also refuses to pick between two roster
     # characters whose names differ only by capitals.
-    return DbCharacter.query.filter(name_matches(DbCharacter.character_name, char_name)).first()
+    return find_character(char_name)
 
 
 def _roster_conflict(row, draft):

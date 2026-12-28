@@ -18,7 +18,7 @@ from flask import Blueprint, current_app, jsonify, request
 
 from app import db_service, sheets_sync, limiter
 from app.game_calendar import calendar_state
-from app.name_match import name_matches
+from app.name_match import find_character, name_matches
 from app.auth import is_allowed_discord_user
 from app.cc_normalize import scrub_unencodable_text, unencodable_text_problem
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
@@ -1727,7 +1727,7 @@ def upsert_wiki_page():
 @_limit('120 per minute')
 def set_character_status(name):
     """Set a character's status (active/deceased/retired) via the sync script."""
-    from app.db import db, DbCharacter
+    from app.db import db
     data, bad_body = _json_object_body()
     if bad_body:
         return bad_body
@@ -1746,9 +1746,7 @@ def set_character_status(name):
     if raw_requester is not None and not isinstance(raw_requester, str):
         return jsonify({'error': 'requesterDiscordName must be a string'}), 400
     requester_name = (raw_requester or 'bot').strip() or 'bot'
-    row = DbCharacter.query.filter(
-        name_matches(DbCharacter.character_name, name)
-    ).first()
+    row = find_character(name)
     if not row:
         return jsonify({'error': 'character not found'}), 404
     previous_status = row.status or ('active' if row.active else 'retired')
@@ -2099,11 +2097,9 @@ def delete_character(name):
     Refused with 409 if the character has any XP claims, spend requests, or
     ledger entries — those characters should be retired/deceased instead.
     """
-    from app.db import db, DbCharacter, DbXPClaim, DbSpendRequest, DbLedgerEntry
+    from app.db import db, DbXPClaim, DbSpendRequest, DbLedgerEntry
 
-    row = DbCharacter.query.filter(
-        name_matches(DbCharacter.character_name, name)
-    ).first()
+    row = find_character(name)
     if not row:
         return jsonify({'error': 'Character not found'}), 404
 
@@ -2966,7 +2962,7 @@ def create_boon():
     if error:
         return error
 
-    from app.db import DbBoon, DbCharacter, db
+    from app.db import DbBoon, db
 
     creditor_name = str(payload.get('creditorCharacterName', '')).strip()
     debtor_name = str(payload.get('debtorCharacterName', '')).strip()
@@ -2978,10 +2974,10 @@ def create_boon():
     if tier not in _BOON_TIERS:
         return jsonify({'error': f'tier must be one of {", ".join(sorted(_BOON_TIERS))}'}), 400
 
-    creditor = DbCharacter.query.filter(name_matches(DbCharacter.character_name, creditor_name)).first()
+    creditor = find_character(creditor_name)
     if not creditor or not creditor.active:
         return jsonify({'error': f'No active character found named "{creditor_name}"'}), 404
-    debtor = DbCharacter.query.filter(name_matches(DbCharacter.character_name, debtor_name)).first()
+    debtor = find_character(debtor_name)
     if not debtor or not debtor.active:
         return jsonify({'error': f'No active character found named "{debtor_name}"'}), 404
     if creditor.id == debtor.id:
@@ -3148,7 +3144,7 @@ def create_scene_request():
     if error:
         return error
 
-    from app.db import DbCharacter, SceneRequest, db
+    from app.db import SceneRequest, db
 
     character_name = str(payload.get('characterName', '')).strip()
     spc_name = str(payload.get('spcName', '')).strip()
@@ -3158,9 +3154,7 @@ def create_scene_request():
     if not character_name or not spc_name or not justification:
         return jsonify({'error': 'characterName, spcName, and justification are required'}), 400
 
-    character = DbCharacter.query.filter(
-        name_matches(DbCharacter.character_name, character_name)
-    ).first()
+    character = find_character(character_name)
     if not character or not character.active:
         return jsonify({'error': f'No active character found named "{character_name}"'}), 404
 
@@ -4076,7 +4070,7 @@ def create_contact_thread():
     if error:
         return error
 
-    from app.db import DbCharacter, DbContactMessage, DbContactParticipant, DbContactThread, db
+    from app.db import DbContactMessage, DbContactParticipant, DbContactThread, db
 
     sender_name = str(payload.get('senderCharacterName', '')).strip()
     recipient_names = payload.get('recipientCharacterNames') or []
@@ -4089,7 +4083,7 @@ def create_contact_thread():
     if not body:
         return jsonify({'error': 'body is required'}), 400
 
-    sender = DbCharacter.query.filter(name_matches(DbCharacter.character_name, sender_name)).first()
+    sender = find_character(sender_name)
     if not sender or not sender.active:
         return jsonify({'error': f'No active character found named "{sender_name}"'}), 404
     if not _requester_can_access_character(sender, effective_discord_id):
@@ -4101,7 +4095,7 @@ def create_contact_thread():
         name = str(raw_name or '').strip()
         if not name:
             continue
-        char = DbCharacter.query.filter(name_matches(DbCharacter.character_name, name)).first()
+        char = find_character(name)
         if not char or not char.active:
             unresolved.append(name)
         elif char.id != sender.id:
@@ -4191,7 +4185,7 @@ def reply_to_contact_thread(thread_id: int):
     if error:
         return error
 
-    from app.db import DbCharacter, DbContactMessage, DbContactParticipant, DbContactThread, db
+    from app.db import DbContactMessage, DbContactParticipant, DbContactThread, db
 
     sender_name = str(payload.get('senderCharacterName', '')).strip()
     body = str(payload.get('body', '')).strip()
@@ -4204,7 +4198,7 @@ def reply_to_contact_thread(thread_id: int):
     if not thread:
         return jsonify({'error': 'Thread not found'}), 404
 
-    sender = DbCharacter.query.filter(name_matches(DbCharacter.character_name, sender_name)).first()
+    sender = find_character(sender_name)
     if not sender or not sender.active:
         return jsonify({'error': f'No active character found named "{sender_name}"'}), 404
     if not _requester_can_access_character(sender, effective_discord_id):

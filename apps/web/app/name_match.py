@@ -25,7 +25,7 @@ from __future__ import annotations
 import logging
 import unicodedata
 
-from sqlalchemy import false
+from sqlalchemy import false, func, literal, or_, select, true, union_all
 
 from app.db import DbCharacter, db
 
@@ -41,14 +41,48 @@ def name_key(value) -> str:
     return unicodedata.normalize('NFKC', str(value or '')).casefold().strip()
 
 
-def _distinct_values(column) -> list[str]:
-    return [v for (v,) in db.session.query(column).distinct().all() if isinstance(v, str)]
+# SQLite/libsql: a value holding any character outside printable ASCII.
+_NON_PRINTABLE_ASCII = '*[^ -~]*'
+
+
+def name_candidates(column, name):
+    """A SQL clause true for every row of `column` that could be `name` by `name_key`.
+
+    A superset, never a miss, and the reason the scans below stay small. For a name
+    whose key is printable ASCII, a stored value is `name` either because it is itself
+    printable ASCII (then its key is `lower(trim(value))`, which SQL computes exactly)
+    or because it holds a character outside printable ASCII (a capital 'É', the Kelvin
+    sign, a decomposed accent, a tab; the GLOB catches every such value, and Python
+    then decides). A name whose key is not plain ASCII gets every row.
+    """
+    key = name_key(name)
+    if key.isascii() and key.isprintable():
+        return or_(func.lower(func.trim(column)) == key, column.op('GLOB')(_NON_PRINTABLE_ASCII))
+    return true()
+
+
+def _read_values(column, name, with_roster: bool):
+    """(distinct candidate values of `column`, candidate roster names) in one statement."""
+    is_roster = column is DbCharacter.character_name
+    if is_roster:
+        stmt = select(literal('r').label('k'), DbCharacter.character_name.label('n')).where(
+            name_candidates(DbCharacter.character_name, name)).distinct()
+    else:
+        stmt = select(literal('c').label('k'), column.label('n')).where(
+            name_candidates(column, name)).distinct()
+        if with_roster:
+            stmt = union_all(
+                select(literal('r').label('k'), DbCharacter.character_name.label('n')).where(
+                    name_candidates(DbCharacter.character_name, name)).distinct(),
+                stmt)
+    rows = [(k, n) for k, n in db.session.execute(stmt).all() if isinstance(n, str)]
+    roster = [n for k, n in rows if k == 'r']
+    return ([n for k, n in rows if k == 'c'] if not is_roster else roster), roster
 
 
 def roster_names() -> list[str]:
-    """Every roster character name, one query. Pass it to `name_matches(roster=...)` when
-    several lookups of one name run together, so each does not read the roster again."""
-    return _distinct_values(DbCharacter.character_name)
+    """Every roster character name, one query."""
+    return [n for (n,) in db.session.query(DbCharacter.character_name).all() if isinstance(n, str)]
 
 
 def _character_spellings(key: str, wanted: str, roster: list[str]) -> list[str] | None:
@@ -68,19 +102,19 @@ def _character_spellings(key: str, wanted: str, roster: list[str]) -> list[str] 
 def stored_spellings(column, name, *, characters: bool = True, roster: list[str] | None = None) -> list[str]:
     """Every distinct value of `column` that is `name` by `name_key`, sorted.
 
-    `characters=True` applies the ambiguity rule for character names (module
-    docstring); pass False for a column that holds something else (a coterie name).
-    `roster` is `roster_names()` when the caller already has it.
+    One query (the roster candidates ride along in the same statement). `characters=True`
+    applies the ambiguity rule for character names (module docstring); pass False for a
+    column that holds something else (a coterie name). `roster` is a list of roster
+    names the caller already has (candidates for this name are enough).
     """
     key = name_key(name)
     if not key:
         return []
-    if roster is None and (characters or column is DbCharacter.character_name):
-        roster = roster_names()
-    if column is DbCharacter.character_name:
-        values = sorted({n for n in roster if name_key(n) == key})
-    else:
-        values = sorted(v for v in _distinct_values(column) if name_key(v) == key)
+    need_roster = characters and roster is None
+    column_values, found_roster = _read_values(column, name, need_roster)
+    if roster is None:
+        roster = found_roster
+    values = sorted({v for v in column_values if name_key(v) == key})
     if not values or not characters:
         return values
     allowed = _character_spellings(key, str(name), roster)
@@ -92,11 +126,23 @@ def stored_spellings(column, name, *, characters: bool = True, roster: list[str]
 def name_matches(column, name, *, characters: bool = True, roster: list[str] | None = None):
     """A SQL clause: `column` holds `name`, however it is capitalised.
 
-    Drop-in for `func.lower(column) == name.lower()`. It reads the column's distinct
+    Drop-in for `func.lower(column) == name.lower()`. It reads the column's candidate
     values first (one extra query), so call it where a session is open.
     """
     spellings = stored_spellings(column, name, characters=characters, roster=roster)
     return column.in_(spellings) if spellings else false()
+
+
+def find_character(name):
+    """The roster row named `name` in any capital, in one query, or None.
+
+    None when no one has the name or when two characters share its key and none is
+    spelt exactly like it (never a guess)."""
+    key = name_key(name)
+    if not key:
+        return None
+    rows = DbCharacter.query.filter(name_candidates(DbCharacter.character_name, name)).all()
+    return pick_by_name(rows, name, lambda r: r.character_name)
 
 
 def ambiguous_character_names(name) -> list[str]:
@@ -106,7 +152,7 @@ def ambiguous_character_names(name) -> list[str]:
     key = name_key(name)
     if not key:
         return []
-    same = sorted(n for n in roster_names() if name_key(n) == key)
+    same = sorted(n for n in _read_values(DbCharacter.character_name, name, False)[0] if name_key(n) == key)
     if len(same) < 2 or str(name).strip() in same:
         return []
     return same

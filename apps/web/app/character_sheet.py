@@ -192,12 +192,10 @@ def _find_character_wiki_page(character_name: str):
 
 def _find_approved_draft(character_name: str):
     """Return the roster character's approved CharacterDraft row, or None."""
-    from app.db import CharacterDraft, DbCharacter
-    from app.name_match import name_matches
+    from app.db import CharacterDraft
+    from app.name_match import find_character
 
-    char_row = DbCharacter.query.filter(
-        name_matches(DbCharacter.character_name, character_name)
-    ).first()
+    char_row = find_character(character_name)
     if not char_row:
         return None
 

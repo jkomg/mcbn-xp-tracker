@@ -16,7 +16,7 @@ from flask import (
 )
 from app.auth import require_staff, get_staff_user, is_staff as _is_staff
 from app.db import db, WikiPage, WikiSyncBlock, DbCharacter, DbSpendRequest
-from app.name_match import name_key, name_matches
+from app.name_match import find_character, name_key, name_matches
 from app.gcs import resolve_cover_url, mirror_markdown_images, is_discord_cdn_url
 
 bp = Blueprint('wiki', __name__)
@@ -312,9 +312,7 @@ def _xp_snapshot(character_name: str) -> tuple[dict | None, list]:
     """Return (xp_totals_dict, approved_spends) for a character, or (None, [])."""
     from sqlalchemy import func as _func
     from app.db import DbLedgerEntry
-    char = DbCharacter.query.filter(
-        name_matches(DbCharacter.character_name, character_name)
-    ).first()
+    char = find_character(character_name)
     if not char:
         return None, []
 
@@ -366,9 +364,7 @@ def page(slug):
     xp_snapshot, approved_spends, char_status = None, [], None
     if p.category == 'characters':
         xp_snapshot, approved_spends = _xp_snapshot(p.title)
-        char_row = DbCharacter.query.filter(
-            name_matches(DbCharacter.character_name, p.title)
-        ).first()
+        char_row = find_character(p.title)
         if char_row:
             char_status = char_row.status or ('active' if char_row.active else 'retired')
     return render_template('wiki/page.html', page=p, body_html=body_html,
