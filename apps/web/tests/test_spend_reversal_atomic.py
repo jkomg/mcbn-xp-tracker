@@ -285,155 +285,241 @@ def test_a_spend_someone_else_just_reversed_is_not_unpatched_or_logged_again(
     mirror.sync_log_action.assert_not_called()
 
 
-def _submit_dependent(app):
-    """A second request that declares it depends on request 1 (the form's own field)."""
-    resp = _player(app).post(f'/player/{NAME}/spend', data={
-        'spend_category': 'New Skill', 'trait_name': 'Medicine', 'justification': 'Study',
-        'current_dots': '0', 'new_dots': '1', 'depends_on': '1'}, follow_redirects=True)
-    assert b'Spend request submitted' in resp.data
+def _submit_any(app, category, trait, current, new, power='', name=NAME):
+    resp = _player(app).post(f'/player/{name}/spend', data={
+        'spend_category': category, 'trait_name': trait, 'current_dots': str(current),
+        'new_dots': str(new), 'power_name': power, 'justification': 'Downtime'},
+        follow_redirects=True)
+    assert b'Spend request submitted' in resp.data, resp.data.decode()[-1500:]
+
+
+def _buy(app, spec, row_id, name=NAME):
+    """Submit and approve one purchase through the real routes."""
+    category, trait, current, new, power, cost = spec
+    _submit_any(app, category, trait, current, new, power, name)
+    _approve(app, row_id=row_id, cost=cost)
+    with app.app_context():
+        assert db.session.get(DbSpendRequest, row_id).status == 'Approved'
+
+
+# (sheet, earlier purchase, later purchase that stands on it or shares its trait). Every
+# one was reproduced by the code review as a reversal that refunded XP while the later
+# spend stood; none needs any knowledge of why they are related.
+_LATER_STANDS = {
+    'skill raised in another category': (
+        None, ('New Skill', 'Firearms', 0, 1, '', 3), ('Skill', 'Firearms', 1, 2, '', 6)),
+    'advantage under another label': (
+        {}, ('Advantage (Merit/Background)', 'Status', 0, 1, 'Tremere', 3),
+        ('Advantage (Merit/Background)', 'Status (Tremere)', 1, 2, '', 3)),
+    'humanity under another label': (
+        {'humanity': 5}, ('Humanity', 'Humanity', 5, 6, '', 12),
+        ('Humanity', 'humanity rating', 6, 7, '', 14)),
+    'blood potency under another label': (
+        {'bloodPotency': 0}, ('Blood Potency', 'Blood Potency', 0, 1, '', 10),
+        ('Blood Potency', 'BP', 1, 2, '', 20)),
+    'ghoul power under a vampire one': (
+        {'clan': 'Ventrue'}, ('Ghoul Discipline', 'Dominate', 0, 1, 'Compel', 10),
+        ('Discipline (In-Clan)', 'Dominate', 1, 2, 'Mesmerize', 10)),
+    'specialty of a skill': (
+        {'skills': {}}, ('New Skill', 'Firearms', 0, 1, '', 3),
+        ('Skill Specialty', 'Firearms', 0, 1, 'Pistols', 3)),
+    'discipline power of the same discipline': (
+        {}, ('Discipline (In-Clan)', 'Dominate', 0, 1, 'Compel', 5),
+        ('Discipline (In-Clan)', 'Dominate', 0, 1, 'Mesmerize', 5)),
+    'unrelated Status faction': (
+        {}, ('Advantage (Merit/Background)', 'Status', 0, 1, 'Tremere', 3),
+        ('Advantage (Merit/Background)', 'Status', 1, 2, 'Anarch', 3)),
+}
 
 
 @pytest.mark.parametrize('backend', ['sqlite', 'turso'])
-def test_a_dependent_approved_between_the_load_and_the_lock_blocks_the_reversal(
-        tmp_path, monkeypatch, mirror, backend):
-    """The dependent check runs again under the write lock, so a spend approved on top of
-    this one a moment ago still refuses the reversal and nothing is changed."""
+@pytest.mark.parametrize('case', sorted(_LATER_STANDS))
+def test_an_earlier_spend_cannot_be_reversed_while_a_later_one_stands(
+        tmp_path, monkeypatch, mirror, backend, case):
+    """Last in, first out: whatever the later spend rests on, the earlier one is refused
+    until it is reversed; then the earlier one reverses too."""
+    sheet, first, second = _LATER_STANDS[case]
     app = _backend_app(backend, tmp_path, monkeypatch)
-    _approved_firearms(app)
-    _submit_dependent(app)
-    mirror.reset_mock()
-
-    def approved_elsewhere():
-        with app.app_context():
-            assert b'Approved Medicine spend' in _approve(app, row_id=2, cost=3).data
-        mirror.reset_mock()
-
-    undo = _interleave_at_the_lock(monkeypatch, approved_elsewhere)
-    try:
-        resp = _reverse(app, row_id=1)
-    finally:
-        undo()
-
-    assert 'depends on this spend and is already approved' in _text(resp)
-    state = _state(app)
-    assert state['statuses'] == ['Approved', 'Approved'] and state['xp_spent'] == 6
-    assert json.loads(state['sheet'])['skills']['firearms'] == 1
-    assert state['reversals'] == 0
-    mirror.sync_reverse_spend.assert_not_called()
-
-
-def test_a_declared_dependent_that_is_approved_blocks_the_reversal(mirror):
-    app = _app()
-    _approved_firearms(app)
-    _submit_dependent(app)
-    assert b'Approved' in _approve(app, row_id=2, cost=3).data
-    before = _state(app)
-
-    resp = _reverse(app, row_id=1)
-
-    assert 'depends on this spend and is already approved' in _text(resp)
-    assert _state(app) == before
-
-
-# ── Repair round 1: the code review's two findings ──────────────────────────
-
-def _submit_raise(app, trait='Firearms', current=1, new=2):
-    """A `Skill` raise (another category from the `New Skill` that bought the first dot)."""
-    resp = _player(app).post(f'/player/{NAME}/spend', data={
-        'spend_category': 'Skill', 'trait_name': trait, 'justification': 'More',
-        'current_dots': str(current), 'new_dots': str(new)}, follow_redirects=True)
-    assert b'Spend request submitted' in resp.data
-
-
-@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
-def test_a_skill_raised_in_another_category_blocks_reversing_the_purchase_under_it(
-        tmp_path, monkeypatch, mirror, backend):
-    """New Skill 0→1 then Skill 1→2 are one skill. Reversing the first would refund its XP
-    while the second, approved on top of it, stands (and the sheet holds 2)."""
-    app = _backend_app(backend, tmp_path, monkeypatch)
-    _approved_firearms(app)
-    _submit_raise(app)
-    assert b'Approved Firearms spend' in _approve(app, row_id=2, cost=6).data
+    _seed(app, sheet)
+    _buy(app, first, 1)
+    _buy(app, second, 2)
     before = _state(app)
     mirror.reset_mock()
 
     resp = _reverse(app, row_id=1)
 
-    assert 'was approved assuming this spend already applied' in _text(resp)
+    text = _text(resp)
+    assert 'approved after it that must be reversed first' in text
+    assert 'request #2' in text
     assert _state(app) == before
-    assert before['statuses'] == ['Approved', 'Approved'] and before['xp_spent'] == 9
-    assert json.loads(before['sheet'])['skills']['firearms'] == 2
+    assert before['statuses'] == ['Approved', 'Approved'] and before['xp_spent'] > 0
     mirror.sync_reverse_spend.assert_not_called()
 
-    # In order, it works: the raise first, then the purchase under it.
     assert 'XP restored' in _text(_reverse(app, row_id=2))
     assert 'XP restored' in _text(_reverse(app, row_id=1))
     after = _state(app)
     assert after['statuses'] == ['Pending', 'Pending'] and after['xp_spent'] == 0
-    assert json.loads(after['sheet'])['skills'].get('firearms', 0) == 0
+    assert after['reversals'] == 2
 
 
-def test_a_raise_of_another_skill_does_not_block_a_reversal(mirror):
+def _real_catalogue_or_skip():
+    import os
+    from app import cc_ingrained_powers as ingrained
+    if os.path.exists(ingrained._CATALOG_JSON):
+        return
+    if os.environ.get('REQUIRE_LORESHEET_CATALOG'):
+        pytest.fail('the Discipline power catalogue is missing (npm run catalog)')
+    pytest.skip('the Discipline power catalogue is not generated')
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+def test_an_ingrained_power_blocks_reversing_the_discipline_it_needs(
+        tmp_path, monkeypatch, mirror, backend):
+    _real_catalogue_or_skip()
+    ingrained_flaw = {'flaws': [{'name': 'Ingrained Discipline', 'level': 2, 'detail': 'Animalism'}]}
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _seed(app, ingrained_flaw)
+    _buy(app, ('Discipline (In-Clan)', 'Fortitude', 0, 1, 'Resilience', 5), 1)
+    _buy(app, ('Ingrained Discipline power', 'Animalism', 0, 2, 'Leash the Beast', 10), 2)
+    before = _state(app)
+
+    assert 'approved after it that must be reversed first' in _text(_reverse(app, row_id=1))
+    assert _state(app) == before
+    assert 'XP restored' in _text(_reverse(app, row_id=2))
+    assert 'XP restored' in _text(_reverse(app, row_id=1))
+
+
+def test_an_older_spend_nothing_depends_on_is_refused_while_a_newer_one_is_approved(mirror):
+    """The price of the rule, by design: no knowledge of the game's rules, so an older spend
+    of the character is refused while any newer one stands, related or not."""
     app = _app()
     _approved_firearms(app)
-    _submit_raise(app, trait='Athletics')          # the sheet holds Athletics 1
-    assert b'Approved Athletics spend' in _approve(app, row_id=2, cost=6).data
+    _submit_any(app, 'Skill', 'Athletics', 1, 2)               # the sheet holds Athletics 1
+    _approve(app, row_id=2, cost=6)
+
+    resp = _reverse(app, row_id=1)
+
+    assert 'Athletics (1→2, request #2)' in _text(resp)
+    assert _state(app)['statuses'] == ['Approved', 'Approved']
+    assert 'XP restored' in _text(_reverse(app, row_id=2))
+    assert 'XP restored' in _text(_reverse(app, row_id=1))
+
+
+def _seed_other_character(app, name='Second One'):
+    with app.app_context():
+        from app.db import CharacterDraft, DbCharacter
+        char = DbCharacter(character_name=name, player_discord='111', active=True,
+                           status='active', creation_xp=100)
+        db.session.add(char)
+        db.session.flush()
+        db.session.add(CharacterDraft(
+            player_discord_id='111', character_name=name, status='approved',
+            roster_character_id=char.id, character_data=json.dumps({'clan': 'Ventrue', 'skills': {}})))
+        db.session.commit()
+
+
+def test_another_characters_spends_never_block_a_reversal(mirror):
+    app = _app()
+    _approved_firearms(app)
+    _seed_other_character(app)
+    _buy(app, ('New Skill', 'Firearms', 0, 1, '', 3), 2, name='Second One')
 
     assert 'XP restored' in _text(_reverse(app, row_id=1))
     assert _state(app)['statuses'] == ['Pending', 'Approved']
 
 
-def test_a_discipline_raised_in_another_category_blocks_reversing_the_dot_under_it(mirror):
-    """In-clan 0→1 then out-of-clan 1→2 of one Discipline are one rating track too."""
-    app = _app()
-    _seed(app, _HELD)
-    _submit(app, 'Discipline (In-Clan)', 'Dominate', 'Mesmerize', 1)
-    _approve(app, row_id=1, cost=5)
-    _submit(app, 'Discipline (Out-of-Clan)', 'Dominate', 'Rationalize', 2)
-    _approve(app, row_id=2, cost=7)
-    before = _state(app)
-    assert before['statuses'] == ['Approved', 'Approved']
-
-    resp = _reverse(app, row_id=1)
-
-    assert 'was approved assuming this spend already applied' in _text(resp)
-    assert _state(app) == before
-
-
-def test_which_categories_build_on_one_another():
-    from app.db_service import _categories_on_one_track
-    assert _categories_on_one_track('New Skill') == ['New Skill', 'Skill']
-    assert _categories_on_one_track('Skill') == ['New Skill', 'Skill']
-    assert _categories_on_one_track('Caitiff Discipline') == [
-        'Caitiff Discipline', 'Discipline (In-Clan)', 'Discipline (Out-of-Clan)']
-    for alone in ('Attribute', 'Humanity', 'Blood Potency', 'Loresheet', 'Skill Specialty',
-                  'Blood Sorcery Ritual', 'Thin-Blood Alchemy Formula', 'Ghoul Discipline',
-                  'Ingrained Discipline power', 'Advantage (Merit/Background)'):
-        assert _categories_on_one_track(alone) == [alone]
-
-
-@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
-def test_a_stale_reversal_cannot_reverse_a_same_second_reapproval(
-        tmp_path, monkeypatch, mirror, backend):
-    """With the clock frozen, a spend reversed and approved again at the same price while a
-    second reversal waited for the lock has the same status, cost and review date as the one
-    that request loaded. The audit trail still tells them apart."""
+def test_spends_approved_in_the_same_second_are_ordered_by_the_audit_log(monkeypatch, mirror):
+    """Approved 2 then 1 within one second: the review dates tie and request 1 has the lower
+    id, yet request 2 was approved first, so request 2 is the one that is refused."""
     monkeypatch.setattr(sys.modules['app.db_service'], '_now_str', lambda: '20261227 12:00:00')
-    app = _backend_app(backend, tmp_path, monkeypatch)
-    _approved_firearms(app)
+    app = _app()
+    _seed(app)
+    _submit_skill(app)                                           # request 1: Firearms
+    _submit_any(app, 'New Skill', 'Medicine', 0, 1)              # request 2: Medicine
+    _approve(app, row_id=2, cost=3)
+    _approve(app, row_id=1, cost=3)
+    before = _state(app)
 
-    def reversed_and_approved_again():
+    assert 'Firearms (0→1, request #1)' in _text(_reverse(app, row_id=2))   # approved first
+    assert _state(app) == before
+    assert 'XP restored' in _text(_reverse(app, row_id=1))                  # approved last
+    assert 'XP restored' in _text(_reverse(app, row_id=2))
+    assert _state(app)['statuses'] == ['Pending', 'Pending']
+
+
+def _strip_approval_tags(app, spend_id):
+    """Make a spend's approval look as it did before the audit entries were tagged."""
+    with app.app_context():
+        for entry in DbAuditLog.query.filter_by(action_type='approve_spend'):
+            entry.details = entry.details.replace(f' [spend #{spend_id}]', '')
+        db.session.commit()
+
+
+def test_an_approval_from_before_the_tags_counts_as_earlier_than_a_tagged_one(monkeypatch, mirror):
+    app = _app()
+    _approved_firearms(app)
+    _submit_any(app, 'New Skill', 'Medicine', 0, 1)
+    _approve(app, row_id=2, cost=3)
+    _strip_approval_tags(app, 1)                                 # request 1 predates the tags
+
+    assert 'request #2' in _text(_reverse(app, row_id=1))
+    assert 'XP restored' in _text(_reverse(app, row_id=2))
+    assert 'XP restored' in _text(_reverse(app, row_id=1))
+
+
+def test_two_approvals_from_before_the_tags_are_ordered_by_date_then_id(monkeypatch, mirror):
+    app = _app()
+    _seed(app)
+    _submit_skill(app)
+    _submit_any(app, 'New Skill', 'Medicine', 0, 1)
+    _submit_any(app, 'New Skill', 'Stealth', 0, 1)
+    ticks = {1: '20261227 12:00:00', 2: '20261227 12:00:00', 3: '20261227 12:00:05'}
+    for rid in (1, 2, 3):
+        _approve(app, row_id=rid, cost=3)
+    with app.app_context():                    # as an old database would hold them
+        for rid, when in ticks.items():
+            db.session.get(DbSpendRequest, rid).review_date = when
+        db.session.commit()
+    for rid in (1, 2, 3):
+        _strip_approval_tags(app, rid)
+
+    assert 'request #3' in _text(_reverse(app, row_id=2))        # the latest date stands: refused
+    assert 'request #2' in _text(_reverse(app, row_id=1))        # tie with 2, 2 has the higher id
+    assert 'XP restored' in _text(_reverse(app, row_id=3))
+    assert 'XP restored' in _text(_reverse(app, row_id=2))
+    assert 'XP restored' in _text(_reverse(app, row_id=1))
+
+
+# ── The same-second reapproval race (the review's P2) ────────────────────────
+
+def _once_before(monkeypatch, target, name, action):
+    """Run `action()` once, just before the first call of target.name."""
+    original = getattr(target, name)
+    ran = []
+
+    def wrapper(*args, **kwargs):
+        if not ran:
+            ran.append(True)
+            action()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(target, name, wrapper)
+
+
+def _frozen_clock(monkeypatch):
+    monkeypatch.setattr(sys.modules['app.db_service'], '_now_str', lambda: '20261227 12:00:00')
+
+
+def _reversed_and_approved_again(app, mirror):
+    def action():
         with app.app_context():
             assert 'XP restored' in _text(_reverse(app))
             assert b'Approved Firearms spend' in _approve(app).data
         mirror.reset_mock()
+    return action
 
-    undo = _interleave_at_the_lock(monkeypatch, reversed_and_approved_again)
-    try:
-        resp = _reverse(app)
-    finally:
-        undo()
 
+def _assert_new_approval_stands(app, mirror, resp):
     assert 'Cannot reverse' in _text(resp)
     state = _state(app)
     assert state['statuses'] == ['Approved'] and state['xp_spent'] == 3, 'the new approval stands'
@@ -441,6 +527,55 @@ def test_a_stale_reversal_cannot_reverse_a_same_second_reapproval(
     assert state['reversals'] == 1, 'only the first reversal wrote an audit row'
     mirror.sync_reverse_spend.assert_not_called()
     mirror.sync_log_action.assert_not_called()
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+def test_a_stale_reversal_cannot_reverse_a_same_second_reapproval_at_the_lock(
+        tmp_path, monkeypatch, mirror, backend):
+    _frozen_clock(monkeypatch)
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _approved_firearms(app)
+    undo = _interleave_at_the_lock(monkeypatch, _reversed_and_approved_again(app, mirror))
+    try:
+        resp = _reverse(app)
+    finally:
+        undo()
+    _assert_new_approval_stands(app, mirror, resp)
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+def test_a_stale_reversal_cannot_reverse_a_same_second_reapproval_between_the_first_reads(
+        tmp_path, monkeypatch, mirror, backend):
+    """After the route took its generation but before it read the spend (the window the
+    review's second round reproduced with the token read after the snapshot)."""
+    _frozen_clock(monkeypatch)
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _approved_firearms(app)
+    _once_before(monkeypatch, app_module.db_service, 'get_spend_by_row',
+                 _reversed_and_approved_again(app, mirror))
+    resp = _reverse(app)
+    _assert_new_approval_stands(app, mirror, resp)
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'turso'])
+def test_a_reversal_that_starts_after_a_reapproval_reverses_that_approval_coherently(
+        tmp_path, monkeypatch, mirror, backend):
+    """Before the route has read anything there is nothing stale: it is simply a reversal of
+    the spend as it now stands, and everything it writes describes that approval."""
+    _frozen_clock(monkeypatch)
+    app = _backend_app(backend, tmp_path, monkeypatch)
+    _approved_firearms(app)
+    _once_before(monkeypatch, app_module.db_service, 'approval_generation',
+                 _reversed_and_approved_again(app, mirror))
+    mirror.reset_mock()
+    resp = _reverse(app)
+
+    assert 'XP restored, character sheet rolled back' in _text(resp)
+    state = _state(app)
+    assert state['statuses'] == ['Pending'] and state['xp_spent'] == 0
+    assert json.loads(state['sheet'])['skills'].get('firearms', 0) == 0
+    assert state['reversals'] == 2
+    mirror.sync_reverse_spend.assert_called_once()
 
 
 # ── The Turso adapter ────────────────────────────────────────────────────────

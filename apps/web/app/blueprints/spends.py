@@ -12,7 +12,7 @@ from app.auth import require_staff, get_staff_user
 from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_power_problem
 from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
-from app.db_service import ApprovalRefused, ReversalRefused
+from app.db_service import ApprovalRefused, ReversalRefused, tag_approval_details
 from app.xp_rules import validate_spend_request
 from app.character_sheet import (
     stage_character_patch, find_trait_sheet_match, subcategory_label_for_trait,
@@ -357,7 +357,8 @@ def _approve_in_one_commit(row_id, verified_cost, staff, notes, trait_name, audi
             )
         db_service.stage_audit_row(
             staff_user=staff, action_type='approve_spend',
-            target=spend.character_name, details=audit_details_for(spend),
+            target=spend.character_name,
+            details=tag_approval_details(audit_details_for(spend), row_id),
         )
     except ApprovalRefused:
         db.session.rollback()
@@ -393,13 +394,14 @@ def _commit_staged(what, name, unknown_message):
         raise SpendApprovalFailed(str(exc)) from exc
 
 
-def _reverse_in_one_commit(row_id, staff, notes, audit_details_for):
+def _reverse_in_one_commit(row_id, staff, notes, audit_details_for, generation=None):
     """Reverse an approved spend, undo its sheet patch and write the audit row in ONE commit (#589).
 
     The mirror of _approve_in_one_commit: reverse_spend's first write is a
-    status-checked UPDATE that takes the write lock, every precondition (still approved
-    as the caller saw it, no approved dependent) is re-run under it, the sheet undo and
-    the audit entry are staged, and one commit saves all of it. XP is derived from
+    lock-taking, status-checked UPDATE, and everything is read under that lock (still
+    approved, nothing saved since the caller started, no later approval for the
+    character), the sheet undo and the audit entry are staged, and one commit saves all
+    of it. XP is derived from
     approved spend rows, so a failure before the commit leaves the spend Approved, its XP
     counted and the sheet patched, exactly as before. Google Sheets is only a mirror,
     queued by the route after the commit.
@@ -412,7 +414,8 @@ def _reverse_in_one_commit(row_id, staff, notes, audit_details_for):
     """
     name = None
     try:
-        result = db_service.reverse_spend(row_id, staff, notes, commit=False)
+        result = db_service.reverse_spend(row_id, staff, notes, commit=False,
+                                         expected_generation=generation)
         spend = result['spend']
         name = f'{spend.character_name} / {spend.trait_name}'
         db_service.stage_audit_row(
@@ -592,6 +595,9 @@ def _sheet_not_patched_warning(spend) -> str:
 @require_staff
 def reverse(row_id):
     """Reverse an approved spend request back to Pending, restoring its XP."""
+    # Before anything is read: the reversal refuses if an approval or reversal is saved
+    # after this point, since the spend may then not be the approval staff saw (#589).
+    generation = db_service.approval_generation()
     spend = db_service.get_spend_by_row(row_id)
     if not spend:
         abort(404)
@@ -607,7 +613,7 @@ def reverse(row_id):
         ).strip()
 
     try:
-        result = _reverse_in_one_commit(row_id, staff, notes, audit_details)
+        result = _reverse_in_one_commit(row_id, staff, notes, audit_details, generation)
     except ReversalRefused as exc:
         flash(str(exc), 'danger')
         return redirect(url_for('spends.history'))

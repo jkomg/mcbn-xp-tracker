@@ -43,36 +43,45 @@
   undo (which swallowed its own errors) and the audit row followed separately, so a
   crash between them left the XP restored with the sheet still patched. What to know:
   - **The first write is a status-checked `UPDATE ... WHERE status = 'Approved'`**
-    that also matches the approval staff saw (its cost and review date), so it
-    takes the write lock and everything after it is read under it. A spend someone
-    else has just reversed, or reversed and approved again at another cost or a
-    later second, matches nothing: staff get "no longer approved as it was" and
-    nothing is written. Reversing twice, in sequence or at once, therefore changes
-    nothing the second time and writes no second audit row or mirror call.
-  - **A re-approval within the same second is caught by the audit trail, not the
-    clock (code review, repair round 1).** The review date is whole seconds, so a
-    spend reversed and approved again at the same price inside one second looks
-    identical to the one a waiting reversal loaded. Every approval and reversal
-    writes an audit entry in its own commit, so the reversal compares the id of the
-    newest `approve_spend`/`reverse_spend` entry for the character before and under
-    the lock and refuses if it moved ("an approval or reversal for this character
-    was saved while this one was being made … Reload"). No schema change. The
-    price is a harmless extra refusal when another spend of the same character is
-    approved or reversed in those few milliseconds; staff reload and retry.
-  - **The dependent checks run again under the lock**: a declared `depends_on`
-    that is approved, and the same-trait "approved on top of this one" check, so a
-    spend approved a moment earlier still blocks the reversal. The same-trait check
-    now treats categories that raise one trait as one (code review, repair round 1):
-    `New Skill` and `Skill`, and the three vampire Discipline categories (in-clan,
-    out-of-clan, Caitiff). Before, a `Skill` 1→2 approved on top of a `New Skill`
-    0→1 was not seen, and reversing the first refunded its XP while the second
-    stood. Every other category is a track of its own (see `_RATING_TRACKS`):
-    attributes, Humanity and Blood Potency are one trait each, Advantages are told
-    apart by name, and rituals, formulas, loresheets, specialties, Ingrained and
-    Ghoul Discipline powers are discrete purchases. A category pair not listed there
-    that does build on one another would not be seen; none exists today.
+    that changes nothing but takes the write lock, and the spend, the order of the
+    character's approvals and the sheet are all read under that lock; nothing read
+    earlier is trusted. A spend someone else has just reversed matches nothing:
+    staff get "no longer approved" and nothing is written. Reversing twice, in
+    sequence or at once, therefore changes nothing the second time and writes no
+    second audit row or mirror call.
+  - **Last in, first out (code review, repair rounds 1 and 3).** A reversal is
+    refused, before anything is saved, if the same character has any other
+    approved spend approved *after* it; the message names those spends (newest
+    first, by request number). Staff reverse the newer spends first, then this one.
+    Why a blunt rule: purchases rest on each other in ways no check can list, and
+    two rounds of per-category rules each missed more. The review reproduced a
+    New Skill and a later Skill raise, an Advantage under another label ("Status"
+    with "Tremere" and "Status (Tremere)"), Humanity and Blood Potency under other
+    labels, a ghoul Discipline power under a vampire one, a skill and its
+    specialty, and a Fortitude power under an Ingrained power that needs it: each
+    refunded XP while the later spend stood. **The cost, by design:** an older spend
+    that nothing depends on is also refused while any newer spend of that
+    character is approved; another character's spends never block it. The
+    "approved after" order is read from the audit log, not from dates (review
+    dates are whole seconds, so approvals in the same second tie): from now on each
+    `approve_spend` audit entry ends with ` [spend #N]` naming its spend, and the
+    order is the order of those entries' ids. Approvals from before this change
+    have no tag: they count as earlier than any tagged approval, and two of them
+    are ordered by review date, then request number (a same-second tie among old
+    approvals is therefore a guess by request number). The dependency checks this
+    replaces (a declared `depends_on`, and a same-trait check by category) are gone.
+  - **A reversal that overlaps another approval or reversal is refused.** The
+    route reads the id of the newest `approve_spend`/`reverse_spend` audit entry
+    anywhere before it reads anything else, and the reversal refuses under the
+    lock if it has moved ("an approval or reversal was saved while this one was
+    being made … Reload"). So a spend reversed and approved again at the same
+    price within the same second, between the route's first read and the lock,
+    cannot be reversed by the stale request. No schema change. The price is a
+    harmless extra refusal when anyone approves or reverses anything in those few
+    milliseconds. A request that starts after the re-approval is not stale: it
+    reverses the approval as it stands, and everything it writes describes that.
   - **Staff see different messages.** A refusal (`ReversalRefused`: not approved,
-    changed by someone else, a dependent) shows its own text. Any other exception
+    changed by someone else, a later approval) shows its own text. Any other exception
     while undoing the sheet, writing the audit row or committing aborts the
     reversal with "Not reversed — something went wrong while saving": the spend
     stays Approved, its XP still counts and the sheet is as it was. Before, a sheet
