@@ -1,16 +1,18 @@
 /**
- * Measured layout check for the roll modal's result box (#430 repair 1): the
- * outcome label and the difficulty line must never be clipped, at phone and
- * desktop widths, with many icons and a long label. Chromium measures real
- * boxes (jsdom cannot). Not part of CI: run with
+ * Measured layout check for the roll modal's result box (#430 repairs 1-2): the
+ * total, the outcome label and the difficulty line must be inside the visible
+ * modal AND the viewport in the INITIAL state (nothing is scrolled into view
+ * before measuring), at phone and desktop sizes, with many icons and a long
+ * label. Chromium measures real boxes (jsdom cannot). A separate check proves
+ * the modal body scrolls by keyboard when content exceeds the window. Not part
+ * of CI: run with
  *   npx playwright test --config=playwright.measure.config.ts
  */
 import { expect, test, type Page } from "@playwright/test"
 
-type Scenario = {
+type Viewport = { name: string; width: number; height: number }
+type Case = {
     name: string
-    width: number
-    height: number
     dice: number
     hunger: number
     difficulty: string
@@ -22,11 +24,17 @@ type Scenario = {
 
 const eights = (n: number) => Array.from({ length: n }, () => 8)
 
-const SCENARIOS: Scenario[] = [
+const VIEWPORTS: Viewport[] = [
+    { name: "390x844", width: 390, height: 844 },
+    { name: "360x740", width: 360, height: 740 },
+    { name: "1280x900", width: 1280, height: 900 },
+    { name: "1024x640", width: 1024, height: 640 },
+    { name: "1280x720", width: 1280, height: 720 }
+]
+
+const CASES: Case[] = [
     {
-        name: "phone 390px: eight successes vs difficulty 10 (the reported case)",
-        width: 390,
-        height: 844,
+        name: "8 successes vs difficulty 10",
         dice: 8,
         hunger: 0,
         difficulty: "10",
@@ -35,9 +43,7 @@ const SCENARIOS: Scenario[] = [
         expectDetail: "Difficulty 10: missing 2"
     },
     {
-        name: "phone 390px: 15 dice, Bestial Failure label, difficulty line",
-        width: 390,
-        height: 844,
+        name: "15 dice, Bestial Failure",
         dice: 15,
         hunger: 5,
         difficulty: "20",
@@ -46,9 +52,7 @@ const SCENARIOS: Scenario[] = [
         expectDetail: "Difficulty 20: missing"
     },
     {
-        name: "phone 360px: 15 dice, Messy Critical label, difficulty line",
-        width: 360,
-        height: 740,
+        name: "15 dice, Messy Critical",
         dice: 15,
         hunger: 5,
         difficulty: "30",
@@ -57,41 +61,17 @@ const SCENARIOS: Scenario[] = [
         expectDetail: "Difficulty 30: missing"
     },
     {
-        name: "phone 390px: 30 dice (icons overflow their own scroll area)",
-        width: 390,
-        height: 844,
+        name: "30 dice",
         dice: 30,
         hunger: 0,
         difficulty: "40",
         faces: eights(30),
         expectLabel: "Failed",
         expectDetail: "Difficulty 40: missing 10"
-    },
-    {
-        name: "desktop 1280px: 15 dice, Bestial Failure label, difficulty line",
-        width: 1280,
-        height: 900,
-        dice: 15,
-        hunger: 5,
-        difficulty: "20",
-        faces: [1, 3, 4, 5, 2, ...eights(10)],
-        expectLabel: "Bestial Failure",
-        expectDetail: "Difficulty 20: missing"
-    },
-    {
-        name: "desktop 1024x640: eight successes vs difficulty 10",
-        width: 1024,
-        height: 640,
-        dice: 8,
-        hunger: 0,
-        difficulty: "10",
-        faces: eights(8),
-        expectLabel: "Failed",
-        expectDetail: "Difficulty 10: missing 2"
     }
 ]
 
-async function openRoller(page: Page, s: Scenario) {
+async function openRoller(page: Page, v: { width: number; height: number }, s: Case) {
     await page.route("**/api/**", (route) => route.fulfill({ status: 404, json: {} }))
     await page.addInitScript(() => {
         const w = window as unknown as { __faces: number[] }
@@ -102,7 +82,7 @@ async function openRoller(page: Page, s: Scenario) {
             return arr
         }) as typeof crypto.getRandomValues
     })
-    await page.setViewportSize({ width: s.width, height: s.height })
+    await page.setViewportSize({ width: v.width, height: v.height })
     await page.goto("/sheet")
     // The sheet stores its character on load; set the Hunger it rolls with.
     await page.waitForFunction(() => localStorage.getItem("character") !== null)
@@ -146,60 +126,98 @@ async function clippedBy(page: Page, selector: string): Promise<string[]> {
     })
 }
 
-for (const s of SCENARIOS) {
-    test(s.name, async ({ page }, info) => {
-        await openRoller(page, s)
+for (const v of VIEWPORTS) {
+    for (const s of CASES) {
+        test(`${v.name}: ${s.name}`, async ({ page }, info) => {
+            await openRoller(page, v, s)
+            const box = page.getByTestId("success-results-box")
+            await expect(box).toBeVisible({ timeout: 8000 })
+            await page.waitForTimeout(1500) // icon spring animation
+
+            // INITIAL state: no scrollIntoView, no scrolling by this test.
+            const bodyScroll = await page.getByTestId("dice-modal-body").evaluate((el) => el.scrollTop)
+
+            const labelSel = `text=/Total Successes: \\d+ · ${s.expectLabel}/`
+            const detailSel = `text=/^${s.expectDetail}/`
+            const measured = {
+                bodyScrollTop: bodyScroll,
+                box: await box.boundingBox(),
+                label: await page.locator(labelSel).first().boundingBox(),
+                detail: await page.locator(detailSel).first().boundingBox(),
+                labelProblems: await clippedBy(page, labelSel),
+                detailProblems: await clippedBy(page, detailSel)
+            }
+            console.log(`MEASURE ${v.name} ${s.name}: ${JSON.stringify(measured)}`)
+            await page.screenshot({ path: info.outputPath("result-box.png") })
+
+            expect(measured.label, "label is rendered").not.toBeNull()
+            expect(measured.detail, "difficulty line is rendered").not.toBeNull()
+            // Inside the visible modal body and the viewport, with nothing scrolled.
+            expect(measured.labelProblems).toEqual([])
+            expect(measured.detailProblems).toEqual([])
+            expect(bodyScroll).toBe(0)
+
+            // The icon area is never squashed below its content (or its cap, past
+            // which it scrolls).
+            const icons = page.getByTestId("success-results-icons")
+            const m = await icons.evaluate((el) => ({
+                client: el.clientHeight,
+                scroll: el.scrollHeight,
+                cap: parseFloat(getComputedStyle(el).maxHeight)
+            }))
+            expect(m.client).toBeGreaterThanOrEqual(Math.min(m.scroll, m.cap) - 1)
+        })
+    }
+}
+
+/** Short windows: the modal body must scroll, by keyboard too, and reach everything. */
+for (const v of [
+    { name: "1024x420", width: 1024, height: 420 },
+    { name: "360x480", width: 360, height: 480 }
+]) {
+    test(`${v.name}: the modal body scrolls by keyboard and reaches the result`, async ({ page }) => {
+        const s = CASES[1]
+        await openRoller(page, v, s)
         const box = page.getByTestId("success-results-box")
         await expect(box).toBeVisible({ timeout: 8000 })
-        await page.waitForTimeout(1500) // icon spring animation
+        await page.waitForTimeout(1500)
 
-        const label = box.getByText(new RegExp(`Total Successes: \\d+ · ${s.expectLabel}`))
-        const detail = box.getByText(new RegExp(`^${s.expectDetail}`))
-        await label.scrollIntoViewIfNeeded()
-        await detail.scrollIntoViewIfNeeded()
-        await expect(label).toBeVisible()
-        await expect(detail).toBeVisible()
-
-        const b = (await box.boundingBox())!
-        const l = (await label.boundingBox())!
-        const d = (await detail.boundingBox())!
-        const measured = {
-            box: b,
-            label: l,
-            detail: d,
-            labelProblems: await clippedBy(page, `text=/Total Successes: \\d+ · ${s.expectLabel}/`),
-            detailProblems: await clippedBy(page, `text=/^${s.expectDetail}/`)
-        }
-        console.log(`MEASURE ${s.name}: ${JSON.stringify(measured)}`)
-        await page.screenshot({ path: info.outputPath("result-box.png") })
-
-        // The heading and the first row of icons are visible too: a squeezed box
-        // used to cut them off at the top while the text was squeezed in.
-        const heading = box.getByText(/^Successes:/).first()
-        await expect(heading).toBeVisible()
-        const hb = (await heading.boundingBox())!
-        expect(hb.y).toBeGreaterThanOrEqual(b.y - 0.5)
-        expect(await clippedBy(page, "text=/^Successes:/")).toEqual([])
-        const icons = page.getByTestId("success-results-icons")
-        const metrics = await icons.evaluate((el) => ({
+        const body = page.getByTestId("dice-modal-body")
+        const info = await body.evaluate((el) => ({
+            overflowY: getComputedStyle(el).overflowY,
             client: el.clientHeight,
-            scroll: el.scrollHeight,
-            top: el.getBoundingClientRect().top,
-            firstIconTop: (el.querySelector("img") as HTMLElement).getBoundingClientRect().top
+            scroll: el.scrollHeight
         }))
-        console.log(`ICONS ${s.name}: ${JSON.stringify(metrics)}`)
-        // The icon area is never squashed below its content (or its 132px cap,
-        // past which it scrolls), and its first icon sits at its top edge.
-        expect(metrics.client).toBeGreaterThanOrEqual(Math.min(metrics.scroll, 132) - 1)
-        expect(metrics.firstIconTop).toBeGreaterThanOrEqual(b.y - 0.5)
+        console.log(`SCROLL ${v.name}: ${JSON.stringify(info)}`)
+        expect(info.overflowY).toBe("auto")
+        expect(info.scroll).toBeGreaterThan(info.client) // content really exceeds the window here
 
-        // Inside the box, which has grown to hold them...
-        for (const t of [l, d]) {
-            expect(t.y).toBeGreaterThanOrEqual(b.y - 0.5)
-            expect(t.y + t.height).toBeLessThanOrEqual(b.y + b.height + 0.5)
-        }
-        // ...and not clipped by the box, the modal, or the viewport.
-        expect(measured.labelProblems).toEqual([])
-        expect(measured.detailProblems).toEqual([])
+        await body.focus()
+        await page.keyboard.press("Home")
+        expect(await body.evaluate((el) => el.scrollTop)).toBe(0)
+        await page.keyboard.press("End")
+        await expect
+            .poll(() => body.evaluate((el) => Math.round(el.scrollTop + el.clientHeight)))
+            .toBeGreaterThanOrEqual(info.scroll - 1)
+
+        // Somewhere along the scroll the summary lines are fully visible.
+        const reached = await page.evaluate(() => {
+            const body = document.querySelector('[data-testid="dice-modal-body"]') as HTMLElement
+            const lines = [...document.querySelectorAll("p")].filter((p) =>
+                /^(Total Successes: \d+|Difficulty \d+:)/.test(p.textContent ?? "")
+            )
+            const fits = () =>
+                lines.every((p) => {
+                    const r = p.getBoundingClientRect()
+                    const b = body.getBoundingClientRect()
+                    return r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5 && r.bottom <= window.innerHeight
+                })
+            for (let top = 0; top <= body.scrollHeight; top += 20) {
+                body.scrollTop = top
+                if (lines.length >= 2 && fits()) return true
+            }
+            return false
+        })
+        expect(reached).toBe(true)
     })
 }

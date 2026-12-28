@@ -66,7 +66,7 @@ describe("SuccessResults outcome", () => {
     it("labels a failed roll with no icons at all as Failed", () => {
         show([reg(3)])
         expect(screen.getByText("No successes")).toBeTruthy()
-        expect(screen.getByText("Failed")).toBeTruthy()
+        expect(screen.getByText(/Total Successes: 0 · Failed/)).toBeTruthy()
     })
 
     it("adds nothing for a plain success with no difficulty", () => {
@@ -77,21 +77,19 @@ describe("SuccessResults outcome", () => {
 })
 
 /**
- * Layout guard (#430 repair 1). jsdom cannot measure layout, so this pins the
- * structure that made the outcome unreadable: a fixed-height box with
- * overflow: hidden clipped the outcome label and the difficulty line once the
- * icons wrapped. The outcome text must sit in a box that can grow, outside any
- * element that clips or scrolls. (The measured check at 390px and desktop
- * widths is e2e-measure/dice-result-box.spec.ts.)
+ * Layout guard (#430 repairs 1-2). jsdom cannot measure layout, so this pins
+ * the structure that kept hiding the outcome: the summary (total, outcome,
+ * difficulty) comes first, in plain flow, and only the icon grid below it
+ * scrolls. Nothing that holds the summary may clip, scroll or have a fixed
+ * height. The measured check, at phone and desktop sizes with nothing
+ * scrolled into view, is e2e-measure/dice-result-box.spec.ts.
  */
 describe("SuccessResults layout", () => {
-    const clips = (el: HTMLElement) => {
-        const style = el.style
-        return (
-            ["hidden", "auto", "scroll", "clip"].includes(style.overflow) ||
-            ["hidden", "auto", "scroll", "clip"].includes(style.overflowY)
-        )
-    }
+    const CLIPPING = ["hidden", "auto", "scroll", "clip"]
+    const clips = (el: HTMLElement) =>
+        CLIPPING.includes(el.style.overflow) ||
+        CLIPPING.includes(el.style.overflowX) ||
+        CLIPPING.includes(el.style.overflowY)
     const fixedHeight = (el: HTMLElement) =>
         [el.style.height, el.style.maxHeight].some((v) => v !== "" && v !== "none")
 
@@ -101,29 +99,28 @@ describe("SuccessResults layout", () => {
         ["a long label and a difficulty line", [reg(10), hun(10), ...manyIcons], 40],
         ["eight plain successes against difficulty 10", [8, 8, 8, 8, 8, 8, 8, 8].map(reg), 10],
         ["a failed roll with no icons", [reg(2)], 3]
-    ])("never clips the outcome text: %s", (_name, dice, difficulty) => {
+    ])("keeps the summary out of any clipping or fixed-height element: %s", (_n, dice, difficulty) => {
         show(dice, difficulty as number)
         const box = screen.getByTestId("success-results-box")
-        const detail = screen.getByText(/^Difficulty \d+:/)
+        const summary = screen.getByTestId("success-results-summary")
         expect(fixedHeight(box)).toBe(false)
         expect(clips(box)).toBe(false)
-        // No clipping or scrolling ancestor between the detail line and the box.
-        for (let el = detail.parentElement; el && el !== box.parentElement; el = el.parentElement) {
-            expect(clips(el), `ancestor ${el.tagName} clips`).toBe(false)
-            expect(fixedHeight(el), `ancestor ${el.tagName} has a fixed height`).toBe(false)
-        }
-        // The headline total line is outside the clipping area too.
-        const total = screen.getByText(/Total Successes|No successes/)
-        for (let el = total.parentElement; el && el !== box.parentElement; el = el.parentElement) {
-            expect(clips(el), `ancestor ${el.tagName} clips`).toBe(false)
+        for (const line of [screen.getByText(/Total Successes/), screen.getByText(/^Difficulty \d+:/)]) {
+            expect(summary.contains(line)).toBe(true)
+            for (let el = line.parentElement; el && el !== box.parentElement; el = el.parentElement) {
+                expect(clips(el), `ancestor ${el.tagName} clips`).toBe(false)
+                expect(fixedHeight(el), `ancestor ${el.tagName} has a fixed height`).toBe(false)
+            }
         }
     })
 
-    it("keeps the icons in their own scroll area so many dice cannot push the text out", () => {
+    it("puts the summary before the icons, and only the icon grid scrolls", () => {
         show(manyIcons, 40)
-        const area = screen.getByTestId("success-results-icons")
-        expect(area.style.overflowY).toBe("auto")
-        expect(area.style.maxHeight).not.toBe("")
-        expect(area.contains(screen.getByText(/^Difficulty \d+:/))).toBe(false)
+        const summary = screen.getByTestId("success-results-summary")
+        const icons = screen.getByTestId("success-results-icons")
+        expect(summary.compareDocumentPosition(icons) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(icons.style.overflowY).toBe("auto")
+        expect(icons.style.maxHeight).not.toBe("")
+        expect(icons.contains(summary)).toBe(false)
     })
 })

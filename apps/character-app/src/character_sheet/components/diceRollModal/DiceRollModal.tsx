@@ -636,8 +636,15 @@ const DiceRollModal = ({
                     flexDirection: "column",
                     flex: 1,
                     minHeight: 0,
-                    overflow: "hidden"
+                    // Scrolls rather than clips (#430): nothing in the modal may be
+                    // unreachable on a short window.
+                    overflowY: "auto",
+                    overflowX: "hidden"
                 }}
+                // On the phone layout the wrapper below is the scroll region.
+                tabIndex={isMobile ? undefined : 0}
+                aria-label={isMobile ? undefined : "Dice roller"}
+                data-testid={isMobile ? undefined : "dice-modal-body"}
             >
                 {activeTab === "custom" ? (
                     <CustomDicePoolControls primaryColor={primaryColor} />
@@ -699,15 +706,6 @@ const DiceRollModal = ({
                     )}
                 </Group>
 
-                {isMobile ? null : (
-                    <DiceContainer
-                        primaryColor={primaryColor}
-                        onDieClick={handleDieClick}
-                        selectedDiceIds={selectedDiceIds}
-                        isMobile={isMobile}
-                    />
-                )}
-
                 <AnimatePresence>
                     {dice.length > 0 && !dice.some((d) => d.isRolling) ? (
                         <SuccessResults
@@ -732,6 +730,15 @@ const DiceRollModal = ({
                         />
                     ) : null}
                 </AnimatePresence>
+
+                {isMobile ? null : (
+                    <DiceContainer
+                        primaryColor={primaryColor}
+                        onDieClick={handleDieClick}
+                        selectedDiceIds={selectedDiceIds}
+                        isMobile={isMobile}
+                    />
+                )}
             </Stack>
         </>
     )
@@ -783,7 +790,12 @@ const DiceRollModal = ({
                         pointerEvents: "auto"
                     }}
                 >
-                    <div style={{ overflowY: "auto", flex: 1, minHeight: 0, paddingTop: "0.5rem" }}>
+                    <div
+                        style={{ overflowY: "auto", flex: 1, minHeight: 0, paddingTop: "0.5rem" }}
+                        tabIndex={0}
+                        aria-label="Dice roller"
+                        data-testid="dice-modal-body"
+                    >
                         {modalContent}
                     </div>
                 </motion.div>

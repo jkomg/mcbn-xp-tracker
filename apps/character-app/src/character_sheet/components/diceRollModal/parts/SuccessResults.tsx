@@ -1,6 +1,5 @@
 import { Box, Group, Stack, Text, useMantineTheme, ActionIcon, Tooltip, Badge } from "@mantine/core"
 import { motion } from "framer-motion"
-import { useEffect, useRef, useState } from "react"
 import { IconRefresh } from "@tabler/icons-react"
 import successIcon from "~/resources/diceResults/success.svg"
 import criticalIcon from "~/resources/diceResults/critical.svg"
@@ -39,46 +38,14 @@ const SuccessResults = ({
 }: SuccessResultsProps) => {
     const theme = useMantineTheme()
     const colorValue = theme.colors[primaryColor]?.[6] || theme.colors.grape[6]
-    const totalSuccessesRef = useRef<HTMLDivElement>(null)
-    const containerRef = useRef<HTMLDivElement>(null)
-    const [showCountInHeadline, setShowCountInHeadline] = useState(false)
 
-    useEffect(() => {
-        const checkVisibility = () => {
-            if (!totalSuccessesRef.current || !containerRef.current) return
-
-            const containerRect = containerRef.current.getBoundingClientRect()
-            const totalSuccessesRect = totalSuccessesRef.current.getBoundingClientRect()
-
-            const isVisible =
-                totalSuccessesRect.top >= containerRect.top &&
-                totalSuccessesRect.bottom <= containerRect.bottom
-
-            setShowCountInHeadline(!isVisible)
-        }
-
-        checkVisibility()
-        const observer = new ResizeObserver(checkVisibility)
-        const mutationObserver = new MutationObserver(checkVisibility)
-
-        if (containerRef.current) {
-            observer.observe(containerRef.current)
-            mutationObserver.observe(containerRef.current, {
-                childList: true,
-                subtree: true
-            })
-        }
-
-        window.addEventListener("scroll", checkVisibility, true)
-        window.addEventListener("resize", checkVisibility)
-
-        return () => {
-            observer.disconnect()
-            mutationObserver.disconnect()
-            window.removeEventListener("scroll", checkVisibility, true)
-            window.removeEventListener("resize", checkVisibility)
-        }
-    }, [results])
+    const rerollTooltip = isMobile
+        ? rerollableDiceCount > 0
+            ? `Reroll the ${rerollableDiceCount} lowest failed ${rerollableDiceCount === 1 ? "die" : "dice"} (1 willpower, up to 3)`
+            : "No dice to reroll"
+        : selectedDiceCount > 0
+          ? `Reroll ${selectedDiceCount} dice (1 willpower)`
+          : "Select up to 3 non-blood dice to reroll (1 willpower)"
 
     return (
         <motion.div
@@ -91,27 +58,35 @@ const SuccessResults = ({
                 damping: 25,
                 duration: 0.5
             }}
-            style={{ flexShrink: 0, marginTop: "auto" }}
+            style={{ flexShrink: 0 }}
         >
+            {/*
+              * Layout rule (#430): the summary (total, outcome, difficulty) comes
+              * first and is plain flow, so it can never be clipped or pushed out
+              * of view by the icons. Only the icon grid below it scrolls.
+              */}
             <Box
-                ref={containerRef}
                 data-testid="success-results-box"
                 style={{
                     border: `1px solid ${colorValue}`,
                     borderRadius: "8px",
-                    padding: "1rem",
-                    backgroundColor: "rgba(255, 255, 255, 0.1)",
-                    minHeight: "150px",
-                    display: "flex",
-                    flexDirection: "column",
-                    flexShrink: 0
+                    padding: "0.75rem 1rem",
+                    backgroundColor: "rgba(255, 255, 255, 0.1)"
                 }}
             >
-                <Stack gap="sm" style={{ flex: 1 }}>
-                    <Group justify="space-between" align="center" wrap="nowrap">
-                        <Text fw={700} fz="md" c={primaryColor} style={{ flex: 1 }}>
-                            Successes{showCountInHeadline ? `: ${totalSuccesses}` : ":"}
-                        </Text>
+                <Stack gap="xs">
+                    <Group justify="space-between" align="flex-start" wrap="nowrap">
+                        <Stack gap={2} style={{ flex: 1, minWidth: 0 }} data-testid="success-results-summary">
+                            <Text fw={700} fz="lg" c={primaryColor}>
+                                Total Successes: {totalSuccesses}
+                                {outcome?.label ? ` · ${outcome.label}` : ""}
+                            </Text>
+                            {outcome?.detail ? (
+                                <Text fz="sm" c="dimmed">
+                                    {outcome.detail}
+                                </Text>
+                            ) : null}
+                        </Stack>
                         {onReroll ? (
                             <Group gap="xs" wrap="nowrap">
                                 {isMobile ? (
@@ -125,18 +100,7 @@ const SuccessResults = ({
                                         {selectedDiceCount}/3
                                     </Badge>
                                 ) : null}
-                                <Tooltip
-                                    label={
-                                        isMobile
-                                            ? rerollableDiceCount > 0
-                                                ? `Reroll the ${rerollableDiceCount} lowest failed ${rerollableDiceCount === 1 ? "die" : "dice"} (1 willpower, up to 3)`
-                                                : "No dice to reroll"
-                                            : selectedDiceCount > 0
-                                              ? `Reroll ${selectedDiceCount} dice (1 willpower)`
-                                              : "Select up to 3 non-blood dice to reroll (1 willpower)"
-                                    }
-                                    zIndex={2100}
-                                >
+                                <Tooltip label={rerollTooltip} zIndex={2100}>
                                     <ActionIcon
                                         color={primaryColor}
                                         variant={canReroll ? "filled" : "outline"}
@@ -151,75 +115,51 @@ const SuccessResults = ({
                         ) : null}
                     </Group>
                     {results.length > 0 ? (
-                        <>
-                            {/* Only the icons scroll (many dice); the totals and outcome below never clip. */}
-                            <Group
-                                gap="xs"
-                                wrap="wrap"
-                                data-testid="success-results-icons"
-                                style={{ maxHeight: "132px", overflowY: "auto", flexShrink: 0 }}
-                            >
-                                {results.map((result, index) => {
-                                    let iconSrc: string
-                                    switch (result.type) {
-                                        case "success":
-                                            iconSrc = successIcon
-                                            break
-                                        case "critical":
-                                            iconSrc = criticalIcon
-                                            break
-                                        case "blood-success":
-                                            iconSrc = bloodSuccessIcon
-                                            break
-                                        case "blood-critical":
-                                            iconSrc = bloodCriticalIcon
-                                            break
-                                        case "bestial-failure":
-                                            iconSrc = bestialFailureIcon
-                                            break
-                                    }
-                                    return (
-                                        <motion.img
-                                            key={index}
-                                            src={iconSrc}
-                                            alt={result.type}
-                                            style={{ width: "40px", height: "40px" }}
-                                            initial={{ opacity: 0, scale: 0, rotate: -180 }}
-                                            animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                                            transition={{
-                                                type: "spring",
-                                                stiffness: 400,
-                                                damping: 20,
-                                                delay: index * 0.05
-                                            }}
-                                        />
-                                    )
-                                })}
-                            </Group>
-                            <Text ref={totalSuccessesRef} fw={600} fz="lg">
-                                Total Successes: {totalSuccesses}
-                                {outcome?.label ? ` · ${outcome.label}` : ""}
-                            </Text>
-                            {outcome?.detail ? (
-                                <Text fz="sm" c="dimmed">
-                                    {outcome.detail}
-                                </Text>
-                            ) : null}
-                        </>
+                        <Group
+                            gap="xs"
+                            wrap="wrap"
+                            data-testid="success-results-icons"
+                            style={{ maxHeight: "min(132px, 20vh)", overflowY: "auto" }}
+                        >
+                            {results.map((result, index) => {
+                                let iconSrc: string
+                                switch (result.type) {
+                                    case "success":
+                                        iconSrc = successIcon
+                                        break
+                                    case "critical":
+                                        iconSrc = criticalIcon
+                                        break
+                                    case "blood-success":
+                                        iconSrc = bloodSuccessIcon
+                                        break
+                                    case "blood-critical":
+                                        iconSrc = bloodCriticalIcon
+                                        break
+                                    case "bestial-failure":
+                                        iconSrc = bestialFailureIcon
+                                        break
+                                }
+                                return (
+                                    <motion.img
+                                        key={index}
+                                        src={iconSrc}
+                                        alt={result.type}
+                                        style={{ width: "40px", height: "40px" }}
+                                        initial={{ opacity: 0, scale: 0, rotate: -180 }}
+                                        animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                                        transition={{
+                                            type: "spring",
+                                            stiffness: 400,
+                                            damping: 20,
+                                            delay: index * 0.05
+                                        }}
+                                    />
+                                )
+                            })}
+                        </Group>
                     ) : (
-                        <>
-                            <Text c="dimmed">No successes</Text>
-                            {outcome?.label ? (
-                                <Text fw={600} fz="lg">
-                                    {outcome.label}
-                                </Text>
-                            ) : null}
-                            {outcome?.detail ? (
-                                <Text fz="sm" c="dimmed">
-                                    {outcome.detail}
-                                </Text>
-                            ) : null}
-                        </>
+                        <Text c="dimmed">No successes</Text>
                     )}
                 </Stack>
             </Box>

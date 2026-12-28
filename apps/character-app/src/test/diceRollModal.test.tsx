@@ -48,6 +48,20 @@ afterEach(() => {
     vi.restoreAllMocks()
 })
 
+/** Phone layout (default) or desktop layout. */
+const setPhone = (phone: boolean) => {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: phone,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+    }))
+}
+
 const mount = (character?: Character, setCharacter?: (c: Character) => void) =>
     render(
         <MantineProvider>
@@ -72,7 +86,7 @@ describe("Difficulty field", () => {
         mount()
         expect(screen.getByLabelText(/Difficulty \(optional\)/)).toHaveProperty("value", "")
         await roll(2)
-        expect(await screen.findByText("Failed")).toBeTruthy()
+        expect(await screen.findByText(/Total Successes: 0 · Failed/)).toBeTruthy()
         expect(screen.queryByText(/^Difficulty \d/)).toBeNull()
     })
 
@@ -116,5 +130,43 @@ describe("mobile Willpower reroll cap", () => {
             setCharacter.mock.calls[0][0].ephemeral.superficialWillpowerDamage
         ).toBe(1)
         expect(faces).toEqual([8, 8]) // only 3 dice were rerolled
+    })
+})
+
+describe("modal body scrolls instead of clipping (#430 repair 2)", () => {
+    it("desktop: the body is a keyboard-focusable scroll region, not overflow hidden", async () => {
+        setPhone(false)
+        mount()
+        const body = await screen.findByTestId("dice-modal-body")
+        expect(body.style.overflowY).toBe("auto")
+        expect(body.getAttribute("tabindex")).toBe("0")
+        expect(body.style.overflow).not.toBe("hidden")
+    })
+
+    it("phone: the one scroll region is the wrapper around the content", async () => {
+        mount()
+        const bodies = await screen.findAllByTestId("dice-modal-body")
+        expect(bodies).toHaveLength(1)
+        expect(bodies[0].style.overflowY).toBe("auto")
+        expect(bodies[0].getAttribute("tabindex")).toBe("0")
+    })
+
+    it("the result (summary first) sits above the dice area on desktop", async () => {
+        setPhone(false)
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        try {
+            queue(8, 2)
+            mount()
+            act(() => useDiceRollModalStore.getState().setDiceCount(2))
+            fireEvent.click(await screen.findByRole("button", { name: "Roll Dice" }))
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(2000)
+            })
+            const summary = await screen.findByTestId("success-results-summary")
+            const body = screen.getByTestId("dice-modal-body")
+            expect(body.contains(summary)).toBe(true)
+        } finally {
+            vi.useRealTimers()
+        }
     })
 })
