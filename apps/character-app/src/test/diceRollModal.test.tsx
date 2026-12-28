@@ -165,6 +165,22 @@ describe("modal body scrolls instead of clipping (#430 repair 2)", () => {
             const summary = await screen.findByTestId("success-results-summary")
             const body = screen.getByTestId("dice-modal-body")
             expect(body.contains(summary)).toBe(true)
+
+            // DOM order: the child of the body that holds the result comes BEFORE
+            // the dice container (the wrapping, clipped Group, DiceContainer.tsx).
+            const children = [...body.children] as HTMLElement[]
+            const resultChild = children.find((c) => c.contains(summary))
+            const diceContainer = children.find(
+                (c) => c.style.flexWrap === "wrap" && c.style.overflow === "hidden"
+            )
+            expect(resultChild, "the result is a direct child of the body").toBeTruthy()
+            expect(diceContainer, "the dice container is a direct child of the body").toBeTruthy()
+            expect(resultChild).not.toBe(diceContainer)
+            expect(
+                resultChild!.compareDocumentPosition(diceContainer!) &
+                    Node.DOCUMENT_POSITION_FOLLOWING,
+                "the result precedes the dice container"
+            ).toBeTruthy()
         } finally {
             vi.useRealTimers()
         }
