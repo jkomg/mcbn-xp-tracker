@@ -6,8 +6,11 @@ The fixtures build a real import through the player's route, then damage the
 stored text the way a hand edit would (or upload the bad value, in the tests that
 say so), and read the staff review page through its real route.
 
-The page and the approval guard share one function, so what the page can draw is
-what approval allows: shapes it can draw are approvable, shapes it cannot are refused.
+The contract: an import is damaged if and only if building the review page for its stored
+sheet raises. The page and the approval guard call the same function, so whatever the page
+draws can be approved and whatever it cannot is refused. The shapes below are sorted by what
+the page did before this change: drew them (still drawn and approvable) or raised (now the
+damaged notice, or drawn where the only fault was a sort that could not compare levels).
 """
 import json
 
@@ -39,18 +42,17 @@ _UNREADABLE = [
 # are), not only a hand edit of the database.
 _WRONG_TYPED = [
     pytest.param({'attributes': 'strong'}, id='attributes-string'),
+    pytest.param({'attributes': None}, id='attributes-null'),
+    pytest.param({'skills': None}, id='skills-null'),
+    pytest.param({'flaws': [{'name': 'Enemy', 'level': ' 1 '}]}, id='flaw-level-padded-text'),
     pytest.param({'attributes': ['strength']}, id='attributes-list'),
     pytest.param({'attributes': {'strength': 'x'}}, id='attribute-value-string'),
     pytest.param({'attributes': {'strength': None}}, id='attribute-value-null'),
     pytest.param({'skills': [1, 2]}, id='skills-list'),
     pytest.param({'skills': {'brawl': 'x'}}, id='skill-value-string'),
-    pytest.param({'skill_specialties': 'x'}, id='specialties-string'),
-    pytest.param({'skill_specialties': {'brawl': 7}}, id='specialties-value-int'),
     pytest.param({'disciplines': 'dominate'}, id='disciplines-string'),
     pytest.param({'disciplines': 7}, id='disciplines-number'),
     pytest.param({'disciplines': ['dominate', 3]}, id='disciplines-non-dict'),
-    pytest.param({'disciplines': [{'name': 'Compel', 'discipline': 'dominate', 'level': 'high'}]},
-                 id='discipline-level-string'),
     pytest.param({'merits': 'x'}, id='merits-string'),
     pytest.param({'merits': [1, 'two']}, id='merits-non-dict'),
     pytest.param({'merits': [{'name': 'Linguistics', 'level': 'one'}]}, id='merit-level-string'),
@@ -65,7 +67,15 @@ _WRONG_TYPED = [
 # Odd, but the page draws them, so they are not reported as damage.
 _TOLERATED = [
     pytest.param({}, id='no-keys'),
-    pytest.param({'attributes': None, 'skills': None, 'disciplines': None, 'merits': None}, id='null-sections'),
+    pytest.param({'disciplines': None, 'merits': None, 'flaws': None, 'backgrounds': None}, id='null-lists'),
+    # Drawn before this change too: labels the page prints, and specialties it never reads.
+    pytest.param({'disciplines': [{'name': 'Compel', 'discipline': 'dominate', 'level': 'two'}]}, id='discipline-level-words'),
+    pytest.param({'disciplines': [{'name': 'Compel', 'discipline': 'dominate', 'level': None}]}, id='discipline-level-null'),
+    pytest.param({'disciplines': [{'name': 'Compel', 'discipline': 'dominate', 'level': 'two'},
+                                  {'name': 'Mesmerize', 'discipline': 'dominate', 'level': '2'}]}, id='discipline-levels-text-pair'),
+    pytest.param({'skill_specialties': 'x'}, id='specialties-string-unread'),
+    pytest.param({'skill_specialties': {'brawl': 7}}, id='specialties-int-unread'),
+    pytest.param({'skills': {'brawl': None, 'occult': '', 'craft': 0, 'melee': [], 'drive': {}}}, id='unrated-skills'),
     pytest.param({'backgrounds': 'x'}, id='backgrounds-string'),
     pytest.param({'backgrounds': {'a': 1}}, id='backgrounds-object'),
     # Keys the page does not draw are not judged (a real upload can carry them).
@@ -74,8 +84,7 @@ _TOLERATED = [
     pytest.param({'skills': {'brawl': 1, 'underwater_basketry': 'x'}}, id='extra-skill-text'),
     # Readable representations of a level.
     pytest.param({'disciplines': [{'name': 'Compel', 'discipline': 'dominate', 'level': '1'}]}, id='discipline-level-digits'),
-    pytest.param({'merits': [{'name': 'Linguistics', 'level': 2.0}], 'flaws': [{'name': 'Enemy', 'level': ' 1 '}]},
-                 id='float-and-padded-levels'),
+    pytest.param({'merits': [{'name': 'Linguistics', 'level': 2.0}]}, id='float-level'),
     pytest.param({'disciplines': [{'name': 'Compel', 'discipline': 'dominate'}]}, id='discipline-without-level'),
     pytest.param({'merits': [{'name': 'Linguistics'}], 'flaws': [{'name': 'Enemy'}],
                   'backgrounds': [{'name': 'Resources'}]}, id='entries-without-level'),
@@ -340,20 +349,74 @@ def test_an_upload_with_an_extra_attribute_key_is_reviewed_and_approved():
     assert _statuses(app) == ['approved', 'superseded']
 
 
-def test_the_trait_keys_checked_are_the_ones_the_template_draws():
-    import ast
-    import os
-    import re
+def _upload(app, rod):
+    """Upload a Realm of Darkness export through the player's route; the pending import's id."""
+    resp = _player(app).post(f'/player/{NAME}/import-sheet', data={'sheet_json': json.dumps(rod)})
+    assert resp.status_code == 302, resp.data.decode()[:300]
+    with app.app_context():
+        return CharacterDraft.query.filter_by(status='sheet_review').one().id
 
-    from app.blueprints.cc_admin import _ATTRIBUTE_KEYS, _SKILL_KEYS
-    path = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates', 'cc_admin', 'sheet_import_review.html')
-    html = open(path, encoding='utf-8').read()
-    skills = [k for name in ('phys_skills', 'soc_skills', 'ment_skills')
-              for k in ast.literal_eval(re.search(rf"{name}\s*=\s*(\[[^\]]*\])", html).group(1))]
-    attrs = [k for group in re.search(r"for group, keys in (\[\('Physical'.*?\])\s*%\}", html).group(1).split('),')
-             for k in re.findall(r"'([a-z_]+)'", group.split(',[', 1)[1])]
-    assert list(_SKILL_KEYS) == skills
-    assert list(_ATTRIBUTE_KEYS) == attrs
+
+# Real uploads the second code review of #592 found refused although main drew and approved
+# them: each goes upload -> staff review -> approve, through the real routes.
+@pytest.mark.parametrize('rod', [
+    pytest.param({'attributes': {'strength': 2}, 'skills': {'brawl': {'value': None}}}, id='skill-null'),
+    pytest.param({'attributes': {'strength': 2}, 'skills': {'brawl': {'value': ''}}}, id='skill-empty-text'),
+    pytest.param({'attributes': {'strength': 2}, 'skills': {'brawl': {'value': 0, 'spec': 7}}}, id='unread-specialty'),
+    pytest.param({'attributes': {'strength': 2}, 'skills': {'brawl': {'value': 1, 'spec': {'Boxing': True}}}},
+                 id='dict-specialty'),
+])
+def test_uploads_main_could_review_are_still_reviewed_and_approved(rod):
+    app = _app()
+    _seed(app)
+    draft_id = _upload(app, rod)
+    before = _snapshot(app)
+    body = _page(app, draft_id).data.decode()
+    assert DAMAGED not in body and f'/cc-admin/sheet-imports/{draft_id}/approve' in body
+    assert _snapshot(app) == before
+    assert b'Approval aborted' not in _approve(app, draft_id).data
+    assert _statuses(app) == ['approved', 'superseded']
+    if rod['skills']['brawl'].get('spec') == {'Boxing': True}:
+        assert 'Boxing' in body  # the specialty is drawn, as it was
+
+
+def test_discipline_levels_are_drawn_as_stored_not_rewritten():
+    app, draft_id = _setup(json.dumps({'disciplines': [
+        {'name': 'Compel', 'discipline': 'dominate', 'level': 'two'},
+        {'name': 'Mesmerize', 'discipline': 'dominate', 'level': 3}]}))
+    body = _page(app, draft_id).data.decode()
+    assert 'Ltwo' in body and 'L3' in body and DAMAGED not in body
+
+
+def test_a_missing_level_is_drawn_as_it_was_and_sorts_first():
+    app, draft_id = _setup(json.dumps({'disciplines': [
+        {'name': 'Mesmerize', 'discipline': 'dominate', 'level': 2}, {'name': 'Compel', 'discipline': 'dominate'}]}))
+    body = _page(app, draft_id).data.decode()
+    assert DAMAGED not in body and 'L?' in body
+    assert body.index('Compel') < body.index('Mesmerize')
+
+
+def test_a_failure_to_build_the_page_is_logged_with_its_traceback():
+    from unittest.mock import patch
+
+    from app.blueprints import cc_admin
+    app, draft_id = _setup('{"attributes": "strong"}')
+    with patch.object(cc_admin.logger, 'exception') as logged:
+        assert DAMAGED in _page(app, draft_id).data.decode()
+    assert logged.called and 'cannot be built' in logged.call_args.args[0]
+
+
+def test_the_summary_partial_is_found_by_an_app_with_no_templates_of_its_own():
+    """A minimal app that registers the blueprint (as several test apps do) must not read as damage."""
+    from flask import Flask
+
+    from app.blueprints.cc_admin import bp
+    bare = Flask(__name__)
+    bare.register_blueprint(bp)
+    with bare.app_context():
+        from flask import get_template_attribute
+        summary = get_template_attribute('cc_admin/_sheet_summary.html', 'sheet_summary')
+        assert 'No sheet data' in summary(None)
 
 
 def test_an_undamaged_import_shows_no_damage_message():
