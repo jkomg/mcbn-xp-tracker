@@ -5,24 +5,32 @@
 - **The sheet-import review page no longer 500s on an import whose saved data is
   damaged (#592).** The page now tells staff *"This import's saved review data is
   damaged"* and offers only **Deny**, so they can send it back with a note and ask
-  the player for a re-import. It was a 500 for stored text that is not a JSON
-  object (a list or a string) and for an object whose ratings the page cannot
-  draw: `attributes`, `skills`, `skill_specialties` or the discipline, merit, flaw
-  and background lists with the wrong type, or a `level` that is not a number
-  (null, a string). Text that is not JSON at all, or empty, drew a blank sheet
-  beside an **Approve** form; it now gets the message too. If the character's
-  *current* approved sheet is the damaged one, that card says so and the import
-  beside it still shows, instead of claiming a first-time import. The page writes
-  nothing. **This was not only a database edit**: the player's import route
-  copies the export's attribute values and merit/background ratings across as
-  they are, so a player's upload with `"rating": "two"` was stored and 500'd the
-  review page. That route still accepts such an upload (it now reads as damaged to
-  staff); it is not changed here. **Approving a damaged import is now refused**
-  server-side too, with the import left pending: it used to supersede the
+  the player for a re-import. The page draws a display copy of the stored sheet
+  and nothing else; it is built by one function that the **Approve** route also
+  uses, so the page and approval cannot disagree. An import is *damaged* only when
+  no copy can be made: the stored text is not a JSON object (including text that
+  is not JSON at all, or empty, which used to draw a blank sheet beside an
+  **Approve** form), a section the page draws (`attributes`, `skills`,
+  `skill_specialties`, the discipline, merit, flaw and background lists) is the
+  wrong kind of thing, an entry in the discipline, merit or flaw lists is not an
+  object, or a rating the page draws is not a number (`null`, words). Everything
+  the page already coped with stays drawable and approvable: keys it does not
+  draw in the attribute and skill maps (a real upload can carry `"notes"` or a
+  null future trait), a null or empty section, a missing `level` (drawn as 0), a
+  `level` written as digits (`"2"`) or a float, and background entries that are not
+  objects (#538). If the character's *current* approved sheet is the damaged one,
+  that card says so and the import beside it still shows, instead of claiming a
+  first-time import (a current row whose text is empty still says first-time, as
+  it did). The page writes nothing. **This was not only a database edit**: the
+  player's import route copies the export's attribute values and merit/background
+  ratings across as they are, so a player's upload with `"rating": "two"` was
+  stored and 500'd the review page. That route still accepts such an upload (it
+  now reads as damaged to staff); it is not changed here. **Approving a damaged
+  import is now refused**, with the import left pending: it used to supersede the
   character's living sheet with the damaged one, and for text that is not JSON the
-  page offered the Approve form. The draft review page has the same 500 for
-  wrong-typed fields (text that is not an object is already handled there) and is
-  not changed here.
+  page offered the Approve form. Approval stores the sheet as it was saved, not the
+  display copy. The draft review page has the same 500 for wrong-typed fields
+  (text that is not an object is already handled there) and is not changed here.
 
 - **Staff are warned when a draft holds a Discipline power above its Discipline's
   dots (#571).** The draft review page (while the draft awaits a decision) and the

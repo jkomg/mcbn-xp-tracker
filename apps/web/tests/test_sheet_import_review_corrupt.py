@@ -1,9 +1,13 @@
-"""A hand-corrupted ``sheet_review`` row must not 500 the import review page (#592).
+"""A damaged ``sheet_review`` row must not 500 the import review page (#592).
 
-Only a database edit can damage a stored import: the player's route validates
-what it saves. So the fixtures here build a real import through the player's
-route, then damage the stored text the way a hand edit would, and read the
-staff review page through its real route.
+A stored import can be damaged by a hand edit of the database, and also by a
+player's own upload: the import route copies an export's ratings across as sent.
+The fixtures build a real import through the player's route, then damage the
+stored text the way a hand edit would (or upload the bad value, in the tests that
+say so), and read the staff review page through its real route.
+
+The page and the approval guard share one function, so what the page can draw is
+what approval allows: shapes it can draw are approvable, shapes it cannot are refused.
 """
 import json
 
@@ -35,7 +39,6 @@ _UNREADABLE = [
 # are), not only a hand edit of the database.
 _WRONG_TYPED = [
     pytest.param({'attributes': 'strong'}, id='attributes-string'),
-    pytest.param({'attributes': None}, id='attributes-null'),
     pytest.param({'attributes': ['strength']}, id='attributes-list'),
     pytest.param({'attributes': {'strength': 'x'}}, id='attribute-value-string'),
     pytest.param({'attributes': {'strength': None}}, id='attribute-value-null'),
@@ -55,7 +58,6 @@ _WRONG_TYPED = [
     pytest.param({'flaws': {'a': 1}}, id='flaws-dict'),
     pytest.param({'flaws': [None]}, id='flaws-null-entry'),
     pytest.param({'flaws': [{'name': 'Enemy', 'level': None}]}, id='flaw-level-null'),
-    pytest.param({'backgrounds': 'x'}, id='backgrounds-string'),
     pytest.param({'backgrounds': [{'name': 'Resources', 'level': 'two'}]}, id='background-level-string'),
     pytest.param({'skillSpecialties': [{'skill': 'brawl', 'name': 7}]}, id='cc-specialty-name-number'),
 ]
@@ -63,6 +65,20 @@ _WRONG_TYPED = [
 # Odd, but the page draws them, so they are not reported as damage.
 _TOLERATED = [
     pytest.param({}, id='no-keys'),
+    pytest.param({'attributes': None, 'skills': None, 'disciplines': None, 'merits': None}, id='null-sections'),
+    pytest.param({'backgrounds': 'x'}, id='backgrounds-string'),
+    pytest.param({'backgrounds': {'a': 1}}, id='backgrounds-object'),
+    # Keys the page does not draw are not judged (a real upload can carry them).
+    pytest.param({'attributes': {'strength': 2, 'notes': 'strong'}}, id='extra-attribute-text'),
+    pytest.param({'attributes': {'strength': 2, 'future_trait': None}}, id='extra-attribute-null'),
+    pytest.param({'skills': {'brawl': 1, 'underwater_basketry': 'x'}}, id='extra-skill-text'),
+    # Readable representations of a level.
+    pytest.param({'disciplines': [{'name': 'Compel', 'discipline': 'dominate', 'level': '1'}]}, id='discipline-level-digits'),
+    pytest.param({'merits': [{'name': 'Linguistics', 'level': 2.0}], 'flaws': [{'name': 'Enemy', 'level': ' 1 '}]},
+                 id='float-and-padded-levels'),
+    pytest.param({'disciplines': [{'name': 'Compel', 'discipline': 'dominate'}]}, id='discipline-without-level'),
+    pytest.param({'merits': [{'name': 'Linguistics'}], 'flaws': [{'name': 'Enemy'}],
+                  'backgrounds': [{'name': 'Resources'}]}, id='entries-without-level'),
     pytest.param({'backgrounds': [{'name': 'Resources', 'level': 1}, 'junk', 7]}, id='background-non-dict-entries'),
     pytest.param({'touchstones': 'x'}, id='touchstones-string'),
     pytest.param({'touchstones': [7]}, id='touchstones-non-dict'),
@@ -228,6 +244,116 @@ def test_a_damaged_current_sheet_does_not_500_the_page(raw):
     assert DAMAGED not in body
     assert f'/cc-admin/sheet-imports/{draft_id}/approve' in body
     assert _snapshot(app) == before
+
+
+def _approve(app, draft_id):
+    """Post Approve as the page for the stored sheet would: with its fingerprint."""
+    from app.blueprints.cc_admin import review_fingerprint
+    with app.app_context():
+        fingerprint = review_fingerprint(db.session.get(CharacterDraft, draft_id))
+    return _staff(app).post(f'/cc-admin/sheet-imports/{draft_id}/approve',
+                            data={'reviewed_fingerprint': fingerprint}, follow_redirects=True)
+
+
+def _statuses(app):
+    with app.app_context():
+        return sorted(d.status for d in CharacterDraft.query.all())
+
+
+@pytest.mark.parametrize('field', _TOLERATED)
+def test_what_the_page_can_draw_can_be_approved(field):
+    """Approval is refused only for what the page calls damaged: the two cannot disagree."""
+    app, draft_id = _setup(json.dumps(field))
+    resp = _approve(app, draft_id)
+    assert resp.status_code == 200
+    assert b'Approval aborted' not in resp.data
+    assert _statuses(app) == ['approved', 'superseded']
+
+
+# The three shapes the code review of #592 found the first version got wrong, verbatim.
+_BASE = {'attributes': {'strength': 2}, 'skills': {}, 'disciplines': [], 'merits': [], 'backgrounds': [], 'flaws': []}
+_REVIEW_CASES = {
+    'mixed-missing-level': {**_BASE, 'disciplines': [
+        {'name': 'Compel', 'discipline': 'dominate'},
+        {'name': 'Mesmerize', 'discipline': 'dominate', 'level': 2}]},
+    'unused-attribute': {**_BASE, 'attributes': {'strength': 2, 'notes': 'strong'}},
+    'string-discipline-levels': {**_BASE, 'disciplines': [
+        {'name': 'Compel', 'discipline': 'dominate', 'level': '1'},
+        {'name': 'Mesmerize', 'discipline': 'dominate', 'level': '2'}]},
+}
+
+
+@pytest.mark.parametrize('name', list(_REVIEW_CASES))
+def test_reviewed_shapes_draw_and_approve_instead_of_500_or_refusal(name):
+    app, draft_id = _setup(json.dumps(_REVIEW_CASES[name]))
+    before = _snapshot(app)
+    resp = _page(app, draft_id)
+    body = resp.data.decode()
+    assert resp.status_code == 200 and DAMAGED not in body
+    assert f'/cc-admin/sheet-imports/{draft_id}/approve' in body
+    assert _snapshot(app) == before
+    resp = _approve(app, draft_id)
+    assert b'Approval aborted' not in resp.data
+    assert _statuses(app) == ['approved', 'superseded']
+    with app.app_context():  # the stored sheet is approved as it was, not the display copy
+        approved = CharacterDraft.query.filter_by(id=draft_id).one()
+        assert approved.status == 'approved'
+        assert json.loads(approved.character_data)['disciplines'] == _REVIEW_CASES[name]['disciplines']
+
+
+@pytest.mark.parametrize('name', list(_REVIEW_CASES))
+def test_reviewed_shapes_on_the_current_sheet_draw_in_its_card(name):
+    app = _app()
+    _seed(app)
+    draft_id = _import(app)
+    with app.app_context():
+        approved = CharacterDraft.query.filter_by(character_name=NAME, status='approved').first()
+        approved.character_data = json.dumps(_REVIEW_CASES[name])
+        db.session.commit()
+    body = _page(app, draft_id).data.decode()
+    assert 'data-testid="current-sheet-damaged"' not in body and DAMAGED not in body
+    assert 'first-time import' not in body
+
+
+def test_missing_levels_do_not_break_the_current_card_when_mixed():
+    app = _app()
+    _seed(app)
+    draft_id = _import(app)
+    with app.app_context():
+        approved = CharacterDraft.query.filter_by(character_name=NAME, status='approved').first()
+        approved.character_data = json.dumps({'disciplines': [{}, {'level': 2}]})
+        db.session.commit()
+    resp = _page(app, draft_id)
+    assert resp.status_code == 200 and b'current-sheet-damaged' not in resp.data
+
+
+def test_an_upload_with_an_extra_attribute_key_is_reviewed_and_approved():
+    """Through the real player route: an export key the page does not draw is no damage."""
+    app = _app()
+    _seed(app)
+    rod = {'attributes': {'strength': 2, 'notes': 'strong', 'future_trait': None}, 'skills': {'brawl': '2'}}
+    assert _player(app).post(f'/player/{NAME}/import-sheet', data={'sheet_json': json.dumps(rod)}).status_code == 302
+    with app.app_context():
+        draft_id = CharacterDraft.query.filter_by(status='sheet_review').one().id
+    assert DAMAGED not in _page(app, draft_id).data.decode()
+    assert b'Approval aborted' not in _approve(app, draft_id).data
+    assert _statuses(app) == ['approved', 'superseded']
+
+
+def test_the_trait_keys_checked_are_the_ones_the_template_draws():
+    import ast
+    import os
+    import re
+
+    from app.blueprints.cc_admin import _ATTRIBUTE_KEYS, _SKILL_KEYS
+    path = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates', 'cc_admin', 'sheet_import_review.html')
+    html = open(path, encoding='utf-8').read()
+    skills = [k for name in ('phys_skills', 'soc_skills', 'ment_skills')
+              for k in ast.literal_eval(re.search(rf"{name}\s*=\s*(\[[^\]]*\])", html).group(1))]
+    attrs = [k for group in re.search(r"for group, keys in (\[\('Physical'.*?\])\s*%\}", html).group(1).split('),')
+             for k in re.findall(r"'([a-z_]+)'", group.split(',[', 1)[1])]
+    assert list(_SKILL_KEYS) == skills
+    assert list(_ATTRIBUTE_KEYS) == attrs
 
 
 def test_an_undamaged_import_shows_no_damage_message():

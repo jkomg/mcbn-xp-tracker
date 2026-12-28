@@ -977,23 +977,107 @@ def sheet_import_list():
     return render_template('cc_admin/sheet_imports.html', rows=rows)
 
 
-def _is_number(value) -> bool:
-    return isinstance(value, (int, float))
+# The trait keys sheet_import_review.html draws. Other keys in an import's attribute and
+# skill maps are ignored by the page, so they are not judged either; a test holds these
+# lists to the template's.
+_ATTRIBUTE_KEYS = ('strength', 'dexterity', 'stamina', 'charisma', 'manipulation', 'composure',
+                   'intelligence', 'wits', 'resolve')
+_SKILL_KEYS = ('athletics', 'brawl', 'craft', 'drive', 'firearms', 'larceny', 'melee', 'stealth',
+               'survival', 'animal_ken', 'etiquette', 'insight', 'intimidation', 'leadership',
+               'performance', 'persuasion', 'streetwise', 'subterfuge', 'academics', 'awareness',
+               'finance', 'investigation', 'medicine', 'occult', 'politics', 'science', 'technology')
 
 
-def _is_rated_entry(entry) -> bool:
-    return isinstance(entry, dict) and ('level' not in entry or _is_number(entry['level']))
+def _display_int(value):
+    """A rating as the int the page draws dots for, or None when it is not a number.
+
+    A number, or a string of digits ('2' sorts and draws as it did before), is a rating;
+    null, words, lists and the like are not.
+    """
+    try:
+        if isinstance(value, (int, float)):
+            return int(value)
+        if isinstance(value, str):
+            return int(value.strip())
+    except (ValueError, OverflowError):
+        pass
+    return None
 
 
-def _readable_import_sheet(raw):
-    """A stored import sheet as the review page can draw it, or None when it is damaged (#592).
+def _display_ratings(section, keys):
+    """The ratings the page reads from an attribute or skill map, or None if it cannot draw them."""
+    if not section:
+        return {}
+    if not isinstance(section, dict):
+        return None
+    shown = {}
+    for key in keys:
+        if key in section:
+            rating = _display_int(section[key])
+            if rating is None:
+                return None
+            shown[key] = rating
+    return shown
 
-    The page assumes a JSON object whose attributes and skills are rating maps and
-    whose discipline, merit, flaw and background lists hold objects with a numeric
-    ``level``. The player's import route copies the export's values across as they
-    are, so an upload can break those assumptions as well as a hand edit of the
-    database. Checked here, not by catching whatever the page raises: a bug in the
-    page itself should stay a loud error, not read as damaged data.
+
+def _display_entries(section, *, skip_non_objects=False):
+    """Discipline, merit, flaw or background entries with a level the page can sort and draw.
+
+    A missing level shows as 0. Returns None for a section that is not a list or holds a
+    level that is not a number. The page has always skipped a background that is not an
+    object (#538), and a string or object where the list should be draws no backgrounds, so
+    ``skip_non_objects`` allows both there.
+    """
+    if not section:
+        return []
+    if skip_non_objects and isinstance(section, (str, dict)):
+        return []
+    if not isinstance(section, list):
+        return None
+    shown = []
+    for entry in section:
+        if not isinstance(entry, dict):
+            if skip_non_objects:
+                continue
+            return None
+        level = _display_int(entry['level']) if 'level' in entry else 0
+        if level is None:
+            return None
+        shown.append({**entry, 'level': level})
+    return shown
+
+
+def _display_specialties(section):
+    if not section:
+        return {}
+    if not isinstance(section, dict):
+        return None
+    shown = {}
+    for key in _SKILL_KEYS:
+        value = section.get(key)
+        if isinstance(value, str) and value:
+            value = [value]
+        if value and not isinstance(value, list):
+            return None
+        if value:
+            shown[key] = value
+    return shown
+
+
+def _display_import_sheet(raw):
+    """A stored import sheet as a copy the review page can always draw, or None when it cannot (#592).
+
+    The one function both the review page and the approval guard use, so they cannot
+    disagree: whatever it returns is drawn without error, and only a sheet it returns None
+    for is called damaged and refused approval. None means the text is not a JSON object, or
+    a section the page draws has the wrong container type or a rating that is not a number.
+    Anything else the page already coped with is left alone: unused keys, missing or
+    numeric-string levels, a null section. The copy is for display only, never saved;
+    approval stores the stored sheet. Not a try/except around the render: that would report
+    a bug in the page as damaged data.
+
+    The player's import route copies an export's values across as they are, so an upload
+    can be damaged as well as a hand edit of the database.
     """
     try:
         data = json.loads(raw) if raw else None
@@ -1001,27 +1085,27 @@ def _readable_import_sheet(raw):
         return None
     if not isinstance(data, dict):
         return None
-    for key in ('attributes', 'skills'):
-        if key in data and not (isinstance(data[key], dict) and all(_is_number(v) for v in data[key].values())):
-            return None
-    specialties = data.get('skill_specialties')
-    if 'skill_specialties' in data and not (
-            isinstance(specialties, dict) and all(isinstance(v, list) for v in specialties.values())):
-        return None
-    for key in ('disciplines', 'merits', 'flaws'):
-        if key in data and not (isinstance(data[key], list) and all(_is_rated_entry(e) for e in data[key])):
-            return None
-    # The page skips a background entry that is not an object (#538), so only the
-    # objects among them need a level it can draw.
-    if 'backgrounds' in data and not (
-            isinstance(data['backgrounds'], list)
-            and all(_is_rated_entry(e) for e in data['backgrounds'] if isinstance(e, dict))):
-        return None
     try:
         from app.blueprints.player import _normalize_sheet_data
-        return _normalize_sheet_data(data)
+        data = _normalize_sheet_data(data)
     except (AttributeError, TypeError, ValueError):
         return None
+    shown = dict(data)
+    sections = {
+        'attributes': lambda v: _display_ratings(v, _ATTRIBUTE_KEYS),
+        'skills': lambda v: _display_ratings(v, _SKILL_KEYS),
+        'skill_specialties': _display_specialties,
+        'disciplines': _display_entries,
+        'merits': _display_entries,
+        'flaws': _display_entries,
+        'backgrounds': lambda v: _display_entries(v, skip_non_objects=True),
+    }
+    for key, build in sections.items():
+        if key in data:
+            shown[key] = build(data[key])
+            if shown[key] is None:
+                return None
+    return shown
 
 
 @bp.route('/cc-admin/sheet-imports/<draft_id>')
@@ -1032,7 +1116,7 @@ def sheet_import_review(draft_id):
     if draft is None or draft.status != 'sheet_review':
         abort(404)
 
-    proposed = _readable_import_sheet(draft.character_data)
+    proposed = _display_import_sheet(draft.character_data)
     if proposed is None:
         # Nothing here writes: staff are told, and can still deny the import.
         logger.warning('Sheet import %s has damaged saved review data', draft.id)
@@ -1046,7 +1130,7 @@ def sheet_import_review(draft_id):
             status='approved',
         ).first()
         if current_draft and current_draft.character_data:
-            current = _readable_import_sheet(current_draft.character_data)
+            current = _display_import_sheet(current_draft.character_data)
             current_damaged = current is None
 
     return render_template(
@@ -1173,7 +1257,7 @@ def sheet_import_approve(draft_id):
     # A damaged import would replace the character's living sheet with it (#592).
     # The review page shows no Approve form for one; this holds against a stale or
     # hand-built request. The import stays pending, for staff to deny.
-    if _readable_import_sheet(draft.character_data) is None:
+    if _display_import_sheet(draft.character_data) is None:
         flash('Approval aborted: this import\'s saved review data is damaged. '
               'Deny it and ask the player for a re-import.', 'danger')
         return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
