@@ -42,9 +42,9 @@ function log(message) {
     console.log(`[e2e-local] ${message}`)
 }
 
-function fail(message, code = 1) {
+async function fail(message, code = 1) {
     console.error(`[e2e-local] ${message}`)
-    cleanup()
+    await cleanup()
     process.exit(code)
 }
 
@@ -65,39 +65,70 @@ function pythonCommand() {
     return null
 }
 
-function runStep(label, command, args) {
+async function runStep(label, command, args) {
     log(label)
     const result = spawnSync(command, args, { cwd: appDir, env: safeEnv, stdio: "inherit" })
-    if (result.status !== 0) fail(`${label} failed (exit ${result.status ?? result.signal}).`)
+    if (result.status !== 0) await fail(`${label} failed (exit ${result.status ?? result.signal}).`)
 }
 
 let scratch = null
 let server = null
 let serverLog = ""
 
-function cleanup() {
-    if (server && server.exitCode === null && server.signalCode === null) {
-        server.stdin.end() // EOF is the launcher's cue to shut down cleanly
-        const deadline = Date.now() + 10_000
-        while (server.exitCode === null && server.signalCode === null && Date.now() < deadline) {
-            spawnSync("sleep", ["0.1"])
-        }
-        if (server.exitCode === null && server.signalCode === null) server.kill("SIGKILL")
-    }
+const hasExited = (proc) => proc.exitCode !== null || proc.signalCode !== null
+
+function waitForExit(proc, ms) {
+    return new Promise((done) => {
+        if (hasExited(proc)) return done(true)
+        const timer = setTimeout(() => done(false), ms)
+        proc.once("exit", () => {
+            clearTimeout(timer)
+            done(true)
+        })
+    })
+}
+
+/**
+ * Ask the launcher to stop and wait for it without blocking the event loop, so a
+ * second Ctrl-C or SIGTERM is still handled. EOF on its stdin is the polite
+ * request; SIGTERM and then SIGKILL are only for a launcher that ignores it.
+ */
+async function stopServer() {
+    const proc = server
     server = null
+    if (!proc || hasExited(proc)) return
+    proc.stdin.on("error", () => {})
+    proc.stdin.end()
+    if (await waitForExit(proc, 5_000)) return
+    log("the Flask launcher did not stop on its own; sending SIGTERM.")
+    proc.kill("SIGTERM")
+    if (await waitForExit(proc, 3_000)) return
+    log("the Flask launcher ignored SIGTERM; sending SIGKILL.")
+    proc.kill("SIGKILL")
+    await waitForExit(proc, 2_000)
+}
+
+async function cleanup() {
+    await stopServer()
     if (scratch && !flags.keep) rmSync(scratch, { recursive: true, force: true })
     else if (scratch) log(`kept scratch directory: ${scratch}`)
     scratch = null
 }
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-    process.on(signal, () => fail(`received ${signal}, shutting down.`, 130))
+    process.on(signal, () => {
+        void fail(`received ${signal}, shutting down.`, 130)
+    })
 }
-process.on("exit", () => cleanup())
+// Last resort for a path that skipped cleanup(): only synchronous work is allowed here.
+process.on("exit", () => {
+    if (server && !hasExited(server)) server.kill("SIGKILL")
+    if (scratch && !flags.keep) rmSync(scratch, { recursive: true, force: true })
+})
 
 const python = pythonCommand()
 if (!python) {
-    fail(
+    await fail(
         "No usable Python 3.12 with the web app's dependencies.\n" +
             "  cd apps/web && python3.12 -m venv venv && ./venv/bin/pip install -r requirements.txt\n" +
             "  (or point E2E_LOCAL_PYTHON at an interpreter that has them installed)"
@@ -108,10 +139,22 @@ if (!flags.skipBuild) {
     // The catalogues and the built SPA land in apps/web/app/static/character-app
     // (gitignored). The server serves the SPA from there and approval reads the
     // catalogues, so a stale build would test yesterday's wizard.
-    runStep("building the loresheet and discipline catalogues", "npm", ["run", "catalog"])
-    runStep("building the SPA into apps/web/app/static/character-app", "npm", ["run", "build"])
+    await runStep("building the loresheet and discipline catalogues", "npm", ["run", "catalog"])
+    await runStep("building the SPA into apps/web/app/static/character-app", "npm", ["run", "build"])
 } else if (!existsSync(join(webDir, "app/static/character-app/index.html"))) {
-    fail("--skip-build was given but apps/web/app/static/character-app/index.html does not exist.")
+    await fail("--skip-build was given but apps/web/app/static/character-app/index.html does not exist.")
+}
+
+// The launcher's promises (nothing live is reachable) are pinned by a test; a
+// run that cannot show them holding does not start a server.
+log("checking the launcher's isolation guards")
+const selfCheck = spawnSync(python, ["-m", "unittest", "discover", "-s", here], {
+    cwd: webDir,
+    env: safeEnv,
+    encoding: "utf8",
+})
+if (selfCheck.status !== 0) {
+    await fail(`the isolation self-check failed (exit ${selfCheck.status}); not starting a server.\n${selfCheck.stdout}${selfCheck.stderr}`)
 }
 
 scratch = mkdtempSync(join(tmpdir(), "mcbn-e2e-local-"))
@@ -119,7 +162,8 @@ log(`scratch directory: ${scratch}`)
 
 server = spawn(python, [join(here, "server.py"), "--scratch", scratch], {
     cwd: scratch,
-    env: safeEnv,
+    // The launcher rebuilds its own environment; hand it as little as possible.
+    env: Object.fromEntries(["PATH", "LANG", "LC_ALL", "TMPDIR", "TERM"].filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]])),
     stdio: ["pipe", "pipe", "pipe"],
 })
 const collect = (chunk) => {
@@ -133,9 +177,9 @@ const readyPath = join(scratch, "ready.json")
 const startedAt = Date.now()
 while (!existsSync(readyPath)) {
     if (server.exitCode !== null || server.signalCode !== null) {
-        fail(`the Flask launcher exited before it was ready.\n${serverLog}`)
+        await fail(`the Flask launcher exited before it was ready.\n${serverLog}`)
     }
-    if (Date.now() - startedAt > 120_000) fail(`the Flask launcher was not ready after 120s.\n${serverLog}`)
+    if (Date.now() - startedAt > 120_000) await fail(`the Flask launcher was not ready after 120s.\n${serverLog}`)
     await new Promise((done) => setTimeout(done, 200))
 }
 const { port } = JSON.parse(readFileSync(readyPath, "utf8"))
@@ -144,7 +188,7 @@ log(`Flask is up at ${baseURL}`)
 
 const health = await fetch(`${baseURL}/api/health`).catch(() => null)
 if (!health || !health.ok) {
-    fail(`GET /api/health did not answer 200.\n${serverLog}`)
+    await fail(`GET /api/health did not answer 200.\n${serverLog}`)
 }
 
 const playwright = spawn(
@@ -167,6 +211,6 @@ const exitCode = await new Promise((done) => {
 if (exitCode !== 0 && serverLog.trim()) {
     console.error(`[e2e-local] server output (tail):\n${serverLog.slice(-4000)}`)
 }
-cleanup()
+await cleanup()
 log(exitCode === 0 ? "passed; server stopped." : `failed (exit ${exitCode}); server stopped.`)
 process.exit(exitCode)

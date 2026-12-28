@@ -7,7 +7,9 @@
   and runs a Playwright smoke test through the real creator, staff approval and
   roster, with no `.env`, credentials, Discord login or shared environment. The
   login is a session cookie signed by the run's own secret; no login route or flag
-  was added to the app. Not part of CI. See `docs/LOCAL_E2E_RUNNER.md`.
+  was added to the app. Not part of CI. It does not cover the bot, Google Sheets,
+  Turso, Discord sign-in, or Sets 3 to 8 of the manual test plan. See
+  `docs/LOCAL_E2E_RUNNER.md`.
 - **Only `main` queues a production deploy.** Every successful dev deploy,
   feature branches included, used to queue one, and each new one replaced the
   run already queued: 82 of the 85 production runs from 23 to 27 December were

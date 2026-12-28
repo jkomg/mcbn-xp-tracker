@@ -46,8 +46,8 @@ checks the login is real: with no cookie, `/api/auth/me` is 401 and
 
 - Discord sign-in, the bot, and anything that posts to Discord (Manual Test Plan
   Set 1 and the Discord round trips).
-- Google Sheets mirroring and Turso. Neither is configured, and the launcher
-  checks at start-up that neither is (see below).
+- Google Sheets mirroring, Turso and Cloud Storage. None is configured, and the
+  launcher checks at start-up that none is (see below).
 - The revision cycle, tampered drafts, normalisation and volume sets
   (`docs/MANUAL_TEST_PLAN_CHARACTER_CREATION.md` Sets 3 to 8). The existing live
   spec covers some of these against dev; moving them here is a later slice.
@@ -76,34 +76,76 @@ Failure output (traces, screenshots, video) goes to
 `run.mjs` (the runner) does the following:
 
 1. Builds the catalogues and the SPA, unless `--skip-build`.
-2. Makes a scratch directory under the system temp directory.
-3. Starts `server.py`, the launcher, with a short allow-list of environment
-   variables (`PATH`, `HOME`, `LANG` and a few more), not your whole shell.
-4. Waits for the launcher to report a port, then checks `/api/health`.
-5. Runs Playwright with `playwright.local.config.ts`, which refuses any host but
+2. Runs `e2e-local/test_server_isolation.py` (see below) and refuses to start a
+   server if it fails.
+3. Makes a scratch directory under the system temp directory.
+4. Starts `server.py`, the launcher, handing it only `PATH`, `LANG`, `LC_ALL`,
+   `TMPDIR` and `TERM`.
+5. Waits for the launcher to report a port, then checks `/api/health`.
+6. Runs Playwright with `playwright.local.config.ts`, which refuses any host but
    `127.0.0.1` or `localhost`.
-6. Closes the launcher's stdin, which is its cue to shut down, and removes the
-   scratch directory.
+7. Closes the launcher's stdin, its cue to shut down, and waits for it. Only a
+   launcher that has not stopped after 5 seconds gets `SIGTERM`, and only one
+   that ignores that for 3 more gets `SIGKILL`. Then it removes the scratch
+   directory.
 
 `server.py` (the launcher) does the following:
 
-- Forces every setting that could reach a live service to empty: Sheets, Turso,
-  Discord OAuth and webhook, the bot API tokens, the cloud-spend table. It sets
-  `PYTHON_DOTENV_DISABLED=1`, so `config.py` never loads a `.env`.
+- Empties its own environment, keeping only `PATH`, `LANG`, `LC_ALL`, `TMPDIR`
+  and `TERM`, even if it is started by hand with a full shell environment.
+- Points `HOME` and `CLOUDSDK_CONFIG` inside the scratch directory, so the app
+  cannot read `~/.config/gcloud` or any other credential store of the person
+  running it. `NO_GCE_CHECK` is set and `GCE_METADATA_HOST` points at a closed
+  loopback port, so nothing asks the GCE metadata server for credentials.
+- Forces every setting that could reach a live service to empty (the table
+  below). It sets `PYTHON_DOTENV_DISABLED=1`, so `config.py` never loads a `.env`.
 - Invents a session-signing secret, keeps it in memory, and writes nothing that
   contains it except the session cookie below.
 - Points `DATABASE_URL` at a fresh SQLite file in the scratch directory. Flask's
   own start-up builds the schema and stamps the migration head.
-- Makes `CHARACTER_CREATION_MODE=staff` and puts one made-up Discord id on the
+- Sets `CHARACTER_CREATION_MODE=staff` and puts one made-up Discord id on the
   staff and settings-admin allow-lists.
 - After `create_app()`, checks the result and **refuses to serve** if the
-  database is not the scratch file, a Turso URL or Sheets client exists, any of
-  the blanked settings is non-empty, or the staff list is anything but the
-  made-up id.
+  database is not the scratch file, any live-service setting is non-empty, a
+  Sheets client exists, the Google credential variables are set, `HOME` or
+  `CLOUDSDK_CONFIG` is outside the scratch directory, or the staff list is
+  anything but the made-up id.
 - Signs one session cookie, with the same fields the Discord callback writes, and
   saves it as a Playwright storage state in the scratch directory.
 - Serves on `127.0.0.1` with an OS-chosen port, and shuts down when its stdin
   closes.
+
+`test_server_isolation.py` runs the launcher's environment setup and the real
+`create_app()` in a process whose environment is deliberately poisoned (a bucket
+name, a spreadsheet id, a Turso URL, a webhook, `GOOGLE_APPLICATION_CREDENTIALS`
+and the rest). It asserts that the built app holds none of it, that
+`google.auth.default()` finds no credentials, that a Discord cover URL is not
+fetched or mirrored, and that the guard refuses each live setting, a
+non-scratch database, ambient Google credentials and a `HOME` outside the
+scratch directory. Run it by hand with
+`cd apps/web && ./venv/bin/python -m unittest discover -s ../character-app/e2e-local`.
+
+### Outbound integrations in `apps/web/app`, and how each is shut
+
+Swept by searching `apps/web/app` and `apps/web/config.py` for environment reads,
+config keys, and HTTP, Google and Turso client use.
+
+| Integration | Where | How it is shut |
+|-------------|-------|----------------|
+| Google Sheets mirror | `sheets.py`, `sheets_sync.py` | `SPREADSHEET_ID`, `GOOGLE_CREDENTIALS_JSON` and `GOOGLE_CREDENTIALS_FILE` are empty, so no client or worker is created; the guard checks both |
+| Turso | `turso_http.py` | `DATABASE_URL` is the scratch SQLite file, `TURSO_AUTH_TOKEN` is empty; the guard checks `TURSO_CONNECT_URL` |
+| Google Cloud Storage (wiki cover and image mirroring) | `gcs.py`, `wiki.py`, `blueprints/api.py` | `GCS_BUCKET_NAME` is empty, application-default credentials are unreachable (`HOME`, `CLOUDSDK_CONFIG`, `GOOGLE_APPLICATION_CREDENTIALS`, metadata server), and the test shows `google.auth.default()` finds nothing and a Discord cover URL is returned unchanged with no download |
+| Cloud spend (BigQuery) | `cloud_spend.py`, settings | `CLOUD_SPEND_BILLING_TABLE` and `CLOUD_SPEND_ADMIN_DISCORD_IDS` are empty, so the page is closed and the code stops before it asks for credentials |
+| Discord alerts | `discord_alert.py` | `DISCORD_WEBHOOK_URL` is empty |
+| Discord sign-in | `blueprints/dashboard.py` | `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` are empty. `/auth/discord` would send a person's own browser to discord.com with no client id; the server calls Discord only in the callback, which needs a Discord code the run never has |
+| Bot-facing API tokens | `blueprints/api.py` | the three `WEB_APP_API_*TOKEN` values are empty |
+| Atlas basemap | `blueprints/atlas.py` | `CARTO_BASEMAP_KEY` is empty, so the page draws no tiles |
+| Log files | `WEB_LOG_DIR` | empty |
+
+Two things are not blocked, because neither is an integration of this app: the
+pages the browser itself loads (for example web fonts or images that templates
+link to), and a person who types a real URL into a form. Neither sends the
+server's data anywhere or uses a credential.
 
 ### Why the login is not in the app
 
@@ -118,7 +160,8 @@ approach stops being enough, ask the owner first.
 ### Cleanup
 
 A normal run, a failed run, Ctrl-C and `SIGTERM` all stop the server and remove
-the scratch directory. If the runner is killed with `SIGKILL`, the server still
+the scratch directory, and the runner stays responsive to a second signal while
+it waits. If the runner is killed with `SIGKILL`, the server still
 exits (its stdin closes), but a small `mcbn-e2e-local-*` directory is left in the
 system temp directory. Delete it by hand.
 
@@ -140,4 +183,4 @@ Note for anyone moving the live specs here: `e2e-live/character-creation-live.sp
 takes the same steps as `e2e/wizard.ts` and does not fill in the Background Stories
 step the wizard now requires after Starting XP (#494). Run against this server,
 the same steps never reach Review & Submit. Check that spec before reusing its
-helpers.
+helpers; it needs its own fix, which this runner does not make.

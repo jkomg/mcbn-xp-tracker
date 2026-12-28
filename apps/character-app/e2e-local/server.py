@@ -13,16 +13,21 @@ It is a launcher, not a library. Run it through run.mjs:
 
 Isolation, in the order it matters:
 
-  1. Never reads .env: PYTHON_DOTENV_DISABLED=1 stops config.py's load_dotenv().
-  2. Every setting that could reach a live service (Sheets, Turso, Discord,
-     webhooks, bot tokens, GCS) is forced empty, whatever the parent
-     environment held. run.mjs also passes a short allow-list of variables, not
-     its whole environment.
-  3. The database is a fresh SQLite file under --scratch.
-  4. After create_app() builds the app, the launcher checks the result and
-     refuses to serve if any of that did not hold.
-  5. It exits when its stdin closes, so a runner that dies cannot leave a
+  1. Starts from an empty environment: only PATH, LANG, LC_ALL, TMPDIR and TERM
+     survive from the parent. HOME points inside --scratch, and so does
+     CLOUDSDK_CONFIG, so neither ~/.config/gcloud nor any other user-level
+     credential store is readable by the app.
+  2. Never reads .env: PYTHON_DOTENV_DISABLED=1 stops config.py's load_dotenv().
+  3. Every setting that could reach a live service (Sheets, Turso, Discord,
+     webhooks, bot tokens, GCS and its bucket, Google application-default
+     credentials, the cloud-spend BigQuery table) is forced empty.
+  4. The database is a fresh SQLite file under --scratch.
+  5. After create_app() builds the app, the launcher checks the result and
+     refuses to serve if any of that did not hold (check_isolation).
+  6. It exits when its stdin closes, so a runner that dies cannot leave a
      server behind.
+
+test_server_isolation.py pins 1-5; run.mjs runs it before every start.
 """
 
 from __future__ import annotations
@@ -47,6 +52,10 @@ BLANKED_SETTINGS = (
     'SPREADSHEET_ID',
     'GOOGLE_CREDENTIALS_FILE',
     'GOOGLE_CREDENTIALS_JSON',
+    'GOOGLE_APPLICATION_CREDENTIALS',
+    'GOOGLE_CLOUD_PROJECT',
+    'GCLOUD_PROJECT',
+    'GCS_BUCKET_NAME',
     'TURSO_AUTH_TOKEN',
     'DISCORD_CLIENT_ID',
     'DISCORD_CLIENT_SECRET',
@@ -60,18 +69,54 @@ BLANKED_SETTINGS = (
     'WEB_LOG_DIR',
 )
 
+# The only variables carried over from the parent environment.
+KEPT_PARENT_ENV = ('PATH', 'LANG', 'LC_ALL', 'TMPDIR', 'TERM')
+
+# Config keys that must be empty on the built app (all strings or sets).
+MUST_BE_EMPTY_CONFIG = (
+    'SPREADSHEET_ID',
+    'GOOGLE_CREDENTIALS_FILE',
+    'GOOGLE_CREDENTIALS_JSON',
+    'GCS_BUCKET_NAME',
+    'TURSO_AUTH_TOKEN',
+    'TURSO_CONNECT_URL',
+    'DISCORD_CLIENT_ID',
+    'DISCORD_CLIENT_SECRET',
+    'DISCORD_WEBHOOK_URL',
+    'WEB_APP_API_TOKEN',
+    'WEB_APP_API_READ_TOKEN',
+    'WEB_APP_API_WRITE_TOKEN',
+    'CLOUD_SPEND_ADMIN_DISCORD_IDS',
+    'CLOUD_SPEND_BILLING_TABLE',
+    'CARTO_BASEMAP_KEY',
+)
+
 
 class RefusedToStart(RuntimeError):
     pass
 
 
 def configure_environment(scratch: Path) -> None:
-    """Set the process environment before config.py is imported."""
+    """Rebuild the process environment before config.py is imported."""
+    kept = {name: os.environ[name] for name in KEPT_PARENT_ENV if name in os.environ}
+    os.environ.clear()
+    os.environ.update(kept)
+
+    # Keep user-level credential stores out of reach: Google's client libraries
+    # look in $HOME/.config/gcloud for application-default credentials.
+    home = scratch / 'home'
+    gcloud = scratch / 'gcloud'
+    home.mkdir(parents=True, exist_ok=True)
+    gcloud.mkdir(parents=True, exist_ok=True)
+    os.environ['HOME'] = str(home)
+    os.environ['CLOUDSDK_CONFIG'] = str(gcloud)
+    # No probe of the GCE metadata server either; if anything asks, it gets a
+    # closed loopback port.
+    os.environ['NO_GCE_CHECK'] = 'True'
+    os.environ['GCE_METADATA_HOST'] = '127.0.0.1:1'
+
     for name in BLANKED_SETTINGS:
         os.environ[name] = ''
-    # Unset (not empty) so Flask's localhost cookie default applies; see
-    # _apply_local_session_cookie_defaults in apps/web/app/__init__.py.
-    os.environ.pop('SESSION_COOKIE_SECURE', None)
     os.environ['PYTHON_DOTENV_DISABLED'] = '1'
     os.environ['FLASK_SECRET_KEY'] = secrets.token_hex(32)
     os.environ['DATABASE_URL'] = f'sqlite:///{scratch / "db.sqlite"}'
@@ -93,11 +138,7 @@ def check_isolation(app, scratch: Path) -> None:
     problems = []
     if config.get('SQLALCHEMY_DATABASE_URI') != expected_db:
         problems.append('database is not the scratch SQLite file')
-    if config.get('TURSO_CONNECT_URL'):
-        problems.append('a Turso URL is configured')
-    for key in ('SPREADSHEET_ID', 'GOOGLE_CREDENTIALS_JSON', 'DISCORD_WEBHOOK_URL',
-                'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'WEB_APP_API_TOKEN',
-                'WEB_APP_API_READ_TOKEN', 'WEB_APP_API_WRITE_TOKEN'):
+    for key in MUST_BE_EMPTY_CONFIG:
         if config.get(key):
             problems.append(f'{key} is not empty')
     if getattr(app_pkg, 'sheets_client', None) is not None:
@@ -106,6 +147,13 @@ def check_isolation(app, scratch: Path) -> None:
         problems.append('a Sheets sync worker was created')
     if config.get('ALLOWED_DISCORD_IDS') != {STAFF_DISCORD_ID}:
         problems.append('the staff allow-list is not just the made-up local id')
+    for name in ('GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT', 'GCLOUD_PROJECT'):
+        if os.environ.get(name):
+            problems.append(f'{name} is set in the environment')
+    scratch_text = str(scratch)
+    for name in ('HOME', 'CLOUDSDK_CONFIG'):
+        if not os.environ.get(name, '').startswith(scratch_text + os.sep):
+            problems.append(f'{name} is not inside the scratch directory')
     if problems:
         raise RefusedToStart('; '.join(problems))
 
