@@ -710,3 +710,77 @@ def test_the_wiki_category_page_shows_a_retired_strasse_as_retired(app, ctx):
     db.session.commit()
     html = app.test_client().get('/wiki/category/characters').get_data(as_text=True)
     assert 'wiki-card-status-badge--retired' in html and 'Straße' in html
+
+
+# ── Repair round 2: the Ingrained check reads the character's name under the lock ────
+
+_RENAME_THEN_REUSE = [
+    "UPDATE characters SET character_name = 'Evelyn' WHERE character_name = 'Eva'",
+    "UPDATE spend_requests SET character_name = 'Evelyn' WHERE character_name = 'Eva'",
+    "INSERT INTO characters (character_name, active, status, creation_xp, player_discord) "
+    "VALUES ('Eva', 1, 'active', 0, '222')",
+    "INSERT INTO spend_requests (character_name, spend_category, trait_name, power_name, "
+    "current_dots, new_dots, xp_cost, verified_cost, status, justification, timestamp) "
+    "VALUES ('Eva', 'Ingrained Discipline power', 'Dominate', 'Rationalize', 0, 3, 5, 5, "
+    "'Approved', 'j', 't')",
+]
+
+
+def test_an_ingrained_approval_is_not_refused_for_a_name_reused_after_a_rename(racing):
+    """Eva is renamed Evelyn and a NEW character takes the name Eva, with 3 approved Ingrained
+    levels, after the approval loaded Evelyn's request and before it takes the write lock.
+    Evelyn's own purchase is within the limit and must go through."""
+    app, write_elsewhere = racing
+    _char('Eva', xp=100)
+    pending = _spend('Eva', cost=5, status='Pending', category='Ingrained Discipline power',
+                     trait='Dominate', new_dots=1, power='Compel')
+    row_id = pending.id
+    db.session.get(DbSpendRequest, row_id)          # loaded now, as the route's own reads do
+    fired = []
+
+    def before(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith('UPDATE spend_requests') and not fired:
+            fired.append(True)
+            for sql in _RENAME_THEN_REUSE:
+                write_elsewhere(sql)
+
+    event.listen(db.engine, 'before_cursor_execute', before)
+    try:
+        _svc().approve_spend(row_id, 5, 'Tester')
+    finally:
+        event.remove(db.engine, 'before_cursor_execute', before)
+    assert fired
+    db.session.expire_all()
+    row = db.session.get(DbSpendRequest, row_id)
+    assert (row.character_name, row.status) == ('Evelyn', 'Approved')
+
+
+def test_an_ingrained_approval_still_counts_the_characters_own_levels_after_a_rename(racing):
+    """The same interleaving, but Evelyn really holds 3 approved levels: it must still refuse."""
+    from app.db_service import ApprovalRefused
+    app, write_elsewhere = racing
+    _char('Eva', xp=100)
+    _spend('Eva', cost=5, category='Ingrained Discipline power', trait='Dominate',
+           new_dots=3, power='Rationalize')
+    pending = _spend('Eva', cost=5, status='Pending', category='Ingrained Discipline power',
+                     trait='Dominate', new_dots=1, power='Compel')
+    row_id = pending.id
+    db.session.get(DbSpendRequest, row_id)
+    fired = []
+
+    def before(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith('UPDATE spend_requests') and not fired:
+            fired.append(True)
+            write_elsewhere("UPDATE characters SET character_name = 'Evelyn' "
+                            "WHERE character_name = 'Eva'")
+            write_elsewhere("UPDATE spend_requests SET character_name = 'Evelyn' "
+                            "WHERE character_name = 'Eva'")
+
+    event.listen(db.engine, 'before_cursor_execute', before)
+    try:
+        with pytest.raises(ApprovalRefused):
+            _svc().approve_spend(row_id, 5, 'Tester')
+    finally:
+        event.remove(db.engine, 'before_cursor_execute', before)
+    db.session.rollback()
+    assert db.session.get(DbSpendRequest, row_id).status == 'Pending'

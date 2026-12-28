@@ -32,7 +32,10 @@
   renaming a character (roster add and CSV import, the bot's create call, draft
   approval, rename) counts such a name as taken** instead of adding a third character.
   A rename resolves the rows it moves after taking the write lock, as before, so an
-  entry written under another capital while it runs is moved too.
+  entry written under another capital while it runs is moved too. The Ingrained Discipline limit
+  check in an approval takes the write lock first and then reads the character's current
+  name, so a rename (and a new character taking the old name) between the page load and
+  the approval cannot make it count another character's powers.
   A rename that changes only capitals (`éva` to `Éva`) is no longer reported as a
   clash with itself. **Not changed**: ordering by `lower(name)` (sort order only),
   play-period labels, the wiki's free-text search, and the Google Sheets mirror's

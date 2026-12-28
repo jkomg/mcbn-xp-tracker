@@ -994,15 +994,29 @@ class DBService:
         """
         table = DbSpendRequest.__table__
         other = table.alias('other_ingrained')
+        # The write lock is taken FIRST, by a no-op write to this very row (on Turso the
+        # transaction begins at the first write; on SQLite it is the write lock), and only
+        # then is the character's current name read: anything this session loaded before the
+        # lock is stale, and a rename can have landed since (Eva became Evelyn, and a new
+        # character took the name Eva). Resolving the other spellings from the stale name
+        # would count the wrong character's powers (#602). Under the lock nothing can change.
+        locked = db.session.execute(
+            table.update().where(table.c.id == row.id).values(status=table.c.status))
+        if locked.rowcount != 1:
+            db.session.rollback()
+            raise ApprovalRefused(
+                'Cannot approve: this request no longer exists or is no longer pending.')
+        db.session.expire_all()
+        current_name = db.session.get(DbSpendRequest, row.id).character_name
         # Same character, however its non-ASCII capitals are typed (#602). The database's
-        # lower() cannot tell 'Éva' from 'ÉVA', so the other spellings of this row's
-        # name, found in Python, are added to the comparison the database makes itself:
-        # an OR, so the correlated by-name test below still covers a name that changed
-        # after this was read, and this can only count more of the character's rows.
+        # lower() cannot tell 'Éva' from 'éva', so the other spellings of the CURRENT name,
+        # found in Python, are added to the comparison the database makes itself: an OR,
+        # so the correlated by-name test still stands as on main, and this only counts more
+        # of the same character's rows (the roster-ambiguity rule keeps it off another's).
         same_character = or_(
             func.lower(other.c.character_name) == func.lower(table.c.character_name),
             other.c.character_name.in_(stored_spellings(DbSpendRequest.character_name,
-                                                        row.character_name)),
+                                                        current_name)),
         )
         approved_elsewhere = (
             select(func.coalesce(func.sum(other.c.new_dots), 0))
