@@ -146,14 +146,16 @@ def _entries(bad):
 _CHAR = {
     'loresheet_purchases': [{'loresheet_id': 'good', 'dot': 1}, {'loresheet_id': 'broken', 'dot': 1}],
     'merits': [{'name': 'Broken Sheet: Dot 1', 'level': 1, 'type': 'merit'},
-               {'name': 'Good Sheet: Dot 2', 'level': 2, 'type': 'merit'}],
+               {'name': 'Good Sheet: Dot 2', 'level': 2, 'type': 'merit'},
+               {'name': 'Tagged', 'level': 1, 'type': 'merit', 'loresheet_id': 'broken', 'loresheet_dot': 1},
+               {'name': 'Tagged', 'level': 1, 'type': 'merit', 'loresheet_id': 'good', 'loresheet_dot': 3}],
 }
 
 
 @pytest.mark.parametrize('bad', _BAD_DOTS)
 def test_held_dots_skips_an_entry_whose_dots_are_not_a_list(bad):
     held = held_dots(_CHAR, _entries(bad))
-    assert sorted((e['id'], d['dot']) for e, d in held) == [('good', 1), ('good', 2)]
+    assert sorted((e['id'], d['dot']) for e, d in held) == [('good', 1), ('good', 2), ('good', 3)]
 
 
 @pytest.mark.parametrize('bad', _BAD_DOTS)

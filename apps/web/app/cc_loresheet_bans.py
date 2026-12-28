@@ -97,6 +97,8 @@ def _name_owners(entries: list[dict]) -> dict[str, dict[str, tuple[dict, dict | 
 def _tagged_dot(item: Any, by_id: dict[str, dict]) -> tuple[dict, dict] | None:
     """The dot a predator grant names by ``loresheet_id`` and ``loresheet_dot`` (held_dots()
     reads the same pair on Freebies merits)."""
+    from app.cc_loresheet_effects import entry_dots
+
     if not isinstance(item, dict):
         return None
     entry = by_id.get(_key(item.get('loresheet_id')))
