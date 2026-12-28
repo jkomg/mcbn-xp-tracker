@@ -18,9 +18,11 @@
   `cloud_spend.py` already do: `GOOGLE_CREDENTIALS_JSON` if set, else an existing key
   file, else application default credentials (the Cloud Run service's attached service
   account). Before, no JSON and no key file crashed at startup with `FileNotFoundError`.
-  A deployment that sets the JSON or has the key file behaves exactly as before, and a
-  key file that exists but is unusable still raises rather than being skipped. Tests
-  are mocked; no Google call is made. **Not done (owner only):** the rest of #492 is
+  A deployment that sets the JSON or has the key file behaves exactly as before. Only a
+  key file that is genuinely missing selects application default credentials: one that
+  is present but unusable (unreadable, an untraversable parent directory, a path
+  component that is a regular file, a directory) still raises, as before. Tests are
+  mocked or use temporary paths; no Google call is made. **Not done (owner only):** the rest of #492 is
   IAM, Secret Manager and workflow work: granting the Cloud Run service account access
   to the sheet, removing `GOOGLE_CREDENTIALS_JSON` from the deploy workflows and
   Secret Manager, moving GitHub Actions to Workload Identity Federation, and deleting

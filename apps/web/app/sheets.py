@@ -208,6 +208,21 @@ class _Cache:
             self._timestamps.clear()
 
 
+def _key_file_is_missing(path: str) -> bool:
+    """True only when *path* does not exist (ENOENT).
+
+    Not os.path.exists(): that is also False when the path cannot be reached
+    (PermissionError on a parent directory, a path component that is a regular
+    file), and treating those as "absent" would quietly authenticate as the
+    attached service account instead of surfacing a misconfigured key.
+    """
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return True
+    return False
+
+
 class SheetsClient:
     """Primary data access layer for the MCbN XP Tracker."""
 
@@ -220,12 +235,13 @@ class SheetsClient:
         # An explicit service-account key wins: JSON from the environment, else an
         # existing key file. With neither, fall back to application default
         # credentials (the Cloud Run service's attached service account), as gcs.py
-        # and cloud_spend.py do, so an exported key is not required (#492). A key
-        # file that exists but is unusable still raises rather than being skipped.
+        # and cloud_spend.py do, so an exported key is not required (#492). Only a
+        # key file that is genuinely missing selects ADC; one that is present but
+        # unusable (unreadable, untraversable parent, a directory, ...) still raises.
         if credentials_json:
             info = json.loads(credentials_json)
             creds = Credentials.from_service_account_info(info, scopes=SCOPES)
-        elif credentials_file and os.path.exists(credentials_file):
+        elif credentials_file and not _key_file_is_missing(credentials_file):
             creds = Credentials.from_service_account_file(
                 credentials_file, scopes=SCOPES
             )
