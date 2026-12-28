@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func
 
 from app.db import DbCharacterBackground, DbSpendRequest, db
+from app.name_match import name_matches
 from app.xp_rules import calculate_xp_cost
 
 # The category a donated background is bought back under. It is the ordinary
@@ -40,7 +41,7 @@ def orphan_donated_backgrounds(character_name: str) -> list[DbCharacterBackgroun
         return []
 
     rows = DbCharacterBackground.query.filter(
-        func.lower(DbCharacterBackground.character_name) == character_name.lower(),
+        name_matches(DbCharacterBackground.character_name, character_name),
         DbCharacterBackground.donated_coterie_id.is_not(None),
         DbCharacterBackground.orphaned_from.is_(None),
     ).all()
@@ -54,7 +55,7 @@ def orphan_donated_backgrounds(character_name: str) -> list[DbCharacterBackgroun
     # the donor is no longer around to see it through, so it is withdrawn
     # rather than orphaned.
     DbCharacterBackground.query.filter(
-        func.lower(DbCharacterBackground.character_name) == character_name.lower(),
+        name_matches(DbCharacterBackground.character_name, character_name),
         DbCharacterBackground.donation_pending_coterie_id.is_not(None),
     ).update({'donation_pending_coterie_id': None}, synchronize_session=False)
 
@@ -73,7 +74,7 @@ def reclaim_donated_backgrounds(character_name: str) -> list[DbCharacterBackgrou
         return []
 
     rows = DbCharacterBackground.query.filter(
-        func.lower(DbCharacterBackground.character_name) == character_name.lower(),
+        name_matches(DbCharacterBackground.character_name, character_name),
         DbCharacterBackground.orphaned_from.is_not(None),
     ).all()
     for row in rows:
@@ -126,7 +127,7 @@ def transfer_blocker(bg: DbCharacterBackground, buyer_name: str) -> str | None:
     # two would silently rewrite dot totals under V5's per-dot pricing, so the
     # purchase is refused and left for staff rather than guessed at.
     clash = DbCharacterBackground.query.filter(
-        func.lower(DbCharacterBackground.character_name) == buyer_name.lower(),
+        name_matches(DbCharacterBackground.character_name, buyer_name),
         DbCharacterBackground.background_key == bg.background_key,
     ).first()
     if clash is not None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from app.db import DbCharacter, RetirementAutomationJob, db
+from app.name_match import name_matches
 
 RETRY_BASE_DELAY_SECONDS = 300
 RETRY_MAX_DELAY_SECONDS = 21600
@@ -16,13 +17,13 @@ def enqueue_retirement_job(character_name: str, requested_by: str) -> Retirement
     Reuses any existing unsynced job for the same character so repeated
     retire-actions do not create duplicate queue rows.
     """
-    row = DbCharacter.query.filter(DbCharacter.character_name.ilike(character_name)).first()
+    row = DbCharacter.query.filter(name_matches(DbCharacter.character_name, character_name)).first()
     if not row or (row.status or 'active') != 'retired':
         return None
 
     job = (
         RetirementAutomationJob.query.filter(
-            RetirementAutomationJob.character_name.ilike(character_name),
+            name_matches(RetirementAutomationJob.character_name, character_name),
             RetirementAutomationJob.wiki_synced_at.is_(None),
         )
         .order_by(RetirementAutomationJob.requested_at.desc())

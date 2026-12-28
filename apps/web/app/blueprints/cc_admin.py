@@ -27,7 +27,7 @@ from functools import lru_cache
 
 from flask import Blueprint, abort, flash, get_template_attribute, jsonify, redirect, render_template, request, session, url_for
 from jinja2 import TemplateError, TemplateRuntimeError
-from sqlalchemy import func, update
+from sqlalchemy import update
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 import logging
@@ -81,6 +81,7 @@ from app.cc_normalize import (  # noqa: F401  (normalize_* re-exported)
 )
 from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows, trade_among_equals_pick
 from app.db import CharacterDraft, CcRestriction, DbCharacter, DbCharacterBackground, db
+from app.name_match import ambiguous_character_names, name_matches
 from app import db_service, sheets_sync
 from app.db_service import _background_key as background_key
 from app.models import Character
@@ -671,11 +672,10 @@ def _find_roster_row(draft, char_name):
         if row:
             return row
     # Exact and case-insensitive. ilike() would read % and _ in a player-chosen
-    # name as wildcards. lower() on both sides, because the database's lower()
-    # is ASCII-only on SQLite and wouldn't agree with Python's.
-    return DbCharacter.query.filter(
-        func.lower(DbCharacter.character_name) == func.lower(char_name)
-    ).first()
+    # name as wildcards, and SQL lower() folds ASCII only (#602): the match is made
+    # in Python (name_match), which also refuses to pick between two roster
+    # characters whose names differ only by capitals.
+    return DbCharacter.query.filter(name_matches(DbCharacter.character_name, char_name)).first()
 
 
 def _roster_conflict(row, draft):
@@ -752,6 +752,11 @@ def draft_approve(draft_id):
         return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
 
     roster_row = _find_roster_row(draft, char_name)
+    if roster_row is None and ambiguous_character_names(char_name):
+        flash('Two roster characters have this name apart from capitals '
+              f'({", ".join(ambiguous_character_names(char_name))}); approval would have to guess '
+              'which one it updates. Approval aborted.', 'danger')
+        return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
     if roster_row:
         conflict = _roster_conflict(roster_row, draft)
         if conflict:

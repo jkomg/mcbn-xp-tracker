@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html as _html_mod
 import re
+from collections import Counter
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 
@@ -15,6 +16,7 @@ from flask import (
 )
 from app.auth import require_staff, get_staff_user, is_staff as _is_staff
 from app.db import db, WikiPage, WikiSyncBlock, DbCharacter, DbSpendRequest
+from app.name_match import name_key, name_matches
 from app.gcs import resolve_cover_url, mirror_markdown_images, is_discord_cdn_url
 
 bp = Blueprint('wiki', __name__)
@@ -277,22 +279,21 @@ def category(category):
     # For the characters category, look up status for each page from DbCharacter
     char_statuses: dict[str, str] = {}
     if category == 'characters':
-        names = [p.title for p in pages]
-        if names:
-            rows = DbCharacter.query.filter(
-                db.func.lower(DbCharacter.character_name).in_(
-                    [n.lower() for n in names]
-                )
-            ).all()
-            for r in rows:
-                s = r.status or ('active' if r.active else 'retired')
-                char_statuses[r.character_name.lower()] = s
+        # Matched to the roster in Python with name_key (SQL lower() folds ASCII only,
+        # #602). A name two roster characters share is read by its exact spelling.
+        roster = DbCharacter.query.all()
+        shared = Counter(name_key(r.character_name) for r in roster)
+        for r in roster:
+            key = name_key(r.character_name)
+            char_statuses[key if shared[key] == 1 else r.character_name] = (
+                r.status or ('active' if r.active else 'retired'))
+
+        def _status(title):
+            return char_statuses.get(name_key(title), char_statuses.get(title, 'active'))
+
         # Sort: active first, then retired, then deceased — all alphabetically within group
         _order = {'active': 0, 'retired': 1, 'deceased': 2}
-        pages = sorted(pages, key=lambda p: (
-            _order.get(char_statuses.get(p.title.lower(), 'active'), 0),
-            p.title.lower()
-        ))
+        pages = sorted(pages, key=lambda p: (_order.get(_status(p.title), 0), p.title.lower()))
     domains_and_coteries_html = None
     domains_and_coteries_page = None
     if category == 'coteries':
@@ -312,7 +313,7 @@ def _xp_snapshot(character_name: str) -> tuple[dict | None, list]:
     from sqlalchemy import func as _func
     from app.db import DbLedgerEntry
     char = DbCharacter.query.filter(
-        _func.lower(DbCharacter.character_name) == character_name.lower()
+        name_matches(DbCharacter.character_name, character_name)
     ).first()
     if not char:
         return None, []
@@ -322,7 +323,7 @@ def _xp_snapshot(character_name: str) -> tuple[dict | None, list]:
     spend_total = db.session.query(
         _func.coalesce(_func.sum(DbSpendRequest.verified_cost), 0)
     ).filter(
-        _func.lower(DbSpendRequest.character_name) == character_name.lower(),
+        name_matches(DbSpendRequest.character_name, character_name),
         _func.lower(DbSpendRequest.status) == 'approved',
     ).scalar()
     total_spends = int(spend_total or 0)
@@ -331,7 +332,7 @@ def _xp_snapshot(character_name: str) -> tuple[dict | None, list]:
         _func.coalesce(_func.sum(DbLedgerEntry.awarded), 0).label('awarded'),
         _func.coalesce(_func.sum(DbLedgerEntry.spent), 0).label('spent'),
     ).filter(
-        _func.lower(DbLedgerEntry.character_name) == character_name.lower()
+        name_matches(DbLedgerEntry.character_name, character_name)
     ).first()
     ledger_awarded = int(ledger.awarded or 0)
     ledger_spent = int(ledger.spent or 0)
@@ -347,7 +348,7 @@ def _xp_snapshot(character_name: str) -> tuple[dict | None, list]:
 
     approved_spends = (DbSpendRequest.query
                        .filter(
-                           _func.lower(DbSpendRequest.character_name) == character_name.lower(),
+                           name_matches(DbSpendRequest.character_name, character_name),
                            _func.lower(DbSpendRequest.status) == 'approved',
                        )
                        .order_by(DbSpendRequest.review_date.desc(), DbSpendRequest.id.desc())
@@ -366,7 +367,7 @@ def page(slug):
     if p.category == 'characters':
         xp_snapshot, approved_spends = _xp_snapshot(p.title)
         char_row = DbCharacter.query.filter(
-            db.func.lower(DbCharacter.character_name) == p.title.lower()
+            name_matches(DbCharacter.character_name, p.title)
         ).first()
         if char_row:
             char_status = char_row.status or ('active' if char_row.active else 'retired')

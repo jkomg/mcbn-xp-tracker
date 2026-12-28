@@ -23,6 +23,7 @@ from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, u
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.cc_mystic_of_the_void import mystic_powers_display
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
+from app.name_match import name_matches
 from app.models import AGE_CATEGORIES, SPEND_CATEGORIES
 from app.game_calendar import get_calendar
 
@@ -246,7 +247,7 @@ def character(name):
 
     # Check whether this character has an approved living sheet draft; load data for spend form
     char_row = DbCharacter.query.filter(
-        DbCharacter.character_name.ilike(name)
+        name_matches(DbCharacter.character_name, name)
     ).first()
     has_approved_draft = False
     sheet_data = None
@@ -609,7 +610,7 @@ def submit_spend(name):
 
     if coterie_id is not None:
         _spend_char_row = DbCharacter.query.filter(
-            DbCharacter.character_name.ilike(name)
+            name_matches(DbCharacter.character_name, name)
         ).first()
         valid_membership = (
             CoterieMember.query
@@ -1211,7 +1212,7 @@ def import_sheet(name):
     if not char:
         abort(404)
 
-    char_row = DbCharacter.query.filter(DbCharacter.character_name.ilike(name)).first()
+    char_row = DbCharacter.query.filter(name_matches(DbCharacter.character_name, name)).first()
     if not char_row:
         abort(404)
 
@@ -1306,7 +1307,7 @@ def view_sheet(name):
     if not char:
         abort(404)
 
-    char_row = DbCharacter.query.filter(DbCharacter.character_name.ilike(name)).first()
+    char_row = DbCharacter.query.filter(name_matches(DbCharacter.character_name, name)).first()
     sheet_data = None
     draft = None
     if char_row:

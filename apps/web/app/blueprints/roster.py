@@ -16,6 +16,7 @@ from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
 )
 from app.db import CharacterDraft, DbCharacter, db
+from app.name_match import name_matches
 from app.retirement_automation import enqueue_retirement_job
 
 logger = logging.getLogger(__name__)
@@ -1155,7 +1156,7 @@ def edit_sheet(name):
     if not char:
         abort(404)
 
-    char_row = DbCharacter.query.filter(DbCharacter.character_name.ilike(name)).first()
+    char_row = DbCharacter.query.filter(name_matches(DbCharacter.character_name, name)).first()
     if not char_row:
         abort(404)
 
@@ -1254,7 +1255,7 @@ def edit_skill_specialty(name):
     administrative correction, the same trust tier as the raw sheet-JSON
     editor above, not a player-facing purchase shortcut.
     """
-    char_row = DbCharacter.query.filter(DbCharacter.character_name.ilike(name)).first()
+    char_row = DbCharacter.query.filter(name_matches(DbCharacter.character_name, name)).first()
     if not char_row:
         abort(404)
 

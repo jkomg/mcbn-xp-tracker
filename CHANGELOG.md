@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- **Character names with a non-ASCII capital (Éva, Ångström, Ünal) are found by every
+  lookup (#602).** The database's `lower()` folds ASCII letters only, so `lower('Éva')`
+  is still `Éva` while Python's is `éva`, and each query written
+  `lower(name) == name.lower()` or `ilike(name)` missed any character whose stored
+  name has such a capital: **XP totals read 0** for them (so an approval was refused
+  for "not enough XP", or the dashboard showed no XP), the sheet patch found no
+  approved draft or wiki page, a rename left the ledger, spends and backgrounds under
+  the old name, and the Ingrained Discipline limit did not count levels filed under
+  another capital. **One helper, `app/name_match.py`, now makes every one of these
+  matches**: it reads the column's distinct values, keeps those whose `name_key`
+  (NFKC, casefold, strip) equals the wanted name's, and queries those exact values,
+  so no capital or Unicode form can hide a row (no schema change). Changed: the
+  XP totals and dashboard, the claim, spend, ledger, wish-list and background
+  readers, rename, update and delete, spend approval and reversal checks, the sheet
+  patch and its wiki page, the player and roster routes that used `ilike` (which also
+  read `%` and `_` in a name as wildcards), the retirement queue, the API's name
+  lookups and the coterie name check, the wiki character list and XP snapshot, draft
+  approval's roster match, and the blankable-backgrounds list. **Two characters whose
+  names differ only by capitals (`Éva` and `éva`, which the roster's unique index
+  allows) are never merged or guessed between**: the exact spelling of one finds that
+  one and only the rows spelt exactly that way, and any other spelling (`ÉVA`) finds
+  neither, so a rename, delete, approval or patch refuses ("not found") instead of
+  acting on the wrong character, a log line names both, and approving a draft whose
+  name is that ambiguous stops with a message instead of adding a third character.
+  A rename that changes only capitals (`éva` to `Éva`) is no longer reported as a
+  clash with itself. **Not changed**: ordering by `lower(name)` (sort order only),
+  play-period labels, the wiki's free-text search, and the Google Sheets mirror's
+  Python-side `lower()` comparisons (both sides are Python). Before go-live, a
+  current character with a non-ASCII capital in the name will now count its XP.
+
 - **The sheet-import review page no longer 500s on an import whose saved data is
   damaged (#592).** The page now tells staff *"This import's saved review data is
   damaged"* and offers only **Deny**, so they can send it back with a note and ask
