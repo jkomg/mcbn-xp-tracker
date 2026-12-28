@@ -154,12 +154,19 @@ export const withFinalMysticLevel = <T extends { name: string; level: number }>(
         ? merits
         : merits.map((m) => (isMysticOfTheVoid(m.name) ? { ...m, level: Math.max(m.level, finalLevel) } : m))
 
+// A surrogate pair (a real emoji) is kept; any other surrogate code unit is lone and becomes
+// U+FFFD. No lookbehind and no toWellFormed: both need Safari 16.4.
+const SURROGATE_OR_PAIR = /([\ud800-\udbff][\udc00-\udfff])|[\ud800-\udfff]/g
+const scrubLoneSurrogates = (text: string): string => text.replace(SURROGATE_OR_PAIR, (m, pair) => pair ?? "\ufffd")
+
 /**
  * The chosen powers as the PDF lists them beside the merit (#545): each name cleaned like
- * any displayed free text, anything that is not a non-blank string left out. The sheet is
- * client-authored, so nothing about it is trusted.
+ * any displayed free text, with a lone surrogate (a draft stored before the server refused
+ * them) replaced by U+FFFD as the server's pages do (#570), and anything that is not a
+ * non-blank string left out (the sheets and the wiki show those as "(not a power name)").
+ * The sheet is client-authored, so nothing about it is trusted.
  */
 export const mysticPickLabels = (entry: { powers?: unknown } | undefined): string[] =>
     mysticPicks(entry)
-        .map((pick) => (typeof pick === "string" ? cleanTextDetail(pick) : ""))
+        .map((pick) => (typeof pick === "string" ? scrubLoneSurrogates(cleanTextDetail(pick)) : ""))
         .filter((label) => label !== "")

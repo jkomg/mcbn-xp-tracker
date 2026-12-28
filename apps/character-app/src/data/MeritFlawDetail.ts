@@ -37,7 +37,7 @@ export const detailLength = (text: string): number => Array.from(text).length
 /** The first DETAIL_MAX_LENGTH code points of a string; the text boxes cap what is typed with it. */
 export const capDetail = (text: string): string => Array.from(text).slice(0, DETAIL_MAX_LENGTH).join("")
 
-/** Names of the merits and flaws that need a free-text detail. */
+/** Names of the merits and flaws that need a text detail (four of them are picked from a list, stored as text). */
 export const textDetailNames = (): string[] => [...TEXT_DETAIL_PROMPTS.keys()]
 
 /** Whether the creator keeps this item under the sheet's backgrounds, not merits. */
@@ -46,14 +46,15 @@ export const textDetailInBackgrounds = (name: string): boolean =>
 
 export const needsTextDetail = (name: string): boolean => TEXT_DETAIL_PROMPTS.has(name)
 
-/** The question to ask for a merit or flaw that needs a free-text detail. */
+/** The question to ask for a merit or flaw that needs a text detail. */
 export const textDetailPrompt = (name: string): string => TEXT_DETAIL_PROMPTS.get(name) ?? ""
 
 /**
- * A free-text detail as it is shown and exported: markup, mention and marker
- * characters and control/line characters become spaces, whitespace runs one
- * space, ends trimmed, capped at DETAIL_MAX_LENGTH. The web app does the same
- * (cc_merit_detail.clean_text_detail), so every surface shows the same text.
+ * A text detail (typed, or a list pick stored as text) as it is shown and
+ * exported: markup, mention and marker characters and control/line characters
+ * become spaces, whitespace runs one space, ends trimmed, capped at
+ * DETAIL_MAX_LENGTH. The web app does the same (cc_merit_detail.clean_text_detail),
+ * so every surface shows the same text.
  */
 export const cleanTextDetail = (raw: unknown): string => {
     if (typeof raw !== "string") return ""
