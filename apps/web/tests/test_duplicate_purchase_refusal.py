@@ -441,7 +441,10 @@ def spellings_catalogue(tmp_path, monkeypatch):
                dict(_stand_in('voerman-twins', 1, 2, 3), name='Voerman Twins'),
                dict(_stand_in('theo-bell', 1, 2, 3), name='Theo Bell'),
                dict(_stand_in('the-book-of-nod', 1, 2, 3), name='The Book of Nod'),
-               dict(_stand_in('book-of-nod', 1, 2, 3), name='The Book of Nod')]
+               dict(_stand_in('book-of-nod', 1, 2, 3), name='The Book of Nod'),
+               dict(_stand_in('fires-and-floods', 1, 2, 3), name="Fires and Floods and Devil's Night"),
+               dict(_stand_in('blacksite-24', 1, 2, 3), name='Blacksite 24'),
+               dict(_stand_in('st-paul', 1, 2, 3), name='St. Paul')]
     path = tmp_path / 'spellings-loresheet-catalog.json'
     path.write_text(json.dumps(entries), encoding='utf-8')
     monkeypatch.setattr(cc_admin, '_CATALOG_JSON', str(path))
@@ -464,6 +467,17 @@ _SPELLINGS = [
     ('book-of-nod', 'The Book of Nod', 'The Book of Nod'),
     ('the-book-of-nod', 'Book of Nod', 'The Book of Nod'),
     ('The Book of Nod', 'book-of-nod', 'The Book of Nod'),
+    # punctuation and spacing: an apostrophe dropped or curled, a space dropped or added
+    ("Fires and Floods and Devil's Night", 'Fires and Floods and Devils Night',
+     "Fires and Floods and Devil's Night"),
+    ('Fires and Floods and Devils Night', "Fires and Floods and Devil's Night",
+     "Fires and Floods and Devil's Night"),
+    ('Fires and Floods and Devil\u2019s Night', 'fires-and-floods and devils night',
+     "Fires and Floods and Devil's Night"),
+    ('Blacksite24', 'Blacksite 24', 'Blacksite 24'), ('Blacksite 24', 'blacksite24', 'Blacksite 24'),
+    ('blacksite-24', 'Blacksite24', 'Blacksite 24'),
+    ('St.Paul', 'St. Paul', 'St. Paul'), ('St. Paul', 'St.Paul', 'St. Paul'),
+    ('St Paul', 'st-paul', 'St. Paul'),
 ]
 
 
@@ -593,16 +607,22 @@ def test_the_loresheet_key():
     from app.character_sheet import loresheet_key
     assert {loresheet_key(v) for v in (
         'The Circulatory System', 'Circulatory System', 'circulatory-system', '  the   CIRCULATORY_system ',
-        'circulatory.system')} == {'circulatory system'}
-    assert loresheet_key("Theo Bell's") == 'theo bell s' and loresheet_key('Theo-Bell') == 'theo bell'
+        'circulatory.system', 'CirculatorySystem')} == {'circulatorysystem'}
+    assert {loresheet_key(v) for v in ("Devil's", 'Devils', 'Devil\u2019s', 'devil-s', 'Devil s')} == {'devils'}
+    assert {loresheet_key(v) for v in ('Blacksite 24', 'Blacksite24', 'blacksite-24')} == {'blacksite24'}
+    assert {loresheet_key(v) for v in ('St. Paul', 'St.Paul', 'St Paul', 'st-paul')} == {'stpaul'}
+    assert loresheet_key('Theo Bell') == loresheet_key('theo_bell') == 'theobell', 'the "the" goes before the spaces do'
+    assert loresheet_key('The Theo Bell') == 'theobell' and loresheet_key('Theodore') == 'theodore'
     assert loresheet_key('The') == 'the' and loresheet_key(None) == '' and loresheet_key('!!') == ''
-    assert loresheet_key('Théo Bell') == 'théo bell', 'letters outside ASCII are kept'
+    assert loresheet_key('Th\u00e9o Bell') == 'th\u00e9obell', 'letters outside ASCII are kept'
+    assert loresheet_key('The Bahari') != loresheet_key('The The Bahari'), 'a word added is another key'
 
 
 def test_the_real_catalogue_has_no_two_loresheets_that_one_key_cannot_tell_apart():
     """The matcher's premise, checked on the built catalogue so a future entry that breaks it fails
     loudly: (1) a key is one loresheet's (entries sharing a printed name are one loresheet, as
-    "The Book of Nod" is), and (2) no loresheet's key is a whole-word prefix of another's."""
+    "The Book of Nod" is), and (2) no loresheet's key is a string prefix of another loresheet's.
+    The key has no spaces, so (2) is a plain string prefix, the widest reading of "prefix"."""
     import os
     from app.character_sheet import loresheet_key
     path = os.path.join(os.path.dirname(__file__), '..', 'app', 'static', 'character-app',
@@ -620,4 +640,4 @@ def test_the_real_catalogue_has_no_two_loresheets_that_one_key_cannot_tell_apart
             owners.setdefault(k, set()).add(loresheet_key(e['name']))
     assert {k: v for k, v in owners.items() if len(v) > 1} == {}, 'one key names two loresheets'
     assert [(a, b) for a in owners for b in owners
-            if a != b and b.startswith(a + ' ') and owners[a] != owners[b]] == []
+            if a != b and b.startswith(a) and owners[a] != owners[b]] == []

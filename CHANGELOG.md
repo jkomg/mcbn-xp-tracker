@@ -103,30 +103,37 @@
   held:
   - **A Discipline power** (In-Clan, Out-of-Clan, Caitiff and Ghoul): a power of that
     name on the sheet, whatever its level, found by name alone, as the patch finds
-    it (so a mistyped Discipline cannot get a held power re-levelled). Ingrained
-    Discipline powers already had their own refusal ("already has") and are unchanged.
+    it (so a mistyped Discipline cannot get a held power re-levelled). That
+    includes a power the sheet holds because it was bought through the Ingrained
+    Discipline flaw: an ordinary purchase of it is now refused too (before, the patch
+    re-levelled the Ingrained entry and charged XP, but the Discipline's rating did not
+    go up because Ingrained powers are not counted in it). Buying an Ingrained power
+    again through the flaw already had its own refusal ("already has") and is unchanged.
   - **A ritual or Thin-Blood formula**: one of that name on the sheet, at any level.
   - **A loresheet dot**: the same loresheet and dot number, found among the
     sheet's `loresheet_purchases` and, when the loresheet catalogue identifies the
     loresheet, among Freebies and Starting XP dots as well. A spend stores the
     loresheet as typed, so one loresheet is on sheets under many spellings. One
     comparison key is used everywhere (the guard, the sheet patch's own same-dot
-    test, and the catalogue lookups): case-insensitive, every run of punctuation and
-    spaces (hyphens, underscores, apostrophes) becomes one space, and a leading
-    "the" is dropped. So "The Circulatory System", "Circulatory System" and
-    `circulatory-system` are one loresheet, and a dot bought as one is refused when
-    asked for as another. A loresheet is identified by its printed name, so the
+    test, and the catalogue lookups): case-insensitive, punctuation (hyphens,
+    underscores, apostrophes, full stops) becomes a space, a leading "the" is dropped,
+    and then all spaces are removed. So "The Circulatory System", "Circulatory
+    System" and `circulatory-system` are one loresheet, as are "Devil's" and "Devils",
+    "Blacksite 24" and "Blacksite24", "St. Paul" and "St.Paul"; a dot bought as one
+    is refused when asked for as another. The key folds spelling only: a name with a
+    word added or dropped is a different name. A loresheet is identified by its printed name, so the
     catalogue's two "The Book of Nod" entries (`the-book-of-nod`, `book-of-nod`) are
     one, and a dot held under either counts. The patch's own same-dot test used to
     check only whether a stored id starts with the typed text; it now uses this
     key too. A name the catalogue cannot identify keeps that older loose test
-    (a stored name that starts with what was typed) and the refusal names the stored
-    purchase, not the text typed; it is never applied to an identified loresheet.
+    (a stored loresheet id whose key starts with the key of what was typed) and the
+    refusal names the stored purchase, not the text typed; it is never applied to an
+    identified loresheet.
     Different loresheets with similar names stay different: a stored "Bahari
     Loresheet" (a name the catalogue lacks) does not make a request for "Bahari" a
     repeat. A test over the built catalogue checks that no key names two different
-    loresheets and none is a whole-word prefix of another's, so a future entry that
-    breaks this fails loudly. Without a readable catalogue only the purchases on
+    loresheets and no loresheet's key is a string prefix of another's, so a future
+    entry that breaks this fails loudly. Without a readable catalogue only the purchases on
     the sheet are matched.
   - **Not duplicates, still approved:** a different power, ritual or formula at
     the same level, another dot of a loresheet the sheet holds, the same dot of

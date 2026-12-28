@@ -460,15 +460,21 @@ def already_held_purchase(spend) -> str | None:
 def loresheet_key(value) -> str:
     """THE normalised form of a loresheet's name, for every comparison of one (#590).
 
-    Case-insensitive, every run of punctuation and spaces (hyphens, underscores,
-    apostrophes, ...) becomes one space, trimmed, and a leading "the" is dropped: so
-    "The Circulatory System", "Circulatory System" and the catalogue id
-    ``circulatory-system`` are one key. Used on what the player typed, on a stored
-    purchase's ``loresheet_id`` and ``name``, and on the catalogue's ids and printed
-    names; nothing else compares loresheet names.
+    Case-insensitive; every run of punctuation (hyphens, underscores, apostrophes, full
+    stops, ...) becomes a space; a leading "the" word is dropped; then ALL spaces are
+    removed, so the key has no word breaks to disagree about. "The Circulatory System",
+    "Circulatory System" and the catalogue id ``circulatory-system`` are one key
+    (``circulatorysystem``), and so are "Devil's" and "Devils", "Blacksite 24" and
+    "Blacksite24", "St. Paul" and "St.Paul". The leading "the" has to go BEFORE the
+    spaces do, or "Theo Bell" would lose its "the" and become ``obell``. Used on what
+    the player typed, on a stored purchase's ``loresheet_id`` and ``name``, and on the
+    catalogue's ids and printed names; nothing else compares loresheet names. It folds
+    spelling only: a name with a word added or dropped is another key.
     """
     key = re.sub(r'[\W_]+', ' ', str(value or '').casefold()).strip()
-    return key[4:] if key.startswith('the ') else key
+    if key.startswith('the '):
+        key = key[4:]
+    return key.replace(' ', '')
 
 
 class _Loresheet(NamedTuple):
