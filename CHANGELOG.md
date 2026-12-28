@@ -528,6 +528,10 @@ Release notes:
     folded overflow row small enough to fit its field, and rethrows any
     error other than a missing field; Era XP no longer counts ingrained
     powers in a Discipline's level.
+  - *Repair round 3.* The same conditional UPDATE counts a character's other
+    approved Ingrained levels under the request's own current character name,
+    read by the database, so a rename landing between loading the request and
+    approving it cannot make the limit count under a name no spend row carries.
   - *Repair round 4.* The same conditional UPDATE also refuses a duplicate
     power, so two racing requests for one power cannot both be approved.
 - **The staff draft editor can set a merit or flaw's detail (#531).** On
@@ -639,9 +643,11 @@ Release notes:
   of the Void (Ashes to Ashes): ...*), and the Chronicle Wiki stats block gets
   a *Mystic of the Void:* line after Merits & Backgrounds. Names are cleaned
   like other free text (markup, mentions and control characters removed, lone
-  surrogates replaced), and a `powers` field of any shape (a string, a number,
-  an object, non-string entries) is skipped or shown as *(not a power name)*,
-  never an error. Nothing is stored or changed, so no audit entry or Sheets
+  surrogates replaced; the staff draft review page scrubs them too, and so does
+  the PDF, #570), and a `powers` field of any shape (a string, a number, an
+  object, non-string entries) never raises an error: the sheets, the wiki and
+  the review pages show a non-string entry as *(not a power name)*, while the
+  PDF leaves it out. Nothing is stored or changed, so no audit entry or Sheets
   mirror applies. The server's Ceremony prerequisite check followed in the
   entry above (#545 item 2).
 
