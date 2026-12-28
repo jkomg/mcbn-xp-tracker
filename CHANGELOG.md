@@ -32,6 +32,37 @@
   Python-side `lower()` comparisons (both sides are Python). Before go-live, a
   current character with a non-ASCII capital in the name will now count its XP.
 
+- **A Realm of Darkness import records a loresheet's whole rating, not one dot (#596).**
+  A rating-3 loresheet used to be saved as the single dot 3, so the repeat-purchase
+  check (#590) did not know dots 1 and 2 were held and a player could ask for, and be
+  charged for, a dot the sheet already had. The import now records dots 1 to the rating,
+  one row per dot, as creation and approved spends do (above five is five). **A change
+  from before: a zero, negative or unreadable rating now becomes one dot** (it used to be
+  saved as that number); staff may prefer zero to mean no dots, which is a one-line
+  change in `_loresheet_rating`. Each row now names the loresheet by its catalogue id when
+  the catalogue identifies it (the same identification the repeat-purchase check uses), so
+  the staff-ban warning fires on an import: "The Week of Nightmares" at rating 4 holds the
+  banned dot 3 and the import review warns, which it would not for the printed name. The
+  warning never blocks approval. The staff import review now lists the loresheet, one row
+  per dot (it did not list loresheets at all). **Imports approved before this fix are not
+  repaired**: such a sheet still holds only dot N, under the printed name, until it is
+  re-imported or staff correct it.
+
+- **Spend approval finds a multi-word skill under whichever key the sheet uses, and
+  skips a malformed loresheet catalogue entry (#591, #595).** The creator stores
+  "animal ken" and other sheets store `animal_ken`; the stale-rating guard looked the
+  skill up as typed, so on an `animal_ken` sheet it missed the real rating and the patch
+  wrote a stray `animal ken` key beside the real one. One resolver (`_skill_key` in
+  `character_sheet.py`) now finds the key the sheet already has (names compare by case,
+  whitespace and underscores; a skill the sheet lacks is added as `animal_ken`), and the
+  guard, the patch, the reverse patch and `character_skill_rating` all use it.
+  **Sheets that already got a stray key are not repaired by this change**: staff can spot
+  one as a second, space-spelled skill key on an approved sheet. A loresheet catalogue
+  entry whose `dots` is not a list used to raise out of `held_dots()`, which blocked every
+  approval that reads the catalogue; one reader (`entry_dots` in `cc_loresheet_effects.py`)
+  now treats such an entry as having no dots, everywhere the catalogue's dots are read
+  (effects, clan and ruling checks, staff bans, the repeat-purchase check).
+
 - **The sheet-import review page no longer 500s on an import whose saved data is
   damaged (#592).** The page now tells staff *"This import's saved review data is
   damaged"* and offers only **Deny**, so they can send it back with a note and ask
