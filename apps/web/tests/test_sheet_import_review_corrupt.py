@@ -396,6 +396,140 @@ def test_a_missing_level_is_drawn_as_it_was_and_sorts_first():
     assert body.index('Compel') < body.index('Mesmerize')
 
 
+# ── an outage is not damage ──────────────────────────────────────────────────
+
+def _healthy_import():
+    app = _app()
+    _seed(app, {'clan': 'Ventrue'})
+    draft_id = _upload(app, {'attributes': {'strength': 2}})
+    return app, draft_id
+
+
+def _outage_then_recovery(app, draft_id, *, outage):
+    """GET and a fresh-fingerprint Approve during an outage, then Approve once it is over.
+
+    During it both must fail as ordinary errors: not the damaged notice, not the "Deny it"
+    instruction, not an approval refused as damaged, and nothing written. Afterwards the same,
+    untouched import approves.
+    """
+    from app.blueprints.cc_admin import review_fingerprint
+    client = _staff(app)
+    url = f'/cc-admin/sheet-imports/{draft_id}'
+    assert DAMAGED not in client.get(url).data.decode()  # healthy first
+    with app.app_context():
+        fingerprint = review_fingerprint(db.session.get(CharacterDraft, draft_id))
+    before = _snapshot(app)
+    with outage():
+        for send in (lambda: client.get(url),
+                     lambda: client.post(url + '/approve', data={'reviewed_fingerprint': fingerprint})):
+            with pytest.raises(Exception) as caught:
+                send()
+            assert 'damaged' not in str(caught.value).lower()
+    assert _snapshot(app) == before
+    with app.app_context():
+        assert db.session.get(CharacterDraft, draft_id).status == 'sheet_review'
+    body = client.get(url).data.decode()
+    assert DAMAGED not in body and f'{url}/approve' in body
+    resp = client.post(url + '/approve', data={'reviewed_fingerprint': fingerprint}, follow_redirects=True)
+    assert b'damaged' not in resp.data and b'Approval aborted' not in resp.data
+    assert _statuses(app) == ['approved', 'superseded']
+
+
+def test_a_database_error_reading_the_current_sheet_is_not_damage():
+    from contextlib import contextmanager
+
+    from sqlalchemy import event
+    from sqlalchemy.exc import OperationalError
+    app, draft_id = _healthy_import()
+
+    def fail(conn, cursor, statement, params, *args):
+        if 'FROM character_drafts' in statement and 'character_drafts.status =' in statement:
+            raise OperationalError(statement, params, RuntimeError('transient test failure'))
+
+    @contextmanager
+    def outage():
+        with app.app_context():
+            engine = db.engine
+            event.listen(engine, 'before_cursor_execute', fail)
+        try:
+            yield
+        finally:
+            event.remove(engine, 'before_cursor_execute', fail)
+
+    _outage_then_recovery(app, draft_id, outage=outage)
+
+
+def test_a_database_error_in_a_warning_check_is_not_damage():
+    from contextlib import contextmanager
+    from unittest.mock import patch
+
+    from sqlalchemy.exc import OperationalError
+
+    from app.blueprints import cc_admin
+    app, draft_id = _healthy_import()
+
+    @contextmanager
+    def outage():
+        with patch.object(cc_admin, 'missing_bought_flags',
+                          side_effect=OperationalError('select spends', {}, RuntimeError('transient test failure'))):
+            yield
+
+    _outage_then_recovery(app, draft_id, outage=outage)
+
+
+def test_a_template_that_cannot_be_loaded_is_not_damage():
+    from contextlib import contextmanager
+    from unittest.mock import patch
+
+    from jinja2 import TemplateNotFound
+
+    from app.blueprints import cc_admin
+    app, draft_id = _healthy_import()
+
+    @contextmanager
+    def outage():
+        with patch.object(cc_admin, 'get_template_attribute',
+                          side_effect=TemplateNotFound('cc_admin/_sheet_summary.html')):
+            yield
+
+    _outage_then_recovery(app, draft_id, outage=outage)
+
+
+def test_a_data_shaped_failure_is_still_damage_while_the_database_is_healthy():
+    app, draft_id = _setup('{"attributes": "strong"}')
+    assert DAMAGED in _page(app, draft_id).data.decode()
+
+
+def _exceptions():
+    from jinja2 import TemplateNotFound, TemplateSyntaxError, UndefinedError
+    from sqlalchemy.exc import NoSuchColumnError, OperationalError
+    return [
+        pytest.param(TypeError('x'), True, id='type'),
+        pytest.param(ValueError('x'), True, id='value'),
+        pytest.param(KeyError('x'), True, id='key'),
+        pytest.param(AttributeError('x'), True, id='attribute'),
+        pytest.param(IndexError('x'), True, id='index'),
+        pytest.param(RecursionError('x'), True, id='recursion'),
+        pytest.param(OverflowError('x'), True, id='arithmetic'),
+        pytest.param(UnicodeEncodeError('utf-8', 'x', 0, 1, 'x'), True, id='unicode-is-a-value-error'),
+        pytest.param(UndefinedError('x'), True, id='jinja-undefined'),
+        pytest.param(OperationalError('s', {}, RuntimeError('x')), False, id='database'),
+        pytest.param(NoSuchColumnError('x'), False, id='database-that-is-also-a-key-error'),
+        pytest.param(TemplateNotFound('x'), False, id='template-not-found'),
+        pytest.param(TemplateSyntaxError('x', 1), False, id='template-syntax'),
+        pytest.param(OSError('x'), False, id='filesystem'),
+        pytest.param(FileNotFoundError('x'), False, id='file-not-found'),
+        pytest.param(MemoryError(), False, id='memory'),
+        pytest.param(RuntimeError('x'), False, id='anything-else'),
+    ]
+
+
+@pytest.mark.parametrize('exc, damage', _exceptions())
+def test_only_data_shaped_errors_count_as_damage(exc, damage):
+    from app.blueprints.cc_admin import _is_data_damage
+    assert _is_data_damage(exc) is damage
+
+
 def test_a_failure_to_build_the_page_is_logged_with_its_traceback():
     from unittest.mock import patch
 

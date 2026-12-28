@@ -6,14 +6,20 @@
   damaged (#592).** The page now tells staff *"This import's saved review data is
   damaged"* and offers only **Deny**, so they can send it back with a note and ask
   the player for a re-import. **The rule: an import is damaged if and only if
-  building the review page for its stored sheet raises.** The page draws the
+  drawing its stored sheet raises a data-shaped error.** The page draws the
   sheet exactly as it did before (the stored values, nothing judged or rewritten),
   inside that attempt, and the **Approve** route makes the same attempt through the
   same function, so the page and approval cannot disagree: anything the page
   draws can be approved, and an import it cannot draw is refused approval
   (approving it used to replace the character's living sheet with it) and stays
-  pending. The failure is logged on the server with its traceback, so a bug in the
-  page itself would show there. The only change to what is drawn is that Disciplines
+  pending. The damage is logged on the server with its traceback. **An outage is
+  never reported as damage**: the template and the current approved sheet are read
+  before the attempt, and inside it only data-shaped errors (a wrong type, a
+  missing key or attribute, a bad index, value or number, Jinja failing on a value)
+  count. A database error (including one from a warning check), a template that
+  cannot be loaded, a filesystem error or running out of memory propagates as an
+  ordinary error, so staff are never told to deny a good import and its approval
+  is not refused; the same import approves once the fault clears. The only change to what is drawn is that Disciplines
   are ordered by a sort that cannot raise: a Discipline with no `level` beside one
   with a level used to crash the page, and now draws (a missing level first, still
   shown as `L?`). Shapes the page already drew still draw and approve: keys it does

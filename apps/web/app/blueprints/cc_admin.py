@@ -26,8 +26,9 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 from flask import Blueprint, abort, flash, get_template_attribute, jsonify, redirect, render_template, request, session, url_for
+from jinja2 import TemplateError, TemplateRuntimeError
 from sqlalchemy import func, update
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 import logging
 
@@ -1011,7 +1012,7 @@ def _by_level(entries):
     return entries
 
 
-def _drawn_import_sheet(raw):
+def _drawn_import_sheet(raw, summary):
     """The stored import sheet drawn by the review page's own summary: (HTML, the sheet) (#592).
 
     Draws what main drew: the sheet as stored, normalised as it always was, and nothing
@@ -1027,26 +1028,57 @@ def _drawn_import_sheet(raw):
     data = _normalize_sheet_data(data)
     if 'disciplines' in data:
         data['disciplines'] = _by_level(data['disciplines'])
-    return get_template_attribute('cc_admin/_sheet_summary.html', 'sheet_summary')(data), data
+    return summary(data), data
+
+
+def _is_data_damage(exc: BaseException) -> bool:
+    """True when an exception while building an import's review is the stored data's fault (#592).
+
+    Data-shaped failures are the ones a malformed sheet causes: a wrong type, a missing key
+    or attribute, a bad index or value, arithmetic on a number that is not one, or Jinja
+    failing on a value (``UndefinedError`` is a ``TemplateRuntimeError``). Anything that
+    reports the system, not the sheet, is never damage, however it was raised: the database
+    (``SQLAlchemyError``, including ones that also subclass ``KeyError``), the template
+    loader and compiler (``TemplateNotFound``, ``TemplateSyntaxError``, other ``TemplateError``
+    that are not runtime errors), the filesystem, memory. Those, and anything not listed, are
+    re-raised by the caller, so an outage is an ordinary retryable error and never "damaged".
+    """
+    if isinstance(exc, (SQLAlchemyError, OSError, MemoryError)):
+        return False
+    if isinstance(exc, TemplateError) and not isinstance(exc, TemplateRuntimeError):
+        return False
+    return isinstance(exc, (TypeError, ValueError, KeyError, AttributeError, IndexError, RecursionError,
+                            ArithmeticError, TemplateRuntimeError))
 
 
 def _import_review_context(draft):
     """What the review page shows for a pending import, or None when it cannot be built (#592).
 
-    **A sheet import is damaged if and only if this raises**: building the page for the
-    stored sheet is attempted, so there is no second description of what the page can draw to
-    drift from it. The review page and the Approve route both call this, so they cannot
-    disagree: anything the page draws can be approved, and an import it cannot draw is
-    refused approval, which would put it on the character's living sheet. The exception is
-    logged with its traceback; it is deliberately broad, since the data is the only thing that
-    varies, and the log is where a bug in the page itself (not in the data) would show.
+    **A sheet import is damaged if and only if drawing its stored sheet raises a data-shaped
+    error**: building the page for the stored sheet is attempted, so there is no second
+    description of what the page can draw to drift from it. The review page and the Approve
+    route both call this, so they cannot disagree: anything the page draws can be approved,
+    and an import it cannot draw is refused approval, which would put it on the character's
+    living sheet. The damage is logged with its traceback.
 
-    Only the build is attempted. The final template render is left to raise, so a bug in the
-    page shell stays a loud error. Nothing here writes.
+    What is not the data stays outside that verdict. The reads that need only the database or
+    the template loader (the template, the current approved sheet) happen first, before the
+    try, so a failure there is an ordinary error. Inside it, an exception that is not
+    data-shaped (``_is_data_damage``), such as the database failing under a warning check,
+    is re-raised, never reported as damage: a transient outage must not tell staff to deny
+    a good import, nor refuse its approval. The final template render is left outside too,
+    so a bug in the page shell stays a loud error. Nothing here writes.
     """
+    summary = get_template_attribute('cc_admin/_sheet_summary.html', 'sheet_summary')
+    current_draft = None
+    if draft.roster_character_id:
+        current_draft = CharacterDraft.query.filter_by(
+            roster_character_id=draft.roster_character_id,
+            status='approved',
+        ).first()
     try:
-        proposed_html, _ = _drawn_import_sheet(draft.character_data)
-        current_html, current_damaged, first_time = _drawn_current_sheet(draft)
+        proposed_html, _ = _drawn_import_sheet(draft.character_data, summary)
+        current_html, current_damaged, first_time = _drawn_current_sheet(draft, current_draft, summary)
         return dict(
             proposed_html=proposed_html,
             current_html=current_html,
@@ -1068,25 +1100,22 @@ def _import_review_context(draft):
                 _reconciled_import_copy(draft), honour_ingrained_marker=True),
             reviewed_fingerprint=review_fingerprint(draft),
         )
-    except Exception:
+    except Exception as exc:
+        if not _is_data_damage(exc):
+            raise
         logger.exception('Sheet import %s: the review page cannot be built from its saved data', draft.id)
         return None
 
 
-def _drawn_current_sheet(draft):
+def _drawn_current_sheet(draft, current_draft, summary):
     """(html, damaged, first_time) for the "Currently Live" card of an import's review."""
-    summary = get_template_attribute('cc_admin/_sheet_summary.html', 'sheet_summary')
-    current_draft = None
-    if draft.roster_character_id:
-        current_draft = CharacterDraft.query.filter_by(
-            roster_character_id=draft.roster_character_id,
-            status='approved',
-        ).first()
     if not (current_draft and current_draft.character_data):
         return summary(None), False, True
     try:
-        html, data = _drawn_import_sheet(current_draft.character_data)
-    except Exception:
+        html, data = _drawn_import_sheet(current_draft.character_data, summary)
+    except Exception as exc:
+        if not _is_data_damage(exc):
+            raise
         # One damaged live sheet does not stop the import beside it being reviewed.
         logger.exception('Sheet import %s: the current approved sheet cannot be drawn', draft.id)
         return '', True, False
