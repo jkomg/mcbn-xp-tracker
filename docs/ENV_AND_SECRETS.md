@@ -274,8 +274,8 @@ Behavior notes:
 | `HUNT_CONSEQUENCE_STAFF_CHANNEL_ID` | Conditional | — | Channel to post consequence results to. |
 | `HUNT_CONSEQUENCE_STAFF_ROLE_ID` | No | — | Role to mention when a consequence triggers. |
 | `HUNT_CONSEQUENCE_ELDEST_BOT_ID` | No | `814857851406647309` | Discord ID of the Eldest dice-rolling bot. |
-| `HUNT_CONSEQUENCE_TEST_MODE` | No | `false` | Route all output to `HUNT_CONSEQUENCE_TEST_CHANNEL_ID`. |
-| `HUNT_CONSEQUENCE_TEST_CHANNEL_ID` | No | — | Test channel ID. |
+| `HUNT_CONSEQUENCE_TEST_MODE` | No | `false` | Route the watched channel and the staff post to `HUNT_CONSEQUENCE_TEST_CHANNEL_ID`. For a dev bot only. |
+| `HUNT_CONSEQUENCE_TEST_CHANNEL_ID` | Conditional | — | Test channel ID, required when test mode is on. If test mode is on and this is empty, the bot logs a warning at startup and the monitor stays disabled (it never uses the live channels). |
 
 ### Player-Facing URLs
 

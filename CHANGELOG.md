@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **The hunt consequence monitor refuses to start in test mode with no test channel
+  (#394).** `HUNT_CONSEQUENCE_TEST_MODE=true` sends the watched channel and the staff
+  post to `HUNT_CONSEQUENCE_TEST_CHANNEL_ID`. With that empty (or whitespace) the bot
+  now logs a `hunt_consequence_monitor_disabled` warning at startup, names the variable,
+  and does not start the monitor; it never falls back to the live roll channels or the
+  live staff channel. Behaviour with test mode off, or on with a channel set, is
+  unchanged. `docs/hunt-consequence-monitor.md` no longer says test mode is "currently
+  active" and `apps/bot/.env.example` and `docs/ENV_AND_SECRETS.md` now describe the
+  variables. **Not done (owner only):** the dead channel ID sits in the deployed bot's
+  env files in `home-automation`, outside this repository; delete it there or point it
+  at a dev-guild channel. Test mode itself is kept.
+
 - **The staff draft review page no longer 500s on a draft with wrong-typed fields
   (#598).** A draft whose saved data has an `attributes`, `disciplines`, `merits`,
   `flaws`, `skillSpecialties`, `touchstones` (or `rituals`, `ceremonies`,

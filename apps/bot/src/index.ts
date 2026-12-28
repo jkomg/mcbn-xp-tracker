@@ -76,6 +76,7 @@ import { SheetImportNotifier } from './services/sheetImportNotifier';
 import { CharacterApprovalNotifier } from './services/characterApprovalNotifier';
 import {
   startHuntConsequenceMonitor,
+  resolveHuntConsequenceConfig,
   isHuntConsequenceButton,
   handleHuntConsequenceButton,
 } from './services/huntConsequenceMonitor';
@@ -436,20 +437,13 @@ void applyStartupConfigOverrides().then(() => {
   );
   const botLogForwarder = new BotLogForwarder(adapter);
 
-  // Build hunt consequence config, respecting test mode
-  const huntConsequenceCfg = {
-    enabled: config.huntConsequenceEnabled,
-    eldestBotId: config.huntConsequenceEldestBotId,
-    monitorChannelIds: new Set(
-      config.huntConsequenceTestMode
-        ? [config.huntConsequenceTestChannelId].filter(Boolean)
-        : config.huntConsequenceChannelIds,
-    ),
-    staffChannelId: config.huntConsequenceTestMode
-      ? config.huntConsequenceTestChannelId
-      : config.huntConsequenceStaffChannelId,
-    staffRoleId: config.huntConsequenceStaffRoleId,
-  };
+  // Build hunt consequence config, respecting test mode. A test mode with no test
+  // channel yields an inert config and a problem; the monitor is not started (#394).
+  const { cfg: huntConsequenceCfg, problem: huntConsequenceProblem } =
+    resolveHuntConsequenceConfig(config);
+  if (huntConsequenceProblem) {
+    logEvent('warn', 'hunt_consequence_monitor_disabled', { reason: huntConsequenceProblem });
+  }
 
   client.once('ready', async () => {
     logEvent('info', 'bot_ready', { userTag: client.user?.tag });
@@ -487,7 +481,7 @@ void applyStartupConfigOverrides().then(() => {
       webBaseUrl: config.webAppBaseUrl,
       creationRulesUrl: config.ccCreationRulesUrl,
     });
-    startHuntConsequenceMonitor(client, huntConsequenceCfg);
+    if (!huntConsequenceProblem) startHuntConsequenceMonitor(client, huntConsequenceCfg);
     startHoneypotMonitor(client);
     startMentionSpamBreaker(client);
     // Always started, like honeypot/mention-breaker — internally gated on
