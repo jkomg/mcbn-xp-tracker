@@ -18,7 +18,7 @@ from typing import Optional
 import logging
 import uuid
 
-from sqlalchemy import exists, func, insert, literal, or_, select, union_all
+from sqlalchemy import exists, false, func, insert, literal, or_, select, union_all
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.db import (
@@ -41,8 +41,8 @@ from app.cc_ingrained_powers import (
 )
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.name_match import (
-    assign_names, find_character, name_candidates, name_key, name_matches, stored_spellings,
-    _character_spellings,
+    assign_names, find_character, name_candidates, name_is_taken, name_key, name_matches,
+    stored_spellings, _character_spellings, _read_values,
 )
 from app.models import Character, PlayPeriod, XPClaim, SpendRequest, LedgerEntry, AuditEntry
 from app import game_calendar
@@ -276,7 +276,13 @@ class DBService:
 
     def add_character(self, char: Character, commit: bool = True) -> DbCharacter:
         """Insert a roster row. With commit=False it is only flushed, so the caller
-        can make it part of a larger transaction."""
+        can make it part of a larger transaction.
+
+        Refuses a name that is already a roster character's in any capital (#602): the
+        roster's unique index is byte-exact, so it would let 'ÉVA' in beside 'Éva'.
+        """
+        if name_is_taken(char.character_name):
+            raise ValueError(f'A character named "{char.character_name}" already exists.')
         row = DbCharacter(
             character_name=char.character_name,
             player_discord=char.player_discord or '',
@@ -384,22 +390,37 @@ class DBService:
         ).first():
             raise ValueError(f'A character named "{new_name}" already exists.')
 
-        # The rows to move are resolved now, before the roster row changes, so the
-        # ambiguity rule reads the roster as it was when staff chose the character.
-        moves = [(model, name_matches(model.character_name, old_name))
-                 for model in (DbXPClaim, DbSpendRequest, DbLedgerEntry, DbWishListItem,
-                               DbCharacterBackground)]
-        orphaned = name_matches(DbCharacterBackground.orphaned_from, old_name)
-        audited = name_matches(DbAuditLog.target_character, old_name)
+        # Whether another roster character shares this one's key decides which related
+        # rows are this character's. It is read before the roster row changes (after, the
+        # old name is gone), and it concerns the roster only; the related rows are NOT
+        # resolved here.
+        old_exact = char_row.character_name
+        shares_key = any(
+            n != old_exact and name_key(n) == name_key(old_exact)
+            for n in _read_values(DbCharacter.character_name, old_exact, False)[0])
 
+        # The roster UPDATE goes first and is flushed: as on main, that first write is what
+        # takes the write lock (BEGIN IMMEDIATE on Turso, the SQLite write lock), and the
+        # related rows are resolved only after it. Resolved earlier, a ledger entry or
+        # spend written under another spelling between the read and the lock would be left
+        # behind under the old name.
         char_row.character_name = new_name
-        for model, clause in moves:
-            model.query.filter(clause).update(
+        db.session.flush()
+
+        def _rows_of(column):
+            spellings = stored_spellings(column, old_name, characters=False)
+            if shares_key:
+                spellings = [v for v in spellings if v == old_exact]
+            return column.in_(spellings) if spellings else false()
+
+        for model in (DbXPClaim, DbSpendRequest, DbLedgerEntry, DbWishListItem,
+                      DbCharacterBackground):
+            model.query.filter(_rows_of(model.character_name)).update(
                 {'character_name': new_name}, synchronize_session=False)
         # Donated backgrounds record the departed donor by name too, so a
         # rename has to follow them there or the coterie's copy credits a
         # character who no longer exists under that name.
-        DbCharacterBackground.query.filter(orphaned).update(
+        DbCharacterBackground.query.filter(_rows_of(DbCharacterBackground.orphaned_from)).update(
             {'orphaned_from': new_name}, synchronize_session=False)
         _character_action_types = {
             'add_character', 'edit_character', 'activate_character',
@@ -422,7 +443,7 @@ class DBService:
             'bot_contact_thread_create', 'bot_contact_reply',
         }
         DbAuditLog.query.filter(
-            audited,
+            _rows_of(DbAuditLog.target_character),
             DbAuditLog.action_type.in_(_character_action_types),
         ).update({'target_character': new_name}, synchronize_session=False)
         db.session.commit()

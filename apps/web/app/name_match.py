@@ -8,17 +8,24 @@ this comparison (no Unicode lower() on either backend, and Turso is reached over
 so no function can be registered), so the comparison is made here, in Python, and the
 database is only asked for exact values:
 
-1. read the distinct stored values of the column (a few hundred names at most);
-2. keep those whose `name_key` equals the wanted name's key;
+1. read the candidate stored values of the column, in one statement with the roster
+   candidates: the values SQL can already say may be the name (`name_candidates`: for a
+   plain-ASCII name, `lower(trim(col))` equals its key, plus every value holding a
+   character outside printable ASCII, which SQL cannot judge);
+2. keep those whose `name_key` equals the wanted name's key (this decides, in Python);
 3. query `column IN (those exact values)`.
 
-The result cannot miss a row, whatever the capital or the Unicode form (NFC/NFD).
+The result cannot miss a row, whatever the capital or the Unicode form (NFC/NFD):
+every value is either printable ASCII, whose key SQL computes exactly, or caught by the
+non-ASCII test and judged here.
 
 Two characters can share a key ('Éva' and 'éva' are different rows to the database's
-binary-unique index). Then a bare 'ÉVA' does not say which is meant: it matches
-nothing (and a warning is logged), while the exact spelling of one of them still
-finds that one, and only the rows spelt exactly that way. A lookup never picks one of
-two characters on its own.
+binary-unique index, as are 'Eva' and 'Eva\t'). Then a spelling that is not exactly
+one of theirs, byte for byte, does not say which is meant: it matches nothing (and a
+warning is logged), while the exact spelling of one of them finds that one, and only
+the rows spelt exactly that way. A lookup never picks one of two characters on its
+own, and a creation or rename treats such a name as taken (`name_is_taken`): None from
+`find_character` must never be read as "free".
 """
 from __future__ import annotations
 
@@ -92,7 +99,7 @@ def _character_spellings(key: str, wanted: str, roster: list[str]) -> list[str] 
     same = sorted(n for n in roster if name_key(n) == key)
     if len(same) < 2:
         return None
-    exact = [n for n in same if n == wanted.strip()]
+    exact = [n for n in same if n == wanted]  # byte for byte first, then tolerance
     if not exact:
         logger.warning('Ambiguous character name %r: %d roster characters share it (%s); '
                        'matching none', wanted, len(same), ', '.join(repr(n) for n in same))
@@ -117,7 +124,7 @@ def stored_spellings(column, name, *, characters: bool = True, roster: list[str]
     values = sorted({v for v in column_values if name_key(v) == key})
     if not values or not characters:
         return values
-    allowed = _character_spellings(key, str(name), roster)
+    allowed = _character_spellings(key, name, roster)
     if allowed is None:
         return values
     return [v for v in values if v in allowed]
@@ -153,9 +160,19 @@ def ambiguous_character_names(name) -> list[str]:
     if not key:
         return []
     same = sorted(n for n in _read_values(DbCharacter.character_name, name, False)[0] if name_key(n) == key)
-    if len(same) < 2 or str(name).strip() in same:
+    if len(same) < 2 or name in same:
         return []
     return same
+
+
+def name_is_taken(name) -> bool:
+    """True when any roster character has `name` by `name_key`, however many (one, or
+    several that make it ambiguous). The test for "may I create or rename to this":
+    find_character returning None means not found OR ambiguous, so it cannot be used."""
+    key = name_key(name)
+    if not key:
+        return False
+    return any(name_key(n) == key for n in _read_values(DbCharacter.character_name, name, False)[0])
 
 
 def pick_by_name(rows, name, get) -> object | None:
@@ -168,7 +185,7 @@ def pick_by_name(rows, name, get) -> object | None:
     if not key:
         return None
     found = [r for r in rows if name_key(get(r)) == key]
-    exact = [r for r in found if get(r) == str(name).strip()]
+    exact = [r for r in found if get(r) == name]
     if len(exact) == 1:
         return exact[0]
     if len(found) == 1:

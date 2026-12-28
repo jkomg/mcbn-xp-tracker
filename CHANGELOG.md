@@ -11,9 +11,13 @@
   approved draft or wiki page, a rename left the ledger, spends and backgrounds under
   the old name, and the Ingrained Discipline limit did not count levels filed under
   another capital. **One helper, `app/name_match.py`, now makes every one of these
-  matches**: it reads the column's distinct values, keeps those whose `name_key`
-  (NFKC, casefold, strip) equals the wanted name's, and queries those exact values,
-  so no capital or Unicode form can hide a row (no schema change). Changed: the
+  matches**: it reads the column's candidate values (for a plain-ASCII name, the
+  ones whose database `lower(trim())` equals its key, plus every value holding a
+  character outside printable ASCII, which the database cannot judge), keeps those
+  whose `name_key` (NFKC, casefold, strip) equals the wanted name's, and queries
+  those exact values, so no capital or Unicode form can hide a row (no schema
+  change). An exact spelling, byte for byte, always wins over the tolerant match
+  (`Eva` and `Eva` followed by a tab are two characters). Changed: the
   XP totals and dashboard, the claim, spend, ledger, wish-list and background
   readers, rename, update and delete, spend approval and reversal checks, the sheet
   patch and its wiki page, the player and roster routes that used `ilike` (which also
@@ -24,8 +28,11 @@
   allows) are never merged or guessed between**: the exact spelling of one finds that
   one and only the rows spelt exactly that way, and any other spelling (`ÉVA`) finds
   neither, so a rename, delete, approval or patch refuses ("not found") instead of
-  acting on the wrong character, a log line names both, and approving a draft whose
-  name is that ambiguous stops with a message instead of adding a third character.
+  acting on the wrong character, a log line names both, and **every way of creating or
+  renaming a character (roster add and CSV import, the bot's create call, draft
+  approval, rename) counts such a name as taken** instead of adding a third character.
+  A rename resolves the rows it moves after taking the write lock, as before, so an
+  entry written under another capital while it runs is moved too.
   A rename that changes only capitals (`éva` to `Éva`) is no longer reported as a
   clash with itself. **Not changed**: ordering by `lower(name)` (sort order only),
   play-period labels, the wiki's free-text search, and the Google Sheets mirror's

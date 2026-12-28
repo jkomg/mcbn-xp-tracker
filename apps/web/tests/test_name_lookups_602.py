@@ -27,6 +27,9 @@ from app.db import (
 )
 from app.db_service import DBService
 from app.name_match import name_key, name_matches, stored_spellings
+from tests.test_character_consent_level import _create, app_ctx  # noqa: F401  (fixture)
+from tests.test_roster_blanks_view import _staff
+from tests.test_roster_blanks_view import app as roster_page_app  # noqa: F401  (pytest fixture)
 from tests.fake_turso import FakeTurso
 
 _TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates')
@@ -519,3 +522,191 @@ def test_get_xp_totals_is_one_round_trip_on_turso(tmp_path, monkeypatch):
         server.calls.clear()
         assert _svc().get_character('éva').character_name == 'Éva'
         assert len(server.sql_sent()) == 1, server.sql_sent()
+
+
+# ── Repair round 1 ───────────────────────────────────────────────────────────
+# (1) the rename resolves its rows under the write lock, (2) exact spelling is byte for
+# byte, (3) an ambiguous name is taken, (4) the wiki list and its template share one key.
+
+import sqlite3  # noqa: E402
+
+from sqlalchemy import event  # noqa: E402
+
+_LATE_ENTRY = ("INSERT INTO ledger_entries (character_name, date, awarded, spent, reason, "
+               "entered_by, timestamp) VALUES ('EVA', '2027-01-01', 7, 0, 'late', 'x', 't')")
+
+
+@pytest.fixture(params=['sqlite-file', 'turso'])
+def racing(request, tmp_path, monkeypatch):
+    """An app plus `write_elsewhere(sql)`: a second connection that commits on its own."""
+    if request.param == 'sqlite-file':
+        path = tmp_path / 'race.sqlite'
+        app = _build(SQLALCHEMY_DATABASE_URI=f'sqlite:///{path}')
+
+        def write_elsewhere(sql):
+            conn = sqlite3.connect(path, isolation_level=None)
+            conn.execute(sql)
+            conn.close()
+    else:
+        server = FakeTurso(tmp_path / 'race-turso.sqlite')
+        server.install(monkeypatch)
+        app = _build(SQLALCHEMY_DATABASE_URI='sqlite+pysqlite:///:memory:',
+                     SQLALCHEMY_ENGINE_OPTIONS={'creator': server.connect, 'poolclass': NullPool})
+
+        def write_elsewhere(sql):
+            conn = server.sqlite()
+            conn.execute(sql)
+            conn.close()
+    with app.app_context():
+        yield app, write_elsewhere
+
+
+def test_a_rename_takes_a_row_written_after_it_read_but_before_it_locked(racing):
+    """Rename Eva -> Evelyn while another request files an 'EVA' ledger entry just before the
+    rename's first write: the entry is resolved under the lock, so it moves too (17 XP, not 10)."""
+    app, write_elsewhere = racing
+    _char('Eva', xp=10)
+    _ledger('Eva', awarded=0)
+    fired = []
+
+    def before(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith('UPDATE characters') and not fired:
+            fired.append(True)
+            write_elsewhere(_LATE_ENTRY)
+
+    event.listen(db.engine, 'before_cursor_execute', before)
+    try:
+        _svc().rename_character('Eva', 'Evelyn')
+    finally:
+        event.remove(db.engine, 'before_cursor_execute', before)
+    assert fired
+    assert {r.character_name for r in DbLedgerEntry.query} == {'Evelyn'}
+    assert _svc().get_xp_totals('Evelyn')['total_xp'] == 10 + 7
+
+
+# ── exact identity is byte for byte, then tolerance ──────────────────────────
+
+def _eva_and_eva_tab():
+    _char('Eva', xp=10)
+    _char('Eva\t', xp=20)
+    _ledger('Eva', awarded=1)
+    _ledger('Eva\t', awarded=2)
+
+
+def test_the_exact_spelling_with_trailing_whitespace_finds_that_character(ctx):
+    _eva_and_eva_tab()
+    assert _svc().get_character('Eva').creation_xp == 10
+    assert _svc().get_character('Eva\t').creation_xp == 20
+    plain, tabbed = _svc().get_xp_totals('Eva'), _svc().get_xp_totals('Eva\t')
+    assert (plain['creation_xp'], plain['ledger_awarded']) == (10, 1)
+    assert (tabbed['creation_xp'], tabbed['ledger_awarded']) == (20, 2)
+    assert [e.reason for e in _svc().get_ledger_for_character('Eva\t')] == ['t']
+    assert len(_svc().get_ledger_for_character('Eva\t')) == 1
+
+
+@pytest.mark.parametrize('asked', [' Eva', 'EVA', ' Eva\t'])
+def test_a_spelling_that_is_exactly_neither_matches_neither(ctx, asked):
+    _eva_and_eva_tab()
+    assert _svc().get_character(asked) is None
+    assert _svc().get_xp_totals(asked)['total_xp'] == 0
+
+
+def test_a_lone_padded_character_is_still_found_by_the_plain_name(ctx):
+    _char('Eva\t', xp=20)
+    assert _svc().get_character('Eva').creation_xp == 20
+    assert _svc().get_character(' EVA ').creation_xp == 20
+
+
+# ── an ambiguous name is taken, on every path that creates or renames ────────
+
+def test_name_is_taken_counts_ambiguous_names(ctx):
+    from app.name_match import find_character, name_is_taken
+    _two_evas()
+    assert find_character('ÉVA') is None and name_is_taken('ÉVA') is True
+    assert name_is_taken('Éva') and name_is_taken('éva')
+    assert name_is_taken('Ünal') is False and name_is_taken('') is False
+
+
+def test_add_character_refuses_any_capital_of_a_taken_name(ctx):
+    from app.models import Character
+    _char('Éva')
+    with pytest.raises(ValueError, match='already exists'):
+        _svc().add_character(Character(character_name='ÉVA'))
+    assert [c.character_name for c in DbCharacter.query] == ['Éva']
+
+
+def test_add_character_refuses_an_ambiguous_name(ctx):
+    from app.models import Character
+    _two_evas()
+    with pytest.raises(ValueError, match='already exists'):
+        _svc().add_character(Character(character_name='ÉVA'))
+    assert DbCharacter.query.count() == 2
+
+
+def test_rename_onto_an_ambiguous_name_is_refused(ctx):
+    _two_evas()
+    _char('Ünal')
+    with pytest.raises(ValueError, match='already exists'):
+        _svc().rename_character('Ünal', 'ÉVA')
+    assert DbCharacter.query.filter_by(character_name='Ünal').count() == 1
+
+
+def test_roster_add_refuses_an_ambiguous_name(roster_page_app):  # noqa: F811
+    client = roster_page_app.test_client()
+    _staff(client)
+    with roster_page_app.app_context():
+        _two_evas()
+    resp = client.post('/roster/add', data={'character_name': 'ÉVA'}, follow_redirects=True)
+    assert b'already exists' in resp.data
+    with roster_page_app.app_context():
+        assert sorted(c.character_name for c in DbCharacter.query) == ['Éva', 'éva']
+
+
+def test_the_api_create_refuses_an_ambiguous_name(app_ctx):  # noqa: F811
+    _two_evas()
+    resp = _create(app_ctx.test_client(), character_name='ÉVA')
+    assert resp.status_code == 409
+    assert DbCharacter.query.count() == 2
+
+
+def test_the_csv_import_skips_a_name_taken_in_another_capital(roster_page_app):  # noqa: F811
+    import io
+    client = roster_page_app.test_client()
+    _staff(client)
+    with roster_page_app.app_context():
+        _char('Straße')
+    csv = 'character_name,clan\nSTRASSE,Brujah\nÜnal,Brujah\nÜNAL,Brujah\n'.encode()
+    client.post('/roster/import-csv', data={'csv_file': (io.BytesIO(csv), 'r.csv')},
+                content_type='multipart/form-data', follow_redirects=True)
+    with roster_page_app.app_context():
+        assert sorted(c.character_name for c in DbCharacter.query) == ['Straße', 'Ünal']
+
+
+# ── the wiki list and its template read one key ──────────────────────────────
+
+def test_the_wiki_status_of_a_page_survives_a_name_that_casefolds_differently(ctx):
+    from app.blueprints.wiki import _character_page_statuses
+    for name, status in (('Straße', 'retired'), ('Ünal', 'deceased'), ('Plain', 'active')):
+        db.session.add(DbCharacter(character_name=name, status=status, active=status == 'active'))
+        db.session.add(WikiPage(slug=name.lower(), title=name, category='characters',
+                                body_markdown='x'))
+    db.session.commit()
+    got = _character_page_statuses(WikiPage.query.all())
+    assert got == {'straße': 'retired', 'ünal': 'deceased', 'plain': 'active'}
+
+
+def test_the_wiki_category_page_shows_a_retired_strasse_as_retired(app, ctx):
+    from app.blueprints import wiki as wiki_module
+    app.register_blueprint(wiki_module.bp, url_prefix='/wiki')
+
+    @app.context_processor
+    def _auth():
+        return {'is_staff': False, 'is_logged_in': False, 'current_discord_name': '',
+                'view_as': None}
+
+    db.session.add(DbCharacter(character_name='Straße', status='retired', active=False))
+    db.session.add(WikiPage(slug='strasse', title='Straße', category='characters',
+                            body_markdown='x', status='active'))
+    db.session.commit()
+    html = app.test_client().get('/wiki/category/characters').get_data(as_text=True)
+    assert 'wiki-card-status-badge--retired' in html and 'Straße' in html

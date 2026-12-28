@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import html as _html_mod
 import re
-from collections import Counter
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 
@@ -276,24 +275,16 @@ def category(category):
     if not _is_staff():
         query = query.filter(WikiPage.status.in_(WIKI_PUBLIC_STATUSES))
     pages = query.order_by(WikiPage.title.asc()).all()
-    # For the characters category, look up status for each page from DbCharacter
-    char_statuses: dict[str, str] = {}
+    # For the characters category, look up status for each page from DbCharacter. The
+    # view decides each page's status (by slug) so the template never has to repeat the
+    # name matching (#602).
+    page_statuses: dict[str, str] = {}
     if category == 'characters':
-        # Matched to the roster in Python with name_key (SQL lower() folds ASCII only,
-        # #602). A name two roster characters share is read by its exact spelling.
-        roster = DbCharacter.query.all()
-        shared = Counter(name_key(r.character_name) for r in roster)
-        for r in roster:
-            key = name_key(r.character_name)
-            char_statuses[key if shared[key] == 1 else r.character_name] = (
-                r.status or ('active' if r.active else 'retired'))
-
-        def _status(title):
-            return char_statuses.get(name_key(title), char_statuses.get(title, 'active'))
-
+        page_statuses = _character_page_statuses(pages)
         # Sort: active first, then retired, then deceased — all alphabetically within group
         _order = {'active': 0, 'retired': 1, 'deceased': 2}
-        pages = sorted(pages, key=lambda p: (_order.get(_status(p.title), 0), p.title.lower()))
+        pages = sorted(pages, key=lambda p: (_order.get(page_statuses.get(p.slug, 'active'), 0),
+                                             p.title.lower()))
     domains_and_coteries_html = None
     domains_and_coteries_page = None
     if category == 'coteries':
@@ -303,9 +294,26 @@ def category(category):
                            active_category=category,
                            category_name=CATEGORY_DISPLAY[category],
                            pages=pages,
-                           char_statuses=char_statuses,
+                           page_statuses=page_statuses,
                            domains_and_coteries_html=domains_and_coteries_html,
                            domains_and_coteries_page=domains_and_coteries_page)
+
+
+def _character_page_statuses(pages) -> dict[str, str]:
+    """{page slug: roster status} for character wiki pages. A page is matched to the roster
+    with name_key (SQL lower() folds ASCII only, #602): the character spelt exactly like
+    the title, else the only one with its key; two sharing the key and none exact is
+    ambiguous and reads 'active', as an unmatched page does."""
+    by_key: dict[str, list] = {}
+    for r in DbCharacter.query.all():
+        by_key.setdefault(name_key(r.character_name), []).append(r)
+    out: dict[str, str] = {}
+    for p in pages:
+        rows = by_key.get(name_key(p.title), [])
+        exact = [r for r in rows if r.character_name == p.title]
+        row = exact[0] if exact else (rows[0] if len(rows) == 1 else None)
+        out[p.slug] = (row.status or ('active' if row.active else 'retired')) if row else 'active'
+    return out
 
 
 def _xp_snapshot(character_name: str) -> tuple[dict | None, list]:

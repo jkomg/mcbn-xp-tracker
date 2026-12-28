@@ -18,7 +18,7 @@ from flask import Blueprint, current_app, jsonify, request
 
 from app import db_service, sheets_sync, limiter
 from app.game_calendar import calendar_state
-from app.name_match import find_character, name_matches
+from app.name_match import find_character, name_is_taken, name_matches
 from app.auth import is_allowed_discord_user
 from app.cc_normalize import scrub_unencodable_text, unencodable_text_problem
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
@@ -2059,8 +2059,7 @@ def create_character():
     if consent_level and consent_level not in CONSENT_LEVELS:
         return jsonify({'error': f'Invalid consent_level: {consent_level}'}), 400
 
-    existing = db_service.get_character(character_name)
-    if existing:
+    if name_is_taken(character_name):  # not get_character: an ambiguous name is taken too (#602)
         return jsonify({'error': f'Character "{character_name}" already exists'}), 409
 
     char = Character(

@@ -16,7 +16,7 @@ from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
 )
 from app.db import CharacterDraft, db
-from app.name_match import find_character
+from app.name_match import find_character, name_is_taken, name_key
 from app.retirement_automation import enqueue_retirement_job
 
 logger = logging.getLogger(__name__)
@@ -346,8 +346,9 @@ def add():
         return redirect(url_for('roster.add_form'))
 
     # Check for duplicates
-    existing = db_service.get_character(name)
-    if existing:
+    # name_is_taken, not get_character: an ambiguous name (two characters whose names
+    # differ only by capitals) finds no one, and must not read as free (#602).
+    if name_is_taken(name):
         flash(f'Character "{name}" already exists.', 'danger')
         return redirect(url_for('roster.add_form'))
 
@@ -999,7 +1000,7 @@ def import_csv():
         flash('CSV must have a "character_name" column.', 'danger')
         return redirect(url_for('roster.import_csv'))
 
-    existing = {c.character_name.lower() for c in db_service.get_all_characters()}
+    existing = {name_key(c.character_name) for c in db_service.get_all_characters()}
     staff = get_staff_user()
     created = 0
     skipped = 0
@@ -1008,9 +1009,10 @@ def import_csv():
         name = (row.get('character_name') or '').strip()
         if not name:
             continue
-        if name.lower() in existing:
+        if name_key(name) in existing:
             skipped += 1
             continue
+        existing.add(name_key(name))
 
         try:
             creation_xp = int(row.get('creation_xp') or 0)
