@@ -95,17 +95,16 @@ const SuccessResults = ({
         >
             <Box
                 ref={containerRef}
+                data-testid="success-results-box"
                 style={{
                     border: `1px solid ${colorValue}`,
                     borderRadius: "8px",
                     padding: "1rem",
                     backgroundColor: "rgba(255, 255, 255, 0.1)",
-                    minHeight: "170px",
-                    maxHeight: "170px",
+                    minHeight: "150px",
                     display: "flex",
                     flexDirection: "column",
-                    flexShrink: 0,
-                    overflow: "hidden"
+                    flexShrink: 0
                 }}
             >
                 <Stack gap="sm" style={{ flex: 1 }}>
@@ -153,7 +152,13 @@ const SuccessResults = ({
                     </Group>
                     {results.length > 0 ? (
                         <>
-                            <Group gap="xs" wrap="wrap">
+                            {/* Only the icons scroll (many dice); the totals and outcome below never clip. */}
+                            <Group
+                                gap="xs"
+                                wrap="wrap"
+                                data-testid="success-results-icons"
+                                style={{ maxHeight: "132px", overflowY: "auto", flexShrink: 0 }}
+                            >
                                 {results.map((result, index) => {
                                     let iconSrc: string
                                     switch (result.type) {
