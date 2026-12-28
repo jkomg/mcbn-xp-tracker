@@ -43,8 +43,10 @@
   so still accepted as sent:** extra keys an export carries, `generation`, willpower
   and health totals, free text. A rating must be a whole number (`2` or `2.0`; not text,
   not `true`, not null); a missing one still reads as 0. A skill empty or `null` still
-  reads as unrated, and a skill given as digit text (`"2"`) is now stored as the number
-  2 for both forms of the skill (it was only the plain form before). **Behind that
+  reads as unrated, and a skill given as ASCII digit text (`"2"`) is now stored as the number
+  2 for both forms of the skill (it was only the plain form before). Other digit-like
+  text (`"²"`, `"①"`, fullwidth or Arabic-Indic digits, `"-1"`, a few thousand digits) is
+  refused with the usual message; `int()` used to take some of those on the plain form. **Behind that
   readable check sits staff's own rule**: an upload is also refused (with a generic
   message) when the review page could not be built from it, the same attempt
   `sheet_import_review` makes, so anything staff would see as damaged is refused here

@@ -1132,15 +1132,22 @@ def _describe_value(value) -> str:
 def _skill_level(value):
     """A skill's rating as a whole number, or None when it is not one.
 
-    Empty and null mean unrated (0), as the import always read them; text of digits is read as
-    the number it spells, as ``int()`` always did for a plain value.
+    Empty and null mean unrated (0), as the import always read them; text of ASCII digits is read
+    as the number it spells, as ``int()`` always did for a plain value (it also took signs, spaces
+    and non-ASCII digits, which are refused now).
     """
     if value is None or value == '':
         return 0
     if _is_whole_number(value):
         return int(value)
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value.strip())
+    if isinstance(value, str):
+        # ASCII digits only: str.isdigit() is also true for '²' and '①', which int() rejects.
+        digits = value.strip()
+        if digits.isascii() and digits.isdigit():
+            try:
+                return int(digits)
+            except ValueError:      # more digits than int() will parse (4300)
+                return None
     return None
 
 
