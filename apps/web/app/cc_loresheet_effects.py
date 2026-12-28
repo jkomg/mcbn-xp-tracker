@@ -49,6 +49,18 @@ def pick_index(value: Any) -> int | None:
     return index if index is not None and index >= 0 else None
 
 
+def entry_dots(entry: Any) -> list[dict]:
+    """A catalogue entry's dots that are dot objects, or none if ``dots`` is not a list (#595).
+
+    The catalogue is built from reviewed source, but a bad edit can leave an entry's
+    ``dots`` as a number, a string or an object. That entry then has no dots, as an
+    unreadable catalogue already means none, rather than raising out of every approval
+    that reads the catalogue. ONE reader of ``dots`` for every consumer of the catalogue.
+    """
+    dots = entry.get('dots') if isinstance(entry, dict) else None
+    return [d for d in dots if isinstance(d, dict)] if isinstance(dots, list) else []
+
+
 def _merits(char_data: dict) -> list[dict]:
     merits = char_data.get('merits')
     return [m for m in merits if isinstance(m, dict)] if isinstance(merits, list) else []
@@ -87,8 +99,8 @@ def held_dots(char_data: dict, entries: list[dict]) -> list[tuple[dict, dict]]:
         elif isinstance(m.get('name'), str):
             merit_names.add(m['name'])
     for entry in entries:
-        for dot in entry.get('dots') or []:
-            if isinstance(dot, dict) and any(n in merit_names for n in dot_merit_names(entry, dot)):
+        for dot in entry_dots(entry):
+            if any(n in merit_names for n in dot_merit_names(entry, dot)):
                 add(entry, dot)
 
     purchases = char_data.get('loresheet_purchases')
@@ -98,7 +110,7 @@ def held_dots(char_data: dict, entries: list[dict]) -> list[tuple[dict, dict]]:
         entry, number = by_id.get(p['loresheet_id']), _int(p.get('dot'))
         if entry is None or number is None:
             continue
-        dot = next((d for d in entry.get('dots') or [] if isinstance(d, dict) and d.get('dot') == number), None)
+        dot = next((d for d in entry_dots(entry) if d.get('dot') == number), None)
         if dot is not None:
             add(entry, dot)
     return held
@@ -120,9 +132,7 @@ def holds_loresheet_dots(char_data: Any) -> bool:
 
 
 def _dot(entry: dict, number: Any) -> dict | None:
-    dots = entry.get('dots')
-    return next((d for d in dots if isinstance(d, dict) and d.get('dot') == number), None) \
-        if isinstance(dots, list) else None
+    return next((d for d in entry_dots(entry) if d.get('dot') == number), None)
 
 
 def unresolved_picks(char_data: Any, entries: list[dict]) -> list[str]:
@@ -149,8 +159,7 @@ def unresolved_picks(char_data: Any, entries: list[dict]) -> list[str]:
     # Nod), so every sheet is checked, not just one per name.
     exact = {
         name
-        for e in entries for d in (e.get('dots') if isinstance(e.get('dots'), list) else [])
-        if isinstance(d, dict)
+        for e in entries for d in entry_dots(e)
         for name in dot_merit_names(e, d)
     }
     prefixes = {f'{e["name"]}: ' for e in entries}

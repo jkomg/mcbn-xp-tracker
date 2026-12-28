@@ -26,7 +26,7 @@ not naming that loresheet or dot.
 
 import json
 
-from .cc_loresheet_effects import dot_merit_names
+from .cc_loresheet_effects import dot_merit_names, entry_dots
 
 CATALOG_MISSING = 'missing'
 CATALOG_MALFORMED = 'malformed'
@@ -294,10 +294,7 @@ def loresheet_ruling_check(char_data, entries, problem):
     by_id = {e['id']: e for e in entries}
 
     def dot_entry(entry, number):
-        for dot in entry.get('dots') or []:
-            if isinstance(dot, dict) and dot.get('dot') == number:
-                return dot
-        return None
+        return next((dot for dot in entry_dots(entry) if dot.get('dot') == number), None)
 
     held = []  # (where, entry, dot)
     for p in _items(char_data, 'loresheet_purchases'):
@@ -313,8 +310,8 @@ def loresheet_ruling_check(char_data, entries, problem):
 
     by_merit = {}
     for entry in entries:
-        for dot in entry.get('dots') or []:
-            if isinstance(dot, dict) and isinstance(dot.get('name'), str):
+        for dot in entry_dots(entry):
+            if isinstance(dot.get('name'), str):
                 by_merit[f'{entry["name"]}: {dot["name"]}'] = (entry, dot)
     legacy = _legacy_dots(entries, lambda ls_id, number: dot_entry(by_id[ls_id], number) is not None)
     for m in _items(char_data, 'merits'):
