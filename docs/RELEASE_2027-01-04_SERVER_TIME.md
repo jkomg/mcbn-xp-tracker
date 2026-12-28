@@ -150,11 +150,14 @@ And if an old period has the same label as a new one (labels carry no year),
 creation stops with `label_taken_run_archive` until the archive runs.
 
 Also:
-- Check that automatic creation and closing are on in production: Settings
-  (Auto-Create Periods, Auto-Close Periods: `AUTO_CREATE_PERIODS_ENABLED`,
-  `AUTO_CLOSE_PERIODS_ENABLED`) and the bot (`AUTO_PERIOD_CREATOR_ENABLED`,
-  `AUTO_PERIOD_CLOSER_ENABLED`). If they're off, staff create and close every
-  period by hand, with the calendar's dates.
+- Check that automatic creation and closing are on in production: the Settings
+  toggles (Auto-Create Periods, Auto-Close Periods) and the bot
+  (`AUTO_PERIOD_CREATOR_ENABLED`, `AUTO_PERIOD_CLOSER_ENABLED`). The two Settings
+  toggles are stored in the database. Only Auto-Create also has an environment
+  default (`AUTO_CREATE_PERIODS_ENABLED`, which a Settings value overrides);
+  `AUTO_CLOSE_PERIODS_ENABLED` set as an environment variable does nothing, so
+  check the toggle itself. If they're off, staff create and close every period
+  by hand, with the calendar's dates.
 - The old game's Night 78 is never created automatically once this ships.
 - A period staff create starting before Jan 4 counts as the old game's, even
   if it is numbered Night 1; give new-game periods their calendar start dates.
