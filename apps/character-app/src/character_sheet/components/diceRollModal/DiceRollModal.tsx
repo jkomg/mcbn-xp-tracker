@@ -1,4 +1,4 @@
-import { Button, Group, Stack, Text, useMantineTheme } from "@mantine/core"
+import { Button, Group, NumberInput, Stack, Text, useMantineTheme } from "@mantine/core"
 import { rollSpecialties } from "../../utils/rollSpecialties"
 import { useMediaQuery } from "@mantine/hooks"
 import { notifications } from "@mantine/notifications"
@@ -21,9 +21,11 @@ import { getSelectedMeritFlawModifierBonus } from "../../utils/meritFlawMatcher"
 import {
     availableWillpower,
     canWillpowerReroll,
+    describeRollOutcome,
     dieFromUnit,
     hungerDiceCount,
     MAX_WILLPOWER_REROLL_DICE,
+    normalizeDifficulty,
     pickMobileRerollDice,
     rollD10,
     scoreDice,
@@ -68,6 +70,8 @@ const DiceRollModal = ({
         dice,
         setDice,
         diceCount,
+        difficulty,
+        setDifficulty,
         activeTab,
         setActiveTab,
         reset: resetModal
@@ -76,6 +80,8 @@ const DiceRollModal = ({
             dice: state.dice,
             setDice: state.setDice,
             diceCount: state.diceCount,
+            difficulty: state.difficulty,
+            setDifficulty: state.setDifficulty,
             activeTab: state.activeTab,
             setActiveTab: state.setActiveTab,
             reset: state.reset
@@ -340,7 +346,7 @@ const DiceRollModal = ({
                 currentRollIdRef.current
             ) {
                 try {
-                    const { results, totalSuccesses } = scoreDice(newDice)
+                    const { results, totalSuccesses } = scoreDice(newDice, difficulty)
 
                     const rollData = {
                         dice: newDice.map((d) => ({
@@ -433,7 +439,7 @@ const DiceRollModal = ({
                         currentRollIdRef.current
                     ) {
                         try {
-                            const { results, totalSuccesses } = scoreDice(newDice)
+                            const { results, totalSuccesses } = scoreDice(newDice, difficulty)
 
                             const rollData = {
                                 dice: newDice.map((d) => ({
@@ -496,11 +502,11 @@ const DiceRollModal = ({
 
     const calculateSuccesses = useMemo(() => {
         if (dice.length === 0 || dice.some((d) => d.isRolling)) {
-            return { totalSuccesses: 0, results: [] }
+            return scoreDice([], difficulty)
         }
 
-        return scoreDice(dice)
-    }, [dice])
+        return scoreDice(dice, difficulty)
+    }, [dice, difficulty])
 
     useEffect(() => {
         if (
@@ -643,6 +649,21 @@ const DiceRollModal = ({
                     />
                 )}
 
+                <NumberInput
+                    label="Difficulty (optional)"
+                    description="Leave blank: the roll fails only on zero successes"
+                    placeholder="None"
+                    min={1}
+                    allowDecimal={false}
+                    allowNegative={false}
+                    clampBehavior="strict"
+                    size="xs"
+                    value={difficulty ?? ""}
+                    onChange={(value) => setDifficulty(normalizeDifficulty(value))}
+                    style={{ flexShrink: 0 }}
+                    data-testid="dice-difficulty"
+                />
+
                 <Group
                     gap="xs"
                     justify="space-between"
@@ -693,6 +714,7 @@ const DiceRollModal = ({
                             key="success-results"
                             results={calculateSuccesses.results}
                             totalSuccesses={calculateSuccesses.totalSuccesses}
+                            outcome={describeRollOutcome(calculateSuccesses)}
                             primaryColor={primaryColor}
                             onReroll={
                                 nonBloodDice.length > 0 && character && setCharacter

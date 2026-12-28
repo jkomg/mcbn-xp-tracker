@@ -136,6 +136,33 @@ export const scoreDice = (
     }
 }
 
+/**
+ * What to say under the successes. Bestial failure outranks messy critical,
+ * which outranks a plain failure; a plain success is only named when a
+ * difficulty was set.
+ */
+export const describeRollOutcome = (
+    scored: Pick<
+        ScoredRoll,
+        "difficulty" | "margin" | "failed" | "messyCritical" | "bestialFailure"
+    >
+): { label: string | null; detail: string | null } => {
+    let label: string | null = null
+    if (scored.bestialFailure) label = "Bestial Failure"
+    else if (scored.messyCritical) label = "Messy Critical"
+    else if (scored.failed) label = "Failed"
+    else if (scored.difficulty !== null) label = "Success"
+
+    let detail: string | null = null
+    if (scored.difficulty !== null && scored.margin !== null) {
+        detail =
+            scored.margin >= 0
+                ? `Difficulty ${scored.difficulty}: margin of ${scored.margin}`
+                : `Difficulty ${scored.difficulty}: missing ${Math.abs(scored.margin)}`
+    }
+    return { label, detail }
+}
+
 type WillpowerTrack = {
     willpower: number
     ephemeral?: {

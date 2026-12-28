@@ -16,6 +16,8 @@ type SuccessResult = {
 type SuccessResultsProps = {
     results: SuccessResult[]
     totalSuccesses: number
+    /** Optional outcome label and difficulty line (see describeRollOutcome). */
+    outcome?: { label: string | null; detail: string | null }
     primaryColor: string
     onReroll?: () => void
     canReroll?: boolean
@@ -27,6 +29,7 @@ type SuccessResultsProps = {
 const SuccessResults = ({
     results,
     totalSuccesses,
+    outcome,
     primaryColor,
     onReroll,
     canReroll = false,
@@ -97,8 +100,8 @@ const SuccessResults = ({
                     borderRadius: "8px",
                     padding: "1rem",
                     backgroundColor: "rgba(255, 255, 255, 0.1)",
-                    minHeight: "150px",
-                    maxHeight: "150px",
+                    minHeight: "170px",
+                    maxHeight: "170px",
                     display: "flex",
                     flexDirection: "column",
                     flexShrink: 0,
@@ -190,10 +193,28 @@ const SuccessResults = ({
                             </Group>
                             <Text ref={totalSuccessesRef} fw={600} fz="lg">
                                 Total Successes: {totalSuccesses}
+                                {outcome?.label ? ` · ${outcome.label}` : ""}
                             </Text>
+                            {outcome?.detail ? (
+                                <Text fz="sm" c="dimmed">
+                                    {outcome.detail}
+                                </Text>
+                            ) : null}
                         </>
                     ) : (
-                        <Text c="dimmed">No successes</Text>
+                        <>
+                            <Text c="dimmed">No successes</Text>
+                            {outcome?.label ? (
+                                <Text fw={600} fz="lg">
+                                    {outcome.label}
+                                </Text>
+                            ) : null}
+                            {outcome?.detail ? (
+                                <Text fz="sm" c="dimmed">
+                                    {outcome.detail}
+                                </Text>
+                            ) : null}
+                        </>
                     )}
                 </Stack>
             </Box>

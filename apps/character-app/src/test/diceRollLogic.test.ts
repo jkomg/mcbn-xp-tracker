@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
     availableWillpower,
     canWillpowerReroll,
+    describeRollOutcome,
     dieFromUnit,
     hungerDiceCount,
     isRemorseTestDisabled,
@@ -241,6 +242,42 @@ describe("difficulty", () => {
         expect(normalizeDifficulty("4")).toBe(4)
         expect(normalizeDifficulty(2.9)).toBe(2)
         expect(normalizeDifficulty(0.5)).toBeNull()
+    })
+})
+
+describe("roll outcome text", () => {
+    it("labels a bestial failure first, then a messy critical, then a plain failure", () => {
+        expect(describeRollOutcome(scoreDice([reg(3), hun(1)])).label).toBe("Bestial Failure")
+        expect(describeRollOutcome(scoreDice([reg(10), hun(10)])).label).toBe("Messy Critical")
+        expect(describeRollOutcome(scoreDice([reg(3)])).label).toBe("Failed")
+    })
+
+    it("says nothing extra for a plain success with no difficulty", () => {
+        expect(describeRollOutcome(scoreDice([reg(7)]))).toEqual({ label: null, detail: null })
+    })
+
+    it("with a difficulty, a pass is labelled Success and the detail gives the margin", () => {
+        expect(describeRollOutcome(scoreDice([reg(7), reg(8)], 2))).toEqual({
+            label: "Success",
+            detail: "Difficulty 2: margin of 0"
+        })
+        expect(describeRollOutcome(scoreDice([reg(7), reg(8), reg(9)], 2)).detail).toBe(
+            "Difficulty 2: margin of 1"
+        )
+    })
+
+    it("with a difficulty, a miss says how many successes are missing", () => {
+        expect(describeRollOutcome(scoreDice([reg(7), reg(2)], 3))).toEqual({
+            label: "Failed",
+            detail: "Difficulty 3: missing 2"
+        })
+    })
+
+    it("a messy critical that meets its difficulty keeps the Messy Critical label", () => {
+        expect(describeRollOutcome(scoreDice([reg(10), hun(10)], 3))).toEqual({
+            label: "Messy Critical",
+            detail: "Difficulty 3: margin of 1"
+        })
     })
 })
 
