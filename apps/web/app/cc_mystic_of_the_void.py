@@ -26,7 +26,10 @@ review page shows the powers and flags any that no longer qualify. Replacing a
 power after approval is a Storyteller edit of the sheet.
 
 The chosen powers are shown on the sheets, the wiki stats block and the PDF
-(#545); mystic_powers_display is what those use. They also count as known for Ceremony
+(#545). The sheets and the wiki use mystic_powers_display; the PDF is built in the
+creator, which has its own twin (mysticPickLabels in MysticOfTheVoid.ts, names only, no
+levels) and skips a non-string pick where mystic_powers_display shows it as
+'(not a power name)'. They also count as known for Ceremony
 prerequisites, which the server checks at submit (#545 item 2, cc_ceremonies):
 mystic_known_powers is what that check uses.
 """
@@ -305,7 +308,8 @@ def mystic_review(char_data: Any) -> dict | None:
 
 
 def mystic_powers_display(char_data: Any) -> list[str]:
-    """The chosen powers as the sheets, the wiki stats and the PDF list them (#545).
+    """The chosen powers as the sheets and the wiki stats list them (#545).
+    (The PDF is built in the creator, from mysticPickLabels, and lists names only.)
 
     ``['Shadow Cast (L2)', ...]``: each pick cleaned like the review page's, with the level
     when it is a known Oblivion power. [] when the merit is not on the sheet or names nothing

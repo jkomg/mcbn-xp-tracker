@@ -385,6 +385,74 @@ describe("a Custom name that matches a catalogued item needing a detail", () => 
     })
 })
 
+describe("a Custom Ingrained Discipline asks for a Discipline from a list (#575)", () => {
+    // The advanced list is not offered in this window, but a typed name that matches
+    // "Ingrained Discipline" is that flaw, so the Custom form is the way to its Discipline select.
+    const held = (discipline: string, n: number): Character["disciplines"] =>
+        Array.from({ length: n }, (_, i) => ({
+            name: `${discipline} ${i + 1}`,
+            description: "",
+            summary: "",
+            dicePool: "",
+            level: i + 1,
+            discipline,
+            rouseChecks: 0,
+            amalgamPrerequisites: []
+        }))
+    const customSetup = (disciplines: Character["disciplines"], typed = "Ingrained Discipline") => {
+        const setCharacter = vi.fn()
+        const character = { ...getBasicTestCharacter(), clan: "Toreador" as const, disciplines, merits: [], flaws: [] }
+        render(
+            <MantineProvider>
+                <MeritFlawSelectModal
+                    opened
+                    onClose={vi.fn()}
+                    type="flaw"
+                    options={{
+                        mode: "free",
+                        primaryColor: "red",
+                        character,
+                        setCharacter,
+                        diceModalOpened: false,
+                        preferences: {} as never,
+                        onUpdatePreferences: vi.fn()
+                    }}
+                />
+            </MantineProvider>
+        )
+        fireEvent.click(screen.getByRole("tab", { name: "Custom" }))
+        fireEvent.change(screen.getByPlaceholderText("Enter flaw name"), { target: { value: typed } })
+        return setCharacter
+    }
+    const add = () => screen.getByRole("button", { name: "Add" }) as HTMLButtonElement
+
+    it("offers only the Disciplines the sheet qualifies for, and stores the pick", () => {
+        // Toreador: auspex, celerity, presence. Only auspex has the 3 dots; potence is not a clan Discipline.
+        const disciplines = [...held("auspex", 3), ...held("celerity", 2), ...held("potence", 4)]
+        const setCharacter = customSetup(disciplines, "  ingrained DISCIPLINE ")
+        expect(screen.queryByTestId("select-modal-custom-detail")).toBeNull()
+        expect(add().disabled).toBe(true)
+        fireEvent.click(screen.getByTestId("select-modal-custom-discipline-detail"))
+        const offered = screen.getAllByRole("option").map((o) => o.textContent)
+        expect(offered).toEqual(["Auspex"])
+        fireEvent.click(screen.getByRole("option", { name: "Auspex" }))
+        expect(add().disabled).toBe(false)
+        fireEvent.click(add())
+        const saved = setCharacter.mock.calls[0][0] as Character
+        expect(saved.flaws).toHaveLength(1)
+        expect(saved.flaws[0]).toMatchObject({ name: "Ingrained Discipline", detail: "Auspex" })
+    })
+
+    it("says so, and will not add, when no Discipline qualifies", () => {
+        const setCharacter = customSetup(held("auspex", 2))
+        const select = screen.getByTestId("select-modal-custom-discipline-detail") as HTMLInputElement
+        expect(select.placeholder).toBe("No Discipline qualifies yet (needs 3+ dots)")
+        expect(add().disabled).toBe(true)
+        fireEvent.click(add())
+        expect(setCharacter).not.toHaveBeenCalled()
+    })
+})
+
 // ── Item 5: Trade Among Equals parity ────────────────────────────────────────
 
 describe("a saved pick is read as the server reads it", () => {
