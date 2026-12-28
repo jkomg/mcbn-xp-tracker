@@ -40,6 +40,46 @@
   env files in `home-automation`, outside this repository; delete it there or point it
   at a dev-guild channel. Test mode itself is kept.
 
+- **Character names with a non-ASCII capital (Éva, Ångström, Ünal) are found by every
+  lookup (#602).** The database's `lower()` folds ASCII letters only, so `lower('Éva')`
+  is still `Éva` while Python's is `éva`, and each query written
+  `lower(name) == name.lower()` or `ilike(name)` missed any character whose stored
+  name has such a capital: **XP totals read 0** for them (so an approval was refused
+  for "not enough XP", or the dashboard showed no XP), the sheet patch found no
+  approved draft or wiki page, a rename left the ledger, spends and backgrounds under
+  the old name, and the Ingrained Discipline limit did not count levels filed under
+  another capital. **One helper, `app/name_match.py`, now makes every one of these
+  matches**: it reads the column's candidate values (for a plain-ASCII name, the
+  ones whose database `lower(trim())` equals its key, plus every value holding a
+  character outside printable ASCII, which the database cannot judge), keeps those
+  whose `name_key` (NFKC, casefold, strip) equals the wanted name's, and queries
+  those exact values, so no capital or Unicode form can hide a row (no schema
+  change). An exact spelling, byte for byte, always wins over the tolerant match
+  (`Eva` and `Eva` followed by a tab are two characters). Changed: the
+  XP totals and dashboard, the claim, spend, ledger, wish-list and background
+  readers, rename, update and delete, spend approval and reversal checks, the sheet
+  patch and its wiki page, the player and roster routes that used `ilike` (which also
+  read `%` and `_` in a name as wildcards), the retirement queue, the API's name
+  lookups and the coterie name check, the wiki character list and XP snapshot, draft
+  approval's roster match, and the blankable-backgrounds list. **Two characters whose
+  names differ only by capitals (`Éva` and `éva`, which the roster's unique index
+  allows) are never merged or guessed between**: the exact spelling of one finds that
+  one and only the rows spelt exactly that way, and any other spelling (`ÉVA`) finds
+  neither, so a rename, delete, approval or patch refuses ("not found") instead of
+  acting on the wrong character, a log line names both, and **every way of creating or
+  renaming a character (roster add and CSV import, the bot's create call, draft
+  approval, rename) counts such a name as taken** instead of adding a third character.
+  A rename resolves the rows it moves after taking the write lock, as before, so an
+  entry written under another capital while it runs is moved too. The Ingrained Discipline limit
+  check in an approval takes the write lock first and then reads the character's current
+  name, so a rename (and a new character taking the old name) between the page load and
+  the approval cannot make it count another character's powers.
+  A rename that changes only capitals (`éva` to `Éva`) is no longer reported as a
+  clash with itself. **Not changed**: ordering by `lower(name)` (sort order only),
+  play-period labels, the wiki's free-text search, and the Google Sheets mirror's
+  Python-side `lower()` comparisons (both sides are Python). Before go-live, a
+  current character with a non-ASCII capital in the name will now count its XP.
+
 - **The staff draft review page no longer 500s on a draft with wrong-typed fields
   (#598).** A draft whose saved data has an `attributes`, `disciplines`, `merits`,
   `flaws`, `skillSpecialties`, `touchstones` (or `rituals`, `ceremonies`,
