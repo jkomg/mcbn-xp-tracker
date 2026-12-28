@@ -976,17 +976,21 @@ class DBService:
 
     def _approve_ingrained_spend(self, row: DbSpendRequest, verified_cost: int, reviewer: str,
                                  notes: str, trait_name: str | None, commit: bool = True) -> None:
-        """Approve an Ingrained Discipline power, only if the levels stay within the limit.
+        """Approve an Ingrained Discipline power, only if the levels stay within the limit
+        and the character does not already have this power approved.
 
         The route's check (ingrained_power_problem) reads the other approved levels, and
         another approval can land between that read and this write, so the check is
         repeated here as part of the write itself: one UPDATE that sets the status only
-        where the request is still Pending and the character's other approved Ingrained
-        levels, counted by the same statement, plus this one total three or less. A
-        single statement is atomic on SQLite and on Turso (each statement runs alone,
-        and writes are serialised), so two approvals cannot both pass, and none of this
-        needs a transaction that spans requests. XP is spent only by an approved row, so
-        a refused approval charges nothing. Raises ValueError when it does not apply.
+        where the request is still Pending, the character's other approved Ingrained
+        levels, counted by the same statement, plus this one total three or less, and
+        the same statement finds no other approved request for the same Discipline and
+        power name (1 + 1 is within the level limit, so two racing requests for one
+        power would otherwise both pass). A single statement is atomic on SQLite and on
+        Turso (each statement runs alone, and writes are serialised), so two approvals
+        cannot both pass, and none of this needs a transaction that spans requests. XP
+        is spent only by an approved row, so a refused approval charges nothing. Raises
+        ApprovalRefused (a ValueError) when it does not apply, for any of those reasons.
         """
         table = DbSpendRequest.__table__
         other = table.alias('other_ingrained')
