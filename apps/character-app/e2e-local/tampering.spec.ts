@@ -6,6 +6,7 @@ import {
     fetchDraft,
     putEditedSheet,
     rosterCharacterExists,
+    rosterHero,
     rosterRow,
     saveDraftCopy,
     submitDraft,
@@ -34,31 +35,31 @@ const approvals: Array<{
     step: string
     tag: string
     edit: (data: CharacterData) => void
-    expected: { clan: string; ageCategory: string; creationXp: number }
+    expected: { clan: string; ageCategory: string; creationXp: number; meta: string }
 }> = [
     {
         step: "7.1 a neonate claiming a 500 XP budget banks at most 5",
         tag: "Budget500",
         edit: (data) => { data.cc_xp_budget = 500 },
-        expected: { clan: "Brujah", ageCategory: "Neonate", creationXp: 5 },
+        expected: { clan: "Brujah", ageCategory: "Neonate", creationXp: 5, meta: "Brujah · Anarch · Neonate" },
     },
     {
         step: "7.2 a ghoul claiming a 50 XP budget banks 0",
         tag: "Ghoul50",
         edit: (data) => { data.age_category = "ghoul"; data.cc_xp_budget = 50 },
-        expected: { clan: "Brujah", ageCategory: "Ghoul", creationXp: 0 },
+        expected: { clan: "Brujah", ageCategory: "Ghoul", creationXp: 0, meta: "Brujah · Anarch · Ghoul" },
     },
     {
         step: "7.3 inherited XP is ignored entirely",
         tag: "Inherited",
         edit: (data) => { data.inherited_xp = 20 },
-        expected: { clan: "Brujah", ageCategory: "Neonate", creationXp: 5 },
+        expected: { clan: "Brujah", ageCategory: "Neonate", creationXp: 5, meta: "Brujah · Anarch · Neonate" },
     },
     {
         step: "7.4 a clan that does not exist is stored blank, not as the junk string",
         tag: "JunkClan",
         edit: (data) => { data.clan = "Definitely Not A Clan" },
-        expected: { clan: "", ageCategory: "Neonate", creationXp: 5 },
+        expected: { clan: "", ageCategory: "Neonate", creationXp: 5, meta: "· Anarch · Neonate" },
     },
     {
         // The plan says the roster falls back to Neonate. Pricing does not: an age the app
@@ -66,7 +67,7 @@ const approvals: Array<{
         step: "7.5 an age category that does not exist falls back to Neonate on the roster, and banks nothing",
         tag: "Methuselah",
         edit: (data) => { data.age_category = "methuselah" },
-        expected: { clan: "Brujah", ageCategory: "Neonate", creationXp: 0 },
+        expected: { clan: "Brujah", ageCategory: "Neonate", creationXp: 0, meta: "Brujah · Anarch · Neonate" },
     },
 ]
 
@@ -82,7 +83,17 @@ for (const { step, tag, edit, expected } of approvals) {
 
         await approveInReview(staff, id)
         const row = await rosterRow(staff, name)
-        expect({ clan: row.clan, ageCategory: row.ageCategory, creationXp: row.creationXp }).toEqual(expected)
+        const hero = await rosterHero(staff, name)
+        expect(hero.heading).toBe(name)
+        // The page prints the stored clan, sect and age as text, so a junk clan kept as the clan
+        // would show here (the edit form's select reads blank for it too, which proves nothing).
+        expect(hero.meta).not.toContain("Definitely Not A Clan")
+        expect(hero.meta).toBe(expected.meta)
+        expect({ clan: row.clan, ageCategory: row.ageCategory, creationXp: row.creationXp }).toEqual({
+            clan: expected.clan,
+            ageCategory: expected.ageCategory,
+            creationXp: expected.creationXp,
+        })
     })
 }
 
@@ -157,6 +168,10 @@ test("a player the creator is not open to is turned away by the rollout gate", a
     await closed(await unlistedPlayer.request.post(`/api/cc/characters/${id}/submit`), "submit a draft")
     const page = await unlistedPlayer.request.get("/player/new", { maxRedirects: 0 })
     expect(page.status(), "the creator page").toBe(302)
+    // The gate sends them to My Characters with a notice (require_character_creation_page), not to the login page.
+    const target = new URL(page.headers()["location"] ?? "", "http://local.invalid")
+    expect(target.pathname, "where the gate sends an unlisted player").toBe("/player/")
+    expect(target.pathname).not.toContain("login")
     // Delete is not behind the gate, so someone else's draft meets the ownership check there.
     await expectOwnershipRefusal(await unlistedPlayer.request.delete(`/api/cc/characters/${id}`), "delete as a player outside the gate")
     expect((await fetchDraft(player, id)).status).toBe("draft")

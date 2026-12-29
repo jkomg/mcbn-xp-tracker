@@ -206,7 +206,26 @@ export async function approveInReview(staff: Page, id: string) {
     await expect.poll(async () => (await fetchDraft(staff, id)).status).toBe("approved")
 }
 
-/** What the roster edit form holds for a character the app made. */
+/**
+ * What the roster character page prints as text: the heading and the clan, sect and age
+ * line (`.char-hero-meta`, whitespace collapsed). Use this, not `rosterRow`, to say a clan
+ * or sect is BLANK or is not some string: the edit form's fields are `<select>`s whose
+ * first option is a blank "—" and an option is only chosen on an exact match, so a stored
+ * value with no matching option reads as '' there, the same as a stored blank.
+ */
+export async function rosterHero(staff: Page, name: string) {
+    const response = await staff.goto(`/roster/${encodeURIComponent(name)}`)
+    expect(response?.status(), `The roster page for ${name} did not load.`).toBe(200)
+    const heading = (await staff.locator("h1.char-hero-name").innerText()).trim()
+    const meta = (await staff.locator(".char-hero-meta").innerText()).replace(/\s+/g, " ").trim()
+    return { heading, meta }
+}
+
+/**
+ * What the roster edit form holds for a character the app made. These are selects (see
+ * `rosterHero`): a value read here that is not blank proves the stored value matched an
+ * option exactly, but a blank proves nothing about what is stored.
+ */
 export async function rosterRow(staff: Page, name: string) {
     await staff.goto(`/roster/${encodeURIComponent(name)}/edit`)
     return {

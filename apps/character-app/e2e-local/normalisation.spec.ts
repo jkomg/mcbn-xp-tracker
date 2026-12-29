@@ -1,6 +1,7 @@
 import {
     approveInReview,
     expect,
+    rosterHero,
     rosterRow,
     saveDraftCopy,
     submitDraft,
@@ -30,6 +31,9 @@ const cases: Array<{
     tag: string
     edit: (data: CharacterData) => void
     roster: { clan: string; ageCategory: string; creationXp: number }
+    /** The sect the edit form's select shows, or null where the character has none (a blank proves nothing there). */
+    sect: string | null
+    meta: string
     filter: string | null
 }> = [
     {
@@ -37,6 +41,8 @@ const cases: Array<{
         tag: "Ministry",
         edit: (data) => { data.clan = "Ministry" },
         roster: { clan: "The Ministry", ageCategory: "Neonate", creationXp: 5 },
+        sect: "Anarch",
+        meta: "The Ministry · Anarch · Neonate",
         filter: "The Ministry",
     },
     {
@@ -44,6 +50,8 @@ const cases: Array<{
         tag: "ThinBlood",
         edit: (data) => { data.clan = "Thin-blood" },
         roster: { clan: "Thin-Blood", ageCategory: "Neonate", creationXp: 5 },
+        sect: "Anarch",
+        meta: "Thin-Blood · Anarch · Neonate",
         filter: "Thin-Blood",
     },
     {
@@ -51,6 +59,8 @@ const cases: Array<{
         tag: "Ghoul",
         edit: (data) => { data.age_category = "ghoul" },
         roster: { clan: "Brujah", ageCategory: "Ghoul", creationXp: 0 },
+        sect: "Anarch",
+        meta: "Brujah · Anarch · Ghoul",
         filter: null,
     },
     {
@@ -58,11 +68,13 @@ const cases: Array<{
         tag: "Mortal",
         edit: (data) => { data.age_category = "mortal"; data.clan = "" },
         roster: { clan: "Mortal", ageCategory: "Mortal", creationXp: 0 },
+        sect: null,
+        meta: "Mortal · Mortal",
         filter: null,
     },
 ]
 
-for (const { steps, tag, edit, roster, filter } of cases) {
+for (const { steps, tag, edit, roster, sect: expectedSect, meta, filter } of cases) {
     test(`Set ${steps}`, async ({ page: staff, player, template }) => {
         const name = uniqueName(tag)
         const id = await saveDraftCopy(player, template, name, edit)
@@ -70,7 +82,16 @@ for (const { steps, tag, edit, roster, filter } of cases) {
         expect(submitted.status(), await submitted.text()).toBe(200)
 
         await approveInReview(staff, id)
-        expect(await rosterRow(staff, name)).toEqual({ ...roster, sect: expect.any(String) })
+        // Select reads: only a non-blank value proves anything (see rosterHero), so the sect is
+        // compared here only for the characters that have one; the page text below covers the rest.
+        const { sect, ...row } = await rosterRow(staff, name)
+        expect(row).toEqual(roster)
+        if (expectedSect !== null) expect(sect).toBe(expectedSect)
+        // The same, as the text the roster page prints (the edit form's selects read blank for
+        // any stored value they have no option for, so they cannot show a wrong spelling).
+        const hero = await rosterHero(staff, name)
+        expect(hero.heading).toBe(name)
+        expect(hero.meta).toBe(meta)
 
         if (filter) {
             await staff.goto(`/roster/?clan=${encodeURIComponent(filter)}`)

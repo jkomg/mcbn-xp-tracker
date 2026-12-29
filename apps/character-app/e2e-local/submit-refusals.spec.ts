@@ -20,7 +20,8 @@ import {
  *
  * Manual plan: Set 10 (background stories, #494) through the wizard, Set 12 (merit and
  * flaw details, #482) at the API, plus the server's over-budget check (a separate
- * refusal, not plan step 2.13, which stays manual). Left manual: how each refusal reads at every step of the wizard, and the other refusals
+ * refusal, not plan step 2.13, which stays manual). Left manual: how each refusal reads
+ * at every step of the wizard, and the other refusals
  * (Sets 11, 13 to 19), which this slice does not exercise.
  */
 
