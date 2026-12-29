@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Local full-stack e2e runner (#432).** `npm run e2e:local` in
+  `apps/character-app` starts the real Flask app on a throwaway SQLite database
+  and runs a Playwright smoke test through the real creator, staff approval and
+  roster, with no `.env`, credentials, Discord login or shared environment. The
+  login is a session cookie signed by the run's own secret; no login route or flag
+  was added to the app. Not part of CI. It does not cover the bot, Google Sheets,
+  Turso, Discord sign-in, or Sets 3 to 19 of the manual test plan (the one
+  approval in the smoke test is the only part of Set 3 it touches). See
+  `docs/LOCAL_E2E_RUNNER.md`.
+
 - **The sheet's dice roller names messy criticals and bestial failures, and
   takes an optional difficulty (#430, slice 1).** From the owner's answers on
   #528 (Q15, Q16, Q17): a pair of 10s with at least one Hunger 10 is a
