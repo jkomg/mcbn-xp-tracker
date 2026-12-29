@@ -44,6 +44,13 @@ The order of events with --apply:
        once. Any failure rolls back everything.
 Running it again on an already-cleared roster deletes nothing.
 
+It does not start the web app (create_app builds and migrates the schema, and starts
+the Sheets client): it opens only the database, from DATABASE_URL and TURSO_AUTH_TOKEN
+as config.py reads them. SQLite is opened read-only for the dry run and never created
+if missing. The schema must already be the one this code expects (every table and
+column present, Alembic at head); if not, it says so and stops. Run it after the web
+deploy has applied migrations.
+
 Run from apps/web/ with the target database's env (DATABASE_URL and, for
 Turso, TURSO_AUTH_TOKEN). The owner runs it; see docs/RELEASE_2027-01-04_SERVER_TIME.md:
     python scripts/clear_roster.py                                  # dry run: lists, changes nothing, writes nothing
@@ -67,9 +74,10 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sqlalchemy import delete, func, or_, select  # noqa: E402
+from flask import Flask  # noqa: E402
+from sqlalchemy import delete, func, inspect, or_, select  # noqa: E402
+from sqlalchemy.pool import NullPool  # noqa: E402
 
-from app import create_app  # noqa: E402
 from app.date_utils import parse_date_added  # noqa: E402
 from app.db import (  # noqa: E402
     Coterie, CoterieAdvantage, CoterieInvitation, CoterieMember, CharacterDraft, DbBoon,
@@ -77,7 +85,7 @@ from app.db import (  # noqa: E402
     DbContactParticipant, DbContactThread, DbLedgerEntry, DbSpendRequest, DbWishListItem,
     DbXPClaim, SceneRequest, db,
 )
-from app.name_match import name_key  # noqa: E402
+from app.name_match import assign_names, name_key  # noqa: E402
 
 # Children before parents: foreign keys point from each table to the ones after it.
 #   spend_requests -> coteries, character_backgrounds
@@ -150,6 +158,83 @@ class CommitUnknown(Exception):
     """The COMMIT itself failed. On Turso a reply can be lost after the write landed."""
 
 
+# ── opening the database (and nothing else) ────────────────────────────────
+
+def _database_settings(environ=None) -> tuple[str, str, str]:
+    """(SQLAlchemy URI, Turso URL or '', Turso token), read the way config.py reads them."""
+    environ = os.environ if environ is None else environ
+    raw = environ.get('DATABASE_URL', 'sqlite:///data/db.sqlite')
+    token = environ.get('TURSO_AUTH_TOKEN', '')
+    if raw.startswith('libsql'):
+        return 'sqlite+pysqlite:///:memory:', raw.replace('libsql+https://', 'https://').replace('libsql://', 'https://'), token
+    if raw.startswith('sqlite:///') and not raw.startswith('sqlite:////'):
+        raw = 'sqlite:///' + os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                          raw[len('sqlite:///'):])
+    return raw, '', token
+
+
+def migration_head() -> str | None:
+    from alembic.config import Config as AlembicConfig
+    from alembic.script import ScriptDirectory
+    cfg = AlembicConfig()
+    cfg.set_main_option('script_location', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                        'migrations'))
+    return ScriptDirectory.from_config(cfg).get_current_head()
+
+
+def check_schema() -> None:
+    """Refuse unless the schema is the one this code expects. Never creates or changes anything."""
+    from alembic.migration import MigrationContext
+    problems = []
+    with db.engine.connect() as conn:
+        insp = inspect(conn)
+        for table in db.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                problems.append(f'table {table.name} is missing')
+                continue
+            have = {c['name'] for c in insp.get_columns(table.name)}
+            missing = sorted(c.name for c in table.columns if c.name not in have)
+            if missing:
+                problems.append(f'table {table.name} lacks column(s) {", ".join(missing)}')
+        current = MigrationContext.configure(conn).get_current_revision()
+    head = migration_head()
+    if current != head:
+        problems.append(f'the database is at migration {current or "(none)"}, this code expects {head}')
+    if problems:
+        raise Refused(
+            'the database schema is not the one this script expects, and the script never creates or '
+            'changes a schema: ' + '; '.join(problems) + '. Deploy the current web version first (it '
+            'applies migrations when it starts), then run this again.')
+
+
+def open_database(read_only: bool = True, environ=None) -> Flask:
+    """A bare Flask app holding only the database. No create_all, no migrations, no Sheets.
+
+    SQLite is opened with mode=ro (dry run) or mode=rw (apply), which never create a
+    missing file. Turso is reached through the same HTTP adapter the app uses.
+    """
+    from sqlalchemy.engine import make_url
+    uri, turso_url, token = _database_settings(environ)
+    app = Flask('clear_roster')
+    app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+    app.config['TURSO_CONNECT_URL'] = turso_url
+    if turso_url:
+        from app.turso_http import connect as turso_connect
+        app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
+            'creator': lambda: turso_connect(turso_url, auth_token=token), 'poolclass': NullPool}
+    else:
+        url = make_url(uri)
+        if url.drivername.startswith('sqlite') and url.database not in (None, '', ':memory:'):
+            if not os.path.isfile(url.database):
+                raise Refused(f'there is no database file at {url.database}; this script never creates one. '
+                              'Check DATABASE_URL.')
+            from urllib.parse import quote
+            uri = f'sqlite:///file:{quote(url.database)}?mode={"ro" if read_only else "rw"}&uri=true'
+    app.config['SQLALCHEMY_DATABASE_URI'] = uri
+    db.init_app(app)
+    return app
+
+
 # ── reading ────────────────────────────────────────────────────────────────
 
 def _draft_is_deleted(table):
@@ -184,23 +269,36 @@ def build_plan() -> dict:
         where = _draft_is_deleted(model.__table__) if model is CharacterDraft else None
         rows[model.__tablename__] = _fetch(model, where)
     roster = rows['characters']
-    keys = {name_key(c['character_name']) for c in roster}
+    roster_names = [c['character_name'] for c in roster]
+    keys = {name_key(n) for n in roster_names}
+
+    def classify(stored: str) -> str:
+        if name_key(stored) not in keys:
+            return 'orphan'
+        return 'roster' if stored in owned else 'ambiguous'
 
     split = {}
+    verdict = {}
     for table, column in NAME_KEYED.items():
-        mine = [r for r in rows[table] if name_key(r[column]) in keys]
-        orphans = [r for r in rows[table] if name_key(r[column]) not in keys]
-        split[table] = {'roster': len(mine), 'orphan': len(orphans),
-                        'orphan_names': sorted({r[column] for r in orphans})}
-    bg_by_id = {b['id']: b for b in rows['character_backgrounds']}
-    orphan_blanks = [
-        b for b in rows['character_background_blanks']
-        if b['character_background_id'] not in bg_by_id
-        or name_key(bg_by_id[b['character_background_id']]['character_name']) not in keys
-    ]
-    split['character_background_blanks'] = {
-        'roster': len(rows['character_background_blanks']) - len(orphan_blanks),
-        'orphan': len(orphan_blanks), 'orphan_names': []}
+        stored_names = {r[column] for r in rows[table]}
+        # The application's own rule (name_match.assign_names): a spelling belongs to a character
+        # only if that character is the one with its folded key, or is exactly that spelling. A
+        # folded key shared by two characters ('Éva', 'éva') leaves any other spelling ('ÉVA')
+        # belonging to neither: ambiguous.
+        owned = {s for names in assign_names(roster_names, stored_names).values() for s in names}
+        verdict[table] = {n: classify(n) for n in stored_names}
+        counts = {'roster': 0, 'ambiguous': 0, 'orphan': 0}
+        for r in rows[table]:
+            counts[verdict[table][r[column]]] += 1
+        split[table] = {**counts,
+                        'orphan_names': sorted(n for n, v in verdict[table].items() if v == 'orphan'),
+                        'ambiguous_names': sorted(n for n, v in verdict[table].items() if v == 'ambiguous')}
+    bg_name = {b['id']: b['character_name'] for b in rows['character_backgrounds']}
+    blank_counts = {'roster': 0, 'ambiguous': 0, 'orphan': 0}
+    for b in rows['character_background_blanks']:
+        name = bg_name.get(b['character_background_id'])
+        blank_counts['orphan' if name is None else verdict['character_backgrounds'][name]] += 1
+    split['character_background_blanks'] = {**blank_counts, 'orphan_names': [], 'ambiguous_names': []}
 
     draft_table = CharacterDraft.__table__
     left_alone = {}
@@ -280,19 +378,24 @@ def report(plan: dict, app, today: date | None = None) -> None:
         print(f'  FLAGGED ({len(flagged)}): look at the SPC and NEW ones before applying: ' + ', '.join(flagged))
     print()
     print('ROWS TO DELETE (all are written to the zip first):')
-    print(f'  {"table":<32} {"rows":>6}   of which a roster character\'s / ORPHANED (name matches no character)')
+    print(f'  {"table":<32} {"rows":>6}   a character\'s / AMBIGUOUS / ORPHANED')
     for table in DELETE_TABLES:
         n = len(plan['rows'][table])
         s = plan['split'].get(table)
-        extra = f'{s["roster"]} / {s["orphan"]}' if s else ''
+        extra = f'{s["roster"]} / {s["ambiguous"]} / {s["orphan"]}' if s else ''
         print(f'  {table:<32} {n:>6}   {extra}')
-        if s and s['orphan_names']:
-            shown = ', '.join(s['orphan_names'][:8]) + (' ...' if len(s['orphan_names']) > 8 else '')
-            print(f'  {"":<32} {"":>6}   orphan names: {shown}')
+        for label, key in (('orphan', 'orphan_names'), ('ambiguous', 'ambiguous_names')):
+            if s and s[key]:
+                shown = ', '.join(s[key][:8]) + (' ...' if len(s[key]) > 8 else '')
+                print(f'  {"":<32} {"":>6}   {label} names: {shown}')
+    print('  ORPHANED: the name matches no character (left by one deleted earlier). AMBIGUOUS: the name matches '
+          'several characters that differ only by capitals, so by the app\'s rule it is nobody\'s. Both are deleted '
+          'too, since every character is.')
     if plan['linked_unapproved_drafts']:
         print()
-        print(f'  {len(plan["linked_unapproved_drafts"])} draft(s) deleted are NOT approved but are linked to a '
-              'roster character (they cannot outlive it):')
+        print(f'  DEVIATION FROM "KEEP EVERY UNAPPROVED DRAFT": {len(plan["linked_unapproved_drafts"])} unapproved '
+              'draft(s) linked to a roster character will be deleted because they cannot outlive it '
+              '(the link is a foreign key to the character):')
         for d in plan['linked_unapproved_drafts'][:20]:
             print(f'    {d["id"]}  {d["status"]:<18} {d["character_name"] or ""}')
     print()
@@ -390,9 +493,17 @@ def _delete_ids(model, ids: list) -> int:
     return done
 
 
+def _rollback_quietly() -> None:
+    """Best-effort rollback: a failure here must never replace the error being reported."""
+    try:
+        db.session.rollback()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def apply_deletes(held: dict, expect: int) -> dict:
     """Under the write lock: re-read, require an exact match with the zip, delete, commit once."""
-    db.session.rollback()
+    _rollback_quietly()
     try:
         _take_write_lock()
         live = build_plan()
@@ -419,12 +530,13 @@ def apply_deletes(held: dict, expect: int) -> dict:
         if after != before:
             raise Refused('a table that should be left alone changed. Rolled back.')
     except BaseException:
-        db.session.rollback()
+        _rollback_quietly()
         raise
     try:
         db.session.commit()
     except Exception as exc:  # noqa: BLE001
-        db.session.rollback()
+        # The COMMIT may have landed (a lost Turso reply). Whatever the clean-up does, the result is UNKNOWN.
+        _rollback_quietly()
         raise CommitUnknown(f'{type(exc).__name__}: {exc}') from exc
     return deleted
 
@@ -439,7 +551,13 @@ def main(argv=None) -> int:
     if args.apply and args.expect_characters is None:
         parser.error('--apply needs --expect-characters N (the count the dry run showed)')
 
-    app = create_app()
+    try:
+        app = open_database(read_only=not args.apply)
+        with app.app_context():
+            check_schema()
+    except Refused as exc:
+        print(f'REFUSED: {exc} Nothing was changed.')
+        return 1
     with app.app_context():
         plan = build_plan()
         report(plan, app)
@@ -485,4 +603,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == '__main__':
+    from dotenv import load_dotenv
+    load_dotenv()   # the same .env the app reads (DATABASE_URL, TURSO_AUTH_TOKEN)
     sys.exit(main())

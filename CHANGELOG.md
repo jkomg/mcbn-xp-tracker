@@ -6,18 +6,31 @@
   deletes every character in any status, with their claims, spends, ledger entries,
   backgrounds and blanks, wish list, coteries (members, invitations, advantages), boons,
   contact threads and messages, scene requests, and the drafts that are approved or
-  linked to a roster character; name-keyed rows left behind by characters deleted
-  earlier go too, and are listed apart as orphans. Play periods, settings, creation
-  restrictions, the audit log, wiki pages, plots and scenes, Discord stats and every
-  other draft stay, and every table on neither list is left alone and counted in the
-  dry run and the zip's manifest. The default is a dry run that changes and writes
-  nothing; `--apply` needs `--expect-characters N`, writes a zip of every row to delete,
-  reads it back, takes the write lock first, requires the live rows to equal the zip,
-  and deletes in one transaction (any mismatch or failure deletes nothing). It never
-  retires anyone or touches Discord. Run steps are in
-  `docs/RELEASE_2027-01-04_SERVER_TIME.md`. The app itself is unchanged. Tests on SQLite
-  and the fake Turso (now able to enforce foreign keys) cover every table, kept
-  tables, drafts, name reuse, refusals, a concurrent edit, rollback and a second run.
+  linked to a roster character. Name-keyed rows left behind by characters deleted
+  earlier go too; the dry run lists them apart as orphans, and lists names that fit
+  several characters differing only by capitals as ambiguous (nobody's by the app's
+  rule; deleted as well). Play periods, settings, creation restrictions, the audit log,
+  wiki pages, plots and scenes, Discord stats and every other draft stay, and every table
+  on neither list is left alone and counted in the dry run and the zip's manifest.
+  **Deviation to confirm:** the owner's rule was to keep every unapproved draft, but an
+  unapproved draft linked to a roster character (a sheet import awaiting review, or any
+  other status) is deleted, because the link is a foreign key and cannot outlive the
+  character; the dry run says how many and lists them. The default is a dry run that
+  changes and writes nothing; `--apply` needs `--expect-characters N`, writes a zip of
+  every row to delete, reads it back, takes the write lock first, requires the live rows
+  to equal the zip, and deletes in one transaction (any mismatch or failure deletes
+  nothing; if the COMMIT's result is lost it says UNKNOWN, even if the clean-up
+  rollback also fails). It opens only the database (read-only for SQLite, never creating
+  a file): it does not run the app factory, so no `create_all`, no migrations and no
+  Sheets client, and it refuses a schema that is not current rather than fixing it. It
+  never retires anyone or touches Discord. In the runbook the roster is cleared **before**
+  the nights are archived (the archive refuses while an active character holds an
+  outstanding blank). Run steps, and which statements are tested and which only read from
+  the code, are in `docs/RELEASE_2027-01-04_SERVER_TIME.md`. The app is unchanged. Tests
+  on SQLite and the fake Turso (now able to enforce foreign keys) go through the script's
+  real database entry point and cover every table, kept tables, drafts, name reuse,
+  refusals, a concurrent edit, rollback, a second run, a byte-identical dry run and the
+  archive order.
 
 - **Bot `/roll`: a roll with no successes now reads "Failed" (Refs #430).** The
   owner settled the open dice questions on #528: a zero-success roll reads

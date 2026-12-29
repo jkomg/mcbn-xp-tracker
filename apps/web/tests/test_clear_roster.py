@@ -15,7 +15,8 @@ from pathlib import Path
 
 import pytest
 from flask import Flask
-from sqlalchemy import event, select
+from sqlalchemy import event, select, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DatabaseError
 from sqlalchemy.pool import NullPool
 
@@ -98,12 +99,12 @@ def _seed():
         DbContactMessage(thread_id=thread.id, sender_character_id=alpha.id, body='hi'),
         DbContactMessage(thread_id=thread.id, sender_character_id=beta.id, body='hello'),
     ])
-    # Drafts: five that stay, four that go (approved, or linked to a roster character).
+    # Drafts: five that stay; six that go (approved, or linked to a roster character, whatever the status).
     drafts = [
         ('draft', None, False), ('submitted', None, False), ('revision_requested', None, False),
         ('denied', None, False), ('superseded', None, False),
         ('approved', alpha.id, False), ('approved', gamma.id, True), ('approved', None, False),
-        ('sheet_review', alpha.id, False),
+        ('sheet_review', alpha.id, False), ('draft', beta.id, False), ('submitted', gamma.id, False),
     ]
     for status, roster_id, is_spc in drafts:
         db.session.add(CharacterDraft(player_discord_id='111', character_name=f'D-{status}', status=status,
@@ -169,6 +170,11 @@ class World:
 
 @pytest.fixture(params=['sqlite', 'turso'])
 def world(request, tmp_path, monkeypatch):
+    """A seeded scratch database, reached the way the script reaches it: through DATABASE_URL.
+
+    The script opens its own connection (open_database); nothing here replaces it. The test's
+    own Flask app only seeds and inspects the same database.
+    """
     script = _load()
     app = Flask(__name__)
     fake = None
@@ -177,23 +183,38 @@ def world(request, tmp_path, monkeypatch):
         fake.foreign_keys = True
         fake.install(monkeypatch)
         db_path = fake.path
+        monkeypatch.setenv('DATABASE_URL', 'libsql+https://fake.turso')
+        monkeypatch.setenv('TURSO_AUTH_TOKEN', 't')
         app.config.update(SQLALCHEMY_DATABASE_URI='sqlite+pysqlite:///:memory:',
                           SQLALCHEMY_ENGINE_OPTIONS={'creator': fake.connect, 'poolclass': NullPool})
     else:
         db_path = tmp_path / 't.db'
+        monkeypatch.setenv('DATABASE_URL', f'sqlite:///{db_path}')
         app.config.update(SQLALCHEMY_DATABASE_URI=f'sqlite:///{db_path}')
+
+        def foreign_keys_on(conn, _record):
+            if isinstance(conn, sqlite3.Connection):
+                conn.execute('PRAGMA foreign_keys=ON')
+
+        event.listen(Engine, 'connect', foreign_keys_on)
+        request.addfinalizer(lambda: event.remove(Engine, 'connect', foreign_keys_on))
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     db.init_app(app)
     with app.app_context():
-        if fake is None:
-            event.listen(db.engine, 'connect', lambda conn, _r: conn.execute('PRAGMA foreign_keys=ON'))
         db.create_all()
         _seed()
+        _stamp_head(script)
         db.session.remove()
     if fake is not None:
         fake.calls.clear()   # only what the script sends is of interest
-    monkeypatch.setattr(script, 'create_app', lambda: app)
     return World(script, app, db_path, tmp_path, fake)
+
+
+def _stamp_head(script):
+    """What the web app's startup does to a database: record the migration it is at."""
+    db.session.execute(text('CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)'))
+    db.session.execute(text('INSERT INTO alembic_version VALUES (:v)'), {'v': script.migration_head()})
+    db.session.commit()
 
 
 CLEARED = [
@@ -233,11 +254,12 @@ def test_the_dry_run_separates_orphans_from_roster_rows(world, capsys):
     world.run()
     out = capsys.readouterr().out
     claims = next(line for line in out.splitlines() if line.strip().startswith('xp_claims'))
-    assert claims.split()[1] == '5' and claims.split()[-3:] == ['4', '/', '1'], claims   # ÉVA matches Éva
+    assert claims.split()[1] == '5' and claims.split()[-5:] == ['4', '/', '0', '/', '1'], claims   # ÉVA matches Éva
     assert 'orphan names: Ghost' in out
     with world.app.app_context():
         split = world.script.build_plan()['split']
-    assert split['xp_claims'] == {'roster': 4, 'orphan': 1, 'orphan_names': ['Ghost']}
+    assert split['xp_claims'] == {'roster': 4, 'ambiguous': 0, 'orphan': 1, 'orphan_names': ['Ghost'],
+                                  'ambiguous_names': []}
     assert split['character_background_blanks']['orphan'] == 1
 
 
@@ -251,8 +273,10 @@ def test_the_dry_run_reports_what_is_kept_and_what_is_on_neither_list(world, cap
     for table in ('rumors', 'retirement_automation_jobs', 'sheets_sync_errors', 'app_log_entries'):
         assert table in neither
     assert '1 retirement job(s) are still pending' in neither
-    assert '3 draft(s) deleted are NOT approved' not in out
-    assert '1 draft(s) deleted are NOT approved but are linked' in out
+    assert 'DEVIATION FROM "KEEP EVERY UNAPPROVED DRAFT": 3 unapproved draft(s) linked to a roster character ' \
+           'will be deleted because they cannot outlive it' in out
+    for status in ('sheet_review', 'draft', 'submitted'):
+        assert f'D-{status}' in out
 
 
 def test_a_wrong_count_on_a_dry_run_says_apply_would_refuse(world, capsys):
@@ -315,7 +339,7 @@ def test_the_zip_holds_every_deleted_row_and_lists_what_was_left_alone(world):
         manifest = json.loads(zf.read('manifest.json'))
         for table, n in expected.items():
             assert len(json.loads(zf.read(f'{table}.json'))) == n == manifest['deleted'][table]
-        assert len(json.loads(zf.read('character_drafts.json'))) == 4 == manifest['deleted']['character_drafts']
+        assert len(json.loads(zf.read('character_drafts.json'))) == 6 == manifest['deleted']['character_drafts']
         assert 'README.txt' in zf.namelist()
         # a row, whole: every column
         claim = next(r for r in json.loads(zf.read('xp_claims.json')) if r['character_name'] == 'Ghost')
@@ -543,6 +567,191 @@ def test_a_failed_commit_says_the_outcome_is_unknown(world, capsys, monkeypatch)
     monkeypatch.undo()
 
 
+# ── a failing rollback never changes what is reported ───────────────────────
+
+def test_a_failed_commit_followed_by_a_failed_rollback_still_says_unknown(world, capsys, monkeypatch):
+    """The COMMIT lands, its reply is lost, and the clean-up rollback fails too."""
+    real_commit = db.session.commit
+    with monkeypatch.context() as m:
+        def commit_lands_reply_lost_and_rollback_fails():
+            real_commit()
+
+            def boom():
+                raise RuntimeError('rollback failed too')
+            m.setattr(db.session, 'rollback', boom)
+            raise RuntimeError('reply lost')
+
+        m.setattr(db.session, 'commit', commit_lands_reply_lost_and_rollback_fails)
+        assert world.run('--apply', '--expect-characters', '5') == 1
+    out = capsys.readouterr().out
+    assert 'UNKNOWN' in out and 'Run the dry run again' in out
+    assert 'nothing deleted' not in out.lower()
+    assert world.count('characters') == 0, 'it really was saved: UNKNOWN was the honest report'
+
+
+def test_a_failing_rollback_before_the_commit_does_not_hide_the_refusal(world, capsys, monkeypatch):
+    real_verify = world.script.verify_zip
+    with monkeypatch.context() as m:
+        def verify_then_a_claim_appears_and_rollback_breaks(path, plan):
+            held = real_verify(path, plan)
+            world.raw("INSERT INTO xp_claims (character_name, xp_claimed) VALUES ('Alpha', 3)")
+
+            def boom():
+                raise RuntimeError('rollback failed')
+            m.setattr(db.session, 'rollback', boom)
+            return held
+
+        m.setattr(world.script, 'verify_zip', verify_then_a_claim_appears_and_rollback_breaks)
+        assert world.run('--apply', '--expect-characters', '5') == 1
+    out = capsys.readouterr().out
+    assert 'REFUSED' in out and 'rows changed since the zip was written' in out
+    assert world.count('characters') == 5
+
+
+# ── the script opens the database and nothing else (no create_all, no migrations) ──
+
+def _bytes(path):
+    return Path(path).read_bytes()
+
+
+def test_a_dry_run_leaves_the_database_file_byte_for_byte_the_same(world):
+    before = _bytes(world.db_path)
+    listing = sorted(p.name for p in Path(world.db_path).parent.iterdir())
+    assert world.run() == 0
+    assert _bytes(world.db_path) == before
+    assert sorted(p.name for p in Path(world.db_path).parent.iterdir()) == listing, 'no journal, wal or other file'
+    if world.fake:
+        sent = world.fake.sql_sent()
+        assert sent and all(q.lstrip().upper().startswith(('SELECT', 'PRAGMA')) for q in sent), 'no DDL, no write'
+        assert not any(q.lstrip().upper().startswith(('CREATE', 'ALTER', 'DROP', 'INSERT', 'UPDATE', 'DELETE', 'BEGIN'))
+                       for q in sent)
+
+
+def test_a_refused_apply_also_leaves_the_file_untouched(world):
+    before = _bytes(world.db_path)
+    assert world.run('--apply', '--expect-characters', '99') == 1
+    assert _bytes(world.db_path) == before
+
+
+def test_a_missing_database_file_is_refused_and_not_created(tmp_path, monkeypatch, capsys):
+    script = _load()
+    target = tmp_path / 'sub' / 'nope.db'
+    monkeypatch.setenv('DATABASE_URL', f'sqlite:///{target}')
+    for argv in ([], ['--apply', '--expect-characters', '0']):
+        assert script.main(['--out', str(tmp_path), *argv]) == 1
+        assert 'there is no database file' in capsys.readouterr().out
+    assert not target.exists() and not target.parent.exists() and [p for p in tmp_path.iterdir() if not p.name.startswith('stand-in')] == []
+
+
+def test_a_relative_sqlite_url_is_read_the_way_config_reads_it(monkeypatch):
+    import importlib
+
+    import config
+    script = _load()
+    for url in ('sqlite:///data/db.sqlite', 'sqlite:////abs/x.db', 'libsql+https://x.turso.io',
+                'libsql://y.turso.io'):
+        monkeypatch.setenv('DATABASE_URL', url)
+        monkeypatch.setenv('TURSO_AUTH_TOKEN', 'tok')
+        fresh = importlib.reload(config).Config
+        assert script._database_settings() == (
+            fresh.SQLALCHEMY_DATABASE_URI, fresh.TURSO_CONNECT_URL, fresh.TURSO_AUTH_TOKEN), url
+    monkeypatch.undo()
+    importlib.reload(config)
+
+
+def test_the_dry_run_opens_sqlite_read_only(world):
+    if world.fake:
+        pytest.skip('SQLite only')
+    app = world.script.open_database(read_only=True)
+    with app.app_context():
+        with pytest.raises(DatabaseError, match='readonly'):
+            db.session.execute(DbCharacter.__table__.delete())
+        db.session.rollback()
+    assert world.count('characters') == 5
+
+
+def test_main_opens_read_only_for_a_dry_run_and_read_write_only_for_apply(world, monkeypatch):
+    modes = []
+    real = world.script.open_database
+
+    def spy(read_only=True, environ=None):
+        modes.append(read_only)
+        return real(read_only=read_only, environ=environ)
+
+    monkeypatch.setattr(world.script, 'open_database', spy)
+    world.run()
+    world.run('--apply', '--expect-characters', '99')
+    assert modes == [True, False]
+
+
+@pytest.mark.parametrize('damage', [
+    'DROP TABLE alembic_version',
+    "UPDATE alembic_version SET version_num = 'old000000000'",
+    'DROP TABLE boons',
+    'ALTER TABLE xp_claims DROP COLUMN st_notes',
+], ids=['not stamped', 'migration behind', 'table missing', 'column missing'])
+@pytest.mark.parametrize('argv', [[], ['--apply', '--expect-characters', '5']], ids=['dry run', 'apply'])
+def test_a_schema_that_is_not_current_is_refused_and_never_fixed(world, capsys, damage, argv):
+    world.raw(damage)
+    before = _bytes(world.db_path)
+    assert world.run(*argv) == 1
+    out = capsys.readouterr().out
+    assert 'REFUSED' in out and 'never creates or changes a schema' in out and 'Deploy the current web version' in out
+    assert _bytes(world.db_path) == before, 'not created, not stamped, not migrated'
+    assert world.zips() == []
+
+
+# ── pending jobs and other kept rows are really untouched ───────────────────
+
+def test_a_pending_retirement_job_and_a_rumor_survive_a_clear(world):
+    from app.retirement_automation import is_retirement_job_ready
+    with world.app.app_context():
+        job_before = [dict(r._mapping) for r in db.session.execute(select(RetirementAutomationJob.__table__))]
+    assert len(job_before) == 1 and job_before[0]['discord_completed_at'] is None
+    world.run('--apply', '--expect-characters', '5')
+    with world.app.app_context():
+        job_after = [dict(r._mapping) for r in db.session.execute(select(RetirementAutomationJob.__table__))]
+        assert job_after == job_before, 'the pending job is exactly as it was'
+        assert is_retirement_job_ready(db.session.get(RetirementAutomationJob, job_after[0]['id']))
+        assert Rumor.query.count() == 1
+
+
+# ── the runbook order: clear the roster, then archive the nights ─────────────
+
+def test_archiving_the_nights_refuses_before_the_clear_and_passes_after_it(world, monkeypatch, capsys):
+    spec = importlib.util.spec_from_file_location(
+        'archive_previous_nights', _SCRIPT.parent / 'archive_previous_nights.py')
+    archive = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(archive)
+    monkeypatch.setattr(archive, 'create_app', lambda: world.app)
+    monkeypatch.chdir(world.tmp_path)
+    monkeypatch.setattr('sys.argv', ['x', '--apply'])
+    assert archive.main() == 1, 'an active character holds an outstanding blank: the archive refuses'
+    assert 'NOT deleting: Alpha' in capsys.readouterr().out
+    assert world.run('--apply', '--expect-characters', '5') == 0
+    assert archive.main() == 0
+    assert world.count('play_periods') == 0
+
+
+# ── names that differ only by capitals ──────────────────────────────────────
+
+def test_a_name_two_characters_share_a_key_for_is_ambiguous_not_the_rosters(world, capsys):
+    """'Éva' and 'éva' both on the roster: a claim under 'ÉVA' is neither's by the app's rule."""
+    world.raw("INSERT INTO characters (character_name, status, active) VALUES ('éva', 'active', 1)")
+    world.raw("INSERT INTO xp_claims (character_name, xp_claimed) VALUES ('éva', 1)")
+    with world.app.app_context():
+        split = world.script.build_plan()['split']['xp_claims']
+    assert split['roster'] == 4        # Alpha x2, Beta, and the exact 'éva' row; not 'ÉVA'
+    assert split['ambiguous'] == 1 and split['ambiguous_names'] == ['ÉVA']
+    assert split['orphan'] == 1 and split['orphan_names'] == ['Ghost']
+    assert world.run() == 0
+    out = capsys.readouterr().out
+    assert 'ambiguous names: ÉVA' in out and 'AMBIGUOUS' in out
+    # ambiguous rows are still deleted: every character goes
+    assert world.run('--apply', '--expect-characters', '6') == 0
+    assert world.count('xp_claims') == 0
+
+
 # ── guardrails on the script itself ──────────────────────────────────────────
 
 def test_every_table_in_the_schema_is_classified():
@@ -575,3 +784,6 @@ def test_the_script_imports_nothing_that_queues_discord_or_sheets_work():
             imported.update(a.name for a in node.names)
     assert imported & {'app.retirement_automation', 'app.sheets_sync', 'app.sheets', 'app.discord_alert',
                        'requests', 'app.db_service'} == set()
+    names = {a.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for a in node.names}
+    assert 'create_app' not in names, 'the factory runs create_all, migrations and the Sheets client'
+    assert 'create_all' not in _SCRIPT.read_text().replace('create_all, ', '')
