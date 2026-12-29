@@ -1159,10 +1159,15 @@ def _trade_pick_panel(sheet_data) -> dict | None:
     ``trade_among_equals_pick``), ``options`` the Disciplines staff may record."""
     if not isinstance(sheet_data, dict):
         return None
-    current = trade_among_equals_pick(sheet_data)
+    current = trade_among_equals_pick(sheet_data, loose=True)
     if current is None:
         return None
-    return {'current': current, 'options': [name for _i, name in trade_among_equals_pick_options(sheet_data)[1]]}
+    key, options = trade_among_equals_pick_options(sheet_data)
+    choices = sheet_data.get('loresheet_choices')
+    # ``recorded``: an entry is saved, whether or not pricing can use it (a Thin-blood's
+    # cannot), so staff can always clear it.
+    return {'current': current, 'options': [name for _i, name in options],
+            'recorded': key is not None and isinstance(choices, dict) and key in choices}
 
 
 @bp.route('/<name>/edit-sheet', methods=['GET', 'POST'])
@@ -1407,7 +1412,7 @@ def set_trade_among_equals_pick(name):
               'first. Nothing was saved.', 'danger')
         return back
     choices = choices if isinstance(choices, dict) else {}
-    held = trade_among_equals_pick(data)
+    held = trade_among_equals_pick(data, loose=True)
     if held is None:
         flash('This sheet does not hold Low Clan dot 4 (Trade Among Equals), so there is no pick '
               'to record. Nothing was saved.', 'danger')

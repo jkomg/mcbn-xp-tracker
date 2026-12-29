@@ -17,6 +17,7 @@ from sqlalchemy import update
 from sqlalchemy.pool import NullPool
 
 import app as app_module
+from app import turso_http
 from app import cc_xp
 from app.blueprints import cc_admin as cc_admin_module
 from app.blueprints import player as player_module
@@ -588,9 +589,51 @@ def test_the_edit_page_has_no_card_for_a_sheet_without_low_clan_dot_4():
 
 # ── the matching rule, as pricing reads it ────────────────────────────────
 
-def test_pricing_recognises_a_free_text_low_clan_purchase_with_a_recorded_pick():
+def test_pricing_takes_a_recorded_pick_on_a_free_text_low_clan_purchase():
     assert cc_xp.trade_among_equals_spend_discipline(_sheet(loresheet_choices={KEY: {'pick': 0}})) == 'animalism'
 
 
-def test_pricing_without_a_pick_gives_a_free_text_purchase_no_discount():
-    assert cc_xp.trade_among_equals_spend_discipline(_sheet()) is None
+def test_pricing_gives_a_free_text_low_clan_purchase_with_no_recorded_pick_nothing_even_with_a_bought_discipline():
+    # An approved sheet nobody has touched prices as it did before #582: the older
+    # first-bought fallback belongs only to the catalogue's own id.
+    bought = {'cc_xp_purchases': [{'kind': 'discipline', 'discipline': 'animalism', 'name': 'Bond Resilience'}]}
+    assert cc_xp.trade_among_equals_spend_discipline(_sheet(**bought)) is None
+    exact = _sheet(purchase={'loresheet_id': 'low-clan', 'dot': 4}, **bought)
+    assert cc_xp.trade_among_equals_spend_discipline(exact) == 'animalism'
+
+
+def test_the_edit_page_card_for_a_thin_blood_with_a_saved_pick_can_clear_it():
+    app = _app()
+    _seed(app, _sheet(clan='Thin-blood', loresheet_choices={KEY: {'pick': 0}}))
+    page = _page(app)
+    assert 'A pick is saved, but nothing is priced in-clan from it' in page and 'Clear pick' in page
+    resp, _flash = _posted(app, action='clear')
+    assert resp.status_code == 302 and 'loresheet_choices' not in _sheet_now(app)
+    assert len(_audits(app)) == 1
+
+
+def test_on_turso_a_commit_whose_reply_is_lost_is_not_reported_as_nothing_changed(tmp_path, monkeypatch):
+    """COMMIT reached Turso, the answer did not come back: the pick IS saved."""
+    server = FakeTurso(tmp_path / 'lost.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    _seed(app)
+    delivered = server._urlopen
+    dropped = []
+
+    def lose_the_commit_reply(req, timeout=None):
+        body = json.loads(req.data)
+        response = delivered(req, timeout)
+        if not dropped and any(r.get('stmt', {}).get('sql') == 'COMMIT' for r in body['requests']):
+            dropped.append(True)
+            raise ConnectionResetError('COMMIT applied but the response was lost')
+        return response
+
+    monkeypatch.setattr(turso_http.urllib.request, 'urlopen', lose_the_commit_reply)
+    resp, flash = _posted(app)
+
+    assert dropped and resp.status_code == 302
+    assert 'It may have been saved' in flash
+    assert 'nothing was changed' not in flash
+    sheet, audits = _committed(server)
+    assert json.loads(sheet)['loresheet_choices'] == {KEY: {'pick': 0}} and audits == 1

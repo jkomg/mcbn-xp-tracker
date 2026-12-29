@@ -141,6 +141,8 @@
                     Pick recorded: <strong>{{ trade_pick.current.discipline|title }}</strong> is priced in-clan.
                     {% elif trade_pick.current.discipline %}
                     No pick recorded; the first Low Clan Discipline bought with Starting XP, <strong>{{ trade_pick.current.discipline|title }}</strong>, is priced in-clan.
+                    {% elif trade_pick.recorded %}
+                    A pick is saved, but nothing is priced in-clan from it (a Thin-blood has no Discipline to trade). You can clear it.
                     {% else %}
                     No pick recorded, so no Discipline is priced in-clan yet.
                     {% endif %}
@@ -160,7 +162,7 @@
                 {% else %}
                 <p class="text-muted mb-0">No Low Clan Discipline can be picked for this character.</p>
                 {% endif %}
-                {% if trade_pick.current.named or trade_pick.current.stale is not none %}
+                {% if trade_pick.recorded %}
                 <form method="POST" action="{{ url_for('roster.set_trade_among_equals_pick', name=char.character_name) }}" class="mt-2">
                     <input type="hidden" name="action" value="clear">
                     <button type="submit" class="btn btn-sm btn-outline-danger">
