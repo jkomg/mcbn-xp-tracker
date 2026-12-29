@@ -4,7 +4,9 @@ from pathlib import Path
 from flask import Flask, Blueprint
 from flask_wtf.csrf import CSRFProtect
 from app.blueprints.wiki import bp as wiki_bp, _slugify, _render_md, _RESERVED_SLUGS, _excerpt
+import app.blueprints.api as api_module
 from app.blueprints.api import bp as api_bp
+from app.db_service import DBService
 from app.db import db, WikiPage, DbCharacter, DbSpendRequest
 
 _TEMPLATE_DIR = str(Path(__file__).resolve().parents[1] / 'app' / 'templates')
@@ -40,6 +42,7 @@ def _app():
     app.register_blueprint(player)
     app.register_blueprint(wiki_bp, url_prefix='/wiki')
     app.register_blueprint(api_bp, url_prefix='/api')
+    api_module.db_service = DBService(sheets_client=None)
     with app.app_context():
         db.create_all()
     return app
