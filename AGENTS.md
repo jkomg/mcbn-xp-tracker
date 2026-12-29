@@ -128,6 +128,13 @@ you were editing for.
 - **ruff is pinned to `0.15.20`.** An unpinned install picks up new default
   rules and fails CI with no code change (this happened: ruff 0.16.0, 207 new
   violations). Match the pin locally or you will chase phantom findings.
+- **pytest runs in parallel.** `apps/web/pytest.ini` sets `-n auto`
+  (pytest-xdist). A venv from before this fails with `unrecognized arguments:
+  -n` until you run `pip install -r requirements.txt` again. `-n 0` is the
+  supported single-process switch (debugger, ordered output); `-p no:xdist` is
+  not supported. A test that needs `app.db_service` (or another `app.*` module
+  global) must wire its own service: `tests/conftest.py` restores those names
+  after every test, so one cannot lean on an earlier test's leftovers.
 - `mypy` runs in CI but is informational and non-blocking.
 
 **Database**

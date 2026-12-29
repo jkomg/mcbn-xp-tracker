@@ -4,8 +4,10 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Flask
 
+import app.blueprints.api as api_module
 from app.blueprints.api import bp as api_bp
 from app.db import AppSetting, DbCharacter, RetirementAutomationJob, WikiSyncEvent, db
+from app.db_service import DBService
 from app.retirement_automation import enqueue_retirement_job
 
 
@@ -20,6 +22,7 @@ def _app():
     app.config['BOT_API_REPLAY_PROTECTION_ENABLED'] = False
     db.init_app(app)
     app.register_blueprint(api_bp, url_prefix='/api')
+    api_module.db_service = DBService(sheets_client=None)
     with app.app_context():
         db.create_all()
         db.session.add(DbCharacter(
