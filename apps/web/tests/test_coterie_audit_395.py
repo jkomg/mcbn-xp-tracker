@@ -1176,3 +1176,143 @@ def test_a_member_removed_by_staff_mid_request_is_refused_not_an_error(make_app,
     assert res.status_code == 302
     assert any('no longer a member' in m for m in _flashes(marcus))
     assert _state(app, coterie_id)[0] == 'forming'
+
+
+# ---------------------------------------------------------------------------
+# Repair round 4: proposing, the rating guards, and two refusals that raised
+# ---------------------------------------------------------------------------
+
+def _coteries(app):
+    with app.app_context():
+        return sorted(c.name for c in Coterie.query.all())
+
+
+def test_one_character_cannot_propose_two_coteries_at_once(make_app):
+    app = make_app()
+    _characters(app, ('Fiora', '111'))
+    one, two = _client(app, '111'), _client(app, '111')
+    stop = _before_the_first_write(
+        app, lambda: two.post('/coteries/propose', data={'name': 'Beta'}))
+
+    one.post('/coteries/propose', data={'name': 'Alpha'})
+    stop()
+
+    assert _coteries(app) == ['Beta'], 'the second proposal got there first; Alpha was refused'
+    assert [m[1] for m in _members(app)] == ['Fiora'], 'one membership, not two'
+    assert [r[2] for r in _rows(app, 'coterie_proposed')] == ['Beta'], 'no audit row for the loser'
+    assert any('already in a coterie' in m for m in _flashes(one))
+
+
+def test_a_character_cannot_propose_while_an_invitation_to_another_is_accepted(make_app):
+    app = make_app()
+    ids = _characters(app, ('Fiora', '111'), ('Marcus', '333'))
+    proposing = _client(app, '111')
+
+    def invited_and_accepted_elsewhere():
+        _client(app, '333').post('/coteries/propose', data={
+            'name': 'Theirs', 'invite_ids': [ids['Fiora']]})
+        with app.app_context():
+            invite_id = CoterieInvitation.query.one().id
+        _client(app, '111').post(f'/coteries/theirs/invite/{invite_id}/accept')
+    stop = _before_the_first_write(app, invited_and_accepted_elsewhere)
+
+    proposing.post('/coteries/propose', data={'name': 'Mine'})
+    stop()
+
+    assert _coteries(app) == ['Theirs']
+    assert _members(app) == [('theirs', 'Fiora'), ('theirs', 'Marcus')]
+    assert [r[2] for r in _rows(app, 'coterie_proposed')] == ['Theirs']
+
+
+@pytest.mark.parametrize('dots', ['0', '-3', '-1', 'abc', '1.5', '5', '99999999999999999999', '²', 'True', ' '])
+def test_a_creation_flaw_needs_a_rating_from_one_to_the_maximum(dots):
+    app = _app()
+    coterie_id = _forming_with_member(app)
+    fiora = _client(app, '111')
+
+    fiora.post(f'/coteries/{SLUG}/creation/flaw', data={'flaw_name': 'Adversary', 'dots': dots})
+
+    assert _advantages(app, coterie_id) == []
+    assert _pool(app, coterie_id) == 2, 'the pool is unchanged'
+    assert any('A flaw is 1 to 4 dots' in m for m in _flashes(fiora))
+
+
+@pytest.mark.parametrize('dots', ['0', '-2', 'abc', '1.5', '999999999999999999999999', '²', 'True'])
+def test_a_creation_allocation_needs_a_whole_number_of_dots(dots):
+    app = _app()
+    coterie_id = _forming_with_member(app)
+
+    _client(app, '111').post(f'/coteries/{SLUG}/creation/allocate',
+                             data={'target_kind': 'chasse', 'dots': dots})
+
+    assert _domain(app, coterie_id) == 0
+    assert _pool(app, coterie_id) == 2
+
+
+@pytest.mark.parametrize('kind', ['flaw', 'background'])
+@pytest.mark.parametrize('dots', ['0', '-1', 'abc', '1.5', '6', '99999999999999999999', '²', 'True'])
+def test_a_pool_advantage_needs_a_rating_from_one_to_five(kind, dots):
+    app = _app()
+    coterie_id = _forming_with_member(app)
+    fiora = _client(app, '111')
+
+    res = fiora.post(f'/coteries/{SLUG}/advantages',
+                     data={'name': 'Thing', 'dots': dots, 'advantage_type': kind})
+
+    assert res.status_code == 302
+    assert _advantages(app, coterie_id) == []
+    assert _pool(app, coterie_id) == 2
+    assert any('whole number from 1 to 5' in m for m in _flashes(fiora))
+
+
+def test_a_valid_rating_is_still_accepted_on_each_route():
+    app = _app()
+    coterie_id = _forming_with_member(app)
+    fiora = _client(app, '111')
+
+    fiora.post(f'/coteries/{SLUG}/creation/flaw', data={'flaw_name': 'Adversary', 'dots': '4'})
+    fiora.post(f'/coteries/{SLUG}/creation/allocate', data={'target_kind': 'chasse', 'dots': '3'})
+    fiora.post(f'/coteries/{SLUG}/advantages',
+               data={'name': 'Contacts', 'dots': '2', 'advantage_type': 'background'})
+
+    assert _advantages(app, coterie_id) == [('Adversary', 4, 'flaw'), ('Contacts', 2, 'background')]
+    assert _domain(app, coterie_id) == 3
+
+
+def test_a_member_removed_by_staff_before_a_pool_spend_is_refused_not_an_error(make_app):
+    app = make_app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    with app.app_context():
+        marcus_member = CoterieMember.query.join(DbCharacter).filter(
+            DbCharacter.character_name == 'Marcus').one().id
+    marcus = _client(app, '222')
+    stop = _before_the_first_write(
+        app, lambda: _client(app, STAFF_ID).post(
+            f'/coteries/{SLUG}/members/{marcus_member}/remove'))
+
+    res = marcus.post(f'/coteries/{SLUG}/advantages',
+                      data={'name': 'Contacts', 'dots': '1', 'advantage_type': 'background'})
+    stop()
+
+    assert res.status_code == 302
+    assert any('no longer a member' in m for m in _flashes(marcus))
+    assert _advantages(app, coterie_id) == []
+
+
+def test_answering_an_invitation_to_a_coterie_staff_deleted_is_refused_not_an_error(make_app):
+    app = make_app()
+    ids = _characters(app, ('Fiora', '111'), ('Kira', '222'))
+    _client(app, '111').post('/coteries/propose', data={
+        'name': 'Lamplighters', 'invite_ids': [ids['Kira']]})
+    invite_id = _invite_ids(app)['Kira']
+    kira = _client(app, '222')
+    stop = _before_the_first_write(
+        app, lambda: _client(app, STAFF_ID).post('/coteries/lamplighters/delete'))
+
+    res = kira.post(f'/coteries/lamplighters/invite/{invite_id}/accept')   # raised before
+    stop()
+
+    assert res.status_code == 302
+    assert any('no longer' in m for m in _flashes(kira))
+    assert _coteries(app) == []
+    assert _members(app) == []

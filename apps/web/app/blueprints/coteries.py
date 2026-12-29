@@ -141,6 +141,26 @@ def _member_under_lock(coterie: Coterie, member_id: int) -> CoterieMember | None
 
 _NOT_A_MEMBER = 'You are no longer a member of this coterie.'
 
+# A pool advantage's rating is 1 to 5 dots (the V5 background and merit range); the
+# cap also keeps an absurd number from reaching the database (an integer too large
+# for it is an unhandled error).
+_MAX_ADVANTAGE_DOTS = 5
+
+
+def _parse_dots(raw: str | None, default: int = 1) -> int | None:
+    """A whole number of dots from a form field, or None if it is not one.
+
+    Missing means `default`. Anything else must be plain ASCII digits: a sign, a
+    decimal, text, or digits that int() reads but nobody typed (superscripts) are
+    refused, not silently turned into the default.
+    """
+    if raw is None:
+        return default
+    raw = raw.strip()
+    if not (raw.isascii() and raw.isdigit()):
+        return None
+    return int(raw)
+
 
 def _refuse(slug: str, message: str, category: str = 'danger'):
     """Refuse after the write lock was taken: release it, then explain."""
@@ -714,6 +734,9 @@ def add_advantage(slug: str):
     discord_id = get_player_discord_id()
     member = _get_acting_member(coterie, discord_id)
     player_char = member.character if member else None
+    # Scalars first: the write lock below expires the session, and an expired
+    # instance of a member staff removed in the meantime raises when touched.
+    member_id = member.id if member else None
 
     # Must be a member or staff
     is_member_flag = member is not None
@@ -721,7 +744,7 @@ def add_advantage(slug: str):
         abort(403)
 
     name = request.form.get('name', '').strip()
-    dots = request.form.get('dots', 1, type=int)
+    dots = _parse_dots(request.form.get('dots'))
     advantage_type = request.form.get('advantage_type', 'background')
     notes = request.form.get('notes', '').strip()
 
@@ -729,8 +752,8 @@ def add_advantage(slug: str):
         flash('Advantage name is required.', 'danger')
         return redirect(url_for('coteries.view', slug=slug))
 
-    if dots < 1:
-        flash('Dots must be at least 1.', 'danger')
+    if dots is None or not 1 <= dots <= _MAX_ADVANTAGE_DOTS:
+        flash(f'Dots must be a whole number from 1 to {_MAX_ADVANTAGE_DOTS}.', 'danger')
         return redirect(url_for('coteries.view', slug=slug))
 
     if advantage_type not in ('background', 'merit', 'flaw'):
@@ -750,7 +773,7 @@ def add_advantage(slug: str):
     if advantage_type != 'flaw' and is_member_flag and not is_staff():
         if not _lock_pool(coterie):
             abort(404)
-        member = _member_under_lock(coterie, member.id)
+        member = _member_under_lock(coterie, member_id)
         if member is None:
             return _refuse(slug, _NOT_A_MEMBER)
         if not _drain_pool(coterie, dots, prefer=member):
@@ -1182,7 +1205,20 @@ def propose():
             updated_at=now,
         )
         db.session.add(coterie)
-        db.session.flush()  # get coterie.id
+        db.session.flush()  # get coterie.id; the INSERT takes the write lock
+
+        # Everything above was read before the lock. A second proposal, or an
+        # invitation answered, at the same moment can have put this character in a
+        # coterie since, and the database only forbids the same coterie twice. So
+        # eligibility is checked again here, on fresh reads under the lock.
+        proposer_id = player_char.id
+        db.session.refresh(player_char)
+        if (not player_char.active
+                or CoterieMember.query.filter_by(roster_character_id=proposer_id).first()):
+            db.session.rollback()
+            flash('Your character is already in a coterie, or is no longer active.',
+                  'warning')
+            return redirect(url_for('coteries.index'))
 
         # Add proposer as leader
         db.session.add(CoterieMember(
@@ -1268,6 +1304,9 @@ def accept_invitation(slug: str, invite_id: int):
         abort(403)
 
     discord_id = get_player_discord_id()
+    # Scalars first: a failed lock rolls the session back, which expires everything,
+    # and a coterie staff deleted meanwhile cannot be read again.
+    coterie_name = coterie.name
     # Eligibility is checked twice: here for a friendly early refusal, and again
     # after the write lock, because two simultaneous answers (two of one player's
     # characters, or one character invited to two coteries) both pass an unlocked
@@ -1283,7 +1322,8 @@ def accept_invitation(slug: str, invite_id: int):
     # coterie was submitted (the leader withdrew the invitation and submitted) would
     # add unspent dots to a pool sign-off has already counted.
     if not _lock_forming(coterie):
-        flash(f'{coterie.name} is no longer in the formation phase.', 'warning')
+        flash(f'{coterie_name} is no longer in the formation phase (or no longer exists).',
+              'warning')
         return redirect(url_for('coteries.index'))
     problem = _acceptance_problem(coterie, invite, discord_id)
     if problem:
@@ -1396,10 +1436,10 @@ def creation_allocate(slug: str):
 
     target_kind = request.form.get('target_kind', '')
     target_name = request.form.get('target_name', '').strip()
-    dots = request.form.get('dots', 1, type=int)
+    dots = _parse_dots(request.form.get('dots'))
 
-    if dots < 1:
-        flash('Must allocate at least 1 dot.', 'danger')
+    if dots is None or dots < 1:
+        flash('Must allocate a whole number of dots, at least 1.', 'danger')
         return redirect(url_for('coteries.view', slug=slug))
 
     # Lock first, then read the pool: a submission or approval that got in between
@@ -1470,10 +1510,16 @@ def creation_flaw(slug: str):
     member_id = member.id
 
     flaw_name = request.form.get('flaw_name', '').strip()
-    dots = request.form.get('dots', 1, type=int)
+    dots = _parse_dots(request.form.get('dots'))
 
     if not flaw_name:
         flash('Flaw name is required.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+
+    # A flaw's rating is 1 to the formation maximum: a zero or negative rating
+    # would otherwise pass the upper-bound check below and take dots out of the pool.
+    if dots is None or not 1 <= dots <= _CREATION_FLAW_MAX:
+        flash(f'A flaw is 1 to {_CREATION_FLAW_MAX} dots.', 'danger')
         return redirect(url_for('coteries.view', slug=slug))
 
     # Lock first: a flaw credits the pool, so it must not land after a submission

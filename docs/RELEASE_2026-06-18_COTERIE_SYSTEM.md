@@ -230,6 +230,32 @@ acting member is re-read under the lock. The marker `__creation__` is reserved:
 the formation routes alone write it, and the name or notes of a pool advantage and
 a donation's flaw notes are refused if they contain it.
 
+Proposing a coterie re-checks the proposer's character after its first write
+(still active, in no coterie), so two proposals from one character, or a proposal
+racing an acceptance elsewhere, cannot leave it in two coteries; the loser changes
+nothing and writes no audit row. Dots on a creation allocation, a creation flaw
+and a pool advantage must be whole numbers (a flaw 1 to 4, a pool advantage 1 to 5,
+a creation allocation at least 1); zero, negative, fractional and absurdly large
+values are refused instead of persisting and subtracting from the pool. Answering an
+invitation to a coterie staff deleted a moment earlier, or spending from the pool
+after staff removed you, now gets a plain refusal instead of an error page.
+
+**Owner check for rows stored before the marker was reserved.** Before this change a
+player could add a pool advantage whose notes were `__creation__`, which the budget
+counts as a creation flaw. A coterie still forming (or sent back to forming) whose
+creation flaws sum above 4 dots, or with marker rows a player added, has an inflated
+creation budget. Nothing here repairs such rows. The owner can run these read-only
+queries against the production database (agents must not run them):
+
+```sql
+SELECT c.slug, c.creation_state, a.id, a.advantage_type, a.dots, a.added_by, a.created_at FROM coterie_advantages AS a JOIN coteries AS c ON c.id = a.coterie_id WHERE a.notes = '__creation__' ORDER BY c.id, a.id;
+SELECT c.slug, c.creation_state, SUM(a.dots) AS flaw_dots FROM coterie_advantages AS a JOIN coteries AS c ON c.id = a.coterie_id WHERE a.notes = '__creation__' AND a.advantage_type = 'flaw' GROUP BY c.id HAVING SUM(a.dots) > 4;
+```
+
+The first lists every marker row, so legitimate formation rows are included and
+provenance (`added_by`, `created_at`) needs a manual look. The second lists coteries
+whose marker flaws sum above 4 dots.
+
 Still unaudited: members added by staff, invitations (`accept_invitation`, decline,
 revoke), donation requests and cancellations, allocation of creation dots, the
 creation flaw and its removal (`creation_allocate`, `creation_flaw`,
