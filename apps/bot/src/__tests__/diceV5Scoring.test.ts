@@ -111,7 +111,7 @@ describe('scoreRoll: difficulty (#528 Q16)', () => {
     expect(scoreRoll([6, 7, 8, 9], [], 3).failed).toBe(false);
   });
 
-  it('keeps Total Failure for zero successes even under a difficulty', () => {
+  it('keeps the zero-success outcome for zero successes even under a difficulty', () => {
     expect(scoreRoll([2], [], 3).outcome).toBe(V5Outcome.TotalFailure);
   });
 });

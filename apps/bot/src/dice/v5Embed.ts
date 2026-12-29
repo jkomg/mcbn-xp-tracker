@@ -38,7 +38,7 @@ export function formatDice(dice: number[], isHunger: boolean): string {
 }
 
 const OUTCOME_LABEL: Record<V5Outcome, string> = {
-  [V5Outcome.TotalFailure]: '💀 Total Failure',
+  [V5Outcome.TotalFailure]: '✖ Failed',
   [V5Outcome.BestialFailure]: '🟥 Bestial Failure',
   [V5Outcome.Failure]: '✖ Failed',
   [V5Outcome.Success]: '✔ Success',
