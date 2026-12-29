@@ -99,7 +99,7 @@ def _seed():
         DbContactMessage(thread_id=thread.id, sender_character_id=alpha.id, body='hi'),
         DbContactMessage(thread_id=thread.id, sender_character_id=beta.id, body='hello'),
     ])
-    # Drafts: five that stay; six that go (approved, or linked to a roster character, whatever the status).
+    # Drafts: five that stay; eight that go (approved, or linked: three keep-list ones need the operator's choice).
     drafts = [
         ('draft', None, False), ('submitted', None, False), ('revision_requested', None, False),
         ('denied', None, False), ('superseded', None, False),
@@ -109,6 +109,10 @@ def _seed():
     for status, roster_id, is_spc in drafts:
         db.session.add(CharacterDraft(player_discord_id='111', character_name=f'D-{status}', status=status,
                                       roster_character_id=roster_id, is_spc=is_spc))
+    # Not on the keep list, linked to a roster character: deleted under either choice, no choice needed.
+    for status, roster_id in (('denied', gamma.id), ('superseded', beta.id)):
+        db.session.add(CharacterDraft(player_discord_id='111', character_name=f'D-{status}-linked', status=status,
+                                      roster_character_id=roster_id))
     # Kept by the owner's ruling.
     scene = PlotScene(channel_id='c1')
     plot = Plot(role_id='r1', name='P')
@@ -161,6 +165,13 @@ class World:
         finally:
             conn.close()
 
+    def foreign_keys(self, on: bool):
+        """Turn foreign-key enforcement on or off for the script's next connections (production has it off)."""
+        if self.fake:
+            self.fake.foreign_keys = on
+        elif not on and event.contains(Engine, 'connect', self.fk_listener):
+            event.remove(Engine, 'connect', self.fk_listener)
+
     def state(self):
         """Every table's rows, exactly, for before/after comparison."""
         with self.app.app_context():
@@ -182,6 +193,7 @@ def world(request, tmp_path, monkeypatch):
     script = _load()
     app = Flask(__name__)
     fake = None
+    fk_listener = None
     if request.param == 'turso':
         fake = FakeTurso(tmp_path / 'turso.sqlite')
         fake.foreign_keys = True
@@ -201,7 +213,9 @@ def world(request, tmp_path, monkeypatch):
                 conn.execute('PRAGMA foreign_keys=ON')
 
         event.listen(Engine, 'connect', foreign_keys_on)
-        request.addfinalizer(lambda: event.remove(Engine, 'connect', foreign_keys_on))
+        request.addfinalizer(lambda: event.contains(Engine, 'connect', foreign_keys_on)
+                             and event.remove(Engine, 'connect', foreign_keys_on))
+        fk_listener = foreign_keys_on
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     db.init_app(app)
     with app.app_context():
@@ -211,7 +225,9 @@ def world(request, tmp_path, monkeypatch):
         db.session.remove()
     if fake is not None:
         fake.calls.clear()   # only what the script sends is of interest
-    return World(script, app, db_path, tmp_path, fake)
+    w = World(script, app, db_path, tmp_path, fake)
+    w.fk_listener = fk_listener
+    return w
 
 
 def _stamp_head(script):
@@ -280,7 +296,10 @@ def test_the_dry_run_reports_what_is_kept_and_what_is_on_neither_list(world, cap
     assert 'DECISION NEEDED: 3 draft(s) on the owner\'s keep list' in out
     assert '--linked-drafts delete   delete these drafts with the roster' in out
     assert '--linked-drafts detach   keep these drafts and clear their roster link' in out
-    assert '--apply --expect-characters 5 --linked-drafts <delete|detach>' in out
+    assert 'run ONE of these' in out
+    assert f'python scripts/clear_roster.py --out {world.tmp_path} --apply --expect-characters 5 --linked-drafts delete' in out
+    assert f'python scripts/clear_roster.py --out {world.tmp_path} --apply --expect-characters 5 --linked-drafts detach' in out
+    assert '<' not in out.split('run ONE of these')[1] and '|' not in out.split('run ONE of these')[1]
     for status in ('sheet_review', 'draft', 'submitted'):
         assert f'D-{status}' in out
 
@@ -345,7 +364,7 @@ def test_the_zip_holds_every_deleted_row_and_lists_what_was_left_alone(world):
         manifest = json.loads(zf.read('manifest.json'))
         for table, n in expected.items():
             assert len(json.loads(zf.read(f'{table}.json'))) == n == manifest['deleted'][table]
-        assert len(json.loads(zf.read('character_drafts.json'))) == 6 == manifest['deleted']['character_drafts']
+        assert len(json.loads(zf.read('character_drafts.json'))) == 8 == manifest['deleted']['character_drafts']
         assert 'README.txt' in zf.namelist()
         # a row, whole: every column
         claim = next(r for r in json.loads(zf.read('xp_claims.json')) if r['character_name'] == 'Ghost')
@@ -793,7 +812,7 @@ def test_detach_keeps_the_drafts_with_only_their_link_cleared(world, capsys):
     assert 'character_drafts (detached, kept)' in capsys.readouterr().out
     with world.app.app_context():
         rows = {r['id']: r for r in world.script._fetch(CharacterDraft)}
-    assert len(rows) == 8 and world.count('characters') == 0
+    assert len(rows) == 8 and world.count('characters') == 0   # 5 kept + 3 detached
     for did, old in linked_before.items():
         assert rows[did] == {**old, 'roster_character_id': None}, 'only the link changed (updated_at too stays)'
     assert sorted(r['status'] for r in rows.values()) == sorted(KEPT_DRAFT_STATUSES + LINKED)
@@ -805,7 +824,7 @@ def test_detach_keeps_the_drafts_with_only_their_link_cleared(world, capsys):
         manifest = json.loads(zf.read('manifest.json'))
         saved = json.loads(zf.read('character_drafts_detached.json'))
         assert manifest['detached_drafts'] == 3 and manifest['linked_drafts_option'] == 'detach'
-        assert manifest['deleted']['character_drafts'] == 3
+        assert manifest['deleted']['character_drafts'] == 5
         assert {d['id']: d['roster_character_id'] for d in saved} == {i: r['roster_character_id']
                                                                        for i, r in linked_before.items()}
         assert manifest['untouched']['character_drafts'] == 8
@@ -816,7 +835,9 @@ def test_the_dry_run_says_what_each_choice_does(world, capsys):
     assert world.run('--linked-drafts', 'detach') == 0
     out = capsys.readouterr().out
     assert 'these drafts STAY, their roster link cleared (detached)' in out
-    assert 'character_drafts: 3 detached (link cleared, kept), 3 deleted.' in out
+    assert "only marks it approved (no character is created or linked" in out
+    assert 'creator draft makes or finds a roster character by name' in out
+    assert 'character_drafts: 3 detached (link cleared, kept), 5 deleted.' in out
     assert world.run('--linked-drafts', 'delete') == 0
     assert 'these drafts WILL BE DELETED with the roster' in capsys.readouterr().out
     assert world.state() == before and world.zips() == []
@@ -825,7 +846,7 @@ def test_the_dry_run_says_what_each_choice_does(world, capsys):
 @pytest.mark.parametrize('mode', ['delete', 'detach'])
 @pytest.mark.parametrize('sql', [
     "UPDATE character_drafts SET status = 'revision_requested' WHERE character_name = 'D-draft'",
-    "UPDATE character_drafts SET roster_character_id = 1 WHERE character_name = 'D-denied'",
+    "UPDATE character_drafts SET roster_character_id = 1 WHERE character_name = 'D-revision_requested'",
     "UPDATE character_drafts SET revision_notes = 'edited' WHERE character_name = 'D-submitted'",
 ], ids=['status changed', 'another draft linked', 'linked draft edited'])
 def test_a_concurrent_change_to_the_linked_drafts_is_refused(world, capsys, mode, sql):
@@ -876,6 +897,91 @@ def test_a_wrong_detach_count_rolls_back(world, capsys, monkeypatch):
         assert world.run('--apply', '--expect-characters', '5', '--linked-drafts', 'detach') == 1
     assert 'detached 2 drafts, expected 3. Rolled back.' in capsys.readouterr().out
     assert world.state() == before
+
+
+def _unlink_keep_list_drafts(world):
+    world.raw("UPDATE character_drafts SET roster_character_id = NULL WHERE roster_character_id IS NOT NULL "
+              "AND status IN ('draft', 'submitted', 'revision_requested', 'sheet_review')")
+
+
+@pytest.mark.parametrize('fk', [True, False], ids=['fk on', 'fk off'])
+@pytest.mark.parametrize('mode', [None, 'delete', 'detach'], ids=['no choice', 'delete', 'detach'])
+def test_a_keep_list_draft_linked_after_the_zip_is_refused_under_the_lock(world, capsys, mode, fk):
+    """Nothing was linked at the start, so no choice was needed; then a draft is linked before the lock."""
+    _unlink_keep_list_drafts(world)
+    world.foreign_keys(fk)
+    real = world.script.verify_zip
+    after_edit = {}
+
+    def verify_then_a_draft_is_linked(path, plan):
+        held = real(path, plan)
+        world.raw("UPDATE character_drafts SET roster_character_id = 1 WHERE character_name = 'D-submitted'")
+        after_edit.update(world.state())
+        return held
+
+    world.script.verify_zip = verify_then_a_draft_is_linked
+    argv = ['--apply', '--expect-characters', '5'] + (['--linked-drafts', mode] if mode else [])
+    assert world.run(*argv, linked=None) == 1
+    out = capsys.readouterr().out
+    assert 'REFUSED' in out and 'Nothing deleted' in out
+    if mode is None:
+        assert 'linked to a roster character now and no --linked-drafts choice was given' in out
+    assert world.state() == after_edit, 'nothing deleted, nothing detached'
+    assert world.count('characters') == 5
+
+
+def test_denied_and_superseded_drafts_linked_to_a_character_need_no_choice(world, capsys):
+    _unlink_keep_list_drafts(world)
+    assert world.run() == 0
+    out = capsys.readouterr().out
+    assert 'DECISION NEEDED' not in out
+    assert '2 denied/superseded draft(s) linked to a roster character (not on the keep list) are deleted with it' in out
+    assert 'D-denied-linked' in out and 'D-superseded-linked' in out
+    assert 'To delete, run:\n  python scripts/clear_roster.py' in out and 'linked-drafts' not in out.split('To delete, run:')[1]
+    assert world.run('--apply', '--expect-characters', '5', linked=None) == 0
+    with world.app.app_context():
+        names = {d.character_name for d in CharacterDraft.query.all()}
+    assert not names & {'D-denied-linked', 'D-superseded-linked'}
+    assert {'D-denied', 'D-superseded', 'D-draft', 'D-submitted', 'D-sheet_review', 'D-revision_requested'} <= names
+
+
+def test_a_detached_sheet_import_approves_with_no_character_and_no_link(world):
+    """Pins what detach leaves behind (the claim in the runbook): the real staff approve route."""
+    if world.fake:
+        pytest.skip('the route runs on the SQLite world; the data is identical on both backends')
+    from flask import Blueprint
+
+    import app.blueprints.cc_admin as cc_admin_module
+    from app.blueprints.cc_admin import bp as cc_admin_bp
+    from app.db_service import DBService
+    from tests.approve_helpers import approve_post
+
+    world.raw("UPDATE character_drafts SET character_data = '{\"clan\": \"Toreador\"}' "
+              "WHERE character_name = 'D-sheet_review'")
+    assert world.run('--apply', '--expect-characters', '5', '--linked-drafts', 'detach') == 0
+    fake_dashboard = Blueprint('dashboard', __name__)
+    fake_dashboard.add_url_rule('/login', 'login', lambda: 'login')
+    routes = Flask('routes')
+    routes.config.update(TESTING=True, SECRET_KEY='t', SQLALCHEMY_TRACK_MODIFICATIONS=False,
+                         SQLALCHEMY_DATABASE_URI=f'sqlite:///{world.db_path}')
+    db.init_app(routes)
+    routes.register_blueprint(cc_admin_bp)
+    routes.register_blueprint(fake_dashboard)
+    cc_admin_module.db_service = DBService()
+    client = routes.test_client()
+    with client.session_transaction() as sess:
+        sess['authenticated'] = True
+        sess['discord_name'] = 'teststaff'
+    with routes.app_context():
+        draft = CharacterDraft.query.filter_by(character_name='D-sheet_review').one()
+        assert draft.status == 'sheet_review' and draft.roster_character_id is None
+        draft_id = draft.id
+    resp = approve_post(client, f'/cc-admin/sheet-imports/{draft_id}/approve')
+    assert resp.status_code == 302
+    with routes.app_context():
+        draft = db.session.get(CharacterDraft, draft_id)
+        assert draft.status == 'approved' and draft.roster_character_id is None
+        assert DbCharacter.query.count() == 0, 'approving it created no character'
 
 
 # ── the zip is never overwritten, and its directory is made by --apply ──────

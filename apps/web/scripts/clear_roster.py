@@ -30,9 +30,12 @@ the link is a foreign key to a character being deleted. The operator must choose
 with --linked-drafts: `delete` removes those drafts with the roster; `detach`
 keeps them and sets roster_character_id to NULL (the zip also holds their rows as
 they were, and nothing else about them changes). --apply refuses, writing nothing,
-until the choice is made; the dry run lists the drafts and both commands. (A
-detached draft approved later makes a new roster character by name instead of
-updating one.) Approved drafts, and denied or superseded drafts linked to a roster
+until the choice is made; the dry run lists the drafts and both commands. Detach
+keeps a draft's content, not its place: read from the code (cc_admin.py at fcf98242),
+approving a detached SHEET IMPORT only marks it approved, creating no character and
+linking to none (the player imports again once the new character exists), while
+approving a detached creator draft makes or finds a roster character by name.
+Approved drafts, and denied or superseded drafts linked to a roster
 character, are deleted either way. Every other table (rumors, retirement jobs, sync and log tables) is on
 neither list: it is left alone, its row count is shown, and the zip's manifest
 records it as untouched. Nothing is changed in any of them.
@@ -46,6 +49,8 @@ The order of events with --apply:
     4. still under the lock, the live rows are read again and must equal the zip
        exactly, and the character count must still match; any difference rolls
        back and deletes nothing, so an edit between dry run and apply is refused;
+    4b. the choice above is checked again under the lock: a keep-list draft that has
+       become linked since the dry run, with no choice made, is refused;
     5. detached drafts have their link cleared, the other rows are deleted by id,
        a row count is checked per table, and it is committed once. Any failure
        rolls back everything.
@@ -77,6 +82,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import sys
 import zipfile
 from datetime import date, datetime, timedelta, timezone
@@ -439,8 +445,10 @@ def report(plan: dict, app, today: date | None = None) -> None:
         if mode == 'delete':
             print('  --linked-drafts delete: these drafts WILL BE DELETED with the roster.')
         elif mode == 'detach':
-            print('  --linked-drafts detach: these drafts STAY, their roster link cleared (detached). '
-                  'Approving one later would create a new roster character by name rather than update one.')
+            print('  --linked-drafts detach: these drafts STAY, their roster link cleared (detached). Detach keeps a '
+                  'draft\'s content, not its place: approving a detached sheet import only marks it approved '
+                  '(no character is created or linked; the player imports again once the new character exists); '
+                  'approving a detached creator draft makes or finds a roster character by name.')
         else:
             print('  Choose one when applying (--apply refuses until you do):')
             print('    --linked-drafts delete   delete these drafts with the roster')
@@ -586,6 +594,12 @@ def apply_deletes(held: dict, expect: int, linked_drafts: str | None = None) -> 
         live = build_plan(linked_drafts)
         if live['characters'] != expect:
             raise Refused(f'the roster has {live["characters"]} characters now, not {expect}. Nothing deleted.')
+        # The choice guard again, under the lock: a keep-list draft linked since the dry run, with no
+        # choice made, would not show in the rows compared below (they are only the rows the choice
+        # covers), and with foreign keys off it would be left pointing at a deleted character.
+        if live['linked_protected_drafts'] and not linked_drafts:
+            raise Refused(f'{len(live["linked_protected_drafts"])} keep-list draft(s) are linked to a roster character '
+                          'now and no --linked-drafts choice was given. Nothing deleted; run the dry run again.')
         differ = _same(live['rows'], held)
         if differ:
             raise Refused('rows changed since the zip was written (' + ', '.join(differ) +
@@ -668,9 +682,16 @@ def main(argv=None) -> int:
             if args.expect_characters is not None and args.expect_characters != plan['characters']:
                 print(f'--expect-characters {args.expect_characters} does not match the {plan["characters"]} '
                       'characters above: --apply would refuse.')
-            choice = ' --linked-drafts <delete|detach>' if plan['linked_protected_drafts'] and not args.linked_drafts else ''
-            print('Dry run: nothing deleted, no file written. To delete: re-run with '
-                  f'--apply --expect-characters {plan["characters"]}{choice}')
+            base = (f'python scripts/clear_roster.py --out {shlex.quote(args.out)} '
+                    f'--apply --expect-characters {plan["characters"]}')
+            print('Dry run: nothing deleted, no file written.')
+            if plan['linked_protected_drafts'] and not args.linked_drafts:
+                print('To delete, run ONE of these (the choice about the linked drafts above):')
+                print(f'  {base} --linked-drafts delete')
+                print(f'  {base} --linked-drafts detach')
+            else:
+                print('To delete, run:')
+                print(f'  {base}' + (f' --linked-drafts {args.linked_drafts}' if plan['linked_protected_drafts'] else ''))
             return 0
         print()
         if plan['characters'] != args.expect_characters:

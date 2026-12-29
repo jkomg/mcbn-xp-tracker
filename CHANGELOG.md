@@ -16,7 +16,12 @@
   as it is, because the link is a foreign key to a character being deleted. The dry run
   lists these and `--apply` refuses, writing nothing, until `--linked-drafts delete`
   (delete them with the roster) or `--linked-drafts detach` (keep them, clear the link;
-  the zip holds their rows as they were) is given. The default is a dry run that
+  the zip holds their rows as they were) is given; the choice is checked again under the
+  write lock. Detach keeps a draft's content, not its place: read from the code, approving
+  a detached sheet import only marks it approved (no character is created or linked), while
+  approving a detached creator draft makes or finds a roster character by name. Approved
+  drafts, and denied or superseded drafts linked to a roster character (not on the keep
+  list), are deleted under either choice and do not need one. The default is a dry run that
   changes and writes nothing; `--apply` needs `--expect-characters N`, writes a zip of
   every row to delete, reads it back, takes the write lock first, requires the live rows
   to equal the zip, and deletes in one transaction (any mismatch or failure deletes

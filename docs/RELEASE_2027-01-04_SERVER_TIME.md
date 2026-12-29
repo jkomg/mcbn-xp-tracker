@@ -101,21 +101,37 @@ before **Monday, January 4 at 12 PM CT**.
       being asked on #528) and add it to the apply command:
       - `--linked-drafts delete`: delete those drafts with the roster.
       - `--linked-drafts detach`: keep them and clear their link to the
-        character. The zip also holds them as they were. A detached sheet
-        import approved later creates a new roster character by name; it no
-        longer updates an existing one.
+        character. The zip also holds them as they were. Detach keeps a
+        draft's **content, not its place**. Read from the code
+        (`cc_admin.py` at `fcf98242`; not tested): approving a detached
+        **sheet import** only marks it approved, so it creates no character and
+        links to none, and staff should have the player import again once the
+        new character exists. Approving a detached **creator draft** makes (or
+        finds) a roster character by name.
       With none linked, the option is not needed. Approved drafts, and denied or
       superseded ones linked to a character, are deleted either way.
-   5. Apply, typing that count:
+   5. Apply, typing the count from the dry run in place of `N`. Run **only
+      one** of these. The dry run's last lines print the right ones with the
+      count filled in.
+
+      No keep-list draft is linked (the dry run showed no `DECISION NEEDED`):
       ```bash
-      python scripts/clear_roster.py --out ~/mcbn-archive --apply --expect-characters N [--linked-drafts delete|detach]
+      python scripts/clear_roster.py --out ~/mcbn-archive --apply --expect-characters N
+      ```
+      Linked drafts, owner chose to delete them:
+      ```bash
+      python scripts/clear_roster.py --out ~/mcbn-archive --apply --expect-characters N --linked-drafts delete
+      ```
+      Linked drafts, owner chose to keep them detached:
+      ```bash
+      python scripts/clear_roster.py --out ~/mcbn-archive --apply --expect-characters N --linked-drafts detach
       ```
       It creates the `~/mcbn-archive` directory if it is missing (the dry run
       writes nothing, not even that), and writes `clear-roster-<time>.zip`
       (never over an earlier one: a clash gets `-2`, `-3`), reads it back and checks it, takes
       the database's write lock, checks the rows still match the zip exactly,
       then deletes everything in one transaction. If the count is wrong, a row
-      changed in between (someone added a character or a claim), or the zip
+      (or a draft's link) changed in between (someone added a character or a claim), or the zip
       does not check out, it prints `REFUSED` and deletes nothing: run the dry
       run again. If anything fails part-way, everything is rolled back. If it
       says the final commit's result is `UNKNOWN`, run the dry run: it shows
