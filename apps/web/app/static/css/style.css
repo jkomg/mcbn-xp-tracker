@@ -382,6 +382,11 @@ main.flex-grow-1 {
   color: var(--accent-soft) !important;
 }
 .btn-sm { font-size: 12px !important; padding: 5px 10px !important; }
+/* A primary action a thumb has to hit: at least 44 px tall on a phone (WCAG 2.5.5, Apple HIG).
+   .btn-sm alone is 30 px; used on the staff Activate Coterie button (#601). Opt in per button. */
+@media (max-width: 767px) {
+  .btn-touch { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+}
 
 /* ══════════════════════════════════════════════
    VIEW-AS BANNER

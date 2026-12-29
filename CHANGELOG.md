@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Two phone-width fixes (#601).** On a 375 px screen the creator's top bar was
+  wider than the screen once the logo had loaded, so the *Open side bar* button sat
+  13 px off its right edge (28 px wide, x 360 to 388). Below 480 px wide, *My XP* and
+  *Wiki* now show their icon only, as *Sign out* and *About* already did; their names
+  stay as the link's label and tooltip. The button now ends 16 px inside the edge at
+  375, 360 and 320 px. And the staff **Activate Coterie** button on a coterie's
+  manage page was 30 px tall on a phone: it is now 44 px tall below 768 px wide
+  (unchanged on a larger screen). The other buttons on that page are still 30 px.
+
 - **The sheet's dice roller names messy criticals and bestial failures, and
   takes an optional difficulty (#430, slice 1).** From the owner's answers on
   #528 (Q15, Q16, Q17): a pair of 10s with at least one Hunger 10 is a
@@ -159,9 +168,10 @@
   check (#590) did not know dots 1 and 2 were held and a player could ask for, and be
   charged for, a dot the sheet already had. The import now records dots 1 to the rating,
   one row per dot, as creation and approved spends do (above five is five). **A change
-  from before: a zero, negative or unreadable rating now becomes one dot** (it used to be
-  saved as that number); staff may prefer zero to mean no dots, which is a one-line
-  change in `_loresheet_rating`. Each row now names the loresheet by its catalogue id when
+  from before: a zero or negative rating now becomes one dot** (it used to be saved as
+  that number; a rating that is text, null, a fraction or `true` is refused outright
+  since #599, above, so it is never read as one dot on an upload); staff may prefer zero
+  to mean no dots, which is a one-line change in `_loresheet_rating`. Each row now names the loresheet by its catalogue id when
   the catalogue identifies it (the same identification the repeat-purchase check uses), so
   the staff-ban warning fires on an import: "The Week of Nightmares" at rating 4 holds the
   banned dot 3 and the import review warns, which it would not for the printed name. The

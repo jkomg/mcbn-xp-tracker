@@ -178,7 +178,7 @@ include skipped jobs; read which checks actually ran.
 - **Local dev**: SQLite — default when `DATABASE_URL` is omitted or `sqlite:///data/db.sqlite`.
 - Schema is created automatically on startup (`db.create_all()`); no manual migration needed for new installs.
 - Background blank state lives in `character_background_blanks`, one row per blank. `DbCharacterBackground.dots_blanked` / `release_night_number` / `blanked_at_night_number` are derived properties; the same-named table columns were dropped by migration `2b3c4d5e6f7a` (#446). Don't add them back or store a blanked total. See `AGENTS.md`.
-- Match character names (and wiki titles) with `app.name_match.name_matches`, never SQL `lower()`/`ilike()`: the database folds ASCII only, so a non-ASCII capital (`Éva`) is missed (#602). See `AGENTS.md`.
+- Match character names (and wiki titles) with `app.name_match.name_matches`, never SQL `lower()`/`ilike()`: the database folds ASCII only, so a non-ASCII capital (`Éva`) is missed (#602). `find_character` returning `None` means "not found OR ambiguous", never "free": `name_is_taken` is the test for creating or renaming (`app/name_match.py`). See `AGENTS.md`.
 - To migrate existing Sheets data: `cd apps/web && python scripts/migrate_sheets_to_db.py`
 - **Schema changes**: edit `app/db.py`, then `cd apps/web && FLASK_APP=app:create_app flask db migrate -m "description"`, review the file in `migrations/versions/`, then `flask db upgrade`. Commit the migration with your code. See `apps/web/migrations/README` for details.
 

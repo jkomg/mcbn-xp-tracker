@@ -30,6 +30,10 @@ const AppTopbar = ({ asideBar }: AppTopbarProps) => {
         useMediaQuery(`(max-width: ${globals.smallScreenW}px)`, globals.isSmallScreen, {
             getInitialValueInEffect: false
         }) ?? false
+    // On a phone the bar is wider than the screen with the logo and both text links, which
+    // pushed the side bar button 13 px off a 375 px screen (#601). Below this width My XP and
+    // Wiki keep their icon and, as Sign out and About already do, drop the word.
+    const narrow = useMediaQuery("(max-width: 480px)", false, { getInitialValueInEffect: false }) ?? false
     const { user, isAuthenticated, signIn, signOut } = useAuth()
     const [aboutOpened, { open: openAbout, close: closeAbout }] = useDisclosure(false)
 
@@ -97,6 +101,8 @@ const AppTopbar = ({ asideBar }: AppTopbarProps) => {
                                     href={SITE_LINKS.playerPortal.href}
                                     underline="never"
                                     style={navLinkStyle}
+                                    aria-label="My XP"
+                                    title="My XP"
                                     onMouseEnter={(e) => {
                                         e.currentTarget.style.color = NAV_HOVER
                                         e.currentTarget.style.background = "rgba(255,255,255,0.06)"
@@ -107,7 +113,7 @@ const AppTopbar = ({ asideBar }: AppTopbarProps) => {
                                     }}
                                 >
                                     <IconUserCircle size={15} />
-                                    My XP
+                                    {!narrow && "My XP"}
                                 </Anchor>
 
                                 {/* Wiki */}
@@ -115,6 +121,8 @@ const AppTopbar = ({ asideBar }: AppTopbarProps) => {
                                     href={SITE_LINKS.wiki.href}
                                     underline="never"
                                     style={navLinkStyle}
+                                    aria-label="Wiki"
+                                    title="Wiki"
                                     onMouseEnter={(e) => {
                                         e.currentTarget.style.color = NAV_HOVER
                                         e.currentTarget.style.background = "rgba(255,255,255,0.06)"
@@ -125,7 +133,7 @@ const AppTopbar = ({ asideBar }: AppTopbarProps) => {
                                     }}
                                 >
                                     <IconBook size={15} />
-                                    Wiki
+                                    {!narrow && "Wiki"}
                                 </Anchor>
 
                                 {/* Sign out */}
