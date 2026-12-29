@@ -25,18 +25,36 @@ vi.mock('../dice/roll', () => {
   };
 });
 
+import { MessageFlags } from 'discord.js';
 import * as roll from '../commands/roll';
 import * as rouse from '../commands/rouse';
 import * as remorse from '../commands/remorse';
 
 type Opts = Record<string, number | string | boolean | null>;
 
-function makeInteraction(opts: Opts, press?: { values: string[] } | 'timeout') {
+const REROLL_MENU_ID = 'v5roll:reroll';
+
+/** A click on the reroll menu by someone who did not make the roll. */
+function makeStranger() {
+  return {
+    user: { id: 'u2' },
+    customId: REROLL_MENU_ID,
+    values: ['0'],
+    update: vi.fn(async () => undefined),
+    reply: vi.fn(async (_options: unknown) => undefined),
+  };
+}
+
+function makeInteraction(opts: Opts, press?: { values: string[] } | 'timeout', strangers: Array<ReturnType<typeof makeStranger>> = []) {
   const pressUpdate = vi.fn(async () => undefined);
+  const roller = press === undefined || press === 'timeout' ? null : { ...press, user: { id: 'u1' }, customId: REROLL_MENU_ID, update: pressUpdate };
   const reply = {
-    awaitMessageComponent: vi.fn(async () => {
-      if (press === 'timeout' || press === undefined) throw new Error('time');
-      return { ...press, update: pressUpdate };
+    // Like discord.js: the filter sees every click, in order, and the first one it accepts wins.
+    awaitMessageComponent: vi.fn(async (options: { filter: (i: unknown) => boolean }) => {
+      for (const click of [...strangers, ...(roller ? [roller] : [])]) {
+        if (options.filter(click)) return click;
+      }
+      throw new Error('time');
     }),
   };
   const read = (name: string) => (name in opts ? (opts[name] as never) : null);
@@ -48,7 +66,7 @@ function makeInteraction(opts: Opts, press?: { values: string[] } | 'timeout') {
       getString: (name: string) => read(name),
       getBoolean: (name: string) => read(name),
     },
-    reply: vi.fn(async () => reply),
+    reply: vi.fn(async () => ({ resource: { message: reply } })),
     editReply: vi.fn(async () => undefined),
   };
   return { interaction, reply, pressUpdate };
@@ -117,7 +135,7 @@ describe('/roll', () => {
     await run(roll, interaction);
     const embed = embedOf(interaction.reply.mock.calls[0]);
     expect(embed.title).toBe('Pool 2');
-    expect(field(embed, 'Result')).toBe('1 successes\n✔ Success');
+    expect(field(embed, 'Result')).toBe('1 success\n✔ Success');
   });
 
   it('calls a failed roll with a Hunger 1 a bestial failure', async () => {
@@ -194,7 +212,69 @@ describe('/roll', () => {
     faces.queue = [2];
     const { interaction } = makeInteraction({ pool: 1 }, 'timeout');
     await run(roll, interaction);
-    expect(interaction.editReply).toHaveBeenCalledWith({ components: [] });
+    expect(interaction.editReply).toHaveBeenCalledWith(expect.objectContaining({ components: [] }));
+  });
+
+  it('asks Discord for the reply with withResponse, not the deprecated fetchReply option', async () => {
+    faces.queue = [2];
+    const { interaction } = makeInteraction({ pool: 1 }, 'timeout');
+    await run(roll, interaction);
+    const sent = interaction.reply.mock.calls[0][0] as unknown as Record<string, unknown>;
+    expect(sent.withResponse).toBe(true);
+    expect(sent).not.toHaveProperty('fetchReply');
+  });
+
+  it('does not let another player use the reroll menu, and tells them so privately', async () => {
+    faces.queue = [2];
+    const stranger = makeStranger();
+    const { interaction, pressUpdate } = makeInteraction({ pool: 1 }, 'timeout', [stranger]);
+    await run(roll, interaction);
+    expect(stranger.update).not.toHaveBeenCalled();
+    expect(pressUpdate).not.toHaveBeenCalled();
+    expect(logged.some((l) => l.event === 'v5_reroll')).toBe(false);
+    expect(stranger.reply).toHaveBeenCalledTimes(1);
+    const told = stranger.reply.mock.calls[0][0] as { content: string; flags: unknown };
+    expect(told.content).toBe('Only the roller can reroll this.');
+    expect(told.flags).toBe(MessageFlags.Ephemeral);
+  });
+
+  it('keeps waiting for the roller after another player clicks the menu', async () => {
+    faces.queue = [2, 9];
+    const stranger = makeStranger();
+    const { interaction, pressUpdate } = makeInteraction({ pool: 1 }, { values: ['0'] }, [stranger]);
+    await run(roll, interaction);
+    expect(stranger.update).not.toHaveBeenCalled();
+    expect(pressUpdate).toHaveBeenCalledTimes(1);
+    expect(logged.some((l) => l.event === 'v5_reroll')).toBe(true);
+  });
+
+  it('shows the rerolled result again if updating the message failed after the dice were rerolled', async () => {
+    faces.queue = [2, 9];
+    const { interaction, pressUpdate } = makeInteraction({ pool: 1 }, { values: ['0'] });
+    pressUpdate.mockRejectedValueOnce(new Error('Unknown interaction'));
+    await run(roll, interaction);
+    const resent = interaction.editReply.mock.calls[0][0] as unknown as { embeds: Array<{ toJSON: () => unknown }>; components: unknown[] };
+    expect(resent.components).toEqual([]);
+    const embed = resent.embeds[0].toJSON() as ReturnType<typeof embedOf>;
+    expect(field(embed, 'Willpower reroll')).toContain('2→9');
+    expect(field(embed, 'Result')).toBe('1 success\n✔ Success');
+  });
+
+  it('gives every outcome a visible colour (Discord draws 0 as no colour)', async () => {
+    const rolls: Array<[string, number[], Opts]> = [
+      ['total failure', [2], { pool: 1 }],
+      ['bestial failure', [1], { pool: 1, hunger: 1 }],
+      ['failed (some successes, below difficulty)', [8, 2], { pool: 2, difficulty: 3 }],
+      ['success', [7], { pool: 1 }],
+      ['messy critical', [10, 10], { pool: 2, hunger: 1 }],
+      ['critical', [10, 10], { pool: 2 }],
+    ];
+    for (const [label, queue, options] of rolls) {
+      faces.queue = [...queue];
+      const { interaction } = makeInteraction(options, 'timeout');
+      await run(roll, interaction);
+      expect(embedOf(interaction.reply.mock.calls[0]).color, label).toBeGreaterThan(0);
+    }
   });
 
   it('offers no menu when every die is a Hunger die', async () => {

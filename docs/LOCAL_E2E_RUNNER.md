@@ -54,8 +54,9 @@ checks the login is real: with no cookie, `/api/auth/me` is 401 and
   loresheet effects (Set 11), merit and flaw details (Set 12), flaws linked to
   their background (Set 13), merit and flaw restrictions (Set 14), sect choice
   (Set 15), Mystic of the Void (Set 16), the optional coterie pick (Set 17),
-  Ingrained Discipline powers (Set 18) and powers above their dots (Set 19). The existing live spec covers some of Sets 3 to 8
-  against dev; moving any of them here is a later slice.
+  Ingrained Discipline powers (Set 18) and powers above their dots (Set 19). The
+  existing live spec covers some of Sets 3 to 8 against dev; moving any of them
+  here is a later slice.
 - Anything in CI. `ci.yml` does not call this runner.
 
 ## Flags
@@ -141,6 +142,8 @@ Failure output (traces, screenshots, video) goes to
   loopback port, so nothing asks the GCE metadata server for credentials.
 - Forces every setting that could reach a live service to empty (the table
   below). It sets `PYTHON_DOTENV_DISABLED=1`, so `config.py` never loads a `.env`.
+  python-dotenv older than 1.2 ignores that switch, so the guard below refuses to
+  serve under one (`requirements-lock.txt` pins 1.2.2).
 - Invents a session-signing secret, keeps it in memory, and writes nothing that
   contains it except the session cookie below.
 - Points `DATABASE_URL` at a fresh SQLite file in the scratch directory. Flask's
@@ -150,17 +153,20 @@ Failure output (traces, screenshots, video) goes to
 - After `create_app()`, checks the result and **refuses to serve** if the
   database is not the scratch file, any live-service setting is non-empty, a
   Sheets client exists, the Google credential variables are set, `HOME` or
-  `CLOUDSDK_CONFIG` is outside the scratch directory, or the staff list is
-  anything but the made-up id.
+  `CLOUDSDK_CONFIG` is outside the scratch directory, python-dotenv is older than
+  1.2, or the staff list is anything but the made-up id.
 - Signs one session cookie, with the same fields the Discord callback writes, and
   saves it as a Playwright storage state in the scratch directory.
 - Serves on `127.0.0.1` with an OS-chosen port, and shuts down when its stdin
-  closes or it gets `SIGTERM` or `SIGHUP`. On the way out it kills any leftover
-  process of this run, found by its token (see Cleanup), and deletes the scratch
-  directory.
+  closes or it gets `SIGTERM` or `SIGHUP`. It ignores `SIGINT`: Ctrl-C reaches it
+  and the runner together, and if it acted on it, its sweep would `SIGKILL`
+  Playwright before the runner's `SIGTERM` let Playwright save its trace. On the
+  way out it kills any leftover process of this run, found by its token (see
+  Cleanup), and deletes the scratch directory.
 - Accepts `--scratch` only if it is a directory that does not exist yet (it is
   created mode 0700), or an existing one that is not a symlink, is owned by the
-  current user and is empty. A symlinked directory, a planted `db.sqlite`, or any other content is refused before anything is written.
+  current user and is empty. A symlinked directory, a planted `db.sqlite`, or any
+  other content is refused before anything is written.
 
 `test_server_isolation.py` runs the launcher's environment setup and the real
 `create_app()` in a process whose environment is deliberately poisoned (a bucket
@@ -232,6 +238,8 @@ moment. Nothing sets it in normal use.
 A normal run, a failed run, `SIGINT`, `SIGTERM` and `SIGHUP` sent to the runner
 alone (not to its process group, which is what a harness or `timeout` does) all
 stop the Playwright run, stop the server, and remove the scratch directory. A
+Ctrl-C reaches the launcher as well, which ignores it, so Playwright gets the
+runner's `SIGTERM` and has time to save its trace before anything is killed. A
 second signal while it is stopping ends it at once, and the exit handler still
 sends `SIGKILL` to the Playwright group and the launcher.
 
@@ -255,11 +263,11 @@ suffix or path) is not matched and is left alone. `ps` flattens argv into one
 string, so it cannot tell a real `node --title=...` from someone typing the same
 words; the residual risk is a person pasting the run's 128-bit token into their
 own `node --title=e2e-local-<token>` command during cleanup. The runner refuses
-to start under a Node whose path contains whitespace, because that path could not
-be matched. When the launcher's stdin closes it lists
-processes with `ps`, takes every one of those shapes, adds everything
-descended from them (that is how Chromium and ffmpeg are found), and sends
-`SIGKILL` to each. It scans at least twice, 0.3 s apart, and keeps scanning while
+to start under a Node whose path contains whitespace, or whose binary is not
+named exactly `node` (`nodejs`, `node22`, `bun`), because such a process could
+not be matched. When the launcher's stdin closes it lists processes with `ps`,
+takes every one of those shapes, adds everything descended from them (that is
+how Chromium and ffmpeg are found), and sends `SIGKILL` to each. It scans at least twice, 0.3 s apart, and keeps scanning while
 it finds anything, so a Playwright that was only just being started when the runner
 died is caught too. A token that is not 32 lower-case hex characters kills
 nothing, and the launcher never signals itself. Each pid is signalled within

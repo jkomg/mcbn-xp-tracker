@@ -18,6 +18,8 @@ Isolation, in the order it matters:
      CLOUDSDK_CONFIG, so neither ~/.config/gcloud nor any other user-level
      credential store is readable by the app.
   2. Never reads .env: PYTHON_DOTENV_DISABLED=1 stops config.py's load_dotenv().
+     python-dotenv older than 1.2 ignores that switch, so check_isolation refuses
+     to serve under one.
   3. Every setting that could reach a live service (Sheets, Turso, Discord,
      webhooks, bot tokens, GCS and its bucket, Google application-default
      credentials, the cloud-spend BigQuery table) is forced empty.
@@ -25,7 +27,10 @@ Isolation, in the order it matters:
   5. After create_app() builds the app, the launcher checks the result and
      refuses to serve if any of that did not hold (check_isolation).
   6. It exits when its stdin closes, so a runner that dies cannot leave a
-     server behind. On the way out it also kills every process whose command
+     server behind. It ignores SIGINT: Ctrl-C reaches it together with the
+     runner, and its leftover-process sweep would otherwise SIGKILL Playwright
+     before the runner's SIGTERM let Playwright save its trace. Only the runner's
+     closing of stdin, SIGTERM or SIGHUP stop it. On the way out it also kills every process whose command
      line carries --title=e2e-local-<run token> (the Playwright runner and its
      worker, started with that Node option) and everything they started, such
      as Chromium. The token is random, given to this launcher before Playwright
@@ -52,6 +57,7 @@ import subprocess
 import sys
 import threading
 import time
+from importlib import metadata
 from pathlib import Path
 
 WEB_DIR = Path(__file__).resolve().parents[2] / 'web'
@@ -110,6 +116,34 @@ class RefusedToStart(RuntimeError):
     pass
 
 
+# PYTHON_DOTENV_DISABLED was added in python-dotenv 1.2; an older one loads .env anyway.
+MIN_DOTENV_VERSION = (1, 2)
+
+
+def dotenv_problem(version: str | None) -> str | None:
+    """Why this python-dotenv version would still read a .env file, or None.
+
+    `version` is None when python-dotenv is not installed, which is fine: config.py
+    then has nothing to load a .env with. A version string this cannot read is
+    refused rather than guessed at.
+    """
+    if version is None:
+        return None
+    match = re.match(r'(\d+)\.(\d+)', version)
+    if match is None or tuple(int(part) for part in match.groups()) < MIN_DOTENV_VERSION:
+        needed = '.'.join(str(part) for part in MIN_DOTENV_VERSION)
+        return (f'python-dotenv {version} may ignore PYTHON_DOTENV_DISABLED and read a .env '
+                f'file (needs {needed} or newer)')
+    return None
+
+
+def installed_dotenv_version() -> str | None:
+    try:
+        return metadata.version('python-dotenv')
+    except metadata.PackageNotFoundError:
+        return None
+
+
 def configure_environment(scratch: Path) -> None:
     """Rebuild the process environment before config.py is imported."""
     kept = {name: os.environ[name] for name in KEPT_PARENT_ENV if name in os.environ}
@@ -164,6 +198,9 @@ def check_isolation(app, scratch: Path) -> None:
     for name in ('GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT', 'GCLOUD_PROJECT'):
         if os.environ.get(name):
             problems.append(f'{name} is set in the environment')
+    dotenv = dotenv_problem(installed_dotenv_version())
+    if dotenv:
+        problems.append(dotenv)
     scratch_text = str(scratch)
     for name in ('HOME', 'CLOUDSDK_CONFIG'):
         if not os.environ.get(name, '').startswith(scratch_text + os.sep):
@@ -199,6 +236,21 @@ def mint_staff_storage_state(app, host: str) -> dict:
         }],
         'origins': [],
     }
+
+
+def install_signal_handlers() -> None:
+    """SIGTERM and SIGHUP take the same orderly exit as EOF on stdin; SIGINT is ignored.
+
+    Ctrl-C is delivered to the whole foreground process group, which holds this
+    launcher and the runner but not Playwright (it leads its own group). If the
+    launcher took it, its sweep would SIGKILL Playwright at once, before the
+    runner's SIGTERM gave Playwright the chance to write its trace. The runner
+    handles Ctrl-C itself and then closes our stdin.
+    """
+    for name in ('SIGTERM', 'SIGHUP'):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 
 def log_quietly(message: str) -> None:
@@ -382,15 +434,10 @@ def main() -> int:
     thread.start()
     print(f'e2e-local server on http://{args.host}:{port} (scratch {scratch})', flush=True)
 
-    # SIGTERM and SIGHUP take the same orderly exit as EOF on stdin.
-    for name in ('SIGTERM', 'SIGHUP'):
-        if hasattr(signal, name):
-            signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
+    install_signal_handlers()
     try:
         # The runner holds our stdin open; EOF means it is gone or is done.
         sys.stdin.read()
-    except KeyboardInterrupt:
-        pass
     finally:
         # Nothing in here may stop the scratch directory being removed: our
         # stdout and stderr are pipes to a runner that may already be dead, so

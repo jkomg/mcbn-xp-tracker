@@ -11,6 +11,7 @@
 import {
   ChatInputCommandInteraction,
   ComponentType,
+  MessageFlags,
   SlashCommandBuilder,
 } from 'discord.js';
 import type { CommandContext } from '../discord';
@@ -73,6 +74,7 @@ export const data = new SlashCommandBuilder()
   ) as SlashCommandBuilder;
 
 const REROLL_TIMEOUT_MS = 120_000;
+const NOT_THE_ROLLER = 'Only the roller can reroll this.';
 
 export async function execute(interaction: ChatInputCommandInteraction, _ctx: CommandContext): Promise<void> {
   const pool = interaction.options.getInteger('pool', true);
@@ -94,10 +96,10 @@ export async function execute(interaction: ChatInputCommandInteraction, _ctx: Co
   const embedOpts = { hunger, specialty, notes, character, bloodPotency };
   const components = buildRerollComponents(result);
 
-  const reply = await interaction.reply({
+  const response = await interaction.reply({
     embeds: [buildRollEmbed(author, result, embedOpts)],
     components,
-    fetchReply: true,
+    withResponse: true,
   });
 
   logEvent('info', 'v5_roll', {
@@ -112,9 +114,18 @@ export async function execute(interaction: ChatInputCommandInteraction, _ctx: Co
   if (!components.length) return;
 
   try {
+    const reply = response.resource?.message ?? (await interaction.fetchReply());
     const press = await reply.awaitMessageComponent({
       componentType: ComponentType.StringSelect,
-      filter: (i) => i.user.id === interaction.user.id && i.customId === REROLL_SELECT_ID,
+      filter: (i) => {
+        if (i.customId !== REROLL_SELECT_ID) return false;
+        if (i.user.id !== interaction.user.id) {
+          // Left unanswered, the other player would see "This interaction failed".
+          void i.reply({ content: NOT_THE_ROLLER, flags: MessageFlags.Ephemeral }).catch(() => {});
+          return false;
+        }
+        return true;
+      },
       time: REROLL_TIMEOUT_MS,
     });
 
@@ -132,8 +143,12 @@ export async function execute(interaction: ChatInputCommandInteraction, _ctx: Co
       total: result.total,
     });
   } catch (error) {
-    // Timeout (or a failed update): drop the menu so it cannot be used late.
+    // Timeout (or a failed update): drop the menu so it cannot be used late. Send the
+    // embed again too: if `press.update` threw after the dice were rerolled, the message
+    // would otherwise keep showing the old result.
     logEvent('info', 'v5_reroll_ended', { userId: interaction.user.id, reason: errorToMessage(error) });
-    await interaction.editReply({ components: [] }).catch(() => {});
+    await interaction
+      .editReply({ embeds: [buildRollEmbed(author, result, embedOpts)], components: [] })
+      .catch(() => {});
   }
 }
