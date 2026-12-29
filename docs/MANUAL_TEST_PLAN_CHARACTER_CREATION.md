@@ -151,9 +151,11 @@ The most common path. Budget is **15 XP**.
 > (asserted only in `submit-refusals`), approved from its review page, and the roster's
 > `creation_xp` is read back (`character-creation-local`, `revision-cycle`,
 > `tampering`, `normalisation`). **Manual:** 3.2 partly (the review page's Creation XP budget /
-> Spent / Banks into play row: the figures, budget, spent and banks, are asserted for the tampered
-> sheets in `tampering`; how the row reads on an ordinary draft stays manual), 3.3 and 3.4 (the banked figure and forfeit warning
-> text), 3.6 (a sect other than Anarch), 3.8 to 3.10h.
+> Spent / Banks into play row: the figures, budget, spent and banks, are asserted only in 7.1
+> and 7.3 of `tampering`, for those two tampered sheets; how the row reads on an ordinary
+> draft stays manual), 3.3 partly (the banked figure equals the unspent budget in 7.1 and 7.3,
+> and the cap of 5 shows as the roster's `creation_xp` in 7.4, both on edited sheets), 3.4
+> (the forfeit warning text), 3.6 (a sect other than Anarch), 3.8 to 3.10h.
 
 ---
 
@@ -269,9 +271,9 @@ approve. Each of those saves writes a `cc_draft_save` audit row, except a refuse
 > reads *Neonate* and the draft banks 0, as the step now says. The same spec checks the
 > ownership and role walls: a second player who may create characters gets the ownership
 > check's 403 on someone else's draft (read, save, submit, delete), a player the creator
-> is not open to gets the rollout gate's `character_creation_disabled`, a player is sent
-> to login from the staff pages and from a hand-built approve, and an approved draft
-> cannot be edited or deleted.
+> is not open to gets the rollout gate's `character_creation_disabled`, a player is
+> turned away from the staff pages (a redirect or a 403) while a hand-built approve goes
+> to login, and an approved draft cannot be edited or deleted.
 > **Manual:** 7.6 to 7.8 and 7.10 to 7.16 (a corrupt stored blob needs a database
 > write, 7.7 an old-format draft, 7.8 loresheet checks, 7.10 to 7.13 raw request
 > bodies, 7.14 spends, 7.15 and 7.16 the damaged-data and import pages).

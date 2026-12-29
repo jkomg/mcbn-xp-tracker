@@ -148,23 +148,23 @@ class IsolationTest(unittest.TestCase):
                     self.server.check_isolation(self.app, self.scratch)
                 self.assertIn(name, str(caught.exception))
 
-    def test_the_guard_refuses_a_python_dotenv_that_may_ignore_the_disable_switch(self):
+    def test_the_launcher_refuses_a_python_dotenv_that_may_ignore_the_disable_switch(self):
         from unittest import mock
 
         for version in ('1.1.1', '1.0.0', '0.21.1', 'not-a-version'):
             with self.subTest(version), mock.patch.object(
                     self.server, 'installed_dotenv_version', return_value=version):
                 with self.assertRaises(self.server.RefusedToStart) as caught:
-                    self.server.check_isolation(self.app, self.scratch)
+                    self.server.refuse_unsafe_dotenv()
                 self.assertIn('python-dotenv', str(caught.exception))
 
-    def test_the_guard_accepts_python_dotenv_1_2_and_newer_or_none_installed(self):
+    def test_the_launcher_accepts_python_dotenv_1_2_and_newer_or_none_installed(self):
         from unittest import mock
 
         for version in ('1.2.0', '1.2.2', '1.10.0', '2.0', None):
             with self.subTest(version), mock.patch.object(
                     self.server, 'installed_dotenv_version', return_value=version):
-                self.server.check_isolation(self.app, self.scratch)
+                self.server.refuse_unsafe_dotenv()
 
     def test_the_installed_python_dotenv_is_new_enough(self):
         self.assertIsNone(self.server.dotenv_problem(self.server.installed_dotenv_version()))
@@ -279,6 +279,40 @@ class IsolationTest(unittest.TestCase):
                 self.app.config[key] = original
             else:
                 del self.app.config[key]
+
+
+class DotenvOrderTest(unittest.TestCase):
+    """The python-dotenv check has to run before config.py can read a .env file."""
+
+    def _run_main(self, version):
+        # A real process with a stand-in `app` package, so nothing here builds the
+        # real app: it only reports whether main() got as far as create_app().
+        with tempfile.TemporaryDirectory(prefix='mcbn-e2e-local-order-') as tmp:
+            code = (
+                'import importlib.util, sys, types\n'
+                f'spec = importlib.util.spec_from_file_location("s", {str(SERVER_PATH)!r})\n'
+                'm = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n'
+                f'm.installed_dotenv_version = lambda: {version!r}\n'
+                'def create_app():\n'
+                '    print("REACHED create_app")\n'
+                '    raise SystemExit(0)\n'
+                'fake = types.ModuleType("app"); fake.create_app = create_app\n'
+                'sys.modules["app"] = fake\n'
+                f'sys.argv = ["server.py", "--scratch", {str(Path(tmp) / "scratch")!r}, "--run-token", "0" * 32]\n'
+                'm.main()\n'
+            )
+            return subprocess.run(
+                [sys.executable, '-I', '-c', code], capture_output=True, text=True, timeout=60)
+
+    def test_an_old_python_dotenv_stops_main_before_the_app_is_imported(self):
+        result = self._run_main('1.1.1')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('REACHED create_app', result.stdout)
+        self.assertIn('python-dotenv', result.stderr)
+
+    def test_a_new_enough_python_dotenv_lets_main_reach_create_app(self):
+        result = self._run_main('1.2.2')
+        self.assertIn('REACHED create_app', result.stdout, result.stdout + result.stderr)
 
 
 class SignalTest(unittest.TestCase):
