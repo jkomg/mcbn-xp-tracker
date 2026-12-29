@@ -421,7 +421,7 @@ throughout, and it is the reason the traps above are known.
 - [docs/RUN_LOCAL_FROM_BACKUP.md](docs/RUN_LOCAL_FROM_BACKUP.md) — run the web app
   against last night's Turso dump, e.g. during a Turso outage
 - [docs/ATLAS.md](docs/ATLAS.md) and [docs/design/ATLAS.md](docs/design/ATLAS.md) — the
-  logged-in Nashville atlas and its design record (needs `CARTO_BASEMAP_KEY`)
+  logged-in Nashville atlas and its design record (MapLibre + OpenFreeMap, no key)
 - [CLAUDE.md](CLAUDE.md) — the same ground, oriented toward Claude Code sessions
 
 

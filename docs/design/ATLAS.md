@@ -8,27 +8,94 @@ Issue: [#497](https://github.com/jkomg/mcbn-xp-tracker/issues/497).
 
 - **Scope.** A read-only, layered map of domains and coteries, linked to the
   wiki. No haven placement, no editing, no staff boundary management.
-- **Basemap.** CARTO dark raster tiles
-  (`basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png?key=...`),
-  shown with the attribution "© OpenStreetMap contributors © CARTO". The key
-  comes from `CARTO_BASEMAP_KEY` (Flask config). If it is unset or empty no
-  tile layer is added and no CARTO request is made (keyless tiles only return
-  an "API KEY REQUIRED" watermark): the shapes show on a dark background with
-  a "Street map unavailable" note. The key is passed in the login-gated page
-  (a `data-tile-url` attribute), never in `/atlas/data.json`. A browser tile
-  key is necessarily visible to signed-in users' browsers, so the owner should
-  restrict it to the site's domains in the CARTO dashboard. Production and dev
-  need the variable bound in the deploy workflows (owner's job). Tiles are the
-  only external request the map makes; if they fail at runtime a notice says
-  so and the shapes and list still work.
+- **Basemap.** OpenFreeMap vector tiles
+  (`https://tiles.openfreemap.org/planet`, no key, no account) drawn by
+  MapLibre GL in a dark style built in `atlas.js`, replacing Leaflet and the
+  CARTO raster tiles (owner decision on #627, 29 Dec 2026: "yes, build the new
+  Atlas with OpenFreeMap, keep today's borders"). The attribution
+  "OpenFreeMap © OpenMapTiles Data from OpenStreetMap" is always shown, not
+  collapsed, and built from DOM nodes (links carry `rel="noopener noreferrer"`)
+  rather than MapLibre's own attribution control. The tile URL is a `data-tiles-url` attribute on the page, so the
+  script holds no host. Domains, sewers and merits are GeoJSON layers drawn
+  over the tiles, so if the tile host is down or blocked they still draw on a
+  plain dark background with a short notice, and their labels still render
+  because the label glyphs are vendored (below). The CARTO key
+  (`CARTO_BASEMAP_KEY`) and its config are removed.
 - **Visibility.** Logged-in players only, enforced server-side on the page and
   on the JSON. A logged-out visitor is redirected to login from `/atlas/` and
   gets `401` (no body data) from `/atlas/data.json`. Responses are
   `private, no-store`, `Vary: Cookie`.
-- **Leaflet 1.9.4** is vendored under `app/static/vendor/leaflet/` (BSD-2,
-  licence included). The app sets no Content-Security-Policy, so no header
-  needed changing; if one is added later it must allow
-  `img-src https://basemaps.cartocdn.com` and nothing broader for the map.
+- **Vendored, no CDN.** MapLibre GL JS 5.24.1 (BSD-3-Clause), the 19 merit
+  icons from Bootstrap Icons 1.13.2 (MIT) and the Noto Sans label glyphs
+  (SIL OFL 1.1) live under `app/static/vendor/` with their licences and a
+  README naming the versions; a test checks the pinned version against the file.
+- **Content-Security-Policy.** The app sets none, so nothing blocks the map and
+  no header was changed. If one is added to `/atlas/` it needs, narrowly:
+  `script-src 'self'`, `worker-src blob:` (MapLibre's worker),
+  `img-src 'self' data: blob:` (the zoom buttons are `data:` images in
+  MapLibre's CSS), `connect-src 'self' https://tiles.openfreemap.org` (data,
+  glyph and tile requests) and `style-src 'self'` (the script sets element styles
+  through the CSSOM, which `style-src` does not block). Safari before 15.5 also
+  wants `child-src blob:` for the worker. A test fails if the atlas starts
+  sending a policy that lacks the worker, image or tile-host grants, or uses a
+  wildcard. Checked in Chromium on 29 Dec 2026 by injecting a policy with exactly
+  those grants on `/atlas/`: the map drew and the only violations were the site
+  template's own Google Fonts stylesheet; dropping `worker-src blob:`, the tile
+  host or `data:` each broke the map (worker blocked, tile fetch blocked, zoom
+  buttons and checkbox images blocked).
+- **Keep from the first slice.** Login requirement, `401` on the data endpoint,
+  the server-side field allowlist (the data output is unchanged), the coteries
+  list with wiki links, layer toggles, a keyboard-usable list as the map's
+  alternative, and `textContent`-only rendering.
+
+## Map design (#627)
+
+- Per-domain colours (a table in `atlas.js`, keyed by domain name; a domain
+  with no entry gets a spare colour), domain name labels, merit pins coloured by
+  the merit's domain. The domain and the merit type are read from the
+  description's `Domain:` and `Merit:` lines on the client, so the data endpoint
+  is untouched.
+- Pins are small dots zoomed out and larger dots carrying the merit type's icon
+  zoomed in. Sewer tunnels are dashed gold lines; outfalls are gold dots.
+- Search (names first, then descriptions), merit-type chips (one at a time, with
+  counts), a detail card, and the list in the panel. Search and chips narrow
+  the pins and the list; domains stay as context.
+- **Pins and labels.** A domain's name is drawn *on top of* the pins, at the point
+  inside the border that is farthest from the border and from every pin
+  (`labelPoint`), so a label is not written across a cluster of merits.
+- **Selected outline.** The selected domain's border is a separate layer drawn
+  after every domain's border, so a neighbour's border cannot hide any part of it.
+- **Attribution and the card on phones.** The detail card sits 34 px above the
+  map's bottom edge, which leaves the attribution line free, and is at most 45 %
+  of the map's height. A script check on a 390 px viewport confirmed the two
+  rectangles do not intersect.
+- **Notices sit above the map**, not in the panel under it, because on a phone
+  the panel is below the map and a notice there would never be seen.
+- **Focus and filters.** Picking a place from the list or from search moves
+  focus to the detail card (a labelled region, since the list button that was
+  pressed is rebuilt); closing it (button or Escape) puts focus back on that
+  list item, the search box, or the map. A pick that the active merit chip,
+  search text or layer toggle would hide widens the filter first, and the
+  selection ring only draws on a pin that is itself showing. Behaviour like this
+  is covered by `tests/atlas_dom/harness.mjs` (jsdom, MapLibre faked), run from
+  `tests/test_atlas.py`; it needs `npm ci` in `apps/character-app` for jsdom, and
+  fails (rather than skips) when `REQUIRE_LORESHEET_CATALOG=1` and it is missing.
+- **Tile outage versus an empty tile.** A 404/204 on one tile request is empty
+  ground and is ignored. The same 404 on the source's TileJSON document, any
+  other status, or a network failure raises the notice; the next tile that loads
+  clears it.
+- **Screenshots** (local run, real tiles, 29 Dec 2026):
+  [desktop](../images/atlas-maplibre-desktop.png),
+  [zoomed to a merit](../images/atlas-maplibre-desktop-zoomed-merit.png),
+  [selected domain](../images/atlas-maplibre-desktop-selected-domain.png),
+  [phone with the card open](../images/atlas-maplibre-phone-card.png),
+  tiles blocked ([desktop](../images/atlas-maplibre-desktop-tiles-failed.png),
+  [phone](../images/atlas-maplibre-phone-tiles-failed.png)) and
+  [no WebGL](../images/atlas-maplibre-desktop-no-webgl.png).
+- **Failure states.** Tiles down: notice, map still has domains, sewers, merits
+  and labels. No WebGL (or the library did not load): the map is not created, a
+  notice says so, and search, chips, layer toggles, list and the detail card all
+  work. A lost WebGL context takes the same path.
 
 ## What is in the slice
 
@@ -405,8 +472,8 @@ way to move a pin that does not depend on dragging (for example a "move here"
 button after tapping a spot) plus keyboard access. The existing list view stays
 the text alternative for reading; the design review should decide what the text
 alternative for placing is. Placement should be disabled, with a clear note,
-when no street map is available (`CARTO_BASEMAP_KEY` unset): placing a pin on a
-blank dark background would be guesswork.
+when no street map is available (the tiles failed to load, so the map is the
+plain dark background): placing a pin on a blank background would be guesswork.
 
 ### Tests the change should carry
 

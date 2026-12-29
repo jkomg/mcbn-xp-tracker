@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- **Atlas: a new map front end, MapLibre GL over OpenFreeMap (Refs #497, #627).**
+  Owner decision on #627: build the new Atlas with OpenFreeMap and keep today's
+  borders. The map now draws OpenFreeMap vector tiles (no key) in a dark style
+  with MapLibre GL JS 5.24.1, replacing Leaflet and the CARTO raster tiles. Each
+  domain has its own colour and name; merit pins take their domain's colour, are
+  small dots zoomed out and carry the merit type's icon zoomed in; the sewers are
+  dashed lines. New search (names first), one-at-a-time merit-type chips and a
+  detail card. Kept: the login requirement, `401` on `/atlas/data.json`, the
+  server-side field allowlist (the data output is unchanged), the coteries list
+  with wiki links, layer toggles, the keyboard-usable list and text-only
+  rendering. Fixed against the mock-up: a domain's name is drawn on top of the
+  pins at the point farthest from them; the selected domain's border is drawn
+  above every other border; the detail card leaves the attribution clear on a
+  phone. If the tiles fail, the domains, sewers, merits and their labels still
+  draw with a notice above the map; with no WebGL the map is replaced by a notice
+  and the list, search and chips keep working. MapLibre, 19 Bootstrap Icons
+  (1.13.2, MIT) and the Noto Sans label glyphs (OFL) are vendored with their
+  licences, and Leaflet is removed. **Removed:** the `CARTO_BASEMAP_KEY`
+  setting and env var (nothing else read it, and no workflow in `.github/`
+  mentions it, so none was touched). The app sets no Content-Security-Policy, so none was
+  changed; `docs/ATLAS.md` lists what MapLibre would need if one is added. No
+  boundary geometry, database, `packages/` or workflow change. Review repairs:
+  focus moves to the detail card after a list or search pick and returns to the
+  list item, search box or map on close; a search pick hidden by the merit chip
+  now resets the chip; a missing TileJSON (or any non-empty-tile failure) raises
+  the street-map notice, while a 404 on a single tile does not; attribution links
+  carry `rel="noopener noreferrer"`; closing a card opened by clicking the map
+  returns focus to the map canvas (not its unfocusable container); DOM tests
+  (jsdom) cover these.
+
 - **A tool to clear the roster before go-live (#623).** `apps/web/scripts/clear_roster.py`
   deletes every character in any status, with their claims, spends, ledger entries,
   backgrounds and blanks, wish list, coteries (members, invitations, advantages), boons,

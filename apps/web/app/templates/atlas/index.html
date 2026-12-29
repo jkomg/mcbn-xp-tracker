@@ -1,7 +1,7 @@
 {% extends "base.html" if is_staff else "player/base.html" %}
 {% block title %}Atlas — MCbN{% endblock %}
 {% block head %}
-<link href="{{ leaflet_base }}/leaflet.css" rel="stylesheet">
+<link href="{{ maplibre_base }}/maplibre-gl.css" rel="stylesheet">
 <link href="{{ url_for('static', filename='atlas/atlas.css') }}" rel="stylesheet">
 {% endblock %}
 {% block content %}
@@ -10,47 +10,49 @@
     <span class="text-muted small">Domains, sewers and domain merits of Nashville. Boundaries are approximate.</span>
 </div>
 
-<div class="atlas" id="atlas" data-data-url="{{ data_url }}"{% if tile_url %} data-tile-url="{{ tile_url }}"{% endif %}>
-    <section class="atlas-panel" aria-label="Atlas controls">
-        <div class="mb-3">
-            <label for="atlas-search" class="form-label small text-muted mb-1">Search</label>
-            <input type="search" id="atlas-search" class="form-control form-control-sm"
-                   placeholder="Domain, place, merit or coterie" autocomplete="off">
-            <div id="atlas-count" class="small text-muted mt-1" aria-live="polite"></div>
-        </div>
-
+<div class="atlas" id="atlas" data-data-url="{{ data_url }}" data-tiles-url="{{ tiles_url }}"
+     data-glyphs-url="{{ glyphs_base }}" data-icons-url="{{ icons_base }}">
+    <section class="atlas-panel" aria-label="Atlas controls and list">
         <fieldset class="mb-3">
             <legend class="form-label small text-muted mb-1">Layers and legend</legend>
             <div id="atlas-layers"></div>
+            <div id="atlas-legend" class="atlas-legend small text-muted" aria-label="Domain colours"></div>
         </fieldset>
-
-        <div id="atlas-status" class="alert alert-secondary small py-2" role="status">Loading the atlas…</div>
-        {% if not tile_url %}
-        <div id="atlas-tiles-note" class="alert alert-secondary small py-2" role="status">
-            Street map unavailable. The shapes and the list still work.
-        </div>
-        {% endif %}
-        <div id="atlas-tiles-warning" class="alert alert-warning small py-2 d-none" role="status">
-            The basemap tiles could not be loaded. The shapes and the list still work.
-        </div>
-
-        <div id="atlas-detail" class="atlas-detail mb-3" aria-live="polite" tabindex="-1">
-            <p class="text-muted small mb-0">Select a place on the map or in the list to read about it.</p>
-        </div>
 
         <h3 class="h6 text-muted mb-2">List</h3>
         <div id="atlas-list"></div>
         <p class="small text-muted mt-3 mb-0" id="atlas-provenance"></p>
     </section>
 
-    <div class="atlas-map-wrap">
-        <div id="atlas-map" role="region" aria-label="Map of Nashville"></div>
+    <div class="atlas-map-wrap" id="atlas-wrap">
+        <div class="atlas-notices">
+            <div id="atlas-status" class="alert alert-secondary small py-2" role="status">Loading the atlas…</div>
+            <div id="atlas-nomap-warning" class="alert alert-warning small py-2 d-none" role="status">
+                The map could not be drawn here: this browser has no WebGL, or the map library did not load.
+                The search and the list below still work.
+            </div>
+            <div id="atlas-tiles-warning" class="alert alert-warning small py-2 d-none" role="status">
+                The street map could not be loaded. The domains, merits and the list still work.
+            </div>
+        </div>
+        <div class="atlas-stage" id="atlas-stage">
+            <div class="atlas-toolbar" id="atlas-toolbar">
+                <label for="atlas-search" class="visually-hidden">Search places, merits and domains</label>
+                <input type="search" id="atlas-search" class="atlas-search" autocomplete="off"
+                       placeholder="Search places, merits, domains" aria-controls="atlas-results">
+                <div id="atlas-count" class="visually-hidden" aria-live="polite"></div>
+                <ul id="atlas-results" class="atlas-results" hidden></ul>
+                <div id="atlas-chips" class="atlas-chips" role="group" aria-label="Show one kind of merit"></div>
+            </div>
+            <div id="atlas-map" role="region" aria-label="Map of Nashville"></div>
+            <div id="atlas-detail" class="atlas-card" role="region" aria-labelledby="atlas-detail-title" aria-live="polite" tabindex="-1" hidden></div>
+        </div>
     </div>
 </div>
 <noscript><p class="text-muted mt-3">The atlas needs JavaScript. The wiki's
     <a href="{{ url_for('wiki.category', category='coteries') }}">coteries</a> pages list the same coteries.</p></noscript>
 {% endblock %}
 {% block scripts %}
-<script src="{{ leaflet_base }}/leaflet.js"></script>
+<script src="{{ maplibre_base }}/maplibre-gl.js"></script>
 <script src="{{ url_for('static', filename='atlas/atlas.js') }}"></script>
 {% endblock %}

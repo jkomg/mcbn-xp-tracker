@@ -39,7 +39,6 @@ POISON = {
     'WEB_APP_API_WRITE_TOKEN': 'poison',
     'CLOUD_SPEND_ADMIN_DISCORD_IDS': '1,2',
     'CLOUD_SPEND_BILLING_TABLE': 'poison.dataset.table',
-    'CARTO_BASEMAP_KEY': 'poison',
     'ALLOWED_DISCORD_IDS': '1,2',
     'FLASK_SECRET_KEY': 'poison',
     'AWS_ACCESS_KEY_ID': 'poison',

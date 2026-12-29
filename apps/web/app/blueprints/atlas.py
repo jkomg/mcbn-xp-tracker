@@ -1,7 +1,8 @@
 """The MCbN atlas: a read-only, layered map of domains and coteries (#497).
 
-First slice: logged-in players only. Geometry and descriptions come from the
-checked-in GeoJSON (regenerated from the reference KML by
+First slice: logged-in players only. The page draws it with MapLibre GL over
+OpenFreeMap tiles (#627); this module only serves the page and the data.
+Geometry and descriptions come from the checked-in GeoJSON (regenerated from the reference KML by
 scripts/build_atlas_geojson.py). Coteries come from the existing coterie
 records, are shown only when they already have a public Chronicle Wiki page,
 and carry no geometry, because no record ties a coterie to a place.
@@ -17,9 +18,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from urllib.parse import quote
-
-from flask import Blueprint, current_app, jsonify, render_template, url_for
+from flask import Blueprint, jsonify, render_template, url_for
 
 from app.auth import is_logged_in, require_login
 from app.blueprints.wiki import WIKI_PUBLIC_STATUSES
@@ -102,27 +101,24 @@ def _private_cache(response):
     return response
 
 
-TILE_URL = 'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png?key='
-
-
-def _tile_url() -> str | None:
-    """The keyed tile template, or None when no key is configured.
-
-    Goes to the page only (never the data JSON), and only after the login
-    check. With no key there is no tile URL at all: keyless CARTO tiles return
-    a watermark, so the map is not asked for them.
-    """
-    key = (current_app.config.get('CARTO_BASEMAP_KEY') or '').strip()
-    return TILE_URL + quote(key, safe='') if key else None
+# The one external host the map talks to: OpenFreeMap vector tiles (no key).
+# It goes to the page as a data attribute so the script holds no host, and the
+# CSP note in docs/ATLAS.md has one place to name. Glyphs (label fonts), icons,
+# MapLibre and its CSS are all vendored under /static/vendor/.
+TILES_URL = 'https://tiles.openfreemap.org/planet'
 
 
 @bp.route('/atlas/')
 @require_login
 def index():
+    def static_dir(path):
+        return url_for('static', filename=path).rstrip('/') + '/'
     return render_template('atlas/index.html',
-                           tile_url=_tile_url(),
+                           tiles_url=TILES_URL,
                            data_url=url_for('atlas.data'),
-                           leaflet_base=url_for('static', filename='vendor/leaflet'))
+                           maplibre_base=url_for('static', filename='vendor/maplibre-gl'),
+                           glyphs_base=static_dir('vendor/noto-sans-glyphs'),
+                           icons_base=static_dir('vendor/bootstrap-icons'))
 
 
 @bp.route('/atlas/data.json')
