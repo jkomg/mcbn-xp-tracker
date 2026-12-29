@@ -121,10 +121,12 @@ Things that bite people:
   catalogue skip locally; CI requires it, so they fail there if it is missing.
 - **The suite runs in parallel.** `apps/web/pytest.ini` sets `-n auto`
   (pytest-xdist: one worker per CPU), because the serial run outgrew CI's
-  15-minute limit (4,528 tests took 14 minutes and more on the runner). On a
-  4-CPU runner the whole run now takes a few minutes. Pass `-n 0` to run in one
-  process, which you want under a debugger or when reading output in order
-  (`pytest -n 0 tests/test_wiki.py -x`), and `-n 4` to cap the workers. If
+  15-minute limit (4,528 tests took 10-14 minutes, and over the 15-minute
+  limit on some runs). On a 4-CPU runner the whole run now takes a few minutes.
+  Pass `-n 0` to run in one process, which you want under a debugger or when
+  reading output in order (`pytest -n 0 tests/test_wiki.py -x`); it is the
+  supported single-process switch and `-p no:xdist` is not. Pass `-n 4` to cap
+  the workers. If
   pytest says `unrecognized arguments: -n`, your venv predates this: run
   `pip install -r requirements.txt` again. Coverage is combined across workers
   by pytest-cov, so the gate and the percentage are the same as in a serial run.
