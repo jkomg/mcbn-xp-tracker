@@ -169,6 +169,47 @@ class IsolationTest(unittest.TestCase):
     def test_the_installed_python_dotenv_is_new_enough(self):
         self.assertIsNone(self.server.dotenv_problem(self.server.installed_dotenv_version()))
 
+    def test_the_guard_refuses_a_creator_pilot_list_that_is_not_just_the_local_player(self):
+        self._assert_refused_with_config('CHARACTER_CREATION_PILOT_DISCORD_IDS', '1,2')
+        self._assert_refused_with_config('CHARACTER_CREATION_PILOT_DISCORD_IDS', '')
+
+    def test_the_player_sessions_are_not_staff_and_only_the_pilot_may_create(self):
+        server = self.server
+        host = '127.0.0.1'
+        states = {
+            'staff': server.mint_staff_storage_state(self.app, host),
+            'player': server.mint_player_storage_state(
+                self.app, host, server.PLAYER_DISCORD_ID, server.PLAYER_NAME),
+            'other': server.mint_player_storage_state(
+                self.app, host, server.OTHER_PLAYER_DISCORD_ID, server.OTHER_PLAYER_NAME),
+        }
+
+        def fetch(who, path):
+            client = self.app.test_client()
+            cookie = states[who]['cookies'][0]
+            client.set_cookie(cookie['name'], cookie['value'], domain=host)
+            return client.get(path, base_url=f'http://{host}', follow_redirects=False)
+
+        for who, is_staff in (('staff', True), ('player', False), ('other', False)):
+            with self.subTest(who):
+                me = fetch(who, '/api/auth/me')
+                self.assertEqual(me.status_code, 200)
+                self.assertIs(me.get_json()['is_staff'], is_staff)
+        # Staff and the pilot player may create; the other player is turned away.
+        self.assertEqual(fetch('player', '/api/cc/characters').status_code, 200)
+        self.assertEqual(fetch('staff', '/player/new').status_code, 200)
+        self.assertEqual(fetch('player', '/player/new').status_code, 200)
+        self.assertEqual(fetch('other', '/player/new').status_code, 302)
+        # No staff page opens to a player.
+        for who in ('player', 'other'):
+            with self.subTest(f'{who} on staff pages'):
+                self.assertEqual(fetch(who, '/cc-admin/drafts').status_code, 302)
+
+    def test_a_player_session_cannot_be_minted_for_a_staff_id(self):
+        with self.assertRaises(self.server.RefusedToStart):
+            self.server.mint_player_storage_state(
+                self.app, '127.0.0.1', self.server.STAFF_DISCORD_ID, 'imposter')
+
     def _assert_refused_with_config(self, key, value):
         original = self.app.config[key] if key in self.app.config else None
         had = key in self.app.config

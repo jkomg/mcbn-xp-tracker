@@ -274,6 +274,8 @@ tests = spawn(
             ...safeEnv,
             E2E_LOCAL_BASE_URL: baseURL,
             E2E_LOCAL_STORAGE_STATE: join(scratch, "storage-state.json"),
+            E2E_LOCAL_PLAYER_STORAGE_STATE: join(scratch, "player-storage-state.json"),
+            E2E_LOCAL_OTHER_PLAYER_STORAGE_STATE: join(scratch, "other-player-storage-state.json"),
         },
         stdio: "inherit",
         // Its own process group, so one signal reaches the Playwright runner and

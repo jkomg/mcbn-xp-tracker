@@ -22,8 +22,11 @@ separate Discord OAuth app. Nothing you do here touches production data.
 
 > **No Discord account, or dev is busy?** `npm run e2e:local` (in `apps/character-app`)
 > runs the creator and staff review against a throwaway local Flask and SQLite
-> database, signed in as a made-up staff user. It covers one neonate from the
-> wizard to the roster, not the manual plan. See [LOCAL_E2E_RUNNER.md](LOCAL_E2E_RUNNER.md).
+> database, signed in as a made-up staff user, a made-up player and a second player.
+> It runs the wizard to the roster, the revision cycle, submit refusals, tampered
+> sheets, name and category normalisation, and the player's pages at phone width, and
+> its coverage table says which manual-plan steps those are. The rest of the plan, and
+> anything that needs Discord, stays manual. See [LOCAL_E2E_RUNNER.md](LOCAL_E2E_RUNNER.md).
 
 ## Getting in
 

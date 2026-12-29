@@ -1,0 +1,94 @@
+import type { Page } from "@playwright/test"
+import { walkNeonateToStartingXp } from "../e2e/wizard"
+import { expect, fetchDraft, saveDraftCopy, submitDraft, test, uniqueName, waitForDraftId } from "./support"
+
+/**
+ * What a player sees on a phone, against the real Flask app (Set 1 and Set 2's 2.3b, "on
+ * a phone"): My Characters with a draft and the staff note, then the creator walked from
+ * the first step to Review & Submit at 390 px wide and submitted. At every stop nothing
+ * may stick out sideways, and what a player must press must be on the screen.
+ *
+ * The hermetic suite already pins the hunting-pool text at this width with a stubbed API;
+ * this adds the served pages and a draft that really saves. Left manual: how it looks and
+ * feels (spacing, tap comfort, the soft keyboard), and a real phone's browser.
+ */
+
+const PHONE = { width: 390, height: 844 }
+
+test.use({ viewport: PHONE })
+
+async function expectNoSidewaysScroll(page: Page, where: string) {
+    // How far past the screen's right edge the page (and its body) extend; 0 or less is fine.
+    const [pageWidth, bodyWidth] = await page.evaluate(() => [
+        document.documentElement.scrollWidth - window.innerWidth,
+        document.body.scrollWidth - window.innerWidth,
+    ])
+    expect(pageWidth, `${where}: the page scrolls sideways`).toBeLessThanOrEqual(0)
+    expect(bodyWidth, `${where}: the body scrolls sideways`).toBeLessThanOrEqual(0)
+}
+
+async function expectOnScreen(page: Page, testId: string) {
+    const box = await page.getByTestId(testId).boundingBox()
+    expect(box, `${testId} is not on the page`).toBeTruthy()
+    expect(box!.x, `${testId} starts left of the screen`).toBeGreaterThanOrEqual(0)
+    expect(box!.x + box!.width, `${testId} ends right of the screen`).toBeLessThanOrEqual(PHONE.width)
+}
+
+test("My Characters on a phone: the draft, its staff note and its buttons fit the screen", async ({ page: staff, player, template }) => {
+    const name = uniqueName("PhoneList")
+    const id = await saveDraftCopy(player, template, name)
+    expect((await submitDraft(player, id)).status()).toBe(200)
+    await staff.goto(`/cc-admin/drafts/${id}`)
+    const note = "Please add more detail about your sire. ".repeat(6).trim()
+    await staff.locator("#revision_notes").fill(note)
+    await staff.getByRole("button", { name: "Request Revision" }).click()
+    await expect.poll(async () => (await fetchDraft(staff, id)).status).toBe("revision_requested")
+
+    await player.goto("/player/")
+    const row = player.locator(`#draft-row-${id}`)
+    await expect(row.getByText("Revision Requested")).toBeVisible()
+    await expect(row.getByText("Please add more detail about your sire.").first()).toBeVisible()
+    await expectNoSidewaysScroll(player, "My Characters")
+    // Edit and Delete are on the screen, wide enough to press, and the note stays inside its row.
+    for (const control of [row.getByRole("link", { name: "Edit" }), row.locator(".draft-delete-btn")]) {
+        await expect(control).toBeInViewport({ ratio: 1 })
+        const box = await control.boundingBox()
+        expect(box!.width).toBeGreaterThanOrEqual(30)
+        expect(box!.height).toBeGreaterThanOrEqual(28)
+    }
+    const rowBox = (await row.boundingBox())!
+    const noteBox = (await row.locator(".alert").boundingBox())!
+    expect(noteBox.x + noteBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1)
+})
+
+test("a player builds and submits a neonate on a phone", async ({ player }) => {
+    const name = uniqueName("PhoneBuild")
+    await player.goto("/player/new?new=1")
+    await expect(player.getByTestId("age-category-neonate-card")).toBeVisible()
+    await expectNoSidewaysScroll(player, "age category step")
+    await expectOnScreen(player, "age-category-neonate-card")
+
+    await walkNeonateToStartingXp(player, name)
+    const draftId = await waitForDraftId(player)
+    await expectNoSidewaysScroll(player, "Starting XP step")
+    await player.getByTestId("starting-xp-continue-button").click()
+    await expectNoSidewaysScroll(player, "Background Stories step")
+    await player
+        .getByTestId("background-story-Adversary-text")
+        .fill("Marcus Hale, a Ventrue who lost a feeding ground to her and has not forgotten.")
+    await player.getByTestId("background-story-Resources-text").fill("Night-shift pharmacy work and a small inheritance.")
+    await player.getByTestId("background-stories-confirm-button").click()
+
+    await expect(player.getByTestId("final-character-name")).toHaveText(name)
+    await expectNoSidewaysScroll(player, "Review & Submit")
+    await player.getByTestId("final-submit-button").scrollIntoViewIfNeeded()
+    await expectOnScreen(player, "final-submit-button")
+    await player.getByTestId("final-submit-button").click()
+    await expect.poll(async () => (await fetchDraft(player, draftId)).status).toBe("submitted")
+
+    // Back on My Characters nothing offers to edit the submitted draft (the page lists only
+    // drafts and revision requests; a submitted one waits for staff).
+    await player.goto("/player/")
+    await expect(player.locator(`a[href*="draft=${draftId}"]`)).toHaveCount(0)
+    await expectNoSidewaysScroll(player, "My Characters after submit")
+})
