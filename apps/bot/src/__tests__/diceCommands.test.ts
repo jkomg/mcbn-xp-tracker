@@ -257,7 +257,7 @@ describe('/roll', () => {
     const resent = interaction.editReply.mock.calls[0][0] as unknown as { embeds: Array<{ toJSON: () => unknown }>; components: unknown[] };
     expect(resent.components).toEqual([]);
     const embed = resent.embeds[0].toJSON() as ReturnType<typeof embedOf>;
-    expect(field(embed, 'Result')).toBe('0 successes\n💀 Total Failure');
+    expect(field(embed, 'Result')).toBe('0 successes\n✖ Failed');
   });
 
   it('does not let another player use the reroll menu, and tells them so privately', async () => {
