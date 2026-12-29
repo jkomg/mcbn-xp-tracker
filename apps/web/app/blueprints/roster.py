@@ -5,6 +5,8 @@ import io
 import json
 import logging
 from datetime import datetime, timezone
+
+from sqlalchemy import update
 from flask import (
     Blueprint, render_template, request, redirect, url_for, flash, abort,
     Response,
@@ -15,7 +17,9 @@ from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, u
 from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
 )
+from app.cc_xp import trade_among_equals_pick, trade_among_equals_pick_options
 from app.db import CharacterDraft, db
+from app.db_errors import commit_may_have_applied
 from app.name_match import find_character, name_is_taken, name_key
 from app.retirement_automation import enqueue_retirement_job
 
@@ -1149,6 +1153,23 @@ def _specialty_rows(skill_specialties):
     return rows
 
 
+def _trade_pick_panel(sheet_data) -> dict | None:
+    """What the edit page shows for Trade Among Equals (#582), or None when the
+    sheet does not hold Low Clan dot 4: ``current`` is what pricing reads now (see
+    ``trade_among_equals_pick``), ``options`` the Disciplines staff may record."""
+    if not isinstance(sheet_data, dict):
+        return None
+    current = trade_among_equals_pick(sheet_data, loose=True)
+    if current is None:
+        return None
+    key, options = trade_among_equals_pick_options(sheet_data)
+    choices = sheet_data.get('loresheet_choices')
+    # ``recorded``: an entry is saved, whether or not pricing can use it (a Thin-blood's
+    # cannot), so staff can always clear it.
+    return {'current': current, 'options': [name for _i, name in options],
+            'recorded': key is not None and isinstance(choices, dict) and key in choices}
+
+
 @bp.route('/<name>/edit-sheet', methods=['GET', 'POST'])
 @require_staff
 def edit_sheet(name):
@@ -1181,6 +1202,7 @@ def edit_sheet(name):
             draft=draft,
             sheet_json=sheet_json,
             specialty_rows=_specialty_rows(sheet_data.get('skill_specialties')),
+            trade_pick=_trade_pick_panel(sheet_data),
         )
 
     action = request.form.get('action', 'save')
@@ -1328,3 +1350,136 @@ def edit_skill_specialty(name):
     db.session.commit()
     flash(details + '.', 'success')
     return redirect(url_for('roster.edit_sheet', name=name))
+
+
+# One cap on what the Trade Among Equals form may carry: the longest Discipline
+# name is far shorter, and nothing longer is looked up, echoed or logged.
+_TRADE_PICK_MAX_INPUT = 64
+
+
+@bp.route('/<name>/trade-among-equals-pick', methods=['POST'])
+@require_staff
+def set_trade_among_equals_pick(name):
+    """Staff: record or clear the Trade Among Equals pick on the living sheet (#582).
+
+    A character who buys Low Clan dot 4 with XP after approval has no pick on
+    the sheet, so no in-clan price applies to the Discipline they meant (the
+    owner's ruling on #528: staff record it). The pick is saved where the creator
+    saves it (``loresheet_choices``), so every pricing path reads it. No XP is
+    charged. Refused plainly, saving nothing, when the sheet is missing or
+    unreadable, does not hold Low Clan dot 4, or the Discipline is not one Trade
+    Among Equals can price in-clan for this sheet.
+
+    The sheet is read, checked, and written by one UPDATE that also names the
+    sheet that was read, so a save landing meanwhile is not overwritten; the audit
+    row is staged in the same transaction. Log-only: the Sheets mirror carries no
+    sheet JSON. Clearing returns the sheet to the older rule (the first eligible
+    Discipline bought with Starting XP), which is what pricing did before a pick.
+    """
+    char_row = find_character(name)
+    if not char_row:
+        abort(404)
+    back = redirect(url_for('roster.edit_sheet', name=name))
+
+    draft = CharacterDraft.query.filter_by(roster_character_id=char_row.id, status='approved').first()
+    if not draft or not draft.character_data:
+        flash('No living sheet exists for this character yet.', 'danger')
+        return back
+    loaded = draft.character_data
+    try:
+        data = json.loads(loaded)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        data = None
+    if not isinstance(data, dict):
+        flash('Living sheet JSON is invalid; fix it in the editor first.', 'danger')
+        return back
+
+    action = request.form.get('action', '').strip()
+    raw = request.form.get('discipline', '')
+    if action not in ('set', 'clear') or len(raw) > _TRADE_PICK_MAX_INPUT:
+        flash('Choose a Discipline to record, or clear the pick.', 'danger')
+        return back
+    discipline = ' '.join(raw.split()).lower()
+
+    key, options = trade_among_equals_pick_options(data)
+    if key is None:
+        flash('The loresheet catalogue is unavailable on this deploy, so the pick cannot be '
+              'checked. Nothing was saved.', 'danger')
+        return back
+    choices = data.get('loresheet_choices')
+    if choices is not None and not isinstance(choices, dict):
+        flash('The sheet\'s saved loresheet choices are not readable; fix them in the JSON editor '
+              'first. Nothing was saved.', 'danger')
+        return back
+    choices = choices if isinstance(choices, dict) else {}
+    held = trade_among_equals_pick(data, loose=True)
+    if held is None:
+        flash('This sheet does not hold Low Clan dot 4 (Trade Among Equals), so there is no pick '
+              'to record. Nothing was saved.', 'danger')
+        return back
+
+    if action == 'clear':
+        if key not in choices:
+            flash('No Trade Among Equals pick is recorded on this sheet.', 'info')
+            return back
+        was = choices[key]
+        del choices[key]
+        details = f'Staff cleared the Trade Among Equals pick ({json.dumps(was)[:80]})'
+    else:
+        match = next(((i, n) for i, n in options if n == discipline), None)
+        if match is None:
+            if not options:
+                flash('This character has no Discipline Trade Among Equals can price in-clan '
+                      '(a Thin-blood, or every Low Clan Discipline is already in-clan). Nothing was saved.',
+                      'danger')
+            else:
+                flash('Trade Among Equals can price only: ' + ', '.join(n.title() for _i, n in options)
+                      + '. Nothing was saved.', 'danger')
+            return back
+        index, label = match
+        if choices.get(key) == {'pick': index}:
+            flash(f'{label.title()} is already the recorded Trade Among Equals pick.', 'info')
+            return back
+        was = json.dumps(choices[key])[:80] if key in choices else 'none recorded'
+        choices[key] = {'pick': index}
+        data['loresheet_choices'] = choices
+        details = f'Staff recorded the Trade Among Equals pick as {label.title()} (was: {was})'
+
+    if not choices and 'loresheet_choices' in data:
+        del data['loresheet_choices']
+    staff = get_staff_user()
+    now = datetime.now(timezone.utc)
+    # The first write takes the write lock; it matches only the sheet that was checked.
+    try:
+        result = db.session.execute(
+            update(CharacterDraft)
+            .where(CharacterDraft.id == draft.id,
+                   CharacterDraft.status == 'approved',
+                   CharacterDraft.character_data == loaded)
+            .values(character_data=json.dumps(data), updated_at=now)
+        )
+        if result.rowcount != 1:
+            db.session.rollback()
+            flash('The sheet changed while you were editing; the pick was not saved. '
+                  'Reload and try again.', 'danger')
+            return back
+        db_service.stage_audit_row(
+            staff_user=staff, action_type='staff_trade_among_equals_pick',
+            target=char_row.character_name, details=details,
+        )
+        db.session.commit()
+    except Exception as exc:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        if commit_may_have_applied(exc):
+            logger.error('staff_trade_among_equals_pick: commit outcome unknown', exc_info=True)
+            flash('Could not confirm the pick was saved: the database did not answer. It may have '
+                  'been saved; check the audit log and the sheet before trying again.', 'warning')
+        else:
+            logger.exception('staff_trade_among_equals_pick failed')
+            flash('Could not save the pick; nothing was changed. Try again.', 'danger')
+        return back
+    flash(details + '.', 'success')
+    return back

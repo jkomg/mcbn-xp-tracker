@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- **Staff can record a character's Trade Among Equals pick after approval
+  (#582, item 1).** A character who buys Low Clan dot 4 with XP after approval
+  has no pick on their sheet, so a spend of the Discipline they meant was priced
+  out-of-clan (#480). On the staff **Edit Living Sheet** page
+  (`/roster/<name>/edit-sheet`) a **Trade Among Equals** card, shown only for a
+  sheet that holds Low Clan dot 4, says what is priced in-clan now and lets staff
+  **Record pick** (a Low Clan Discipline that is not the clan's own and that no
+  loresheet dot already prices in-clan; the same test pricing uses, so a recorded
+  pick is never stale on arrival) or **Clear pick**. Clearing deletes the saved
+  entry, which puts the sheet back on the first-bought rule (#480): the first
+  eligible Discipline bought with Starting XP, if any. It is not a "no discount"
+  setting. The pick is saved where the creator saves it
+  (`loresheet_choices["low-clan:4:<n>"]`), so the player's spend form, the wish
+  list and staff approval read the same value. One commit writes the sheet and one
+  `staff_trade_among_equals_pick` audit row (staff name, character, the
+  Discipline and what the pick was before; log-only, as the Sheets mirror carries
+  no sheet JSON); the write names the sheet it checked, so a save landing
+  meanwhile is not overwritten. No XP is charged. A bad request (no sheet,
+  unreadable sheet or saved choices, no Low Clan dot 4, a Thin-blood, a
+  Discipline that cannot be priced, an over-long value) is refused with a plain
+  message and saves nothing; staff only (a Thin-blood's saved pick can still be
+  cleared). A Low Clan dot 4 bought after approval is stored as typed ("Low
+  Clan"); the card and a **recorded** pick recognise it the way every other
+  loresheet comparison does (#590). **No existing sheet's price changes**
+  without a recorded pick: creation pricing, the staff creation review and the
+  open-choice check still match the catalogue's id exactly, and a sheet that
+  holds the dot only as typed never gets the first-bought fallback. Known and
+  not new: a staff save in the raw JSON editor, or a spend approval, rewrites
+  the whole sheet from what it read earlier, so it can overwrite a pick
+  recorded in between; this change guards only its own write. Not changed: the
+  Sheets mirror's price for such a spend (#582 item 2) and the bot's `/xp
+  spend-cost` preview (item 3), which wait until after go-live.
 - **V5 dice commands for the Lasombra bot: `/roll`, `/rouse` and `/remorse`,
   ported from Saulot and off by default (#430, refs only).** The owner's answer
   on #528 was that Saulot's roller moves into Lasombra so the table can stop

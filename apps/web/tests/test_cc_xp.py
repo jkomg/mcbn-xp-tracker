@@ -819,3 +819,48 @@ def test_trade_among_equals_pick_summary_for_staff():
     # No catalogue here, so no choice can be read: the old first-bought rule.
     assert trade_among_equals_pick(held) == {'discipline': 'potence', 'named': False, 'stale': None}
     assert trade_among_equals_pick({**held, 'cc_xp_purchases': []}) == {'discipline': None, 'named': False, 'stale': None}
+
+
+# ── Low Clan dot 4 typed as text is not Low Clan dot 4 at creation (#582) ────
+
+@needs_catalog
+def test_a_draft_that_types_low_clan_dot_4_as_text_is_priced_and_reviewed_as_on_main(real_catalog):
+    # Only a pick staff record on an approved sheet reads "Low Clan" loosely. A draft
+    # (creation pricing, the review, the open-choice check) matches the id exactly, so
+    # a hand-edited one gets no discount and nothing changes in the checks around it.
+    from app.cc_background_stories import loresheet_open_choices
+    from app.cc_xp import trade_among_equals_pick, trade_pick_open_choice
+    bought = [_power('obfuscate', 'Ob1'), _power('animalism', 'An1')]
+    typed = {'loresheet_purchases': [{'loresheet_id': 'Low Clan', 'dot': 4}]}
+    for extra in ({}, _names('animalism'), {'loresheet_choices': {'low-clan:4:1': {'pick': 99}}}):
+        data = _brujah(bought, **typed, **extra)
+        assert _priced(data) == [(7, None), (7, None)]
+        assert compute_spent(data) == 7 + 7 + 4 * 3
+        assert trade_among_equals_pick(data) is None
+        assert trade_pick_open_choice(data) is None
+        assert loresheet_open_choices(data) == []
+    # The same draft with the catalogue's id is the creator's own sheet and does get it.
+    assert _priced(_trade(bought)) == [(5, 'Trade Among Equals'), (7, None)]
+
+
+@needs_catalog
+def test_an_approved_sheet_with_low_clan_typed_as_text_and_no_recorded_pick_prices_as_on_main(real_catalog):
+    from app.cc_xp import trade_among_equals_spend_discipline
+    bought = [_power('obfuscate', 'Ob1'), _power('animalism', 'An1')]
+    typed = {'loresheet_purchases': [{'loresheet_id': 'Low Clan', 'dot': 4}]}
+    # No pick: no first-bought fallback either, however the loresheet was typed.
+    assert trade_among_equals_spend_discipline(_brujah(bought, **typed)) is None
+    assert trade_among_equals_spend_discipline(
+        _brujah(bought, **typed, loresheet_choices={'low-clan:4:1': {'pick': 99}})) is None
+    # With the catalogue's id the sheet keeps the first-bought fallback, as it always did.
+    assert trade_among_equals_spend_discipline(_trade(bought)) == 'obfuscate'
+
+
+@needs_catalog
+def test_a_recorded_pick_on_low_clan_typed_as_text_is_priced_in_clan_after_approval(real_catalog):
+    from app.cc_xp import trade_among_equals_spend_discipline
+    typed = {'loresheet_purchases': [{'loresheet_id': 'Low Clan', 'dot': 4}]}
+    data = _brujah([], **typed, **_names('animalism'))
+    assert trade_among_equals_spend_discipline(data) == 'animalism'
+    # A recorded pick that cannot be priced (Potence is the clan's own) gets nothing.
+    assert trade_among_equals_spend_discipline(_brujah([], **typed, **_names('potence'))) is None
