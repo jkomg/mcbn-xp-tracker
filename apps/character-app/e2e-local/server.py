@@ -198,6 +198,14 @@ def mint_staff_storage_state(app, host: str) -> dict:
     }
 
 
+def log_quietly(message: str) -> None:
+    """Print to stderr, ignoring a closed pipe."""
+    try:
+        print(message, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
 def prepare_scratch(raw: str) -> Path:
     """Return the scratch directory, creating it, or refuse one we did not make.
 
@@ -375,14 +383,20 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        # Nothing in here may stop the scratch directory being removed: our
+        # stdout and stderr are pipes to a runner that may already be dead, so
+        # even logging can raise.
         try:
             outcome = kill_stray_tests(scratch, protected_groups=protected)
             if outcome.startswith(('killed', 'could not', 'pid')):
-                print(f'e2e-local server: {outcome}', file=sys.stderr, flush=True)
-        except Exception as exc:  # nothing here may keep the scratch directory alive
-            print(f'e2e-local server: stray-tests check failed: {exc}', file=sys.stderr, flush=True)
-        server.shutdown()
-        thread.join(timeout=10)
+                log_quietly(f'e2e-local server: {outcome}')
+        except Exception as exc:
+            log_quietly(f'e2e-local server: stray-tests check failed: {exc}')
+        try:
+            server.shutdown()
+            thread.join(timeout=10)
+        except Exception as exc:
+            log_quietly(f'e2e-local server: shutdown failed: {exc}')
         if args.cleanup_scratch:
             shutil.rmtree(scratch, ignore_errors=True)
     return 0

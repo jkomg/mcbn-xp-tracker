@@ -193,6 +193,24 @@ class KillStrayTestsTest(unittest.TestCase):
         self.assertIn('could not signal', result)
 
 
+class LogQuietlyTest(unittest.TestCase):
+    def test_a_closed_pipe_does_not_raise(self):
+        server = _load_server()
+        read_end, write_end = os.pipe()
+        os.close(read_end)  # the reader (the runner) is gone
+        stream = os.fdopen(write_end, 'w')
+        saved = sys.stderr
+        sys.stderr = stream
+        try:
+            server.log_quietly('hello')  # BrokenPipeError inside; must be swallowed
+        finally:
+            sys.stderr = saved
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+
 class PrepareScratchTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
