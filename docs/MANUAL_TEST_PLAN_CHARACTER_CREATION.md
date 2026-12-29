@@ -69,11 +69,12 @@ to see it as a player would; staff see extra UI that hides these branches.
 > creator resumes the last draft from localStorage and autosaves over it —
 > including a draft already submitted for review.
 
-> **Local runner.** Only the player on a phone is automated here, and only as layout:
-> `phone-width.spec.ts` checks My Characters (a draft, a long staff note, Edit and
-> Delete) and the creator from the first step to Submit at 390 px wide, with no sideways
-> scroll. **Manual:** all of 1.1 to 1.6 (they need a real Discord sign-in or a player
-> with no characters), 2.3b's pool text on a real phone, and how it feels.
+> **Local runner.** None of 1.1 to 1.6 is automated. `phone-width.spec.ts` is not a
+> numbered step: it is a phone layout check only (My Characters with a draft, a long
+> staff note, Edit and Delete, and the creator from the first step to Submit at 390 px
+> wide, with no sideways scroll). **Manual:** all of 1.1 to 1.6 (they need a real
+> Discord sign-in or a player with no characters), 2.3b's pool text on a real phone,
+> and how it feels.
 
 ---
 
@@ -108,13 +109,14 @@ The most common path. Budget is **15 XP**.
 | 2.13c | Undo the Mawla (or loresheet dot) that allowed it | The Discipline is refunded too, and the page says so |
 | 2.13d | Buy a background, go back to **Freebies**, Confirm | The background is still there and did not use freebie dots. Spent is unchanged |
 | 2.14 | Continue | Advances to Review & Submit — the button does something |
-| 2.15 | Submit for Review | Draft becomes `submitted`; appears under Pending Drafts |
+| 2.15 | Submit for Review | Draft becomes `submitted`. It leaves the player's *Pending Drafts* list on My Characters, which shows only `draft` and `revision_requested` rows on purpose, and the staff dashboard's *Pending Drafts* count and **CC Admin → Drafts** include it |
 
 > **Local runner.** `character-creation-local`, `revision-cycle` and `phone-width`
 > walk a neonate through the wizard to 2.14 and 2.15 (Review, Submit; the draft
-> becomes `submitted`); `submit-refusals` covers the server refusing a sheet over its
-> Starting XP budget (the over-budget half of 2.13). **Manual:** 2.1 to 2.13d (what
-> each step offers and blocks, and the reload exploit itself).
+> becomes `submitted`). Separately from 2.13, `submit-refusals` checks the server
+> refusing a hand-built sheet that overspends its Starting XP budget (`422`
+> `over_xp_budget`). **Manual:** 2.1 to 2.13d, 2.13 included (what each step offers and
+> blocks, and the reload and budget-reset exploit itself).
 
 > 2.13 is the budget-reset exploit. Before the fix, reloading let you spend the
 > whole budget a second time.
@@ -145,11 +147,12 @@ The most common path. Budget is **15 XP**.
 | 3.10g | As staff, open a *submitted* draft holding Ingrained Discipline in the staff draft editor (`/st/draft/<id>`, sheet view), and find the flaw under **Flaws**. Pick a Discipline the character is not eligible for (outside the clan, or under 3 dots), **Save**, then **← Review**. Repeat for a *revision requested* draft and a plain *draft* | The flaw has a Discipline list offering **every** known Discipline, not only eligible ones. The save works. The review page still shows the yellow *Ingrained Discipline needs a Storyteller's check* warning for the choice and the consent box, and approval is refused without it. The player's own sheet (**Me** page) has no such list. As the player, saving the same ineligible choice to the draft in review is still refused |
 | 3.10h | After 3.10g, open the audit log | The `cc_draft_save` entry for the staff save ends with *detail changes: Ingrained Discipline: Auspex -> Potence* (old and new Discipline). A staff save that changes no detail has no such text, and the entry never holds the sheet |
 
-> **Local runner.** 3.1, 3.2, 3.5 and 3.7 run in `character-creation-local`,
-> `revision-cycle`, `tampering` and `normalisation`: the draft is listed, opened,
-> approved, and the roster's `creation_xp` is read back. **Manual:** 3.3 and 3.4 (the
-> banked figure and forfeit warning text), 3.6 (the sect other than Anarch), 3.8 to
-> 3.10h.
+> **Local runner.** 3.1, 3.5 and 3.7 run: a submitted draft is listed for staff
+> (asserted only in `submit-refusals`), approved from its review page, and the roster's
+> `creation_xp` is read back (`character-creation-local`, `revision-cycle`,
+> `tampering`, `normalisation`). **Manual:** 3.2 (the review page's Creation XP budget /
+> Spent / Banks into play row), 3.3 and 3.4 (the banked figure and forfeit warning
+> text), 3.6 (a sect other than Anarch), 3.8 to 3.10h.
 
 ---
 
@@ -243,7 +246,7 @@ approve. Each of those saves writes a `cc_draft_save` audit row, except a refuse
 | 7.2 | `cc_xp_budget: 50` on a ghoul | Banks 0 |
 | 7.3 | `inherited_xp: 20` | Ignored entirely |
 | 7.4 | `clan: "Definitely Not A Clan"` | Roster clan stored blank, not the junk string |
-| 7.5 | `age_category: "methuselah"` | Falls back to Neonate |
+| 7.5 | `age_category: "methuselah"` | Roster age category reads Neonate, but it banks **0** creation XP: an age the app does not know gets no budget, by design |
 | 7.6 | Corrupt the JSON entirely | `/cc-admin/drafts` still lists every other draft; the player's own draft list returns that one with `character_data: null` rather than a 500 |
 | 7.7 | A draft written before the current schema | Review screen warns "older character-creator format" and lists what it missed |
 | 7.8 | On a Brujah, add `"Descendant of Helena: Skin-Deep"` to `merits`, or `{"loresheet_id": "descendant-of-helena", "dot": 1}` to `loresheet_purchases` | Review warns that it is not open to Brujah (Toreador only); approval still works. A `loresheet_id` that does not exist is listed as *could not be checked*, not passed |
@@ -256,12 +259,13 @@ approve. Each of those saves writes a `cc_draft_save` audit row, except a refuse
 | 7.15 | `PUT /api/cc/characters/<id>` a draft whose `character_data` holds a wrong-typed field (send the raw JSON): `"attributes": "strong"`, `"disciplines": 7`, `"merits": [null]`, `"skillSpecialties": {"a": 1}`, `"touchstones": [1]`. Submit it, then open its review page as staff (#598) | The page opens (no 500) with a red *This draft's saved data is damaged* notice and no sheet, **no Approve button**, and only **Request Revision** and **Delete Draft**. A hand-built `POST .../approve` (with a fresh `reviewed_fingerprint`) is refused with *Approval aborted: this draft's saved data is damaged*; the draft stays *submitted*, no roster character is made and nothing is audited. Request Revision works and the player can open the draft in the creator. Text that is not JSON, JSON that is not an object, and `"touchstones": "text"` still open as before (an empty or plain draft, not the notice). A database outage on the page is an ordinary error page, never the notice |
 | 7.16 | As a player, import a Realm of Darkness export where one rating is text (`"merits": [{"name": "Linguistics", "rating": "two"}]`), then one where an attribute is text (`"attributes": {"strength": "strong"}`) (#599) | The import form comes back with a red message *This sheet could not be imported, and nothing was saved* naming the value (`merits[0] "Linguistics": rating is text ("two"), not a number`, `attributes.strength is text ("strong"), not a number`); no pending import is created, an import already waiting for review is left as it was, and nothing is audited. A normal export, one with extra keys, unrated skills or a skill given as a digit string, still imports and reviews as before |
 
-> **Local runner.** `tampering.spec.ts` runs 7.1 to 7.5 and 7.9 (the edit is the
-> creator's own PUT, made after the draft is submitted, and staff approve from the
-> review page; 7.9 also checks the blocked notice, the refused approval, an empty
-> roster and a working send back with its audit row). Note 7.5 there: the roster reads
-> *Neonate* as this step says, and an age the app does not know also banks 0 (an
-> unrecognised age gets no budget). The same spec checks the ownership and role walls:
+> **Local runner.** `tampering.spec.ts` runs 7.1 to 7.5 (the edit is the creator's own
+> PUT, made after the draft is submitted, and staff approve from the review page) and
+> one variant of 7.9, `backgrounds = 7`: the blocked notice, the refused approval, an
+> empty roster and a working send back with its audit row. **Manual for 7.9:** the other
+> malformed variants (`"x"`, `{}`, an entry with a null name, `[7]`, a text or fractional
+> level) and "`Allies` 3 and `allies` 1 approve as one `Allies` at 3". On 7.5 the roster
+> reads *Neonate* and the draft banks 0, as the step now says. The same spec checks the ownership and role walls:
 > another player gets 403 on a draft, a player is sent to login from the staff pages
 > and from a hand-built approve, and an approved draft cannot be edited or deleted.
 > **Manual:** 7.6 to 7.8 and 7.10 to 7.16 (a corrupt stored blob needs a database

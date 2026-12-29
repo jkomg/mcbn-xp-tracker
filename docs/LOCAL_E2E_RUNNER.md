@@ -13,8 +13,9 @@ npm run e2e:local
 ```
 
 It builds the SPA, starts Flask, runs the specs in `apps/character-app/e2e-local/`,
-stops Flask and deletes its scratch directory. A run takes about a minute;
-most of that is the SPA build. Part of #432 (slice 1 added the runner and a smoke
+stops Flask and deletes its scratch directory. A run takes about a minute: the
+Playwright specs are about 44 s of it and the SPA build about 5 s (`--skip-build`
+saves the build, and the rest is the isolation self-checks and start-up). Part of #432 (slice 1 added the runner and a smoke
 scenario; slice 2 added the specs listed under [Coverage](#coverage-by-manual-plan-step)).
 
 ## What it is for
@@ -43,8 +44,8 @@ server, one scratch database per run, made-up sessions; see
 |------|--------------|
 | `character-creation-local.spec.ts` | The smoke scenario (slice 1): a neonate is built through the real wizard, submitted, approved by staff and read back from the roster edit form and roster list. A second test checks the login is real: with no cookie, `/api/auth/me` is 401 and `/cc-admin/drafts` redirects to login. |
 | `revision-cycle.spec.ts` | Manual plan Set 4. A player builds and submits a neonate; staff send it back with a two-line note; the player's My Characters shows the status and the note; Edit, in a fresh browser context, opens that draft; the player resubmits; staff see the note still on the review page; staff approve; the roster holds the character. Also asserts the status, the stored note and exactly one `cc_draft_request_revision` audit row. |
-| `submit-refusals.spec.ts` | Drafts that cannot be submitted. Through the wizard: Review & Submit names the unwritten background stories, disables Submit and links back; writing them lets the same draft submit (Set 10). At the API, on copies of a finished sheet: no stories, a raised attribute that overspends the Starting XP budget, and a Folkloric Bane flaw with no detail each get a `422` with its code (`missing_background_stories`, `over_xp_budget`, `missing_merit_detail`); the draft stays `draft`, is not in the staff queue and has no `cc_draft_submitted` audit row; a fixed draft then submits and is audited once (Sets 2, 10, 12). |
-| `tampering.spec.ts` | Manual plan Set 7. A player edits the saved sheet by hand (the creator's own PUT) and staff approve: a 500 XP budget banks 5, a ghoul's 50 banks 0, `inherited_xp` is ignored, a junk clan is stored blank, an unknown age reads Neonate on the roster and banks nothing (7.1 to 7.5). A damaged `backgrounds` list blocks approval with the red notice and the flash message, leaves nothing on the roster, and can still be sent back (7.9). Ownership and roles: another player gets 403 on read, change, submit and delete; a player is turned away from the staff pages and from a hand-built approve that carries a valid CSRF token; an approved draft is locked; no session means a redirect to login. |
+| `submit-refusals.spec.ts` | Drafts that cannot be submitted. Through the wizard: Review & Submit names the unwritten background stories, disables Submit and links back; writing them lets the same draft submit (Set 10). At the API, on copies of a finished sheet: no stories, a raised attribute that overspends the Starting XP budget, and a Folkloric Bane flaw with no detail each get a `422` with its code (`missing_background_stories`, `over_xp_budget`, `missing_merit_detail`); the draft stays `draft`, is not in the staff queue and has no `cc_draft_submitted` audit row; a fixed draft then submits, is listed for staff and is audited once (Sets 10 and 12; the overspend check is a separate server refusal, not plan step 2.13). |
+| `tampering.spec.ts` | Manual plan Set 7. A player edits the saved sheet by hand (the creator's own PUT) and staff approve: a 500 XP budget banks 5, a ghoul's 50 banks 0, `inherited_xp` is ignored, a junk clan is stored blank, an unknown age reads Neonate on the roster and banks nothing (7.1 to 7.5). A `backgrounds` list that is the number 7 (one variant of 7.9) blocks approval with the red notice and the flash message, leaves nothing on the roster, and can still be sent back. Ownership and roles: another player gets 403 on read, change, submit and delete; a player is turned away from the staff pages and from a hand-built approve that carries a valid CSRF token; an approved draft is locked; no session means a redirect to login. |
 | `normalisation.spec.ts` | Manual plan Set 6, at the approval end: a Ministry character reads *The Ministry* and the clan filter finds it, a Thin-blood reads *Thin-Blood*, a ghoul stays a Ghoul with 0 creation XP, a mortal reads Mortal for both clan and age (6.1 to 6.5, 6.7). |
 | `phone-width.spec.ts` | A player at 390 px wide. My Characters with a draft, a long staff note and its Edit and Delete buttons: nothing sticks out sideways, the controls are fully on screen and wide enough to press. The whole creator is walked on the phone from the first step to Review & Submit, and submitted, with no sideways scroll at the age step, Starting XP, Background Stories and Review. |
 
@@ -76,18 +77,20 @@ spec reaches it. The same table is the pointer in
 | Plan step | Covered by | How far |
 |-----------|------------|---------|
 | 2.14, 2.15 (Review, Submit, draft becomes `submitted`) | `character-creation-local`, `revision-cycle`, `phone-width` | Whole wizard walk; the 2.1 to 2.13 content is only what that walk picks |
-| 2.13 (over-budget submit refused) | `submit-refusals` | A sheet whose raised attribute overspends; not the reload exploit itself |
-| 3.1, 3.2, 3.5, 3.7 (staff list, review, approve, `creation_xp`) | `character-creation-local`, `revision-cycle`, `tampering`, `normalisation` | Banked figure and roster fields; not the 3.3/3.4 warning text, 3.6 sect choice beyond Anarch, or 3.8 to 3.10h |
+| Over-budget submit refused (not a numbered step; it is a server check next to 2.13, which stays **manual**) | `submit-refusals` | A hand-built sheet whose raised attribute overspends the Starting XP budget gets `422` `over_xp_budget`; **manual**: 2.13 itself (the reload and budget-reset exploit) |
+| 3.1, 3.5, 3.7 (staff list, approve, `creation_xp`) | `character-creation-local`, `revision-cycle`, `submit-refusals`, `tampering`, `normalisation` | A submitted draft is listed for staff (asserted only in `submit-refusals`), approval, and the roster's `creation_xp`; **manual**: 3.2 (the review page's Creation XP budget / Spent / Banks into play row), 3.3/3.4 (banked figure and forfeit warning), 3.6 (a sect other than Anarch), 3.8 to 3.10h |
 | 4.1 to 4.5 (revision cycle) | `revision-cycle` | All, including the audit row; 4.3 in a context that never opened the draft |
 | 6.1 to 6.5, 6.7 (normalisation) | `normalisation` | Approval end only, with the clan or age set on the saved sheet; **manual**: 6.6, 6.8, 6.9 to 6.11 |
-| 7.1 to 7.5, 7.9 (tampering) | `tampering` | All six; **manual**: 7.6 to 7.8, 7.10 to 7.16 |
+| 7.1 to 7.5 (tampering) | `tampering` | All five; 7.5's roster reads Neonate but banks 0 (see the plan note) |
+| 7.9 (damaged `backgrounds`), one variant | `tampering` | Only `backgrounds = 7`: the blocked notice, the refused approval, an empty roster, and a working send back with its audit row. **Manual**: the other malformed variants (`"x"`, `{}`, an entry with a null name, `[7]`, a text or fractional level) and "`Allies` 3 and `allies` 1 approve as one `Allies` at 3" |
+| 7.6 to 7.8, 7.10 to 7.16 | none | **Manual** |
 | 10 (background stories) | `submit-refusals`, `character-creation-local` | The wizard gate, the server's refusal and the happy path; not the sphere picker for Allies, Contacts and Influence |
 | 12 (merit and flaw details) | `submit-refusals` | The server's `missing_merit_detail` refusal only; **manual**: the detail boxes, lists and display (12.1 to 12.23) |
-| 1.x, 2.3b (player on a phone) | `phone-width` | Layout and reach at 390 px; **manual**: how it feels, and 2.3b's pool text on a real phone |
+| Player pages on a phone (not a numbered step: a phone layout check only) | `phone-width` | My Characters and the creator walk at 390 px: no sideways scroll, controls on screen. It does not run Set 1's steps (1.1 to 1.6) or 2.3b; **manual**: those, how it feels, and a real phone |
 | Access and ownership (not a numbered step; TESTING_CHARACTER_CREATION.md "Tampering checks") | `tampering` | Another player's draft, staff-only pages, a forged approve, the locked approved draft |
 
 Everything else is manual: Set 1 (sign-in, new-player landing), Set 2's wizard
-content (2.1 to 2.13d), Set 3 beyond the rows above, Set 5 (In Memoriam, closed),
+content (2.1 to 2.13d, 2.13 included), Set 3 beyond the rows above (3.2 included), Set 5 (In Memoriam, closed),
 Set 8 (volume; it needs a dev database), and Sets 9 and 11 to 19. Set 7's 7.6 (a
 corrupt blob) needs a database write the app has no endpoint for.
 
@@ -252,7 +255,9 @@ that the result does not depend on `TZ` or locale, and a symlinked, non-empty,
 foreign-owned or non-directory `--scratch` is refused. `args.test.mjs` pins the
 argument allow-list, including every spelling of `--config`.
 
-Run them by hand with
+Run them by hand (build the SPA first, with `npm run build` in `apps/character-app`:
+`test_server_isolation.py` requests `/player/new`, which is a 404 on a fresh worktree
+until `apps/web/app/static/character-app/` exists) with
 `cd apps/web && ./venv/bin/python -m unittest discover -s ../character-app/e2e-local`
 and `cd apps/character-app && node --test e2e-local/args.test.mjs`.
 

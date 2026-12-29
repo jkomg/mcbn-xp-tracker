@@ -8,7 +8,8 @@
   revision cycle (Set 4, steps 4.1 to 4.5, with the audit row), submit refusals (no
   background stories through the wizard, and `422`s for no stories, an overspent
   Starting XP budget and a flaw missing its detail), tampered sheets and the
-  ownership and role checks around them (Set 7: 7.1 to 7.5 and 7.9), name and
+  ownership and role checks around them (Set 7: 7.1 to 7.5, and 7.9's
+  `backgrounds = 7` variant only), name and
   category normalisation at approval (Set 6: 6.1 to 6.5 and 6.7), and the player's
   pages and a full creator walk at 390 px wide. The launcher now signs two made-up
   player sessions besides the staff one (per-run secret, scratch database only) and
@@ -16,7 +17,10 @@
   in the web app, and nothing under `apps/web/app`, `packages/` or `.github/` changed.
   `docs/LOCAL_E2E_RUNNER.md` has a table of which plan steps each spec covers, and
   `docs/MANUAL_TEST_PLAN_CHARACTER_CREATION.md` points to it from each set it touches,
-  saying which steps stay manual.
+  saying which steps stay manual (among them 2.13, 3.2 and the other 7.9 variants).
+  The plan's 2.15 and 7.5 wording now matches what the app does: a submitted draft
+  leaves a player's Pending Drafts list on purpose, and an unknown age reads Neonate but
+  banks 0 creation XP.
 
 - **Cleanups, batch 3: the local e2e runner and the `/roll` command (Refs
   #601).** Hardening, wording and tests only; nothing on the web app, no
