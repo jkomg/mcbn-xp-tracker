@@ -726,7 +726,10 @@
         if (b.getAttribute('data-id') === origin.id) target = b;
       });
     } else if (origin && origin.kind === 'map' && map) {
-      target = map.getCanvasContainer();
+      // The canvas is the focusable element (MapLibre gives it tabindex 0); its
+      // container div is not, and focusing that would leave focus on <body>.
+      target = map.getCanvas();
+      if (target && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '0');
     }
     (target || els.search).focus({ preventScroll: true });
   }

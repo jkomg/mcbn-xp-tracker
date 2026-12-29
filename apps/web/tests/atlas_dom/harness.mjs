@@ -35,7 +35,11 @@ async function boot({ webgl = true } = {}) {
   class FakeMap {
     constructor(opts) {
       this.container = opts.container;
-      this.container.setAttribute('tabindex', '0');           // MapLibre does the same
+      // Like MapLibre: the canvas is inside the container and is the focusable
+      // element (tabindex 0); the container div is NOT focusable.
+      this.canvas = document.createElement('canvas');
+      this.canvas.setAttribute('tabindex', '0');
+      this.container.appendChild(this.canvas);
       this.handlers = {}; this.filters = {}; this.calls = [];
       this.layers = new Set(opts.style.layers.map((l) => l.id));
       this.touchZoomRotate = { disableRotation() {} };
@@ -51,7 +55,7 @@ async function boot({ webgl = true } = {}) {
     setFilter(id, f) { this.filters[id] = f; }
     hasImage() { return false; }
     addImage() {}
-    getCanvas() { return this.canvas || (this.canvas = document.createElement('canvas')); }
+    getCanvas() { return this.canvas; }
     getCanvasContainer() { return this.container; }
     getZoom() { return 10; }
     flyTo(o) { this.calls.push(['flyTo', o]); }
@@ -115,13 +119,26 @@ const scenarios = {
     d.$('.atlas-card-close').click();
     assert.equal(d.document.activeElement, d.$('#atlas-search'));
   },
-  async a_map_click_pick_returns_focus_to_the_map_on_close() {
+  async a_map_click_pick_returns_focus_to_the_canvas_when_closed_by_button() {
     const d = await boot();
+    assert.equal(d.map.container.tabIndex, -1, 'the container div must not be focusable');
     d.map.hits = [{ properties: { id: BROADWAY }, layer: { id: 'merit-dot' } }];
     d.map.fire('click', { point: { x: 1, y: 1 } });
     assert.equal(d.$('#atlas-detail').hidden, false);
-    d.$('.atlas-card-close').click();
-    assert.equal(d.document.activeElement, d.map.container);
+    const close = d.$('.atlas-card-close');
+    close.focus(); close.click();
+    assert.equal(d.$('#atlas-detail').hidden, true);
+    assert.equal(d.document.activeElement, d.map.canvas);
+    assert.notEqual(d.document.activeElement, d.document.body);
+  },
+  async a_map_click_pick_returns_focus_to_the_canvas_when_closed_by_escape() {
+    const d = await boot();
+    d.map.hits = [{ properties: { id: BROADWAY }, layer: { id: 'merit-dot' } }];
+    d.map.fire('click', { point: { x: 1, y: 1 } });
+    d.$('.atlas-card-close').focus();                  // a keyboard user tabbed to the card
+    d.document.dispatchEvent(new d.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(d.$('#atlas-detail').hidden, true);
+    assert.equal(d.document.activeElement, d.map.canvas);
   },
   async a_search_pick_outside_the_active_chip_widens_the_filter() {
     const d = await boot();

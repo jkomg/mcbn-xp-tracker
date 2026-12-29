@@ -28,7 +28,9 @@
   list item, search box or map on close; a search pick hidden by the merit chip
   now resets the chip; a missing TileJSON (or any non-empty-tile failure) raises
   the street-map notice, while a 404 on a single tile does not; attribution links
-  carry `rel="noopener noreferrer"`; DOM tests (jsdom) cover these.
+  carry `rel="noopener noreferrer"`; closing a card opened by clicking the map
+  returns focus to the map canvas (not its unfocusable container); DOM tests
+  (jsdom) cover these.
 
 - **Bot `/roll`: a roll with no successes now reads "Failed" (Refs #430).** The
   owner settled the open dice questions on #528: a zero-success roll reads
