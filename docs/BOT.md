@@ -94,7 +94,7 @@ Rules as the owner set them on #528:
 | Willpower reroll | After a roll, a menu lists the regular dice. The roller picks 1-3 to reroll, including dice that already succeeded. One reroll per roll. Hunger dice cannot be picked. The embed reminds the player to mark 1 superficial Willpower on their sheet; the bot does not track it. With more than 25 regular dice the menu lists failed dice first and stops at 25. |
 | Blood Surge | Give `blood-potency` and the pool gains the surge dice (BP 0: 1; 1-2: 2; 3-4: 3; 5-6: 4; 7-8: 5; 9-10: 6; the same numbers as the character app's Blood Potency table) and the roll adds a Rouse die. |
 | Specialty | Naming one adds a die. |
-| Rouse check | 6+ passes. `reroll` rolls two dice and keeps the best. The player chooses whether to reroll; see the open question below. |
+| Rouse check | 6+ passes. `reroll` rolls two dice and keeps the best. The player chooses whether to reroll; a manual choice, as the owner settled below. |
 | Remorse | Dice = unmarked Humanity boxes: 10 - Humanity - marked Stains, at least 1. Any success passes. A failure costs 1 Humanity (not below 0). Stains clear either way. With 0 Stains marked the bot makes no roll, as the sheet's button is disabled then. |
 
 Settled by the owner on 29 Dec (#528): the Rouse reroll stays a manual choice for now (it does not follow Blood Potency); Remorse asks for Humanity and marked Stains and rolls 10 - Humanity - Stains dice, at least 1; a roll with no successes reads "Failed", never "Total Failure"; a pair of 10s that misses its difficulty reads "Failed", never Critical or Messy.

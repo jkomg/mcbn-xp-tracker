@@ -130,8 +130,8 @@
   and untouched. `/frenzy`, `/resonance`, `/compulsion` and `/wake` are not ported:
   no rules are recorded for them. Command files can now carry an `enabled` flag
   that the registry reads, which is how this is gated. `packages/` is unchanged.
-  Three owner questions are listed in `docs/BOT.md`, including that the Rouse
-  reroll stays a manual choice because Saulot's reroll has no Blood Potency link
+  The owner settled the open questions on 29 Dec (see the entry above), so
+  `docs/BOT.md` now records them: the Rouse reroll stays a manual choice because Saulot's reroll has no Blood Potency link
   and the repo's only table (`discRouse`) is about Discipline power levels, which
   `/roll` and `/rouse` do not know. Tests: 81 new in `apps/bot`, including a check of
   each rule that fails when the rule is broken.
