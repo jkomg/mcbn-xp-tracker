@@ -264,6 +264,12 @@ Behavior notes:
 | `PASSAGE_SUNSET_WEEKDAY_LOCAL` / `_HOUR_LOCAL` / `_MINUTE_LOCAL` / `_ANCHOR_DATE` | 2 (Tue) | 12:00 |
 | `PASSAGE_DOWNTIME_WEEKDAY_LOCAL` / `_HOUR_LOCAL` / `_MINUTE_LOCAL` / `_ANCHOR_DATE` | 0 (Sun) | 12:00 |
 
+### V5 Dice Commands
+
+| Var | Required | Default | Description |
+|-----|----------|---------|-------------|
+| `DICE_COMMANDS_ENABLED` | No | `false` | Register `/roll`, `/rouse` and `/remorse`. Off: they are not registered with Discord. Read once at startup. See [BOT.md](BOT.md#v5-dice-commands-roll-rouse-remorse). |
+
 ### Hunt Consequence Monitor
 
 | Var | Required | Default | Description |
