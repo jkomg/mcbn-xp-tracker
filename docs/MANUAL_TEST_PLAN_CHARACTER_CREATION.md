@@ -265,9 +265,12 @@ approve. Each of those saves writes a `cc_draft_save` audit row, except a refuse
 > empty roster and a working send back with its audit row. **Manual for 7.9:** the other
 > malformed variants (`"x"`, `{}`, an entry with a null name, `[7]`, a text or fractional
 > level) and "`Allies` 3 and `allies` 1 approve as one `Allies` at 3". On 7.5 the roster
-> reads *Neonate* and the draft banks 0, as the step now says. The same spec checks the ownership and role walls:
-> another player gets 403 on a draft, a player is sent to login from the staff pages
-> and from a hand-built approve, and an approved draft cannot be edited or deleted.
+> reads *Neonate* and the draft banks 0, as the step now says. The same spec checks the
+> ownership and role walls: a second player who may create characters gets the ownership
+> check's 403 on someone else's draft (read, save, submit, delete), a player the creator
+> is not open to gets the rollout gate's `character_creation_disabled`, a player is sent
+> to login from the staff pages and from a hand-built approve, and an approved draft
+> cannot be edited or deleted.
 > **Manual:** 7.6 to 7.8 and 7.10 to 7.16 (a corrupt stored blob needs a database
 > write, 7.7 an old-format draft, 7.8 loresheet checks, 7.10 to 7.13 raw request
 > bodies, 7.14 spends, 7.15 and 7.16 the damaged-data and import pages).

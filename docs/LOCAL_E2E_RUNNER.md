@@ -15,8 +15,10 @@ npm run e2e:local
 It builds the SPA, starts Flask, runs the specs in `apps/character-app/e2e-local/`,
 stops Flask and deletes its scratch directory. A run takes about a minute: the
 Playwright specs are about 44 s of it and the SPA build about 5 s (`--skip-build`
-saves the build, and the rest is the isolation self-checks and start-up). Part of #432 (slice 1 added the runner and a smoke
-scenario; slice 2 added the specs listed under [Coverage](#coverage-by-manual-plan-step)).
+saves the build, and the rest is the isolation self-checks and start-up).
+
+This is part of #432. Slice 1 added the runner and a smoke scenario. Slice 2 added the
+specs listed under [Coverage](#coverage-by-manual-plan-step).
 
 ## What it is for
 
@@ -45,12 +47,12 @@ server, one scratch database per run, made-up sessions; see
 | `character-creation-local.spec.ts` | The smoke scenario (slice 1): a neonate is built through the real wizard, submitted, approved by staff and read back from the roster edit form and roster list. A second test checks the login is real: with no cookie, `/api/auth/me` is 401 and `/cc-admin/drafts` redirects to login. |
 | `revision-cycle.spec.ts` | Manual plan Set 4. A player builds and submits a neonate; staff send it back with a two-line note; the player's My Characters shows the status and the note; Edit, in a fresh browser context, opens that draft; the player resubmits; staff see the note still on the review page; staff approve; the roster holds the character. Also asserts the status, the stored note and exactly one `cc_draft_request_revision` audit row. |
 | `submit-refusals.spec.ts` | Drafts that cannot be submitted. Through the wizard: Review & Submit names the unwritten background stories, disables Submit and links back; writing them lets the same draft submit (Set 10). At the API, on copies of a finished sheet: no stories, a raised attribute that overspends the Starting XP budget, and a Folkloric Bane flaw with no detail each get a `422` with its code (`missing_background_stories`, `over_xp_budget`, `missing_merit_detail`); the draft stays `draft`, is not in the staff queue and has no `cc_draft_submitted` audit row; a fixed draft then submits, is listed for staff and is audited once (Sets 10 and 12; the overspend check is a separate server refusal, not plan step 2.13). |
-| `tampering.spec.ts` | Manual plan Set 7. A player edits the saved sheet by hand (the creator's own PUT) and staff approve: a 500 XP budget banks 5, a ghoul's 50 banks 0, `inherited_xp` is ignored, a junk clan is stored blank, an unknown age reads Neonate on the roster and banks nothing (7.1 to 7.5). A `backgrounds` list that is the number 7 (one variant of 7.9) blocks approval with the red notice and the flash message, leaves nothing on the roster, and can still be sent back. Ownership and roles: another player gets 403 on read, change, submit and delete; a player is turned away from the staff pages and from a hand-built approve that carries a valid CSRF token; an approved draft is locked; no session means a redirect to login. |
+| `tampering.spec.ts` | Manual plan Set 7. A player edits the saved sheet by hand (the creator's own PUT) and staff approve: a 500 XP budget banks 5, a ghoul's 50 banks 0, `inherited_xp` is ignored, a junk clan is stored blank, an unknown age reads Neonate on the roster and banks nothing (7.1 to 7.5). A `backgrounds` list that is the number 7 (one variant of 7.9) blocks approval with the red notice and the flash message, leaves nothing on the roster, and can still be sent back. Ownership and roles: a second player the creator is open to (a pilot, like the owner) gets the ownership check's `403` `{"error": "Forbidden"}` on read, change, submit and delete of someone else's draft, so the check itself is what is tested; a player the creator is not open to gets `403` `character_creation_disabled` from the rollout gate; a player is turned away from the staff pages and from a hand-built approve that carries a valid CSRF token; an approved draft is locked; no session means a redirect to login. |
 | `normalisation.spec.ts` | Manual plan Set 6, at the approval end: a Ministry character reads *The Ministry* and the clan filter finds it, a Thin-blood reads *Thin-Blood*, a ghoul stays a Ghoul with 0 creation XP, a mortal reads Mortal for both clan and age (6.1 to 6.5, 6.7). |
 | `phone-width.spec.ts` | A player at 390 px wide. My Characters with a draft, a long staff note and its Edit and Delete buttons: nothing sticks out sideways, the controls are fully on screen and wide enough to press. The whole creator is walked on the phone from the first step to Review & Submit, and submitted, with no sideways scroll at the age step, Starting XP, Background Stories and Review. |
 
-The shared pieces are in `e2e-local/support.ts`: the `player` and `otherPlayer`
-fixtures, the `template` fixture (one finished sheet built through the wizard once
+The shared pieces are in `e2e-local/support.ts`: the `player`, `otherPlayer` and
+`unlistedPlayer` fixtures (each closed after its test), the `template` fixture (one finished sheet built through the wizard once
 per run and copied by the tampering, refusal and normalisation specs),
 `saveDraftCopy`, `putEditedSheet`, `approveInReview`, `rosterRow` and `auditCount`.
 
@@ -87,35 +89,47 @@ spec reaches it. The same table is the pointer in
 | 10 (background stories) | `submit-refusals`, `character-creation-local` | The wizard gate, the server's refusal and the happy path; not the sphere picker for Allies, Contacts and Influence |
 | 12 (merit and flaw details) | `submit-refusals` | The server's `missing_merit_detail` refusal only; **manual**: the detail boxes, lists and display (12.1 to 12.23) |
 | Player pages on a phone (not a numbered step: a phone layout check only) | `phone-width` | My Characters and the creator walk at 390 px: no sideways scroll, controls on screen. It does not run Set 1's steps (1.1 to 1.6) or 2.3b; **manual**: those, how it feels, and a real phone |
-| Access and ownership (not a numbered step; TESTING_CHARACTER_CREATION.md "Tampering checks") | `tampering` | Another player's draft, staff-only pages, a forged approve, the locked approved draft |
+| Access and ownership (not a numbered step; TESTING_CHARACTER_CREATION.md "Tampering checks") | `tampering` | Another (creation-enabled) player's draft: the ownership refusal on every verb; the rollout gate for an unlisted player; staff-only pages, a forged approve, the locked approved draft |
 
 Everything else is manual: Set 1 (sign-in, new-player landing), Set 2's wizard
 content (2.1 to 2.13d, 2.13 included), Set 3 beyond the rows above (3.2 included), Set 5 (In Memoriam, closed),
 Set 8 (volume; it needs a dev database), and Sets 9 and 11 to 19. Set 7's 7.6 (a
 corrupt blob) needs a database write the app has no endpoint for.
 
-## Sessions: staff and two players
+## Sessions: staff and three players
 
-The launcher signs three session cookies for the run and writes each as a Playwright
+The launcher signs four session cookies for the run and writes each as a Playwright
 storage state in the scratch directory. The runner passes their paths to Playwright as
 `E2E_LOCAL_STORAGE_STATE` (staff, the default for every spec's `page`),
-`E2E_LOCAL_PLAYER_STORAGE_STATE` and `E2E_LOCAL_OTHER_PLAYER_STORAGE_STATE`. All three
-use ids that belong to nobody.
+`E2E_LOCAL_PLAYER_STORAGE_STATE`, `E2E_LOCAL_OTHER_PLAYER_STORAGE_STATE` and
+`E2E_LOCAL_UNLISTED_PLAYER_STORAGE_STATE`. All four use ids that belong to nobody.
 
 | Session | `is_staff` | May create characters | Used for |
 |---------|-----------|-----------------------|----------|
 | staff (`...01`) | yes | yes (creation mode `staff`) | review, approval, roster |
-| player (`...02`) | no | yes: the only id on `CHARACTER_CREATION_PILOT_DISCORD_IDS` | building, submitting, resubmitting |
-| other player (`...03`) | no | no | "someone else": must be refused on a player's draft |
+| player (`...02`) | no | yes: on `CHARACTER_CREATION_PILOT_DISCORD_IDS` | building, submitting, resubmitting |
+| other player (`...03`) | no | yes: also on the pilot list | "someone else": because the creator is open to them, what they meet on a player's draft is the ownership check, not the rollout gate |
+| unlisted player (`...04`) | no | no: on no list | the rollout gate itself (`character_creation_disabled`) |
+
+Why two pilots: a player the creator is closed to gets the gate's `403` before the
+ownership check runs, so a test that used only that player would pass even if the
+ownership check were deleted. The ownership refusal is `403` with `{"error": "Forbidden"}`
+and no `code`; the gate's is `403` with `code: "character_creation_disabled"`, and the
+spec asserts the first exactly. (Checked by bypassing the ownership check in a throwaway
+edit to `character_creator.py`, one verb at a time and all four together: each run failed,
+then the edit was reverted. Log: `.paddock/runs/432-s2/mutation-proof.log`, not committed.)
 
 The player cookies carry only what the Discord callback writes for a person who is not
 staff (`discord_id`, `discord_name`): no `authenticated` flag, no `staff_user`. Whether
 a session is staff is decided by the app (`is_staff()` against the allow-list), so the
 cookie cannot grant it. `mint_player_storage_state` refuses an id on the staff
-allow-list, and the guard refuses to serve unless the pilot list is exactly the
-player's id and the three ids differ. `test_server_isolation.py` checks all of it with
-the real app: the player and other player are not staff, only the pilot may open the
-creator, and a player cannot reach a staff page. There is still no login route, flag
+allow-list, and the guard refuses to serve unless the app's effective creation mode
+(`character_creation_mode()`) is `staff` and its effective pilot list
+(`pilot_discord_ids()`, read inside an app context so a settings-table override counts) is
+exactly the two made-up pilot ids, none of the four ids is shared, and no player id is on
+the staff list. `test_server_isolation.py` checks all of it with the real app: no player
+is staff, only staff and the two pilots may open the creator, and a player cannot reach a
+staff page. There is still no login route, flag
 or setting in `apps/web` (see "Why the login is not in the app").
 
 ## Flags
@@ -153,7 +167,7 @@ Discord session).
 
 The target cannot come from the environment either: the runner hands Playwright
 only `PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `TMPDIR`, `TERM`, `SHELL` and `CI`
-from your shell (so no `PLAYWRIGHT_*` variable), sets `E2E_LOCAL_BASE_URL` and the three storage-state paths itself
+from your shell (so no `PLAYWRIGHT_*` variable), sets `E2E_LOCAL_BASE_URL` and the four storage-state paths itself
 to the server it just started, and the config refuses any host but loopback.
 
 Use `--skip-build` only when you have not changed `apps/character-app` since the
@@ -208,15 +222,16 @@ Failure output (traces, screenshots, video) goes to
 - Points `DATABASE_URL` at a fresh SQLite file in the scratch directory. Flask's
   own start-up builds the schema and stamps the migration head.
 - Sets `CHARACTER_CREATION_MODE=staff`, puts one made-up Discord id on the
-  staff and settings-admin allow-lists, and puts one made-up player id on the
-  creator's pilot list (`CHARACTER_CREATION_PILOT_DISCORD_IDS`).
+  staff and settings-admin allow-lists, and puts two made-up player ids on the
+  creator's pilot list (`CHARACTER_CREATION_PILOT_DISCORD_IDS`; a third player is on no list).
 - After `create_app()`, checks the result and **refuses to serve** if the
   database is not the scratch file, any live-service setting is non-empty, a
   Sheets client exists, the Google credential variables are set, `HOME` or
   `CLOUDSDK_CONFIG` is outside the scratch directory, python-dotenv is older than
-  1.2, the staff list is anything but the made-up id, the pilot list is anything but the
-  made-up player id, or the three made-up ids are not three different ids.
-- Signs three session cookies (staff, a player, another player), with the same fields
+  1.2, the staff list is anything but the made-up id, the effective creation mode is not
+  `staff`, the effective pilot list is anything but the two made-up pilot ids, a made-up
+  player id is on the staff list, or the four made-up ids are not four different ids.
+- Signs four session cookies (staff and three players), with the same fields
   the Discord callback writes, and saves each as a Playwright storage state in the
   scratch directory.
 - Serves on `127.0.0.1` with an OS-chosen port, and shuts down when its stdin
@@ -359,7 +374,7 @@ replace the `mcbn-xp-tracker-web` container and does not need Docker.
 
 Put a `*.spec.ts` file in `apps/character-app/e2e-local/` and import `test` and
 `expect` from `./support`, not from `@playwright/test`: that `test` adds the
-`player`, `otherPlayer` and `template` fixtures (see "Sessions" above) and makes
+`player`, `otherPlayer`, `unlistedPlayer` and `template` fixtures (see "Sessions" above) and makes
 the staff `page` accept the review page's confirm dialogs. The base URL and the
 sessions come from the config, so use relative URLs (`page.goto("/player/new")`)
 and `page.request`. Reuse `e2e/wizard.ts` for the wizard steps so a changed test id

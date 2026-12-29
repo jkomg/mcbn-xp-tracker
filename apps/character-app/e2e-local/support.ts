@@ -4,14 +4,17 @@ import { walkNeonateToStartingXp } from "../e2e/wizard"
 /**
  * Shared pieces for the local full-stack specs (#432, slices S1 and S2).
  *
- * Three made-up people, each a session cookie the launcher signed for this run
+ * Four made-up people, each a session cookie the launcher signed for this run
  * (see e2e-local/server.py and docs/LOCAL_E2E_RUNNER.md):
  *
- *   - `page`        staff. The default session, so a spec can open the staff
- *                   review pages with no setup.
- *   - `player`      a player who is not staff and is on the creator's pilot list.
- *   - `otherPlayer` a player who is not staff and is not on that list: the
- *                   "someone else" a player's draft must stay closed to.
+ *   - `page`            staff. The default session, so a spec can open the staff
+ *                       review pages with no setup.
+ *   - `player`          a player who is not staff and is on the creator's pilot list.
+ *   - `otherPlayer`     a second pilot player, not staff: the "someone else" a player's
+ *                       draft must stay closed to. The creator is open to them, so what
+ *                       they are refused is the ownership check itself.
+ *   - `unlistedPlayer`  a player on neither list: the rollout gate turns them away
+ *                       (`character_creation_disabled`) before any ownership check.
  *
  * Specs share one server and one database, so every character name carries a
  * per-spec tag and the run's start time (`uniqueName`).
@@ -35,7 +38,7 @@ export type CharacterData = Record<string, unknown> & {
     background_stories?: Record<string, unknown>
 }
 
-type Fixtures = { player: Page; otherPlayer: Page }
+type Fixtures = { player: Page; otherPlayer: Page; unlistedPlayer: Page }
 type WorkerFixtures = { template: CharacterData }
 
 export const test = base.extend<Fixtures, WorkerFixtures>({
@@ -59,10 +62,19 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
         { scope: "worker" },
     ],
     player: async ({ browser, baseURL }, use) => {
-        await use(await signedInPage(browser, baseURL, "E2E_LOCAL_PLAYER_STORAGE_STATE"))
+        const page = await signedInPage(browser, baseURL, "E2E_LOCAL_PLAYER_STORAGE_STATE")
+        await use(page)
+        await page.context().close()
     },
     otherPlayer: async ({ browser, baseURL }, use) => {
-        await use(await signedInPage(browser, baseURL, "E2E_LOCAL_OTHER_PLAYER_STORAGE_STATE"))
+        const page = await signedInPage(browser, baseURL, "E2E_LOCAL_OTHER_PLAYER_STORAGE_STATE")
+        await use(page)
+        await page.context().close()
+    },
+    unlistedPlayer: async ({ browser, baseURL }, use) => {
+        const page = await signedInPage(browser, baseURL, "E2E_LOCAL_UNLISTED_PLAYER_STORAGE_STATE")
+        await use(page)
+        await page.context().close()
     },
 })
 export { expect }
@@ -70,12 +82,15 @@ export { expect }
 async function signedInPage(
     browser: Browser,
     baseURL: string | undefined,
-    variable: "E2E_LOCAL_PLAYER_STORAGE_STATE" | "E2E_LOCAL_OTHER_PLAYER_STORAGE_STATE"
+    variable:
+        | "E2E_LOCAL_PLAYER_STORAGE_STATE"
+        | "E2E_LOCAL_OTHER_PLAYER_STORAGE_STATE"
+        | "E2E_LOCAL_UNLISTED_PLAYER_STORAGE_STATE"
 ): Promise<Page> {
     const storageState = process.env[variable]
     if (!storageState) throw new Error(`${variable} is not set; run this through \`npm run e2e:local\`.`)
     const context = await browser.newContext({ baseURL, storageState })
-    // Each spec's page and its context are closed with the browser at the end of the test.
+    // The fixture that asks for this page closes its context when the test is done.
     const page = await context.newPage()
     page.on("dialog", (dialog) => dialog.accept())
     return page

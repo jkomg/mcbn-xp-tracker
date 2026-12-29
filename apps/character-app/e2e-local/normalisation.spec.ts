@@ -74,9 +74,12 @@ for (const { steps, tag, edit, roster, filter } of cases) {
 
         if (filter) {
             await staff.goto(`/roster/?clan=${encodeURIComponent(filter)}`)
+            await expect(staff.locator('select[name="clan"]')).toHaveValue(filter)
             await expect(staff.getByText(name).first()).toBeVisible()
-            // A filter for a clan it is not does not list it.
+            // A filter for a clan it is not does not list it. The page is checked to have
+            // loaded with that filter first, so an empty or error page cannot pass.
             await staff.goto("/roster/?clan=Toreador")
+            await expect(staff.locator('select[name="clan"]')).toHaveValue("Toreador")
             await expect(staff.getByText(name)).toHaveCount(0)
         }
     })

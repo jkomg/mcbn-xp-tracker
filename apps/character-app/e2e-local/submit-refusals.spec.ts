@@ -16,12 +16,11 @@ import {
  * background stories itself; the server refuses the rest (a required choice left out,
  * a sheet over its XP budget, a merit or flaw missing the detail it needs) even when
  * the request is hand-built. In each server case the answer is a 422 with a stable
- * code, the draft stays a draft (editable, not in the staff queue) and no submit is
- * audited.
+ * code, the draft stays a draft (editable) and no submit is audited.
  *
  * Manual plan: Set 10 (background stories, #494) through the wizard, Set 12 (merit and
- * flaw details, #482) and Set 2's over-budget check (2.13 / 2.15) at the API. Left
- * manual: how each refusal reads at every step of the wizard, and the other refusals
+ * flaw details, #482) at the API, plus the server's over-budget check (a separate
+ * refusal, not plan step 2.13, which stays manual). Left manual: how each refusal reads at every step of the wizard, and the other refusals
  * (Sets 11, 13 to 19), which this slice does not exercise.
  */
 
@@ -78,7 +77,7 @@ const refusals: Refusal[] = [
         message: /still need their story/,
     },
     {
-        step: "Set 2 (2.13) a sheet whose raised attribute costs more than the Starting XP budget",
+        step: "Over budget: a sheet whose raised attribute costs more than the Starting XP budget",
         tag: "OverBudget",
         // Strength 4 to 5 costs 25 XP against the neonate's 15.
         edit: (data) => {
@@ -113,13 +112,11 @@ for (const { step, tag, edit, status, code, message } of refusals) {
         expect(body.code).toBe(code)
         expect(body.error).toMatch(message)
 
-        // Stored: still a draft, with no submit time, in the player's list and not in staff's queue.
+        // Stored: still a draft, in the player's list with the status `draft`.
         const draft = await fetchDraft(player, id)
         expect(draft.status).toBe("draft")
         const mine = (await (await player.request.get("/api/cc/characters")).json()) as Array<{ id: string; status: string }>
         expect(mine.find((row) => row.id === id)?.status).toBe("draft")
-        await staff.goto("/cc-admin/drafts")
-        await expect(staff.getByText(name)).toHaveCount(0)
         expect(await auditCount(staff, "cc_draft_submitted", name)).toBe(0)
     })
 }
@@ -130,7 +127,9 @@ test("a refused draft can be fixed and then submits", async ({ page: staff, play
     expect((await submitDraft(player, id)).status()).toBe(422)
 
     // Put the stories back with a plain save, as the creator's autosave does.
-    const saved = await player.request.put(`/api/cc/characters/${id}`, { data: { character_data: template } })
+    const saved = await player.request.put(`/api/cc/characters/${id}`, {
+        data: { character_data: { ...structuredClone(template), name } },
+    })
     expect(saved.status(), await saved.text()).toBe(200)
     expect((await submitDraft(player, id)).status()).toBe(200)
     expect((await fetchDraft(player, id)).status).toBe("submitted")

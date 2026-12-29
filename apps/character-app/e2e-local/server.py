@@ -67,15 +67,19 @@ WEB_DIR = Path(__file__).resolve().parents[2] / 'web'
 STAFF_DISCORD_ID = '900000000000000001'
 STAFF_NAME = 'E2E Local Staff'
 
-# Two made-up players, for the specs that need a person who is not staff (#432, S2).
-# Neither is on the staff allow-list. The first is the only one on the creator's pilot
-# list, so the creator (mode `staff`) is open to staff and to that player, as for a pilot
-# on the real site. The second has a session and nothing else: it is the "someone else"
-# a player-owned draft must stay closed to.
+# Three made-up players, for the specs that need a person who is not staff (#432, S2).
+# None is on the staff allow-list. The first two are the creator's pilot list (the creator
+# is in mode `staff`, so it is open to staff and to pilots, as on the real site): the
+# second is the "someone else" a player-owned draft must stay closed to, and because the
+# creator is open to them the refusal they meet is the ownership check, not the rollout
+# gate. The third is on no list: it is the player the rollout gate itself turns away.
 PLAYER_DISCORD_ID = '900000000000000002'
 PLAYER_NAME = 'E2E Local Player'
 OTHER_PLAYER_DISCORD_ID = '900000000000000003'
 OTHER_PLAYER_NAME = 'E2E Local Other Player'
+UNLISTED_PLAYER_DISCORD_ID = '900000000000000004'
+UNLISTED_PLAYER_NAME = 'E2E Local Unlisted Player'
+PILOT_DISCORD_IDS = frozenset({PLAYER_DISCORD_ID, OTHER_PLAYER_DISCORD_ID})
 
 # Forced to empty so a value in the parent environment cannot leak in.
 BLANKED_SETTINGS = (
@@ -181,7 +185,7 @@ def configure_environment(scratch: Path) -> None:
     os.environ['ALLOWED_DISCORD_IDS'] = STAFF_DISCORD_ID
     os.environ['SETTINGS_ADMIN_DISCORD_IDS'] = STAFF_DISCORD_ID
     os.environ['CHARACTER_CREATION_MODE'] = 'staff'
-    os.environ['CHARACTER_CREATION_PILOT_DISCORD_IDS'] = PLAYER_DISCORD_ID
+    os.environ['CHARACTER_CREATION_PILOT_DISCORD_IDS'] = ','.join(sorted(PILOT_DISCORD_IDS))
     # Only the scheme and host are read for the cookie default; the real port
     # is whatever the OS gives us below.
     os.environ['DISCORD_REDIRECT_URI'] = 'http://127.0.0.1:5001/auth/callback'
@@ -206,10 +210,19 @@ def check_isolation(app, scratch: Path) -> None:
         problems.append('a Sheets sync worker was created')
     if config.get('ALLOWED_DISCORD_IDS') != {STAFF_DISCORD_ID}:
         problems.append('the staff allow-list is not just the made-up local id')
-    if config.get('CHARACTER_CREATION_PILOT_DISCORD_IDS') != PLAYER_DISCORD_ID:
-        problems.append('CHARACTER_CREATION_PILOT_DISCORD_IDS is not just the made-up local player')
-    if len({STAFF_DISCORD_ID, PLAYER_DISCORD_ID, OTHER_PLAYER_DISCORD_ID}) != 3:
-        problems.append('the made-up staff and player ids are not three different ids')
+    # What the app will actually use (settings table first, then config), not just config.
+    from app import cc_access  # noqa: PLC0415
+
+    with app.app_context():
+        if cc_access.character_creation_mode() != cc_access.MODE_STAFF:
+            problems.append('CHARACTER_CREATION_MODE is not staff')
+        if cc_access.pilot_discord_ids() != set(PILOT_DISCORD_IDS):
+            problems.append('CHARACTER_CREATION_PILOT_DISCORD_IDS is not just the two made-up local pilot players')
+    everyone = (STAFF_DISCORD_ID, *sorted(PILOT_DISCORD_IDS), UNLISTED_PLAYER_DISCORD_ID)
+    if len(set(everyone)) != len(everyone):
+        problems.append('the made-up staff and player ids are not four different ids')
+    if config.get('ALLOWED_DISCORD_IDS', set()) & (set(PILOT_DISCORD_IDS) | {UNLISTED_PLAYER_DISCORD_ID}):
+        problems.append('a made-up player id is on the staff allow-list')
     for name in ('GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT', 'GCLOUD_PROJECT'):
         if os.environ.get(name):
             problems.append(f'{name} is set in the environment')
@@ -462,11 +475,16 @@ def main() -> int:
         json.dumps(mint_player_storage_state(
             app, args.host, OTHER_PLAYER_DISCORD_ID, OTHER_PLAYER_NAME)),
         encoding='utf-8')
+    (scratch / 'unlisted-player-storage-state.json').write_text(
+        json.dumps(mint_player_storage_state(
+            app, args.host, UNLISTED_PLAYER_DISCORD_ID, UNLISTED_PLAYER_NAME)),
+        encoding='utf-8')
     # Written last, atomically: its existence is the runner's "ready" signal.
     ready = scratch / 'ready.json.tmp'
     ready.write_text(json.dumps({
         'port': port, 'pid': os.getpid(), 'staffDiscordId': STAFF_DISCORD_ID,
         'playerDiscordId': PLAYER_DISCORD_ID, 'otherPlayerDiscordId': OTHER_PLAYER_DISCORD_ID,
+        'unlistedPlayerDiscordId': UNLISTED_PLAYER_DISCORD_ID,
     }), encoding='utf-8')
     ready.replace(scratch / 'ready.json')
 

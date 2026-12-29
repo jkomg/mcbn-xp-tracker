@@ -1,3 +1,4 @@
+import type { APIResponse } from "@playwright/test"
 import {
     approveInReview,
     auditCount,
@@ -23,9 +24,10 @@ import {
  * player would, and has staff approve it from the review page. The sheet is built by the
  * real wizard once per run (the `template` fixture); the edits are made on top of it.
  *
- * Covers 7.1 to 7.5 and 7.9 and the ownership and role checks around them. Left manual:
- * 7.6 to 7.8 and 7.10 to 7.16 (they need a database write, a stale format, a raw
- * request body or pages this spec does not open).
+ * Covers 7.1 to 7.5, one variant of 7.9 (`backgrounds = 7`) and the ownership, rollout-gate
+ * and role checks around them. Left manual: the other 7.9 variants, and 7.6 to 7.8 and
+ * 7.10 to 7.16 (they need a database write, a stale format, a raw request body or pages
+ * this spec does not open).
  */
 
 const approvals: Array<{
@@ -84,7 +86,7 @@ for (const { step, tag, edit, expected } of approvals) {
     })
 }
 
-test("Set 7.9 a damaged backgrounds list blocks approval, can be sent back, and nothing reaches the roster", async ({ page: staff, player, template }) => {
+test("Set 7.9 (the `backgrounds = 7` variant) a damaged backgrounds list blocks approval, can be sent back, and nothing reaches the roster", async ({ page: staff, player, template }) => {
     const name = uniqueName("BadBackgrounds")
     const id = await saveDraftCopy(player, template, name)
     expect((await submitDraft(player, id)).status()).toBe(200)
@@ -104,21 +106,66 @@ test("Set 7.9 a damaged backgrounds list blocks approval, can be sent back, and 
     expect(await auditCount(staff, "cc_draft_request_revision", name)).toBe(1)
 })
 
-test("a player cannot reach, change or approve what is not theirs, and an approved draft is locked", async ({ page: staff, player, otherPlayer, template }) => {
+/** What the ownership check in character_creator.py answers: 403 and `{"error": "Forbidden"}`, with no `code`. */
+async function expectOwnershipRefusal(response: APIResponse, what: string) {
+    expect(response.status(), what).toBe(403)
+    expect(await response.json(), `${what}: the refusal must be the ownership check's, not the rollout gate's`).toEqual({
+        error: "Forbidden",
+    })
+}
+
+test("another player who may create characters is still refused a draft that is not theirs", async ({ page: staff, player, otherPlayer, template }) => {
     const name = uniqueName("Ownership")
     const id = await saveDraftCopy(player, template, name)
     expect((await submitDraft(player, id)).status()).toBe(200)
 
-    // Another player: closed on every verb the creator uses.
-    expect((await otherPlayer.request.get(`/api/cc/characters/${id}`)).status()).toBe(403)
-    expect((await otherPlayer.request.put(`/api/cc/characters/${id}`, { data: { character_data: {} } })).status()).toBe(403)
-    expect((await otherPlayer.request.post(`/api/cc/characters/${id}/submit`)).status()).toBe(403)
-    expect((await otherPlayer.request.delete(`/api/cc/characters/${id}`)).status()).toBe(403)
-    // ...and their own list does not hold it.
+    // The other player is on the pilot list like the owner, so the creator is open to them: the
+    // rollout gate lets their requests through and it is the ownership check that has to refuse.
+    // Proof that the gate is open to them: they can start a draft of their own.
+    const own = await otherPlayer.request.post("/api/cc/characters", {
+        data: { character_name: uniqueName("OtherOwn"), character_data: {} },
+    })
+    expect(own.status(), "The pilot player could not start a draft, so the gate is not what these checks test.").toBe(201)
+    const ownId = ((await own.json()) as { id: string }).id
+
+    await expectOwnershipRefusal(await otherPlayer.request.get(`/api/cc/characters/${id}`), "read another player's draft")
+    await expectOwnershipRefusal(
+        await otherPlayer.request.put(`/api/cc/characters/${id}`, { data: { character_data: {} } }),
+        "save over another player's draft"
+    )
+    await expectOwnershipRefusal(await otherPlayer.request.post(`/api/cc/characters/${id}/submit`), "submit another player's draft")
+    await expectOwnershipRefusal(await otherPlayer.request.delete(`/api/cc/characters/${id}`), "delete another player's draft")
+    // ...and their own list holds their own draft and not this one.
     const theirs = (await (await otherPlayer.request.get("/api/cc/characters")).json()) as Array<{ id: string }>
-    expect(theirs.map((draft) => draft.id)).not.toContain(id)
+    expect(theirs.map((draft) => draft.id)).toEqual([ownId])
     // The sheet itself is untouched by all of that.
-    expect((await fetchDraft(staff, id)).character_data?.clan).toBe("Brujah")
+    const after = await fetchDraft(staff, id)
+    expect(after.status).toBe("submitted")
+    expect(after.character_data?.clan).toBe("Brujah")
+    expect(after.character_data?.name).toBe(name)
+    expect((await otherPlayer.request.delete(`/api/cc/characters/${ownId}`)).status()).toBe(204)
+})
+
+test("a player the creator is not open to is turned away by the rollout gate", async ({ player, unlistedPlayer, template }) => {
+    const id = await saveDraftCopy(player, template, uniqueName("Gate"))
+    const closed = async (response: APIResponse, what: string) => {
+        expect(response.status(), what).toBe(403)
+        expect(await response.json(), what).toMatchObject({ code: "character_creation_disabled" })
+    }
+    await closed(await unlistedPlayer.request.post("/api/cc/characters", { data: { character_name: "No", character_data: {} } }), "start a draft")
+    await closed(await unlistedPlayer.request.put(`/api/cc/characters/${id}`, { data: { character_data: {} } }), "save a draft")
+    await closed(await unlistedPlayer.request.post(`/api/cc/characters/${id}/submit`), "submit a draft")
+    const page = await unlistedPlayer.request.get("/player/new", { maxRedirects: 0 })
+    expect(page.status(), "the creator page").toBe(302)
+    // Delete is not behind the gate, so someone else's draft meets the ownership check there.
+    await expectOwnershipRefusal(await unlistedPlayer.request.delete(`/api/cc/characters/${id}`), "delete as a player outside the gate")
+    expect((await fetchDraft(player, id)).status).toBe("draft")
+})
+
+test("a player cannot reach or approve staff pages, and an approved draft is locked", async ({ page: staff, player, template }) => {
+    const name = uniqueName("StaffWalls")
+    const id = await saveDraftCopy(player, template, name)
+    expect((await submitDraft(player, id)).status()).toBe(200)
 
     // Staff-only pages and actions are closed to a player, the owner included.
     for (const path of ["/cc-admin/drafts", `/cc-admin/drafts/${id}`]) {

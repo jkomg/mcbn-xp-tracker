@@ -11,9 +11,12 @@
   ownership and role checks around them (Set 7: 7.1 to 7.5, and 7.9's
   `backgrounds = 7` variant only), name and
   category normalisation at approval (Set 6: 6.1 to 6.5 and 6.7), and the player's
-  pages and a full creator walk at 390 px wide. The launcher now signs two made-up
-  player sessions besides the staff one (per-run secret, scratch database only) and
-  puts one on the creator's pilot list; there is still no login route, flag or setting
+  pages and a full creator walk at 390 px wide. The launcher now signs three made-up
+  player sessions besides the staff one (per-run secret, scratch database only): two on
+  the creator's pilot list, so that a second player the creator is open to meets the
+  ownership check itself (and not the rollout gate) on someone else's draft, and one on
+  no list, which meets the gate. The guard pins the app's effective creation mode and
+  pilot list. There is still no login route, flag or setting
   in the web app, and nothing under `apps/web/app`, `packages/` or `.github/` changed.
   `docs/LOCAL_E2E_RUNNER.md` has a table of which plan steps each spec covers, and
   `docs/MANUAL_TEST_PLAN_CHARACTER_CREATION.md` points to it from each set it touches,
