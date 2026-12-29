@@ -52,8 +52,10 @@
       <span class="dp-pill {% if 'approve' in a %}dp-pill--green{% elif 'deny' in a %}dp-pill--red{% elif 'add' in a or 'create' in a or 'activate' in a %}dp-pill--blue{% elif 'deactivate' in a %}dp-pill--amber{% else %}dp-pill--neutral{% endif %}">{{ a }}</span>
     </div>
     <div style="width:150px;flex-shrink:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-      {% if entry.target_character %}
+      {% if entry.target_character in character_names %}
       <a href="{{ url_for('roster.detail', name=entry.target_character) }}" style="color:#7cb8f0;text-decoration:none;">{{ entry.target_character }}</a>
+      {% elif entry.target_character %}
+      <span title="{{ entry.target_character }}">{{ entry.target_character }}</span>
       {% endif %}
     </div>
     <div class="dp-cell-muted" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{ entry.details }}">{{ entry.details }}</div>

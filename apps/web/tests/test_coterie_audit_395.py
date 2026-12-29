@@ -327,9 +327,9 @@ def test_an_audit_failure_leaves_the_coterie_in_place_on_delete(monkeypatch):
 # Staff decisions on background donations
 # ---------------------------------------------------------------------------
 
-def _pending_donation(app):
+def _pending_donation(app, coterie_name=NAME):
     """Fiora's 3-dot Haven, offered to the coterie through the player route."""
-    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    coterie_id = _forming_coterie(app, [('Fiora', '111')], name=coterie_name)
     with app.app_context():
         DBService().set_character_background('Fiora', 'Haven', 3, 'test')
         bg_id = DbCharacterBackground.query.one().id
@@ -386,21 +386,22 @@ def test_an_audit_failure_leaves_the_donation_pending(monkeypatch, decision, act
 
 
 def test_a_rename_carries_the_donation_decisions_with_the_character():
-    """They target a character name, so rename_character must move them; the
-    coterie-keyed entries target a coterie name and must stay put."""
+    """They target a character name, so rename_character must move them. The
+    coterie-keyed entries target a coterie name and must stay put, even when the
+    coterie's name is exactly the renamed character's name."""
     app = _app()
-    _, bg_id = _pending_donation(app)
+    _, bg_id = _pending_donation(app, coterie_name='Fiora')
     staff = _client(app, STAFF_ID)
     staff.post(f'/coteries/{SLUG}/donate/{bg_id}/approve')
     staff.post(f'/coteries/{SLUG}/delete')
     before = {r[0]: r[2] for r in _rows(app)}
-    assert before == {'coterie_donation_approved': 'Fiora', 'coterie_deleted': NAME}
+    assert before == {'coterie_donation_approved': 'Fiora', 'coterie_deleted': 'Fiora'}
 
     with app.app_context():
         DBService().rename_character('Fiora', 'Fiora Vance')
 
     assert {r[0]: r[2] for r in _rows(app)} == {
-        'coterie_donation_approved': 'Fiora Vance', 'coterie_deleted': NAME}
+        'coterie_donation_approved': 'Fiora Vance', 'coterie_deleted': 'Fiora'}
 
 
 # ---------------------------------------------------------------------------
@@ -467,3 +468,308 @@ def test_on_turso_an_audit_failure_saves_nothing(tmp_path, monkeypatch):
 
     assert _saved(server) == before
     assert server.open_streams == 0
+
+
+# ---------------------------------------------------------------------------
+# Repair round 1: two staff acting at once (P1)
+# ---------------------------------------------------------------------------
+#
+# Each route checks the coterie's state on a read nothing has locked, then writes.
+# These interleave a second, complete request (its own session) at the instant the
+# first request is about to issue its first write, so the state it checked has gone
+# stale. Where the first write is a conditional UPDATE the loser matches no row and
+# is refused with no audit row; before, it wrote regardless (an approval over a
+# send-back left a signed-off coterie 'forming', and two approvals wrote two rows).
+# The seam is the SQL itself, so the same test runs against the old and new code.
+
+from sqlalchemy import event  # noqa: E402
+
+
+@pytest.fixture(params=['sqlite', 'turso'])
+def make_app(request, tmp_path, monkeypatch):
+    def build():
+        if request.param == 'sqlite':
+            return _app()
+        server = FakeTurso(tmp_path / 'race.sqlite')
+        server.install(monkeypatch)
+        return _turso_app(server)
+    return build
+
+
+def _before_the_first_write(app, action):
+    """Run `action()` once, just before the first write the request under test issues.
+
+    Returns a function that removes the hook.
+    """
+    ran = []
+
+    def hook(conn, cursor, statement, parameters, context, executemany):
+        if ran or not statement.lstrip().upper().startswith(('UPDATE', 'INSERT', 'DELETE')):
+            return
+        ran.append(True)       # set first: the other request's own writes must not re-enter
+        action()
+
+    with app.app_context():
+        engine = db.engine
+    event.listen(engine, 'before_cursor_execute', hook)
+    return lambda: event.remove(engine, 'before_cursor_execute', hook)
+
+
+def test_approve_against_a_simultaneous_send_back_writes_one_outcome(make_app):
+    app = make_app()
+    coterie_id = _submitted(app)
+    staff, other = _client(app, STAFF_ID), _client(app, STAFF_ID)
+    stop = _before_the_first_write(
+        app, lambda: other.post(f'/coteries/{SLUG}/sendback-formation', data={'notes': 'Trim it.'}))
+
+    staff.post(f'/coteries/{SLUG}/approve-formation')
+    stop()
+
+    # The send-back got there first; the approval is refused and writes nothing.
+    assert _state(app, coterie_id) == ('forming', 'pending', 'Trim it.')
+    assert _rows(app, 'coterie_formation_approved') == []
+    assert len(_rows(app, 'coterie_formation_sent_back')) == 1
+    assert any('no longer awaiting sign-off' in m for m in _flashes(staff))
+
+
+def test_send_back_against_a_simultaneous_approval_leaves_the_coterie_signed_off(make_app):
+    app = make_app()
+    coterie_id = _submitted(app)
+    staff, other = _client(app, STAFF_ID), _client(app, STAFF_ID)
+    stop = _before_the_first_write(
+        app, lambda: other.post(f'/coteries/{SLUG}/approve-formation'))
+
+    staff.post(f'/coteries/{SLUG}/sendback-formation', data={'notes': 'Too late.'})
+    stop()
+
+    # Never ('forming', 'active', ...): players could edit a signed-off coterie again.
+    assert _state(app, coterie_id) == ('active', 'active', None)
+    assert len(_rows(app, 'coterie_formation_approved')) == 1
+    assert _rows(app, 'coterie_formation_sent_back') == []
+    assert any('no longer awaiting sign-off' in m for m in _flashes(staff))
+
+
+def test_two_simultaneous_approvals_write_one_audit_row(make_app):
+    app = make_app()
+    coterie_id = _submitted(app)
+    staff, other = _client(app, STAFF_ID), _client(app, STAFF_ID)
+    stop = _before_the_first_write(
+        app, lambda: other.post(f'/coteries/{SLUG}/approve-formation'))
+
+    staff.post(f'/coteries/{SLUG}/approve-formation')
+    stop()
+
+    assert _state(app, coterie_id) == ('active', 'active', None)
+    assert len(_rows(app, 'coterie_formation_approved')) == 1
+    assert any('no longer awaiting sign-off' in m for m in _flashes(staff))
+
+
+def test_two_simultaneous_submissions_write_one_audit_row(make_app):
+    app = make_app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    fiora, again = _client(app, '111'), _client(app, '111')
+    fiora.post(f'/coteries/{SLUG}/creation/allocate',
+               data={'target_kind': 'chasse', 'dots': 2})
+    stop = _before_the_first_write(
+        app, lambda: again.post(f'/coteries/{SLUG}/submit-for-review'))
+
+    fiora.post(f'/coteries/{SLUG}/submit-for-review')
+    stop()
+
+    assert _state(app, coterie_id)[0] == 'submitted'
+    assert len(_rows(app, 'coterie_formation_submitted')) == 1
+    assert any('not in the formation phase' in m for m in _flashes(fiora))
+
+
+def test_two_simultaneous_deletes_write_one_audit_row(make_app):
+    app = make_app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    staff, other = _client(app, STAFF_ID), _client(app, STAFF_ID)
+    stop = _before_the_first_write(app, lambda: other.post(f'/coteries/{SLUG}/delete'))
+
+    staff.post(f'/coteries/{SLUG}/delete')
+    stop()
+
+    assert _state(app, coterie_id) is None
+    assert len(_rows(app, 'coterie_deleted')) == 1
+    assert any('no longer exists' in m for m in _flashes(staff))
+
+
+def test_an_approval_against_a_simultaneous_denial_writes_one_outcome(make_app):
+    app = make_app()
+    coterie_id, bg_id = _pending_donation(app)
+    staff, other = _client(app, STAFF_ID), _client(app, STAFF_ID)
+    stop = _before_the_first_write(
+        app, lambda: other.post(f'/coteries/{SLUG}/donate/{bg_id}/deny'))
+
+    staff.post(f'/coteries/{SLUG}/donate/{bg_id}/approve',
+               data={'flaw_notes': 'Haunted'})
+    stop()
+
+    assert _donation(app, bg_id) == (None, None), 'the denial stands'
+    assert len(_rows(app, 'coterie_donation_denied')) == 1
+    assert _rows(app, 'coterie_donation_approved') == []
+    with app.app_context():
+        from app.db import CoterieAdvantage
+        assert CoterieAdvantage.query.filter_by(coterie_id=coterie_id).count() == 0, \
+            'the loser added no flaw advantage'
+    assert any('no longer pending' in m for m in _flashes(staff))
+
+
+def test_two_simultaneous_donation_approvals_write_one_audit_row(make_app):
+    app = make_app()
+    coterie_id, bg_id = _pending_donation(app)
+    staff, other = _client(app, STAFF_ID), _client(app, STAFF_ID)
+    stop = _before_the_first_write(
+        app, lambda: other.post(f'/coteries/{SLUG}/donate/{bg_id}/approve',
+                                data={'flaw_notes': 'Haunted'}))
+
+    staff.post(f'/coteries/{SLUG}/donate/{bg_id}/approve', data={'flaw_notes': 'Haunted'})
+    stop()
+
+    assert _donation(app, bg_id) == (coterie_id, None)
+    assert len(_rows(app, 'coterie_donation_approved')) == 1
+    with app.app_context():
+        from app.db import CoterieAdvantage
+        assert CoterieAdvantage.query.filter_by(coterie_id=coterie_id).count() == 1
+
+
+def test_a_denial_against_a_simultaneous_denial_writes_one_audit_row(make_app):
+    app = make_app()
+    _, bg_id = _pending_donation(app)
+    staff, other = _client(app, STAFF_ID), _client(app, STAFF_ID)
+    stop = _before_the_first_write(
+        app, lambda: other.post(f'/coteries/{SLUG}/donate/{bg_id}/deny'))
+
+    staff.post(f'/coteries/{SLUG}/donate/{bg_id}/deny')
+    stop()
+
+    assert len(_rows(app, 'coterie_donation_denied')) == 1
+
+
+# ---------------------------------------------------------------------------
+# Repair round 1: a COMMIT whose answer is lost (P2)
+# ---------------------------------------------------------------------------
+
+import json  # noqa: E402
+
+from app import turso_http  # noqa: E402
+from app.db_errors import commit_may_have_applied  # noqa: E402
+
+
+def _lose_the_commit_reply(monkeypatch):
+    """The first COMMIT reaches Turso and is applied; the answer never comes back."""
+    delivered = turso_http.urllib.request.urlopen
+    dropped = []
+
+    def lossy(req, timeout=None):
+        body = json.loads(req.data)
+        response = delivered(req, timeout)
+        if not dropped and any(r.get('stmt', {}).get('sql') == 'COMMIT'
+                               for r in body['requests']):
+            dropped.append(True)
+            raise ConnectionResetError('COMMIT applied but the response was lost')
+        return response
+
+    monkeypatch.setattr(turso_http.urllib.request, 'urlopen', lossy)
+    return dropped
+
+
+def test_a_lost_commit_reply_is_not_reported_as_nothing_changed(tmp_path, monkeypatch):
+    server = FakeTurso(tmp_path / 'lost.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    _submitted(app)
+    staff = _client(app, STAFF_ID)
+    dropped = _lose_the_commit_reply(monkeypatch)
+
+    res = staff.post(f'/coteries/{SLUG}/approve-formation')
+
+    assert dropped, 'the COMMIT was applied and its reply dropped'
+    assert res.status_code == 302
+    # The approval and its audit row really were saved ...
+    assert _saved(server) == {
+        'state': [('active', 'active')],
+        'audits': ['coterie_formation_submitted', 'coterie_formation_approved']}
+    # ... so the user is not told "nothing was changed" or to retry blindly.
+    flashed = _flashes(staff)
+    assert any('Could not confirm' in m and 'check the audit log' in m for m in flashed)
+    assert not any('nothing was changed' in m for m in flashed)
+    assert not any('now active' in m for m in flashed), 'success is not claimed either'
+
+
+def test_a_lost_commit_reply_on_a_player_route_is_reported_the_same_way(tmp_path, monkeypatch):
+    server = FakeTurso(tmp_path / 'lost2.sqlite')
+    server.install(monkeypatch)
+    app = _turso_app(server)
+    _forming_coterie(app, [('Fiora', '111')])
+    fiora = _client(app, '111')
+    fiora.post(f'/coteries/{SLUG}/creation/allocate',
+               data={'target_kind': 'chasse', 'dots': 2})
+    dropped = _lose_the_commit_reply(monkeypatch)
+
+    fiora.post(f'/coteries/{SLUG}/submit-for-review')
+
+    assert dropped
+    assert any('Could not confirm' in m for m in _flashes(fiora))
+    assert not any('nothing was changed' in m for m in _flashes(fiora))
+
+
+def test_the_shared_classifier_tells_a_lost_reply_from_a_plain_failure():
+    from sqlalchemy.exc import OperationalError
+    plain = OperationalError('stmt', {}, RuntimeError('plain'))
+    lost = OperationalError('stmt', {}, turso_http.TursoUnavailableError('lost'))
+    lost.orig.may_have_applied = True
+    assert commit_may_have_applied(lost) is True
+    assert commit_may_have_applied(plain) is False
+
+
+# ---------------------------------------------------------------------------
+# Repair round 1: the audit page links only real characters
+# ---------------------------------------------------------------------------
+
+def _audit_page_app():
+    """The real audit blueprint and template, with the rest of the nav stubbed."""
+    from app.blueprints import audit as audit_module
+    from tests.test_coteries import _stub
+    app = Flask(__name__, template_folder=_TEMPLATES_DIR, static_folder=_STATIC_DIR)
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI='sqlite:///:memory:',
+                      SQLALCHEMY_TRACK_MODIFICATIONS=False, SECRET_KEY='test',
+                      WTF_CSRF_ENABLED=False, ALLOWED_DISCORD_IDS={STAFF_ID})
+    db.init_app(app)
+    CSRFProtect().init_app(app)
+    app.register_blueprint(audit_module.bp, url_prefix='/audit')
+    app.register_blueprint(coteries_module.bp, url_prefix='/coteries')   # nav links to it
+    for bp in _STUBS:
+        if bp.name == 'audit':
+            continue
+        if bp.name == 'roster':
+            bp = _stub('roster', [('/roster/', 'list_characters'), ('/roster/blanks', 'blanks'),
+                                  ('/roster/<name>', 'detail')])
+        app.register_blueprint(bp)
+    with app.app_context():
+        db.create_all()
+    return app
+
+
+def test_the_audit_page_links_a_character_target_but_not_a_coterie_target(monkeypatch):
+    from app.blueprints import audit as audit_module
+    monkeypatch.setattr(audit_module, 'db_service', DBService())
+    app = _audit_page_app()
+    with app.app_context():
+        db.session.add(DbCharacter(character_name='Fiora Vance', player_discord='111',
+                                   active=True, status='active'))
+        db.session.commit()
+        service = DBService()
+        service.log_action('Staff Tester', 'coterie_donation_approved', 'Fiora Vance',
+                           'Haven donated to The Midnight Accord.')
+        service.log_action('Staff Tester', 'coterie_formation_approved', NAME,
+                           'Formation approved; coterie is active.')
+
+    res = _client(app, STAFF_ID).get('/audit/')
+
+    body = res.get_data(as_text=True)
+    assert res.status_code == 200
+    assert '/roster/Fiora%20Vance' in body or '/roster/Fiora Vance' in body
+    assert f'/roster/{NAME}' not in body and '/roster/The%20Midnight%20Accord' not in body
+    assert NAME in body, 'the coterie name is still shown, as plain text'

@@ -3,23 +3,42 @@
 ## Unreleased
 
 - **Coterie formation sign-off and the rest of its lifecycle now write audit
-  entries (#395, refs only).** Local testing found that staff **Approve
-  Formation** committed with no audit row, although activation (#549) already
-  wrote `coterie_activated`. Approving, sending back, deleting and creating a
-  coterie, a player proposing one or submitting it for sign-off, and staff
-  approving or denying a background donation now each write one, in the same
-  commit as the change: if the audit write fails the route changes nothing and
-  tells the staff member to try again. New actions: `coterie_formation_approved`,
-  `coterie_formation_sent_back`, `coterie_formation_submitted`, `coterie_proposed`,
-  `coterie_created`, `coterie_deleted`, `coterie_donation_approved`,
-  `coterie_donation_denied`. Rows carry names and the outcome only (a send-back
-  says notes were given, not what they said); the two donation actions name the
-  character and follow a character rename, the others name the coterie and do
-  not. Log-only, no Sheets mirror, like the other coterie entries. No schema
-  change. Still unaudited (listed in the release note): staff adding a member,
-  invitations, donation requests and cancellations, creation-dot allocation, and the manage page's description,
-  channel, domain and pool-advantage edits. The coterie work on #395 is not
-  finished by this.
+  entries, and two staff acting at once can no longer both win (#395, refs
+  only).** Local testing found that staff **Approve Formation** committed with no
+  audit row, although activation (#549) already wrote `coterie_activated`.
+  Approving, sending back, deleting and creating a coterie, a player proposing
+  one or submitting it for sign-off, and staff approving or denying a background
+  donation now each write one, in the same commit as the change. New actions:
+  `coterie_formation_approved`, `coterie_formation_sent_back`,
+  `coterie_formation_submitted`, `coterie_proposed`, `coterie_created`,
+  `coterie_deleted`, `coterie_donation_approved`, `coterie_donation_denied`.
+  Rows carry names and the outcome only, never the text of a note, flaw or
+  description (a send-back says notes were given, not what they said). The two
+  donation actions name the character and follow a character rename; the others
+  name the coterie and do not. If the audit write fails the route changes
+  nothing and says so; if Turso may have applied the commit but the answer was
+  lost, it says it could not confirm and to check the audit log before
+  retrying (it no longer claims "nothing was changed").
+  **Races fixed (also present before this change):** each state check ran on an
+  unlocked read, so a simultaneous Approve Formation and Send Back both
+  returned success and could leave a signed-off coterie `forming` and active
+  (players could edit it again), and two approvals wrote two rows. Each route's
+  first write is now a conditional `UPDATE ... WHERE` the state is still the one
+  it checked (the pattern spend approval uses); the loser is refused ("no longer
+  awaiting sign-off", "no longer pending", "not in the formation phase") and
+  writes nothing, including no audit row. This covers approve, send back,
+  submit, delete, and donation approve and deny. Sheets: these routes make no
+  immediate Sheets mirror call, but the nightly reconcile (`_reconcile_audit`)
+  copies audit rows to the sheet like any other action. The audit page now links
+  a target to the roster only when it is an existing character (a coterie name
+  linked to a 404). No schema change. Still unaudited (listed in the release
+  note): staff adding a member, invitations (`accept_invitation`, decline,
+  revoke), donation requests and cancellations, creation-dot allocation, the
+  creation flaw and its removal (`creation_flaw`, `creation_remove`), and the
+  manage page's description, channel, domain and pool-advantage edits. Those
+  routes also still check state before writing, so a creation-dot allocation
+  racing a submit is not guarded. The coterie work on #395 is not finished by
+  this.
 
 - **The sheet's dice roller names messy criticals and bestial failures, and
   takes an optional difficulty (#430, slice 1).** From the owner's answers on

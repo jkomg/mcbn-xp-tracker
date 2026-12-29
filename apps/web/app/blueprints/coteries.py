@@ -17,6 +17,7 @@ from app.db import (
     db, Coterie, CoterieMember, CoterieAdvantage, CoterieInvitation,
     DbCharacter, DbCharacterBackground, DbSpendRequest,
 )
+from app.db_errors import commit_may_have_applied
 from app.db_service import DBService
 
 # Creation-phase limits (V5 house rules)
@@ -56,25 +57,68 @@ def _staff_name() -> str:
     return session.get('staff_user') or session.get('discord_name') or 'staff'
 
 
+def _claim(model, row_id: int, expected: dict, **values) -> bool:
+    """The FIRST write of a state change: a conditional UPDATE, then True if it matched.
+
+    `UPDATE ... WHERE id = :id AND <column> = <expected>` takes the write lock (on
+    Turso it opens the transaction with BEGIN IMMEDIATE, on SQLite it takes the write
+    lock), and it matches only while the row is still in the state the route checked
+    on an unlocked read. A second staff member who got there first leaves it matching
+    no row: this returns False after rolling back, and the route refuses without
+    writing anything or an audit row. The same shape as the status-checked UPDATE in
+    DBService.approve_spend (#577). `expected` maps column name -> required value
+    (None means IS NULL); pass {} to take the lock on a row that must merely still
+    exist, with `values` writing a column to itself.
+    """
+    table = model.__table__
+    conditions = [table.c.id == row_id]
+    for column, wanted in expected.items():
+        conditions.append(table.c[column].is_(None) if wanted is None
+                          else table.c[column] == wanted)
+    result = db.session.execute(table.update().where(*conditions).values(**values))
+    if result.rowcount != 1:
+        db.session.rollback()
+        return False
+    return True
+
+
 def _commit_audited(actor: str, action_type: str, target: str,
-                    details: str) -> bool:
+                    details: str, what: str) -> bool:
     """Commit the pending change and its audit row as one transaction.
 
     The audit row is staged on the session, so it lands in the same commit as
     the change it records: both persist or neither does (a failed audit write
     must not leave an unaudited approval). Log-only, like the other coterie
-    audit entries: there is no Sheets mirror for these tables. On failure the
-    session is rolled back, so nothing was changed, and False is returned for
-    the caller to tell the user.
+    audit entries: no Sheets mirror call is made here (the nightly reconcile
+    backfills audit rows to the sheet like any other action). `what` completes
+    "Could not ...", e.g. "approve The Accord".
+
+    Returns True when committed. Otherwise flashes why and returns False, and the
+    caller redirects. Two different failures, as in the spend approval:
+      * the commit failed: the session is rolled back, so nothing was changed, and
+        the user is told to try again;
+      * the adapter says the commit MAY have reached Turso (COMMIT was sent, the
+        answer was lost): the change and its audit row may both be saved, so the
+        user is told to check before retrying, never that nothing changed.
     """
     try:
         db_service.stage_audit_row(
             staff_user=actor, action_type=action_type, target=target,
             details=details)
         db.session.commit()
-    except Exception:
-        db.session.rollback()
-        logger.exception('%s failed', action_type)
+    except Exception as exc:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        if commit_may_have_applied(exc):
+            logger.error('%s: commit outcome unknown', action_type, exc_info=True)
+            flash(f'Could not confirm that the request to {what} succeeded: the '
+                  'database did not answer. It may have been saved; check the '
+                  'audit log and the coterie page before trying again.', 'warning')
+        else:
+            logger.exception('%s failed', action_type)
+            flash(f'Could not {what}; nothing was changed. Try again.', 'danger')
         return False
     return True
 
@@ -416,9 +460,7 @@ def new():
         )
         db.session.add(coterie)
         if not _commit_audited(_staff_name(), 'coterie_created', name,
-                               'Created by staff (pending).'):
-            flash(f'Could not create "{name}"; nothing was changed. Try again.',
-                  'danger')
+                               'Created by staff (pending).', f'create "{name}"'):
             return render_template('coteries/new.html')
         flash(f'Coterie "{name}" created.', 'success')
         return redirect(url_for('coteries.manage', slug=coterie.slug))
@@ -736,8 +778,15 @@ def approve_donation(slug: str, bg_id: int):
         donation_pending_coterie_id=coterie.id,
     ).first_or_404()
 
-    bg.donated_coterie_id = coterie.id
-    bg.donation_pending_coterie_id = None
+    # Claimed first, under the write lock: a request another staff member has just
+    # approved or denied (or the player cancelled) matches no row, so nothing is
+    # written twice and no second audit row is made.
+    if not _claim(DbCharacterBackground, bg.id,
+                  {'donation_pending_coterie_id': coterie.id},
+                  donated_coterie_id=coterie.id, donation_pending_coterie_id=None):
+        flash('This donation request is no longer pending (it was just approved, '
+              'denied or withdrawn). Reload to see its current state.', 'warning')
+        return redirect(url_for('coteries.manage', slug=slug))
     # Deliberately does NOT blank the dots. Donating hands the background to the
     # coterie as an asset its members spend over time through
     # blank_donated_background; it does not withhold the dots from everyone.
@@ -768,9 +817,8 @@ def approve_donation(slug: str, bg_id: int):
     if notes:
         details += ' Flaw notes recorded on the coterie.'
     if not _commit_audited(_staff_name(), 'coterie_donation_approved',
-                           owner_name, details):
-        flash(f'Could not approve {background_name} ({owner_name}); '
-              'nothing was changed. Try again.', 'danger')
+                           owner_name, details,
+                           f'approve {background_name} ({owner_name})'):
         return redirect(url_for('coteries.manage', slug=slug))
     flash(f'{background_name} ({owner_name}) approved and added to {coterie.name}.', 'success')
     return redirect(url_for('coteries.manage', slug=slug))
@@ -787,13 +835,17 @@ def deny_donation(slug: str, bg_id: int):
         donation_pending_coterie_id=coterie.id,
     ).first_or_404()
 
-    bg.donation_pending_coterie_id = None
     background_name, owner_name = bg.background_name, bg.character_name
+    if not _claim(DbCharacterBackground, bg.id,
+                  {'donation_pending_coterie_id': coterie.id},
+                  donation_pending_coterie_id=None):
+        flash('This donation request is no longer pending (it was just approved, '
+              'denied or withdrawn). Reload to see its current state.', 'warning')
+        return redirect(url_for('coteries.manage', slug=slug))
     if not _commit_audited(
             _staff_name(), 'coterie_donation_denied', owner_name,
-            f'{background_name} donation to {coterie.name} denied.'):
-        flash(f'Could not deny the donation request for {background_name} '
-              f'({owner_name}); nothing was changed. Try again.', 'danger')
+            f'{background_name} donation to {coterie.name} denied.',
+            f'deny the donation request for {background_name} ({owner_name})'):
         return redirect(url_for('coteries.manage', slug=slug))
     flash(f'Donation request for {background_name} ({owner_name}) denied.', 'info')
     return redirect(url_for('coteries.manage', slug=slug))
@@ -1078,9 +1130,7 @@ def propose():
         if not _commit_audited(
                 f'player:{player_char.character_name}', 'coterie_proposed', name,
                 f'Proposed by {player_char.character_name}; '
-                f'{invited_count} invitation(s) sent.'):
-            flash(f'Could not propose "{name}"; nothing was changed. Try again.',
-                  'danger')
+                f'{invited_count} invitation(s) sent.', f'propose "{name}"'):
             return render_template('coteries/propose.html', player_char=player_char,
                                    eligible=eligible, invitable=invitable)
         note = (f' {invited_count} invitation(s) sent — they join the coterie, and add '
@@ -1421,14 +1471,18 @@ def submit_for_review(slug: str):
         )
         return redirect(url_for('coteries.view', slug=slug))
 
-    coterie.creation_state = 'submitted'
-    coterie.updated_at = datetime.now(timezone.utc)
+    # Claimed under the write lock: of two simultaneous submits (two members, or a
+    # double click) only the first matches 'forming'; the other is refused as
+    # "not in the formation phase" and writes no second audit row.
+    if not _claim(Coterie, coterie.id, {'creation_state': 'forming'},
+                  creation_state='submitted', updated_at=datetime.now(timezone.utc)):
+        flash('This coterie is not in the formation phase.', 'warning')
+        return redirect(url_for('coteries.view', slug=slug))
     if not _commit_audited(
             f'player:{member.character.character_name}',
             'coterie_formation_submitted', coterie.name,
-            f'Submitted for staff sign-off by {member.character.character_name}.'):
-        flash('Could not submit the coterie for sign-off; nothing was changed. '
-              'Try again.', 'danger')
+            f'Submitted for staff sign-off by {member.character.character_name}.',
+            'submit the coterie for sign-off'):
         return redirect(url_for('coteries.view', slug=slug))
     flash('Coterie submitted for staff sign-off. You\'ll hear back soon.', 'success')
     return redirect(url_for('coteries.view', slug=slug))
@@ -1450,16 +1504,23 @@ def approve_formation(slug: str):
         )
         return redirect(url_for('coteries.manage', slug=slug))
 
-    coterie.creation_state = 'active'
-    coterie.status = 'active'
-    coterie.creation_notes = None
-    coterie.updated_at = datetime.now(timezone.utc)
     coterie_name = coterie.name
+    # The state check above ran on an unlocked read. The conditional UPDATE is the
+    # first write and takes the write lock, so of a simultaneous approve and
+    # send-back (or two approvals) exactly one matches 'submitted'. The loser
+    # writes nothing, including an audit row, so a signed-off coterie can never
+    # be left 'forming' and open to player edits.
+    if not _claim(Coterie, coterie.id, {'creation_state': 'submitted'},
+                  creation_state='active', status='active', creation_notes=None,
+                  updated_at=datetime.now(timezone.utc)):
+        flash(f'{coterie_name} is no longer awaiting sign-off (another staff '
+              'member has just handled it). Reload to see its current state.',
+              'warning')
+        return redirect(url_for('coteries.manage', slug=slug))
     # One commit for the sign-off and its audit row (log-only, no mirror).
     if not _commit_audited(_staff_name(), 'coterie_formation_approved',
-                           coterie_name, 'Formation approved; coterie is active.'):
-        flash(f'Could not approve {coterie_name}; nothing was changed. '
-              'Try again.', 'danger')
+                           coterie_name, 'Formation approved; coterie is active.',
+                           f'approve {coterie_name}'):
         return redirect(url_for('coteries.manage', slug=slug))
     flash(f'{coterie_name} formation approved — coterie is now active.', 'success')
     return redirect(url_for('coteries.manage', slug=slug))
@@ -1480,17 +1541,20 @@ def sendback_formation(slug: str):
         return redirect(url_for('coteries.manage', slug=slug))
 
     notes = request.form.get('notes', '').strip()
-    coterie.creation_state = 'forming'
-    coterie.creation_notes = notes or None
-    coterie.updated_at = datetime.now(timezone.utc)
     coterie_name = coterie.name
+    if not _claim(Coterie, coterie.id, {'creation_state': 'submitted'},
+                  creation_state='forming', creation_notes=notes or None,
+                  updated_at=datetime.now(timezone.utc)):
+        flash(f'{coterie_name} is no longer awaiting sign-off (another staff '
+              'member has just handled it). Reload to see its current state.',
+              'warning')
+        return redirect(url_for('coteries.manage', slug=slug))
     # The notes themselves are staff feedback to the players and stay on the
     # coterie; the audit row records only that they were given.
     if not _commit_audited(
             _staff_name(), 'coterie_formation_sent_back', coterie_name,
-            'Sent back to formation' + (' with notes.' if notes else ' without notes.')):
-        flash(f'Could not send {coterie_name} back; nothing was changed. '
-              'Try again.', 'danger')
+            'Sent back to formation' + (' with notes.' if notes else ' without notes.'),
+            f'send {coterie_name} back'):
         return redirect(url_for('coteries.manage', slug=slug))
     flash(f'{coterie_name} sent back to formation with notes.', 'info')
     return redirect(url_for('coteries.manage', slug=slug))
@@ -1507,6 +1571,12 @@ def delete(slug: str):
 
     name = coterie.name
 
+    # Take the write lock on the row first: a coterie someone else has just deleted
+    # matches nothing, so it is not deleted (or audited) twice. The details are then
+    # read under the lock, so they describe what was actually removed.
+    if not _claim(Coterie, coterie.id, {}, status=Coterie.__table__.c.status):
+        flash(f'Coterie "{name}" no longer exists (it was just deleted).', 'warning')
+        return redirect(url_for('coteries.index'))
     # Clear background donation references before deleting
     DbCharacterBackground.query.filter_by(donated_coterie_id=coterie.id).update(
         {'donated_coterie_id': None}
@@ -1515,14 +1585,14 @@ def delete(slug: str):
         {'donation_pending_coterie_id': None}
     )
 
+    db.session.refresh(coterie)
     status, creation_state = coterie.status, coterie.creation_state
     member_count = len(coterie.members)
     db.session.delete(coterie)  # cascades members + advantages
     if not _commit_audited(
             _staff_name(), 'coterie_deleted', name,
             f'Deleted (status {status}, creation state {creation_state or "none"}, '
-            f'{member_count} member(s)).'):
-        flash(f'Could not delete "{name}"; nothing was changed. Try again.', 'danger')
+            f'{member_count} member(s)).', f'delete "{name}"'):
         return redirect(url_for('coteries.manage', slug=slug))
     flash(f'Coterie "{name}" deleted.', 'success')
     return redirect(url_for('coteries.index'))

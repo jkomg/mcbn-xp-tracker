@@ -185,15 +185,33 @@ failure (API: 500 `activation_failed`) changes nothing and a retry works.
 
 The rest of the formation lifecycle is audited the same way (#395; before this,
 Approve Formation wrote no audit entry). Each row is committed with the change it
-records, so a failed audit write changes nothing and the staff member is told to
-try again. The actions are `coterie_proposed` and `coterie_formation_submitted`
-(player, shown as `player:<character>`), `coterie_formation_approved`,
-`coterie_formation_sent_back`, `coterie_created` and `coterie_deleted` (staff). The
-audit row names the coterie and the outcome only: a send-back records that notes
-were given, not what they said (the notes stay on the coterie for the players).
-Still unaudited: members added by staff, invitations, donation requests and
-cancellations, allocation of creation dots,
-the manage page's description, channel and domain edits, and pool advantages.
+records. If the audit write fails nothing is changed and the staff member is told
+to try again; if Turso may have applied the commit but the answer was lost, the
+page says it could not confirm and to check the audit log before retrying. The
+actions are `coterie_proposed` and `coterie_formation_submitted` (player, shown as
+`player:<character>`), `coterie_formation_approved`, `coterie_formation_sent_back`,
+`coterie_created` and `coterie_deleted` (staff), and `coterie_donation_approved` /
+`coterie_donation_denied` (staff, naming the character). The audit row names the
+coterie and the outcome only, never free text: a send-back records that notes were
+given, not what they said (the notes stay on the coterie for the players).
+
+These routes make no immediate Sheets mirror call, but the nightly reconcile
+(`SheetsSyncWorker._reconcile_audit`) copies every audit row to the sheet like any
+other action.
+
+Two staff acting at once: each of these routes (approve, send back, submit,
+delete, donation approve and deny) starts with a conditional `UPDATE ... WHERE` the
+state is still the one it checked, which takes the write lock. Of a simultaneous
+Approve Formation and Send Back exactly one wins; the other is refused ("no longer
+awaiting sign-off") and writes neither a change nor an audit row. Before, both
+could succeed and leave a signed-off coterie `forming` and open to player edits.
+
+Still unaudited, and still checking state before writing without a lock: members
+added by staff, invitations (`accept_invitation`, decline, revoke), donation
+requests and cancellations, allocation of creation dots, the creation flaw and its
+removal (`creation_flaw`, `creation_remove`), the manage page's description,
+channel and domain edits, and pool advantages. A creation-dot allocation racing a
+submit is therefore not guarded.
 
 The coterie page also links to the Atlas (`/atlas/`). Placing a coterie on the
 map waits on #546.
