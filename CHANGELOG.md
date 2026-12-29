@@ -14,6 +14,15 @@
   (`test_wiki`, `test_retirement_automation_api`, `test_character_view_boons`,
   one in `test_cc_merit_detail`) now set up their own. No app code or test
   assertions changed. See CONTRIBUTING.md.
+- **Local full-stack e2e runner (#432).** `npm run e2e:local` in
+  `apps/character-app` starts the real Flask app on a throwaway SQLite database
+  and runs a Playwright smoke test through the real creator, staff approval and
+  roster, with no `.env`, credentials, Discord login or shared environment. The
+  login is a session cookie signed by the run's own secret; no login route or flag
+  was added to the app. Not part of CI. It does not cover the bot, Google Sheets,
+  Turso, Discord sign-in, or Sets 3 to 19 of the manual test plan (the one
+  approval in the smoke test is the only part of Set 3 it touches). See
+  `docs/LOCAL_E2E_RUNNER.md`.
 
 - **The sheet's dice roller names messy criticals and bestial failures, and
   takes an optional difficulty (#430, slice 1).** From the owner's answers on
