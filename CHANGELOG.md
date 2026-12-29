@@ -41,7 +41,23 @@
   re-read the pool under it; `add_advantage` (a member spending the pool) takes
   the lock before it reads the pool; and `submit_for_review` takes the lock and
   flips the state before it validates, rolling the flip back if validation fails.
-  The loser is refused as "not in the formation phase" and changes nothing.
+  The loser is refused with a plain message for its route ("not in the formation
+  phase", "Cannot edit allocations after sign-off", "no longer in the formation
+  phase", or the empty-pool message for a spend) and changes nothing.
+  **Round 3:** accepting an invitation now re-checks eligibility (character
+  already in a coterie, player already acting here, character inactive,
+  invitation still pending) after the lock, so two of one player's characters, or
+  one character invited to two coteries, can no longer both join by answering at
+  the same moment (the second answer is refused; before, the pool could hold six
+  dots instead of four, or a character sat in two coteries). Declining or
+  withdrawing an invitation is a conditional update, so it can no longer relabel an
+  invitation that was just accepted. The acting member is re-read under the lock,
+  so a member removed by staff mid-request is refused, not an error. The internal
+  creation marker (`__creation__`) is reserved: it is refused in the name or notes
+  of a pool advantage and in a donation's flaw notes, so a five-dot "creation
+  flaw" can no longer be forged through `/advantages` (before, with that note it
+  passed the four-dot formation limit, and could be added after approval). Rows
+  already stored with a forged marker are not repaired by this.
   Staff-only corrections (adding or removing a member, domain and advantage
   edits) are deliberately not locked: a staff edit is itself the review.
   Sheets: these routes make no

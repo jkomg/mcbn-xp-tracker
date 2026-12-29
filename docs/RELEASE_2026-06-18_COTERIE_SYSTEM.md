@@ -214,11 +214,21 @@ lock, and rolls the flip back if validation fails. `creation_allocate`,
 `UPDATE ... WHERE creation_state = 'forming'` and read the pool only after it;
 `add_advantage` takes the lock before a member's spend reads the pool. A request
 that checked "forming" and then lost the race to a submission or an approval is
-refused ("not in the formation phase") and changes nothing, so a sign-off can no
+refused with a plain message for its route ("not in the formation phase", "Cannot
+edit allocations after sign-off", "no longer in the formation phase", or the
+empty-pool message for a spend) and changes nothing, so a sign-off can no
 longer be followed by an unreviewed allocation or flaw, and a submission can no
 longer be followed by a removal that leaves unspent dots. Staff-only corrections
 (adding or removing a member, domain and advantage edits) are deliberately not
 locked: a staff edit is itself the review.
+
+Accepting an invitation re-checks eligibility after the lock (the character is not
+already in a coterie, the player does not already act in this one, the character is
+active, the invitation is still pending), so two answers at the same moment cannot
+both join; declining or withdrawing is a conditional update on "still pending". The
+acting member is re-read under the lock. The marker `__creation__` is reserved:
+the formation routes alone write it, and the name or notes of a pool advantage and
+a donation's flaw notes are refused if they contain it.
 
 Still unaudited: members added by staff, invitations (`accept_invitation`, decline,
 revoke), donation requests and cancellations, allocation of creation dots, the

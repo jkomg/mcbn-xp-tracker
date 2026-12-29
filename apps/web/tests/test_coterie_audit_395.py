@@ -994,3 +994,185 @@ def test_a_members_pool_advantage_cannot_spend_dots_a_submission_counted(make_ap
     assert _advantages(app, coterie_id) == [], 'the pool was already empty'
     assert _pool(app, coterie_id) == 0
     assert any('free dot(s) remaining' in m for m in _flashes(late))
+
+
+# ---------------------------------------------------------------------------
+# Repair round 3: the reserved marker, invitation answers, member removal
+# ---------------------------------------------------------------------------
+
+_MARKER = '__creation__'
+
+
+def _forming_with_member(app):
+    return _forming_coterie(app, [('Fiora', '111')])
+
+
+@pytest.mark.parametrize('field, value', [
+    ('notes', _MARKER), ('notes', f'see {_MARKER} here'), ('name', f'Boon {_MARKER}')])
+def test_the_formation_marker_cannot_be_written_through_the_generic_advantages_route(field, value):
+    """notes == the marker made a five-dot 'flaw' count as a creation flaw, past the
+    four-dot formation limit and without the formation path's checks."""
+    app = _app()
+    coterie_id = _forming_with_member(app)
+    fiora = _client(app, '111')
+    data = {'name': 'Adversary', 'dots': 5, 'advantage_type': 'flaw', 'notes': 'x'}
+    data[field] = value
+
+    fiora.post(f'/coteries/{SLUG}/advantages', data=data)
+
+    assert _advantages(app, coterie_id) == []
+    assert any('reserved' in m for m in _flashes(fiora))
+    with app.app_context():
+        from app.blueprints.coteries import _creation_budget
+        assert _creation_budget(db.session.get(Coterie, coterie_id))['bonus'] == 0
+
+
+def test_a_marker_tagged_flaw_cannot_be_added_after_sign_off():
+    app = _app()
+    coterie_id = _submitted(app)
+    _approve(app)
+    fiora = _client(app, '111')
+
+    fiora.post(f'/coteries/{SLUG}/advantages',
+               data={'name': 'Adversary', 'dots': 5, 'advantage_type': 'flaw', 'notes': _MARKER})
+
+    assert _advantages(app, coterie_id) == []
+    assert _state(app, coterie_id) == ('active', 'active', None)
+
+
+def test_ordinary_notes_on_a_pool_advantage_still_work():
+    app = _app()
+    coterie_id = _forming_with_member(app)
+
+    _client(app, '111').post(f'/coteries/{SLUG}/advantages', data={
+        'name': 'Scar', 'dots': 1, 'advantage_type': 'flaw', 'notes': 'a perfectly ordinary note'})
+
+    assert _advantages(app, coterie_id) == [('Scar', 1, 'flaw')]
+
+
+def test_staff_flaw_notes_on_a_donation_cannot_carry_the_marker():
+    app = _app()
+    coterie_id, bg_id = _pending_donation(app)
+
+    _client(app, STAFF_ID).post(f'/coteries/{SLUG}/donate/{bg_id}/approve',
+                                data={'flaw_notes': _MARKER})
+
+    assert _donation(app, bg_id) == (None, coterie_id), 'still pending'
+    assert _advantages(app, coterie_id) == []
+    assert _rows(app, 'coterie_donation_approved') == []
+
+
+# -- invitation answers ----------------------------------------------------
+
+def _characters(app, *rows):
+    ids = {}
+    with app.app_context():
+        for name, discord in rows:
+            db.session.add(DbCharacter(character_name=name, player_discord=discord,
+                                       active=True, status='active'))
+        db.session.commit()
+        for name, _ in rows:
+            ids[name] = DbCharacter.query.filter_by(character_name=name).one().id
+    return ids
+
+
+def _invite_ids(app):
+    with app.app_context():
+        return {i.character.character_name: i.id
+                for i in CoterieInvitation.query.order_by(CoterieInvitation.id)}
+
+
+def _members(app):
+    with app.app_context():
+        return sorted((m.coterie.slug, m.character.character_name)
+                      for m in CoterieMember.query.all())
+
+
+def test_two_of_one_players_characters_cannot_both_join_at_once(make_app):
+    app = make_app()
+    ids = _characters(app, ('Fiora', '111'), ('Kira', '222'), ('Nadia', '222'))
+    _client(app, '111').post('/coteries/propose', data={
+        'name': 'Lamplighters', 'invite_ids': [ids['Kira'], ids['Nadia']]})
+    invites = _invite_ids(app)
+    one, two = _client(app, '222'), _client(app, '222')
+    stop = _before_the_first_write(
+        app, lambda: two.post(f"/coteries/lamplighters/invite/{invites['Nadia']}/accept"))
+
+    one.post(f"/coteries/lamplighters/invite/{invites['Kira']}/accept")
+    stop()
+
+    members = _members(app)
+    assert len(members) == 2, 'Fiora plus exactly one of the two characters'
+    with app.app_context():
+        coterie = Coterie.query.one()
+        assert sum(m.free_dots_remaining for m in coterie.members) == 4, \
+            'two members, not three, so no stranded two dots'
+    assert any('already your character' in m for m in _flashes(one))
+
+
+def test_one_character_cannot_join_two_coteries_at_once(make_app):
+    app = make_app()
+    ids = _characters(app, ('Fiora', '111'), ('Marcus', '333'), ('Kira', '222'))
+    _client(app, '111').post('/coteries/propose', data={
+        'name': 'Lamplighters', 'invite_ids': [ids['Kira']]})
+    _client(app, '333').post('/coteries/propose', data={
+        'name': 'Night Court', 'invite_ids': [ids['Kira']]})
+    with app.app_context():
+        invites = {i.coterie.slug: i.id for i in CoterieInvitation.query.all()}
+    one, two = _client(app, '222'), _client(app, '222')
+    stop = _before_the_first_write(
+        app, lambda: two.post(f"/coteries/night-court/invite/{invites['night-court']}/accept"))
+
+    one.post(f"/coteries/lamplighters/invite/{invites['lamplighters']}/accept")
+    stop()
+
+    with app.app_context():
+        assert CoterieMember.query.filter(
+            CoterieMember.roster_character_id == ids['Kira']).count() == 1
+    assert any('already in a coterie' in m for m in _flashes(one))
+
+
+@pytest.mark.parametrize('route', ['revoke', 'decline'])
+def test_withdrawing_or_declining_cannot_overwrite_an_accepted_invitation(make_app, route):
+    app = make_app()
+    ids = _characters(app, ('Fiora', '111'), ('Kira', '222'))
+    fiora, kira = _client(app, '111'), _client(app, '222')
+    fiora.post('/coteries/propose', data={'name': 'Lamplighters', 'invite_ids': [ids['Kira']]})
+    invite_id = _invite_ids(app)['Kira']
+    actor = fiora if route == 'revoke' else _client(app, '222')
+    stop = _before_the_first_write(
+        app, lambda: kira.post(f'/coteries/lamplighters/invite/{invite_id}/accept'))
+
+    actor.post(f'/coteries/lamplighters/invite/{invite_id}/{route}')
+    stop()
+
+    with app.app_context():
+        assert db.session.get(CoterieInvitation, invite_id).status == 'accepted'
+    assert ('lamplighters', 'Kira') in _members(app)
+    assert any('already been answered' in m for m in _flashes(actor))
+
+
+# -- the acting member is removed between the check and the lock ---------------
+
+@pytest.mark.parametrize('route, data', [
+    ('creation/allocate', {'target_kind': 'chasse', 'dots': 1}),
+    ('creation/flaw', {'flaw_name': 'Adversary', 'dots': 1}),
+    ('submit-for-review', {}),
+])
+def test_a_member_removed_by_staff_mid_request_is_refused_not_an_error(make_app, route, data):
+    app = make_app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    with app.app_context():
+        marcus_member = CoterieMember.query.join(DbCharacter).filter(
+            DbCharacter.character_name == 'Marcus').one().id
+    marcus = _client(app, '222')
+    stop = _before_the_first_write(
+        app, lambda: _client(app, STAFF_ID).post(
+            f'/coteries/{SLUG}/members/{marcus_member}/remove'))
+
+    res = marcus.post(f'/coteries/{SLUG}/{route}', data=data)   # raised before the fix
+    stop()
+
+    assert res.status_code == 302
+    assert any('no longer a member' in m for m in _flashes(marcus))
+    assert _state(app, coterie_id)[0] == 'forming'
