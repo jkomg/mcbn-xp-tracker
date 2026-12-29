@@ -27,6 +27,9 @@ The bot calls the web app's REST API (`/api/*`) using a bearer token. It never w
 | `/xp sync-cubby-access` | Staff only | Resync channel access for character cubbies |
 | `/lasombra broadcast` | Staff only | Send a message to announcements, all cubbies, a single cubby, or any channel in the cubby categories. Supports optional role and player @mentions. See [Staff Broadcast](#staff-broadcast-lasombra-broadcast) below. |
 | `/combat start` | Players / Staff | Combat setup wizard (initiates multi-step modal flow) |
+| `/roll` | Everyone | V5 dice pool with Hunger, optional Difficulty, Blood Surge, specialty, Rouse check and a Willpower reroll. **Off unless `DICE_COMMANDS_ENABLED=true`.** See [V5 dice commands](#v5-dice-commands-roll-rouse-remorse). |
+| `/rouse` | Everyone | A Rouse check, optionally rolling two dice and keeping the best. Off unless `DICE_COMMANDS_ENABLED=true`. |
+| `/remorse` | Everyone | A Remorse roll from Humanity and marked Stains. Off unless `DICE_COMMANDS_ENABLED=true`. |
 
 Staff-only commands are restricted to Discord IDs in `BOT_TESTER_IDS`.
 
@@ -71,6 +74,33 @@ Your message here...
 ```
 
 Role IDs are read from `PASSAGE_OF_TIME_KINDRED_ROLE_ID`, `PASSAGE_OF_TIME_GHOUL_ROLE_ID`, and `PASSAGE_OF_TIME_MORTAL_ROLE_ID`.
+
+## V5 dice commands (`/roll`, `/rouse`, `/remorse`)
+
+Ported from Saulot, the DC by Night bot's V5 roller (#430, #528 Q20-21), so the table can stop rolling with The Eldest. Nothing is saved: the bot never writes Hunger, Willpower or Humanity anywhere (saving them on the server is #528 Q18, after go-live), so players keep those on their sheet. The scoring is plain functions in `apps/bot/src/dice/`, tested with fixed dice.
+
+**Off by default.** Command files are loaded at startup, and these three are left out, neither registered with Discord nor added to the bot's command table, unless `DICE_COMMANDS_ENABLED=true`. A restart is needed to change it. Turn it on for the dev bot and dev guild first ([RUN_BOT_DEV.md](RUN_BOT_DEV.md)). This is separate from the staff kill switches in Settings, which hide a command that is registered.
+
+Rules as the owner set them on #528:
+
+| Rule | What the bot does |
+|------|-------------------|
+| Successes | 6-10 each. A pair of 10s is four successes (a lone 10 is one). Hunger dice replace regular dice, up to the pool. |
+| Difficulty | Optional, 1-15. With none, the roll fails only on zero successes. With one, it fails below it, and the result shows the margin. |
+| Messy Critical | A pair of 10s in which at least one 10 is a Hunger die. A lone Hunger 10 is only a success. |
+| Bestial Failure | A failed roll on which a Hunger die shows 1. A roll that succeeds is never bestial, and a regular 1 is never bestial. |
+| Total Failure | Zero successes with no Hunger 1. |
+| Willpower reroll | After a roll, a menu lists the regular dice. The roller picks 1-3 to reroll, including dice that already succeeded. One reroll per roll. Hunger dice cannot be picked. The embed reminds the player to mark 1 superficial Willpower on their sheet; the bot does not track it. With more than 25 regular dice the menu lists failed dice first and stops at 25. |
+| Blood Surge | Give `blood-potency` and the pool gains the surge dice (BP 0: 1; 1-2: 2; 3-4: 3; 5-6: 4; 7-8: 5; 9-10: 6; the same numbers as the character app's Blood Potency table) and the roll adds a Rouse die. |
+| Specialty | Naming one adds a die. |
+| Rouse check | 6+ passes. `reroll` rolls two dice and keeps the best. The player chooses whether to reroll; see the open question below. |
+| Remorse | Dice = unmarked Humanity boxes: 10 - Humanity - marked Stains, at least 1. Any success passes. A failure costs 1 Humanity (not below 0). Stains clear either way. With 0 Stains marked the bot makes no roll, as the sheet's button is disabled then. |
+
+Open owner questions (not decided in code):
+
+1. **Rouse reroll and Blood Potency.** The brief was to make the Rouse reroll follow Blood Potency as in the book table only if Saulot's code and this repo's rules text agree. They do not: Saulot's reroll is a manual choice with no Blood Potency link, and the repo's only table (`discRouse` in the character app's `BloodPotency.ts`, such as "Lvl 2 and below") applies to Discipline power levels, which a `/roll` does not know. So the reroll stays a manual option. Options: (a) keep it manual; (b) add an optional power-level input and allow the reroll when the table's level covers it.
+2. **Remorse inputs.** The ruling was "ask for marked stains, not dots". The command asks for Humanity (filled dots) and marked Stains, since the pool needs both. Confirm that is meant, or say if Humanity should not be asked for.
+3. **"Total Failure".** Saulot names a zero-success roll "Total Failure"; the character app says "Failed". The bot keeps Saulot's name.
 
 ## Background Services
 

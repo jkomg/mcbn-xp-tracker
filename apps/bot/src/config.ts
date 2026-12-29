@@ -141,6 +141,7 @@ const envSchema = z.object({
   SHEET_IMPORT_NOTIFIER_LOOKBACK_SECONDS: z.string().optional(),
   RUMOR_APPROVAL_ENABLED: z.string().optional(),
   RUMOR_EXPIRY_INTERVAL_MS: z.string().optional(),
+  DICE_COMMANDS_ENABLED: z.string().optional(),
   HUNT_CONSEQUENCE_ENABLED: z.string().optional(),
   HUNT_CONSEQUENCE_ELDEST_BOT_ID: z.string().optional(),
   HUNT_CONSEQUENCE_CHANNEL_IDS: z.string().optional(),
@@ -425,6 +426,8 @@ export const config = {
   ),
   rumorApprovalEnabled: (env.RUMOR_APPROVAL_ENABLED ?? 'false').toLowerCase() === 'true',
   rumorExpiryIntervalMs: parsePositiveInt(env.RUMOR_EXPIRY_INTERVAL_MS, 600_000, 'RUMOR_EXPIRY_INTERVAL_MS'),
+  /** Registers /roll, /rouse and /remorse. Read once at startup; off by default. */
+  diceCommandsEnabled: (env.DICE_COMMANDS_ENABLED ?? 'false').toLowerCase() === 'true',
   huntConsequenceEnabled: (env.HUNT_CONSEQUENCE_ENABLED ?? 'false').toLowerCase() === 'true',
   huntConsequenceEldestBotId: env.HUNT_CONSEQUENCE_ELDEST_BOT_ID ?? '814857851406647309',
   huntConsequenceChannelIds: (env.HUNT_CONSEQUENCE_CHANNEL_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),

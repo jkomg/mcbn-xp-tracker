@@ -72,6 +72,10 @@ This loads `.env.dev` (via `DOTENV_CONFIG_PATH`) instead of `.env`, and
 registers commands guild-scoped to `TEST_GUILD_ID` — changes to command
 definitions show up in the test server within seconds, not up to an hour.
 
+To try the V5 dice commands (`/roll`, `/rouse`, `/remorse`), add
+`DICE_COMMANDS_ENABLED=true` to `.env.dev` and restart. They are not registered
+at all without it. See [BOT.md](BOT.md#v5-dice-commands-roll-rouse-remorse).
+
 ## Notes
 
 - `.env.dev` is gitignored — never commit it (same rule as `.env`).

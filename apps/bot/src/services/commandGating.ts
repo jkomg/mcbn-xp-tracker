@@ -27,3 +27,13 @@ export function buildDisableTokens(
 export function isAnyTokenDisabled(tokens: string[], disabledSet: Set<string>): boolean {
   return tokens.some((token) => disabledSet.has(token));
 }
+
+/**
+ * Whether a command module should be registered at all. A command with no
+ * `enabled` export is always on; one with it is on only while it returns true.
+ * Distinct from the staff kill switches above, which hide a registered command
+ * at run time: this decides whether the command exists.
+ */
+export function isCommandFeatureEnabled(command: { enabled?: () => boolean }): boolean {
+  return command.enabled ? command.enabled() : true;
+}
