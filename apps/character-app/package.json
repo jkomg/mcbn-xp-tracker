@@ -19,7 +19,8 @@
         "test:e2e": "playwright test",
         "typecheck": "tsc --noEmit",
         "e2e:live": "playwright test --config=playwright.live.config.ts --project=chromium",
-        "e2e:live:login": "playwright test --config=playwright.live.config.ts --project=login --headed"
+        "e2e:live:login": "playwright test --config=playwright.live.config.ts --project=login --headed",
+        "e2e:local": "node e2e-local/run.mjs"
     },
     "dependencies": {
         "@emotion/babel-plugin": "^11.13.5",

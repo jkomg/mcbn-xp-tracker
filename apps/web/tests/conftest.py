@@ -1,11 +1,65 @@
 import os
+import sys
 from datetime import timedelta
 
 import pytest
+from flask import Flask
+from jinja2 import BytecodeCache
 
 from app import game_calendar
 from app.game_calendar import ServerCalendar, parse_rules
 from app.shared_contract import load_json
+
+
+class _SharedBytecodeCache(BytecodeCache):
+    """Compiled-template cache shared by every Flask app the suite builds.
+
+    Most tests build their own `Flask` app, and each app has its own Jinja
+    environment, so without this every one of them re-parses and re-compiles the
+    big templates (character, staff review) from scratch: about half the suite's
+    wall time. The cache is keyed on template name and a checksum of its source,
+    so an edited template is never served stale, and it lives in memory for one
+    pytest process only. Tests only: production builds one app per process.
+    """
+
+    def __init__(self):
+        self._store = {}
+
+    def load_bytecode(self, bucket):
+        data = self._store.get(bucket.key)
+        if data is not None:
+            bucket.bytecode_from_string(data)
+
+    def dump_bytecode(self, bucket):
+        self._store[bucket.key] = bucket.bytecode_to_string()
+
+
+Flask.jinja_options = {**Flask.jinja_options, 'bytecode_cache': _SharedBytecodeCache()}
+
+
+_UNSET = object()
+
+
+@pytest.fixture(autouse=True)
+def _restore_app_module_globals():
+    """Undo whatever a test assigned to a module-level name in `app`.
+
+    Many tests wire the code under test by assignment (`api_module.db_service =
+    ...`, `spends_module.sheets_sync = None`) rather than monkeypatch, so the
+    assignment outlived the test and the next one ran against it. Which tests
+    share a process is not fixed under pytest-xdist (and not under a shuffled
+    order either), so a test that passed only because of what an earlier one
+    left behind failed intermittently. This puts every name back to what it was
+    when the test began. Names a test adds are left alone.
+    """
+    saved = [(module, dict(vars(module))) for name, module in list(sys.modules.items())
+             if module is not None and (name == 'app' or name.startswith('app.'))]
+    yield
+    for module, before in saved:
+        now = vars(module)
+        for name, value in before.items():
+            if now.get(name, _UNSET) is not value:
+                now[name] = value
 
 
 def _calendar(cutover):

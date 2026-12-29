@@ -127,6 +127,9 @@ class FakeTurso:
         else:
             baton = f'baton-{next(self._ids)}'
             conn = sqlite3.connect(self.path, isolation_level=None)
+            # A throwaway file nobody needs to survive a power cut: skipping the
+            # fsync on every commit is a measurable share of a Turso-backed test.
+            conn.execute('PRAGMA synchronous=OFF')
             self.streams[baton] = conn
         results, closed = [], False
         for r in body['requests']:

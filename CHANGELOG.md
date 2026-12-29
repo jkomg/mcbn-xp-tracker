@@ -17,6 +17,27 @@
   catalogue is missing, rather than as "not an Oblivion power", and counts as known
   for no Ceremony; a merit that names no power is unaffected. The creator's parity
   test now compares the catalogue's Oblivion entries to `Disciplines.ts`.
+- **The web test suite runs in parallel and fits CI's time limit again.** The
+  serial run of 4,528 tests had grown to 14 minutes and more on the runner, past
+  the job's 15-minute limit, so every pull request that touched the web app was
+  cancelled. `apps/web/pytest.ini` now sets `-n auto` (pytest-xdist, added to
+  `requirements.txt` and `requirements-lock.txt`); pass `-n 0` for one process.
+  Tests share one compiled-template cache, which halved the cost of tests that
+  build their own app, and an autouse fixture restores the `app.*` module
+  globals tests assign (`db_service`, `sheets_sync`), so a test can no longer
+  pass only because an earlier one left a service behind. Four tests that did
+  (`test_wiki`, `test_retirement_automation_api`, `test_character_view_boons`,
+  one in `test_cc_merit_detail`) now set up their own. No app code or test
+  assertions changed. See CONTRIBUTING.md.
+- **Local full-stack e2e runner (#432).** `npm run e2e:local` in
+  `apps/character-app` starts the real Flask app on a throwaway SQLite database
+  and runs a Playwright smoke test through the real creator, staff approval and
+  roster, with no `.env`, credentials, Discord login or shared environment. The
+  login is a session cookie signed by the run's own secret; no login route or flag
+  was added to the app. Not part of CI. It does not cover the bot, Google Sheets,
+  Turso, Discord sign-in, or Sets 3 to 19 of the manual test plan (the one
+  approval in the smoke test is the only part of Set 3 it touches). See
+  `docs/LOCAL_E2E_RUNNER.md`.
 
 - **The sheet's dice roller names messy criticals and bestial failures, and
   takes an optional difficulty (#430, slice 1).** From the owner's answers on
