@@ -279,7 +279,7 @@ approve. Each of those saves writes a `cc_draft_save` audit row, except a refuse
 > is not open to gets the rollout gate's `character_creation_disabled`, a player is
 > turned away from the staff pages (a redirect or a 403) while a hand-built approve goes
 > to login, and an approved draft cannot be edited or deleted.
-> `review-page.spec.ts` runs 7.7 (drafts at schema version 3 and with no version: the
+> `review-page.spec.ts` runs 7.7 (drafts at schema version 3, version 8 and with no version: the
 > *older character-creator format* warning with the version and the lines the contract lists
 > for what it missed, and approval still works) and 7.8 (a Freebies merit and a Starting XP
 > purchase of Helena's dots on a Brujah: both listed, both badged *Not open to clan*,
@@ -291,7 +291,7 @@ approve. Each of those saves writes a `cc_draft_save` audit row, except a refuse
 > the red notice, no Approve button, a hand-built approval with the right fingerprint refused
 > as damaged, Request Revision working, and a text `touchstones` control that approves).
 > **Manual:** 7.6 (a corrupt stored blob needs a database write the app has no endpoint for);
-> 7.7 for any other version; 7.8 beyond the Helena dots; 7.10's stored-draft half (what the review
+> 7.7 for a version other than 3, 8 and none; 7.8 beyond the Helena dots; 7.10's stored-draft half (what the review
 > page, the lists, the sheet, approval, the sheet import and the staff sheet editor do with a
 > draft already stored with a lone surrogate); 7.11 to 7.14 (7.13 needs the bot's API token and
 > 7.14 spends made through the bot, neither of which exists here; 7.11 and 7.12 would run here

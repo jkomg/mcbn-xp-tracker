@@ -171,8 +171,8 @@ test("Set 7.8 a loresheet that is not in the catalogue is listed as could not be
     ])
     await expect(staff.getByTestId(WARNING)).toHaveCount(0)
 
-    // Since #479 the catalogue must list every pick, so this draft cannot be approved as it is
-    // (the manual plan's 7.8 does not say so). The draft stays submitted and the roster stays empty.
+    // Since #479 the catalogue must list every pick, so this draft cannot be approved as it is.
+    // The draft stays submitted and the roster stays empty.
     await staff.getByRole("button", { name: "Approve Character" }).click()
     await expect(staff.getByText("Approval aborted; redeploy so the catalogue is rebuilt, then approve again.")).toBeVisible()
     expect((await fetchDraft(staff, id)).status).toBe("submitted")

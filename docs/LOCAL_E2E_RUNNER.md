@@ -100,22 +100,24 @@ server, one scratch database per run, made-up sessions; see
   its audit row, and the player can read the draft back. A control with `touchstones` as text opens with an Approve
   button and the same hand-built approve goes through.
 - `review-page.spec.ts` (slice 3) is what the staff review page says and approval then files. 7.7: a draft at the
-  current schema version has no old-format warning; one at version 3 and one with no version each show *Older
-  character-creator format* with the version and exactly the `v<n>:` lines the contract lists for what it missed,
-  and still approve. 7.8 and 3.10: two Descendant of Helena dots (a Freebies merit and a Starting XP purchase) on a
-  Brujah are listed with where each came from and *Descendant of Helena is Toreador only*, both rows are badged *Not
-  open to clan*, and approval works; the same dots on a Toreador draw no warning. An unknown loresheet id is listed
-  as *could not be checked* and its approval is refused (the plan does not say it is refused; see Coverage). 3.6: a
-  Brujah who chose Camarilla, and one who chose Hecata, is filed under that sect and not the Anarch the clan maps to.
+  current schema version has no old-format warning; one at version 3, one at version 8 and one with no version each
+  show *Older character-creator format* with the version and exactly the `v<n>:` lines the contract lists for what it
+  missed (version 8: only v9 and v10), and still approve. 7.8 and 3.10: two Descendant of Helena dots (a Freebies
+  merit and a Starting XP purchase) on a Brujah are listed with where each came from and *Descendant of Helena is
+  Toreador only*, both rows are badged *Not open to clan*, and approval works; the same dots on a Toreador draw no
+  warning. An unknown loresheet id is listed as *could not be checked* and its approval is refused (since #479; the
+  plan's 7.8 says so). 3.6: a Brujah who chose Camarilla, and one who chose Hecata, is filed under that sect and not
+  the Anarch the clan maps to.
 - `unencodable-text.spec.ts` (slice 3) is the request half of manual plan 7.10. A raw JSON body holding a lone
   surrogate in a background name, the character name, a nested story field or a field name is refused on save and on
   create with `400` `unencodable_text` naming the place; the saved draft is unchanged, no draft is made and no
   `cc_draft_save` or `cc_draft_create` row is written. The same body with clean text is accepted and audited first.
-- `roster-name-match.spec.ts` (slice 3) is manual plan 3.8 and 3.8a. A second draft of the same player under a
-  roster character's name, in the same capitals and in lower case, links to it: one roster row, `creation_xp` still
-  5 although the new draft would bank 3, same owner. The same name from another player, and from a player when staff
-  made the roster character with no player on it, is refused with the exact message and the draft stays `submitted`,
-  the roster character untouched.
+- `roster-name-match.spec.ts` (slice 3) is manual plan 3.8 and 3.8a. A second draft of the same player under a roster
+  character's name, in the same capitals and in lower case, links to it: the approved draft's review page offers "Also
+  delete linked roster entry" (shown only when the draft's roster link is set), one roster row, `creation_xp` still 5
+  although the new draft would bank 3, same owner. The same name from another player, and from a player when staff
+  made the roster character with no player on it, is refused with the exact message and the draft stays `submitted`
+  and shows no roster link, the roster character untouched.
 
 The shared pieces are in `e2e-local/support.ts`: the `player`, `otherPlayer` and `unlistedPlayer` fixtures (each
 closed after its test), the `template` fixture (one finished sheet built through the wizard once per run and copied
@@ -169,7 +171,8 @@ is the pointer in [MANUAL_TEST_PLAN_CHARACTER_CREATION.md](MANUAL_TEST_PLAN_CHAR
   could run here but the real server adds little to them, so they stay with the stubbed `npm run test:e2e` and by
   hand).
 - **7.1 to 7.5** (tampering): `tampering`. All five; 7.5's roster reads Neonate but banks 0 (see the plan note).
-- **7.7** (a draft from before the current schema): `review-page`. Versions 3 and none against the current one.
+- **7.7** (a draft from before the current schema): `review-page`. Versions 3, 8 and none against the current one
+  (plus a current-version control). **Manual:** other versions.
 - **7.8** (loresheet picks the clan cannot take): `review-page`. Both forms the plan names, a merit and a
   purchase: warned, approval works. A purchase with a loresheet id that is not in the catalogue is listed as
   *could not be checked*; approval of that draft is refused (since #479 every pick must be in the catalogue).

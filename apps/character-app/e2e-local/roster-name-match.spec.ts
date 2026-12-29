@@ -18,8 +18,9 @@ import {
 /**
  * Manual plan 3.8 and 3.8a: approving a draft whose name is already on the roster.
  *
- *  - 3.8   the same player's own character: the draft links to it. No second roster row, and the
- *          character's XP is untouched (it is not re-banked from the new draft).
+ *  - 3.8   the same player's own character: the draft links to it (the approved draft's review page
+ *          offers "Also delete linked roster entry" only when the link is set). No second roster row,
+ *          and the character's XP is untouched (it is not re-banked from the new draft).
  *  - 3.8a  another player's character, or one nobody has linked: approval is refused with a
  *          message, the draft stays submitted and the roster character is untouched.
  *
@@ -57,6 +58,18 @@ async function pressApprove(staff: Page, id: string) {
     return { status: (await fetchDraft(staff, id)).status, alerts }
 }
 
+/**
+ * Whether the staff review page shows the draft as linked to a roster character. The Danger Zone
+ * offers "Also delete linked roster entry" (`#delete_roster`) only when the draft's roster link is
+ * set, and the page draws the zone either way, so reading it is a positive check on the page
+ * before the absence of the control means anything. Nothing is pressed.
+ */
+async function linkedToRoster(staff: Page, id: string) {
+    await staff.goto(`/cc-admin/drafts/${id}`)
+    await expect(staff.getByText("Danger Zone")).toBeVisible()
+    return (await staff.locator("#delete_roster").count()) === 1
+}
+
 async function rosterOwner(staff: Page, name: string) {
     await staff.goto(`/roster/${encodeURIComponent(name)}/edit`)
     return staff.locator("#player_discord").inputValue()
@@ -69,7 +82,9 @@ test("Set 3.8 a draft with the same player's roster character's name links to it
 }) => {
     const name = uniqueName("LinkSame")
     const first = await submittedAs(player, template, name)
+    expect(await linkedToRoster(staff, first), "A draft not yet approved already shows a roster link.").toBe(false)
     await approveInReview(staff, first)
+    expect(await linkedToRoster(staff, first), "The first approval did not link the draft to its new character.").toBe(true)
     const owner = await rosterOwner(staff, name)
     expect(owner, "The first approval left the character with no owner.").not.toBe("")
     expect((await rosterRow(staff, name)).creationXp).toBe(5)
@@ -81,6 +96,9 @@ test("Set 3.8 a draft with the same player's roster character's name links to it
         const result = await pressApprove(staff, again)
         expect(result.alerts[0], "The approval did not say it went through.").toBe(`Character "${spelling}" approved.`)
         expect(result.status).toBe("approved")
+        expect(await linkedToRoster(staff, again), "The approval did not link the draft to the existing character.").toBe(
+            true,
+        )
         expect(await rosterListCount(staff, name), "A second roster row was made.").toBe(1)
         // It would have banked 3; the character still holds the 5 it was approved with.
         expect((await rosterRow(staff, name)).creationXp).toBe(5)
@@ -101,9 +119,11 @@ test("Set 3.8a a draft with another player's roster character's name is refused,
     const owner = await rosterOwner(staff, name)
     expect(owner).not.toBe("")
     // The control: the owner's second draft under this name is accepted.
-    const owners = await pressApprove(staff, await submittedAs(player, template, name, spendTwelve))
+    const ownersId = await submittedAs(player, template, name, spendTwelve)
+    const owners = await pressApprove(staff, ownersId)
     expect(owners.alerts[0]).toBe(`Character "${name}" approved.`)
     expect(owners.status).toBe("approved")
+    expect(await linkedToRoster(staff, ownersId), "The owner's approval did not link the draft.").toBe(true)
 
     // The other player's drafts stay `submitted` (refused), and `tampering` expects that player's own
     // list to hold only the draft it makes: staff delete these when the test is done.
@@ -114,6 +134,7 @@ test("Set 3.8a a draft with another player's roster character's name is refused,
             theirs.push(id)
             const result = await pressApprove(staff, id)
             expect(result.status, "A draft with someone else's character name was approved.").toBe("submitted")
+            expect(await linkedToRoster(staff, id), "A refused draft was linked to someone else's character.").toBe(false)
             expect(result.alerts[0]).toBe(
                 `"${name}" is already on the roster and belongs to another player. ` +
                     "Send this draft back so the player can choose another name. Approval aborted.",
@@ -149,6 +170,7 @@ test("Set 3.8a a draft with a roster character nobody has linked is refused, and
     const id = await submittedAs(player, template, name, spendTwelve)
     const result = await pressApprove(staff, id)
     expect(result.status, "A draft was approved onto a character nobody had linked.").toBe("submitted")
+    expect(await linkedToRoster(staff, id), "A refused draft was linked to an unlinked character.").toBe(false)
     expect(result.alerts[0]).toBe(
         `"${name}" is already on the roster but not linked to a player. If it is theirs, have them link it and ` +
             "approve again. Otherwise, send this draft back so they can choose another name. Approval aborted.",
