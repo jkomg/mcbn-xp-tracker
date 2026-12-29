@@ -13,6 +13,12 @@ export type CommandContext = {
 
 export type BotCommand = {
   name: string;
+  /**
+   * Feature flag read once, when commands are registered. When it returns false
+   * the command is neither registered with Discord nor added to the bot's
+   * command table, so a deploy does not expose it. Omit for always-on commands.
+   */
+  enabled?: () => boolean;
   data: { toJSON: () => unknown };
   execute: (interaction: ChatInputCommandInteraction, ctx: CommandContext) => Promise<void>;
   autocomplete?: (interaction: AutocompleteInteraction, ctx: CommandContext) => Promise<void>;

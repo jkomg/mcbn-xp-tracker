@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { BotClient, BotCommand } from './discord';
 import { logEvent } from './logger';
 import { config } from './config';
+import { isCommandFeatureEnabled } from './services/commandGating';
 
 function asBotCommand(candidate: unknown): BotCommand | null {
   if (!candidate || typeof candidate !== 'object') {
@@ -17,9 +18,13 @@ function asBotCommand(candidate: unknown): BotCommand | null {
   return record as BotCommand;
 }
 
-export async function registerCommands(client: BotClient) {
-  const commands: unknown[] = [];
-  const commandsPath = path.join(__dirname, 'commands');
+/**
+ * Load every command module in `commandsPath`, leaving out any whose feature
+ * flag (`enabled`) is off. Exported so the gating is testable without Discord.
+ */
+export function loadCommands(commandsPath: string): { loaded: BotCommand[]; skipped: string[] } {
+  const loaded: BotCommand[] = [];
+  const skipped: string[] = [];
 
   for (const file of fs.readdirSync(commandsPath)) {
     if (!file.endsWith('.js') && !file.endsWith('.ts')) {
@@ -33,8 +38,27 @@ export async function registerCommands(client: BotClient) {
       continue;
     }
 
+    if (!isCommandFeatureEnabled(command)) {
+      skipped.push(command.name);
+      continue;
+    }
+
+    loaded.push(command);
+  }
+
+  return { loaded, skipped };
+}
+
+export async function registerCommands(client: BotClient) {
+  const commands: unknown[] = [];
+  const { loaded, skipped } = loadCommands(path.join(__dirname, 'commands'));
+
+  for (const command of loaded) {
     commands.push(command.data.toJSON());
     client.commands.set(command.name, command);
+  }
+  if (skipped.length) {
+    logEvent('info', 'command_registration_feature_disabled', { commands: skipped });
   }
 
   const token = config.botToken;

@@ -25,6 +25,29 @@
   recognise; it now matches the way every other loresheet comparison does (#590).
   Not changed: the Sheets mirror's price for such a spend (#582 item 2) and the
   bot's `/xp spend-cost` preview (item 3), which wait until after go-live.
+- **V5 dice commands for the Lasombra bot: `/roll`, `/rouse` and `/remorse`,
+  ported from Saulot and off by default (#430, refs only).** The owner's answer
+  on #528 was that Saulot's roller moves into Lasombra so the table can stop
+  rolling with The Eldest. The three commands are new and are **not registered
+  unless `DICE_COMMANDS_ENABLED=true`** (default `false`, read once at startup),
+  so shipping a bot image with this change adds nothing to the guild. Scoring
+  follows the owner's rulings: a messy critical is a pair of 10s with at least one
+  Hunger 10; a bestial failure is a failed roll with a Hunger 1; Difficulty is
+  optional (1-15) and, left blank, a roll fails only on zero successes; a pair of
+  10s is four successes. `/roll` takes Hunger, Blood Potency (Blood Surge dice and
+  a Rouse check), a specialty (+1 die) and an optional Rouse check, and offers a
+  menu to reroll up to 3 regular dice with Willpower, including ones that already
+  succeeded. `/remorse` rolls the unmarked Humanity boxes (10 - Humanity - marked
+  Stains, at least 1), refuses when no Stains are marked, and says whether Humanity
+  falls. Nothing is saved anywhere: the bot writes no Hunger, Willpower or
+  Humanity (#528 Q18 is after go-live), and the hunt consequence monitor stays off
+  and untouched. `/frenzy`, `/resonance`, `/compulsion` and `/wake` are not ported:
+  no rules are recorded for them. Command files can now carry an `enabled` flag
+  that the registry reads, which is how this is gated. `packages/` is unchanged.
+  Three owner questions are listed in `docs/BOT.md`, including that the Rouse
+  reroll stays a manual choice because neither Saulot nor the repo's rules text
+  ties it to Blood Potency. Tests: 81 new in `apps/bot`, including a check of
+  each rule that fails when the rule is broken.
 - **Mystic of the Void reads its Oblivion powers from the generated catalogue
   instead of a second hand-written table (Refs #545, item 4).** An internal
   refactor with no change a player or staff member can see. `OBLIVION_POWERS` in
