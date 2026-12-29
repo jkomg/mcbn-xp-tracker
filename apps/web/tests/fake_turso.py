@@ -78,6 +78,7 @@ class FakeTurso:
         self.urls: list = []           # the URL of every request, in order
         self.node_url = None           # set to make streams sticky to one node (base_url)
         self.fail_on = None            # optional callable(sql) -> error message or None
+        self.foreign_keys = False      # True: every stream enforces foreign keys (PRAGMA foreign_keys=ON)
 
     # ── wiring ────────────────────────────────────────────────────────────
     def install(self, monkeypatch):
@@ -130,6 +131,8 @@ class FakeTurso:
             # A throwaway file nobody needs to survive a power cut: skipping the
             # fsync on every commit is a measurable share of a Turso-backed test.
             conn.execute('PRAGMA synchronous=OFF')
+            if self.foreign_keys:
+                conn.execute('PRAGMA foreign_keys=ON')
             self.streams[baton] = conn
         results, closed = [], False
         for r in body['requests']:
