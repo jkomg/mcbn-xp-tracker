@@ -33,6 +33,9 @@ Members can donate backgrounds to the coterie pool from the coterie view page. D
    The notes box is pre-filled with the flaws the character's sheet links to that
    background (#264); the player's pending request shows them as "Comes with".
    Sheets without links (older drafts, Realm of Darkness imports) start empty.
+   Each decision is audited (`coterie_donation_approved` or
+   `coterie_donation_denied`, naming the character and the background) in the same
+   commit as the decision (#395).
 3. On approval: `donated_coterie_id` is set on the character's background row. The
    dots stay available — donating hands the background to the coterie as an asset
    its members spend over time via the coterie sheet's Blank control.
@@ -179,6 +182,18 @@ A name that matches two coteries differing only by case gets 409
 route applies the same sign-off rule, and both paths write a
 `coterie_activated` audit entry in the same commit as the activation, so a
 failure (API: 500 `activation_failed`) changes nothing and a retry works.
+
+The rest of the formation lifecycle is audited the same way (#395; before this,
+Approve Formation wrote no audit entry). Each row is committed with the change it
+records, so a failed audit write changes nothing and the staff member is told to
+try again. The actions are `coterie_proposed` and `coterie_formation_submitted`
+(player, shown as `player:<character>`), `coterie_formation_approved`,
+`coterie_formation_sent_back`, `coterie_created` and `coterie_deleted` (staff). The
+audit row names the coterie and the outcome only: a send-back records that notes
+were given, not what they said (the notes stay on the coterie for the players).
+Still unaudited: members added by staff, invitations, donation requests and
+cancellations, allocation of creation dots,
+the manage page's description, channel and domain edits, and pool advantages.
 
 The coterie page also links to the Atlas (`/atlas/`). Placing a coterie on the
 map waits on #546.

@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Coterie formation sign-off and the rest of its lifecycle now write audit
+  entries (#395, refs only).** Local testing found that staff **Approve
+  Formation** committed with no audit row, although activation (#549) already
+  wrote `coterie_activated`. Approving, sending back, deleting and creating a
+  coterie, a player proposing one or submitting it for sign-off, and staff
+  approving or denying a background donation now each write one, in the same
+  commit as the change: if the audit write fails the route changes nothing and
+  tells the staff member to try again. New actions: `coterie_formation_approved`,
+  `coterie_formation_sent_back`, `coterie_formation_submitted`, `coterie_proposed`,
+  `coterie_created`, `coterie_deleted`, `coterie_donation_approved`,
+  `coterie_donation_denied`. Rows carry names and the outcome only (a send-back
+  says notes were given, not what they said); the two donation actions name the
+  character and follow a character rename, the others name the coterie and do
+  not. Log-only, no Sheets mirror, like the other coterie entries. No schema
+  change. Still unaudited (listed in the release note): staff adding a member,
+  invitations, donation requests and cancellations, creation-dot allocation, and the manage page's description,
+  channel, domain and pool-advantage edits. The coterie work on #395 is not
+  finished by this.
+
 - **The sheet's dice roller names messy criticals and bestial failures, and
   takes an optional difficulty (#430, slice 1).** From the owner's answers on
   #528 (Q15, Q16, Q17): a pair of 10s with at least one Hunger 10 is a
