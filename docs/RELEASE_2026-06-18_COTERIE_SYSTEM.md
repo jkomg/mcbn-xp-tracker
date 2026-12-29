@@ -33,6 +33,9 @@ Members can donate backgrounds to the coterie pool from the coterie view page. D
    The notes box is pre-filled with the flaws the character's sheet links to that
    background (#264); the player's pending request shows them as "Comes with".
    Sheets without links (older drafts, Realm of Darkness imports) start empty.
+   Each decision is audited (`coterie_donation_approved` or
+   `coterie_donation_denied`, naming the character and the background) in the same
+   commit as the decision (#395).
 3. On approval: `donated_coterie_id` is set on the character's background row. The
    dots stay available — donating hands the background to the coterie as an asset
    its members spend over time via the coterie sheet's Blank control.
@@ -179,6 +182,88 @@ A name that matches two coteries differing only by case gets 409
 route applies the same sign-off rule, and both paths write a
 `coterie_activated` audit entry in the same commit as the activation, so a
 failure (API: 500 `activation_failed`) changes nothing and a retry works.
+
+The rest of the formation lifecycle is audited the same way (#395; before this,
+Approve Formation wrote no audit entry). Each row is committed with the change it
+records. If the audit write fails nothing is changed and the staff member is told
+to try again; if Turso may have applied the commit but the answer was lost, the
+page says it could not confirm and to check the audit log before retrying. The
+actions are `coterie_proposed` and `coterie_formation_submitted` (player, shown as
+`player:<character>`), `coterie_formation_approved`, `coterie_formation_sent_back`,
+`coterie_created` and `coterie_deleted` (staff), and `coterie_donation_approved` /
+`coterie_donation_denied` (staff, naming the character). The audit row names the
+coterie and the outcome only, never free text: a send-back records that notes were
+given, not what they said (the notes stay on the coterie for the players).
+
+These routes make no immediate Sheets mirror call, but the nightly reconcile
+(`SheetsSyncWorker._reconcile_audit`) copies every audit row to the sheet like any
+other action.
+
+Two staff acting at once: each of these routes (approve, send back, submit,
+delete, donation approve and deny) starts with a conditional `UPDATE ... WHERE` the
+state is still the one it checked, which takes the write lock. Of a simultaneous
+Approve Formation and Send Back exactly one wins; the other is refused ("no longer
+awaiting sign-off") and writes neither a change nor an audit row. Before, both
+could succeed and leave a signed-off coterie `forming` and open to player edits.
+
+The creation edits are serialised against submission and sign-off the same way.
+Submission takes the write lock and flips `creation_state` to `submitted` before it
+validates (no invitation pending, every dot spent), re-reading the pool under the
+lock, and rolls the flip back if validation fails. `creation_allocate`,
+`creation_flaw`, `creation_remove` and `accept_invitation` start with a conditional
+`UPDATE ... WHERE creation_state = 'forming'` and read the pool only after it;
+`add_advantage` takes the lock before a member's spend reads the pool. A request
+that checked "forming" and then lost the race to a submission or an approval is
+refused with a plain message for its route ("not in the formation phase", "Cannot
+edit allocations after sign-off", "no longer in the formation phase", or the
+empty-pool message for a spend) and changes nothing, so a sign-off can no
+longer be followed by an unreviewed allocation or flaw, and a submission can no
+longer be followed by a removal that leaves unspent dots. Staff-only corrections
+(adding or removing a member, domain and advantage edits) are deliberately not
+locked: a staff edit is itself the review.
+
+Accepting an invitation re-checks eligibility after the lock (the character is not
+already in a coterie, the player does not already act in this one, the character is
+active, the invitation is still pending), so two answers at the same moment cannot
+both join; declining or withdrawing is a conditional update on "still pending". The
+acting member is re-read under the lock. The marker `__creation__` is reserved:
+the formation routes alone write it, and the name or notes of a pool advantage and
+a donation's flaw notes are refused if they contain it.
+
+The player routes that take the write lock also re-check, under it, that the acting
+character is still active and still belongs to the acting player (a character
+retired or handed over a moment earlier gets a plain refusal and changes nothing).
+Proposing a coterie re-checks the proposer's character after its first write
+(still active, still theirs, in no coterie), so two proposals from one character, or a proposal
+racing an acceptance elsewhere, cannot leave it in two coteries; the loser changes
+nothing and writes no audit row. Dots on a creation allocation, a creation flaw
+and a pool advantage must be whole numbers (a flaw 1 to 4, a pool advantage 1 to 5,
+a creation allocation at least 1); zero, negative, fractional and absurdly large
+values (including a number of more than 4300 digits, which used to raise) are refused instead of persisting and subtracting from the pool. Answering an
+invitation to a coterie staff deleted a moment earlier, or spending from the pool
+after staff removed you, now gets a plain refusal instead of an error page.
+
+**Owner check for rows stored before the marker was reserved.** Before this change a
+player could add a pool advantage whose notes were `__creation__`, which the budget
+counts as a creation flaw. A coterie still forming (or sent back to forming) whose
+creation flaws sum above 4 dots, or with marker rows a player added, has an inflated
+creation budget. Nothing here repairs such rows. The owner can run these read-only
+queries against the production database (agents must not run them):
+
+```sql
+SELECT c.slug, c.creation_state, a.id, a.advantage_type, a.dots, a.added_by, a.created_at FROM coterie_advantages AS a JOIN coteries AS c ON c.id = a.coterie_id WHERE a.notes = '__creation__' ORDER BY c.id, a.id;
+SELECT c.slug, c.creation_state, SUM(a.dots) AS flaw_dots FROM coterie_advantages AS a JOIN coteries AS c ON c.id = a.coterie_id WHERE a.notes = '__creation__' AND a.advantage_type = 'flaw' GROUP BY c.id HAVING SUM(a.dots) > 4;
+```
+
+The first lists every marker row, so legitimate formation rows are included and
+provenance (`added_by`, `created_at`) needs a manual look. The second lists coteries
+whose marker flaws sum above 4 dots.
+
+Still unaudited: members added by staff, invitations (`accept_invitation`, decline,
+revoke), donation requests and cancellations, allocation of creation dots, the
+creation flaw and its removal (`creation_allocate`, `creation_flaw`,
+`creation_remove`; guarded against races as above, but they write no audit row),
+the manage page's description, channel and domain edits, and pool advantages.
 
 The coterie page also links to the Atlas (`/atlas/`). Placing a coterie on the
 map waits on #546.
