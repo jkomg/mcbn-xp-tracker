@@ -1,3 +1,4 @@
+import os
 from datetime import timedelta
 
 import pytest
@@ -91,3 +92,30 @@ def _stand_in_loresheet_catalog(tmp_path, monkeypatch):
     cc_admin._read_loresheet_catalog.cache_clear()
     yield
     cc_admin._read_loresheet_catalog.cache_clear()
+
+
+# Mystic of the Void reads the Oblivion powers from discipline-power-catalog.json,
+# which the creator's build writes into app/static (gitignored: present on some
+# machines, absent in CI until `npm run catalog`). A test that needs the real
+# powers asks for this fixture: CI sets REQUIRE_LORESHEET_CATALOG so a missing
+# catalogue fails there, and locally the test skips. (#545 item 4)
+BUILT_POWER_CATALOG = os.path.join(os.path.dirname(__file__), '..', 'app', 'static', 'character-app',
+                                   'discipline-power-catalog.json')
+
+
+def require_built_power_catalog():
+    """Fail under REQUIRE_LORESHEET_CATALOG, skip otherwise, when the catalogue was not built."""
+    if os.path.exists(BUILT_POWER_CATALOG):
+        return
+    if os.environ.get('REQUIRE_LORESHEET_CATALOG') == '1':
+        pytest.fail(f'no catalogue at {BUILT_POWER_CATALOG}: run npm run catalog in apps/character-app')
+    pytest.skip('needs the catalogue (npm run catalog in apps/character-app)')
+
+
+@pytest.fixture()
+def oblivion_catalogue():
+    from app import cc_mystic_of_the_void as mystic
+    require_built_power_catalog()
+    mystic._cached_table.cache_clear()
+    yield
+    mystic._cached_table.cache_clear()

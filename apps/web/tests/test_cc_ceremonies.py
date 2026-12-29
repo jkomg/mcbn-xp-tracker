@@ -128,6 +128,7 @@ def test_names_are_compared_trimmed_and_case_insensitively():
     assert len(ceremony_prerequisite_problems(_held(f' {GIFT.lower()} '))) == 1
 
 
+@pytest.mark.usefixtures('oblivion_catalogue')
 def test_a_mystic_of_the_void_pick_counts_as_known():
     # Oblivion 1 (Shadow Cloak): Ashes to Ashes is level 1 and may be chosen.
     sheet = _held(GIFT, merits=[_mystic(['Ashes to Ashes'])])
@@ -135,6 +136,7 @@ def test_a_mystic_of_the_void_pick_counts_as_known():
     assert ceremony_prerequisite_problems(sheet) == []
 
 
+@pytest.mark.usefixtures('oblivion_catalogue')
 def test_a_mystic_pick_the_merit_could_not_make_does_not_count():
     # Shadow Cast is level 2 and the character has one Oblivion dot.
     sheet = _held('Blinding the Alloy Eye', merits=[_mystic(['Shadow Cast'])])
@@ -257,6 +259,7 @@ def test_submit_accepts_an_or_list_met_by_the_other_power(app):
     assert res.status_code == 200
 
 
+@pytest.mark.usefixtures('oblivion_catalogue')
 def test_submit_accepts_a_ceremony_opened_by_a_mystic_pick(app):
     draft_id, res = _submit(app, _held(GIFT, merits=[_mystic(['Ashes to Ashes'])]))
     assert res.status_code == 200 and _status(app, draft_id) == 'submitted'
@@ -299,6 +302,7 @@ def test_a_players_save_to_a_draft_in_review_cannot_add_an_unqualified_ceremony(
     assert _status(app, draft_id) == status
 
 
+@pytest.mark.usefixtures('oblivion_catalogue')
 @pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
 def test_a_players_save_may_add_a_ceremony_it_qualifies_for(app, status):
     draft_id = _draft(app, _held(), status=status)
@@ -320,6 +324,7 @@ def test_a_players_save_may_take_the_ceremony_off(app, status):
     assert _put(_real_player(app), draft_id, _held()).status_code == 200
 
 
+@pytest.mark.usefixtures('oblivion_catalogue')
 @pytest.mark.parametrize('status', ['submitted', 'revision_requested'])
 def test_a_save_that_drops_the_mystic_pick_a_ceremony_rested_on_is_refused(app, status):
     stored = _held(GIFT, merits=[_mystic(['Ashes to Ashes'])])

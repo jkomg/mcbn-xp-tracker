@@ -1,12 +1,11 @@
 import { MantineProvider } from "@mantine/core"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
 import { useState } from "react"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { CcXpPurchase, Character, MeritFlaw } from "~/data/Character"
 import { Ceremonies } from "~/data/Ceremonies"
 import { characterHasCeremonyPrerequisite } from "~/data/Ceremonies"
+import { buildDisciplinePowerCatalog } from "~/data/disciplinePowerCatalog"
 import { disciplines } from "~/data/Disciplines"
 import { advancedMeritsAndFlaws } from "~/data/MeritsAndFlawsAdvanced"
 import {
@@ -641,15 +640,17 @@ describe("Review & Submit", () => {
 })
 
 describe("the web app's table of Oblivion powers", () => {
-    it("equals the creator's", () => {
-        const source = readFileSync(
-            resolve(process.cwd(), "../web/app/cc_mystic_of_the_void.py"),
-            "utf8"
+    // The web app keeps no table of its own: cc_mystic_of_the_void.py reads the
+    // Oblivion entries of discipline-power-catalog.json (npm run catalog), which is
+    // buildDisciplinePowerCatalog() written out. So what it will know is what this
+    // builds, and it must equal the powers the creator offers.
+    it("is the catalogue's Oblivion entries, which equal the creator's", () => {
+        const fromCatalogue = new Map(
+            buildDisciplinePowerCatalog()
+                .filter((e) => e.discipline === "oblivion")
+                .map((e) => [e.name, e.level] as const)
         )
-        const block = source.slice(source.indexOf("OBLIVION_POWERS"), source.indexOf("# Problem codes"))
-        const parsed = new Map<string, number>()
-        for (const m of block.matchAll(/^\s+(?:'([^']+)'|"([^"]+)"):\s*(\d),$/gm)) parsed.set(m[1] ?? m[2], Number(m[3]))
-        expect(parsed).toEqual(oblivionPowerLevels())
-        expect(parsed.size).toBeGreaterThan(20)
+        expect(fromCatalogue).toEqual(oblivionPowerLevels())
+        expect(fromCatalogue.size).toBeGreaterThan(20)
     })
 })

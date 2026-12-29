@@ -32,11 +32,20 @@ levels) and skips a non-string pick where mystic_powers_display shows it as
 '(not a power name)'. They also count as known for Ceremony
 prerequisites, which the server checks at submit (#545 item 2, cc_ceremonies):
 mystic_known_powers is what that check uses.
+
+The Oblivion powers and their levels are not kept here: they are read from
+discipline-power-catalog.json, which the creator's build writes from Disciplines.ts
+(#545 item 4; ``npm run catalog``). Without that file a power chosen for the merit
+is refused as unverifiable (CATALOG_MISSING).
 """
 from __future__ import annotations
 
+import os
+from collections.abc import Iterator, Mapping
+from functools import lru_cache
 from typing import Any
 
+from .cc_ingrained_powers import read_power_catalog
 from .cc_merit_detail import clean_text_detail
 from .cc_normalize import scrub_unencodable_text
 
@@ -47,33 +56,51 @@ STAFF_CHECK_POWERS = {'Umbrous Clutch': 'Sabbat-restricted'}
 POWERS_ONE_DOT = 1
 POWERS_TWO_DOTS = 3
 
-# Every Oblivion power the creator offers, with its level: the "oblivion" block of
-# apps/character-app/src/data/Disciplines.ts. A character-app test keeps the two
-# equal, so a power added there fails until it is added here.
-OBLIVION_POWERS: dict[str, int] = {
-    'Shadow Cloak': 1,
-    "Oblivion's Sight": 1,
-    'Ashes to Ashes': 1,
-    'The Binding Fetter': 1,
-    'Shadow Cast': 2,
-    'Where the Shroud Thins': 2,
-    'Arms of Ahriman': 2,
-    'Fatal Prediction': 2,
-    'Aura of Decay': 3,
-    'Shadow Perspective': 3,
-    'Shadow Servant': 3,
-    'Touch of Oblivion': 3,
-    'Passion Feast': 3,
-    'Necrotic Plague': 4,
-    'Stygian Shroud': 4,
-    'Profane the Sanctified': 4,
-    'Skuld Fulfilled': 5,
-    'Shadow Step': 5,
-    'Tenebrous Avatar': 5,
-    'Withering Spirit': 5,
-    'The Darkness Within': 5,
-    'Umbrous Clutch': 4,
-}
+OBLIVION = 'oblivion'
+_CATALOG_JSON = os.path.normpath(
+    os.path.join(os.path.dirname(__file__), 'static', 'character-app', 'discipline-power-catalog.json')
+)
+CATALOG_UNAVAILABLE = ('The Discipline power catalogue is missing from this deploy, so the powers '
+                       f'chosen for {MYSTIC_OF_THE_VOID} cannot be checked.')
+
+
+@lru_cache(maxsize=1)
+def _cached_table() -> dict[str, int]:
+    entries, problem = read_power_catalog(_CATALOG_JSON)
+    if problem:
+        return {}
+    return {e['name']: e['level'] for e in entries if e['discipline'] == OBLIVION}
+
+
+def _oblivion_table() -> dict[str, int]:
+    """Oblivion power name -> level, from discipline-power-catalog.json; {} when it is unavailable.
+
+    The catalogue is written by the creator's build from Disciplines.ts (``npm run
+    catalog``) and read as cc_ingrained_powers reads it. Nothing here keeps a copy of
+    the powers: a power added to Disciplines.ts is known here once the catalogue is
+    rebuilt. Without the catalogue (a checkout that has not run ``npm run catalog``;
+    CI requires it, see tests/conftest.py) the table is empty, and a pick is refused
+    as unverifiable (``CATALOG_MISSING``) rather than trusted or called unknown. Cached,
+    as the catalogue only changes with a deploy.
+    """
+    return _cached_table()
+
+
+class _OblivionPowers(Mapping):
+    """The read-only ``OBLIVION_POWERS`` table, read from the catalogue on use."""
+
+    def __getitem__(self, name: str) -> int:
+        return _oblivion_table()[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(_oblivion_table())
+
+    def __len__(self) -> int:
+        return len(_oblivion_table())
+
+
+# Every Oblivion power the creator offers, with its level (Disciplines.ts, through the catalogue).
+OBLIVION_POWERS: Mapping[str, int] = _OblivionPowers()
 
 # Problem codes, in the order a player is told about them.
 MULTIPLE = 'mystic_multiple'
@@ -85,6 +112,7 @@ DUPLICATE_POWER = 'mystic_duplicate_power'
 KNOWN_POWER = 'mystic_known_power'
 POWER_TOO_HIGH = 'mystic_power_too_high'
 PURCHASE_MISMATCH = 'mystic_purchase_mismatch'
+CATALOG_MISSING = 'mystic_catalog_missing'
 
 Problem = tuple[str, str]
 
@@ -139,18 +167,21 @@ def powers_needed(char_data: Any, entry: dict) -> int:
 def pick_problems(char_data: dict, picks: list[Any]) -> list[Problem | None]:
     """One entry per pick: the (code, message) it fails with, or None when it stands."""
     dots, known = _oblivion_known(char_data)
+    table = _oblivion_table()
+    if not table and picks:
+        return [(CATALOG_MISSING, CATALOG_UNAVAILABLE)] * len(picks)
     out: list[Problem | None] = []
     for i, pick in enumerate(picks):
-        if not isinstance(pick, str) or pick not in OBLIVION_POWERS:
+        if not isinstance(pick, str) or pick not in table:
             shown = clean_text_detail(pick) if isinstance(pick, str) else ''
             out.append((UNKNOWN_POWER, f'{shown or "A chosen power"} is not an Oblivion power.'))
         elif pick in picks[:i]:
             out.append((DUPLICATE_POWER, f'{pick} is chosen more than once.'))
         elif pick in known:
             out.append((KNOWN_POWER, f'You already know {pick}, so it cannot also be chosen. Choose another.'))
-        elif OBLIVION_POWERS[pick] > dots:
+        elif table[pick] > dots:
             out.append((POWER_TOO_HIGH,
-                        f'{pick} is level {OBLIVION_POWERS[pick]}, and you have {dots} '
+                        f'{pick} is level {table[pick]}, and you have {dots} '
                         f'dot{"" if dots == 1 else "s"} of Oblivion.'))
         else:
             out.append(None)
@@ -185,7 +216,10 @@ def mystic_problems(char_data: Any) -> list[Problem]:
         problems.append((WRONG_COUNT,
                          f'{MYSTIC_OF_THE_VOID} at {level} dot{"" if level == 1 else "s"} needs exactly '
                          f'{need} Oblivion power{"" if need == 1 else "s"} chosen (you have {len(picks)}).'))
-    problems.extend(p for p in pick_problems(char_data, picks) if p is not None)
+    for problem in pick_problems(char_data, picks):
+        # With no catalogue every pick fails the same way: say so once.
+        if problem is not None and not (problem[0] == CATALOG_MISSING and problem in problems):
+            problems.append(problem)
     return problems + _purchase_problems(char_data, entry)
 
 
@@ -286,6 +320,7 @@ def mystic_review(char_data: Any) -> dict | None:
     entry = entries[0]
     picks = _picks(entry)
     judged = pick_problems(char_data, picks)
+    table = _oblivion_table()
     rows = []
     for i, pick in enumerate(picks):
         if isinstance(pick, str):
@@ -296,7 +331,7 @@ def mystic_review(char_data: Any) -> dict | None:
         problem = judged[i]
         rows.append({
             'name': shown,
-            'level': OBLIVION_POWERS.get(pick) if isinstance(pick, str) else None,
+            'level': table.get(pick) if isinstance(pick, str) else None,
             'problem': problem[1] if problem else '',
         })
     return {

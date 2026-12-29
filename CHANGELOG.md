@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Mystic of the Void reads its Oblivion powers from the generated catalogue
+  instead of a second hand-written table (Refs #545, item 4).** An internal
+  refactor with no change a player or staff member can see. `OBLIVION_POWERS` in
+  `app/cc_mystic_of_the_void.py` was a copy of the Oblivion block of
+  `Disciplines.ts`, kept equal by a creator test that parsed the Python source.
+  It now reads the Oblivion entries of `discipline-power-catalog.json` (the file
+  `npm run catalog` already writes for Ingrained Discipline powers), so there is
+  one place to add a power. The 22 names and levels are unchanged and in the same
+  order, checked by diffing a dump of the table before and after; nothing under
+  `packages/` changed. Where the catalogue is missing or unreadable (a checkout
+  that has not run `npm run catalog`; CI builds it and requires it) a power chosen
+  for the merit is refused at submit as unverifiable, with one message saying the
+  catalogue is missing, rather than as "not an Oblivion power", and counts as known
+  for no Ceremony; a merit that names no power is unaffected. The creator's parity
+  test now compares the catalogue's Oblivion entries to `Disciplines.ts`.
+
 - **The sheet's dice roller names messy criticals and bestial failures, and
   takes an optional difficulty (#430, slice 1).** From the owner's answers on
   #528 (Q15, Q16, Q17): a pair of 10s with at least one Hunger 10 is a
