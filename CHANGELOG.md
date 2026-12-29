@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **The web test suite runs in parallel and fits CI's time limit again.** The
+  serial run of 4,528 tests had grown to 14 minutes and more on the runner, past
+  the job's 15-minute limit, so every pull request that touched the web app was
+  cancelled. `apps/web/pytest.ini` now sets `-n auto` (pytest-xdist, added to
+  `requirements.txt` and `requirements-lock.txt`); pass `-n 0` for one process.
+  Tests share one compiled-template cache, which halved the cost of tests that
+  build their own app, and an autouse fixture restores the `app.*` module
+  globals tests assign (`db_service`, `sheets_sync`), so a test can no longer
+  pass only because an earlier one left a service behind. Four tests that did
+  (`test_wiki`, `test_retirement_automation_api`, `test_character_view_boons`,
+  one in `test_cc_merit_detail`) now set up their own. No app code or test
+  assertions changed. See CONTRIBUTING.md.
+
 - **The sheet's dice roller names messy criticals and bestial failures, and
   takes an optional difficulty (#430, slice 1).** From the owner's answers on
   #528 (Q15, Q16, Q17): a pair of 10s with at least one Hunger 10 is a

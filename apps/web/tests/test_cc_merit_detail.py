@@ -573,6 +573,9 @@ def review_app():
     app.register_blueprint(fake_dashboard)
     with app.app_context():
         db.create_all()
+    # Approving a draft goes through the module's service; wire it here rather
+    # than rely on whichever test ran before having left one behind.
+    cc_admin_module.db_service = DBService(sheets_client=None)
     return app
 
 

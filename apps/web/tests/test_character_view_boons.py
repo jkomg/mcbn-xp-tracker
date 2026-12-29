@@ -6,6 +6,7 @@ import os
 from flask import Blueprint, Flask
 from flask_wtf.csrf import CSRFProtect
 
+import app as app_module
 from app.blueprints import player as player_module
 from app.db import DbBoon, DbCharacter, db
 from app.db_service import DBService
@@ -31,6 +32,7 @@ def _app():
     db.init_app(app)
     CSRFProtect().init_app(app)
     player_module.db_service = DBService(sheets_client=None)
+    app_module.db_service = player_module.db_service   # require_character_owner reads app.db_service
     app.register_blueprint(player_module.bp, url_prefix='/player')
     app.register_blueprint(_fake_dashboard_bp)
     with app.app_context():

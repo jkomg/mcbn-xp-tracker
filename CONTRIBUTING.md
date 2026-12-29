@@ -112,13 +112,34 @@ this order: `ruff check`, `npm ci && npm run catalog` in `apps/character-app`
 and `REQUIRE_LORESHEET_CATALOG=1` (from `apps/web`), then
 `python -m compileall apps/web/app apps/web/tests`. CI installs
 `apps/web/requirements-lock.txt` plus `pytest-cov`, `mypy` and `types-requests`;
-local setup above uses `requirements.txt`, which also provides `pytest` and
-`pytest-cov`.
+local setup above uses `requirements.txt`, which also provides `pytest`,
+`pytest-cov` and `pytest-xdist`.
 
 Things that bite people:
 
 - **Loresheet catalogue**: without it the server tests that read the real
   catalogue skip locally; CI requires it, so they fail there if it is missing.
+- **The suite runs in parallel.** `apps/web/pytest.ini` sets `-n auto`
+  (pytest-xdist: one worker per CPU), because the serial run outgrew CI's
+  15-minute limit (4,528 tests took 14 minutes and more on the runner). On a
+  4-CPU runner the whole run now takes a few minutes. Pass `-n 0` to run in one
+  process, which you want under a debugger or when reading output in order
+  (`pytest -n 0 tests/test_wiki.py -x`), and `-n 4` to cap the workers. If
+  pytest says `unrecognized arguments: -n`, your venv predates this: run
+  `pip install -r requirements.txt` again. Coverage is combined across workers
+  by pytest-cov, so the gate and the percentage are the same as in a serial run.
+- **A test must set up everything it reads, and may not lean on an earlier one.**
+  Under xdist, which tests share a process is not fixed. Many tests wire the
+  code by assigning a module global (`api_module.db_service = ...`); an autouse
+  fixture in `tests/conftest.py` puts every `app.*` module name back after each
+  test, so an assignment lasts for that test only. A test that "passed" only
+  because an earlier one left a `db_service` behind now fails alone with
+  `'NoneType' object has no attribute ...`: assign what it needs in its own
+  setup. To check a new test file for order dependence, run the suite shuffled
+  (`pip install pytest-randomly`, then `pytest --randomly-seed=1`; it is not a
+  project dependency). Tests also share one compiled-template cache
+  (`conftest.py`), so building a Flask app per test does not recompile the
+  templates each time.
 - **Coverage gate**: CI fails under **30%** coverage. A bare `pytest -q` passes
   locally while CI fails.
 - **`compileall` is blocking and not redundant with pytest.** Pytest imports
