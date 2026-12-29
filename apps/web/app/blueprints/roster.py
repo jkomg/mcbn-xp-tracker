@@ -1476,7 +1476,7 @@ def set_trade_among_equals_pick(name):
         if commit_may_have_applied(exc):
             logger.error('staff_trade_among_equals_pick: commit outcome unknown', exc_info=True)
             flash('Could not confirm the pick was saved: the database did not answer. It may have '
-                  'been; check the audit log and the sheet before trying again.', 'warning')
+                  'been saved; check the audit log and the sheet before trying again.', 'warning')
         else:
             logger.exception('staff_trade_among_equals_pick failed')
             flash('Could not save the pick; nothing was changed. Try again.', 'danger')
