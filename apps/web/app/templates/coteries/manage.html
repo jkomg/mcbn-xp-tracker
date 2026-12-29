@@ -15,7 +15,7 @@
     {% if coterie.status == 'pending' and not coterie.creation_state %}
     <form method="POST" action="{{ url_for('coteries.activate', slug=coterie.slug) }}" class="ms-auto">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn btn-sm btn-success">Activate Coterie</button>
+        <button class="btn btn-sm btn-success btn-touch">Activate Coterie</button>
     </form>
     {% endif %}
     <form method="POST" action="{{ url_for('coteries.delete', slug=coterie.slug) }}"
