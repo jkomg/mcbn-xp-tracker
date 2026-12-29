@@ -7,9 +7,9 @@
   13 px off its right edge (28 px wide, x 360 to 388). Below 480 px wide, *My XP* and
   *Wiki* now show their icon only, as *Sign out* and *About* already did; their names
   stay as the link's label and tooltip. The button now ends 16 px inside the edge at
-  375, 360 and 320 px. And the staff **Activate Coterie** button on a coterie's
+  375 and 360 px, and about 13 px inside at 320 px. And the staff **Activate Coterie** button on a coterie's
   manage page was 30 px tall on a phone: it is now 44 px tall below 768 px wide
-  (unchanged on a larger screen). The other buttons on that page are still 30 px.
+  (unchanged on a larger screen). The other small (`.btn-sm`) buttons on that page are still 30 px.
 
 - **The sheet's dice roller names messy criticals and bestial failures, and
   takes an optional difficulty (#430, slice 1).** From the owner's answers on

@@ -144,7 +144,9 @@ you were editing for.
   `app.name_match.find_character` returns `None` for "not found" **and** for
   "ambiguous" (two characters share the key and none is spelt exactly like the
   name), so `None` never means "free": to decide whether a name may be created or
-  renamed to, use `name_is_taken(name)` (see `app/name_match.py`).
+  renamed to, use `name_is_taken(name)` (see `app/name_match.py`). For a rename the
+  check must exclude the character being renamed: `name_is_taken('EVA')` is true
+  because of the character named `Eva` itself (`rename_character` already excludes it).
 - **Turso (libsql) is the production database. Google Sheets is a best-effort
   backup mirror and is never read for primary data.** Any reasoning that treats
   Sheets as a source of truth is wrong.
