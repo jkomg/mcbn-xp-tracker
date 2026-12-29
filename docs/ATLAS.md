@@ -14,13 +14,29 @@ staff sidebar). It needs a Discord sign-in; there is no public version.
   **not placed on the map**: nothing in the coterie records says where one is
   (follow-up #546). The coterie page links here ("Atlas"); placing a coterie
   on the map waits on #546.
-- Toggle each layer, search by name, or use the list instead of the map. If
-  the basemap fails to load, the shapes and the list still work.
-- The basemap is © OpenStreetMap contributors © CARTO. It needs the
-  `CARTO_BASEMAP_KEY` environment variable. Without it the atlas draws no
-  street map, only the shapes on a dark background, with a "Street map
-  unavailable" note. Production and dev each need the variable bound in the
-  deploy workflows (the owner does this; see `docs/ENV_AND_SECRETS.md`).
+- Toggle each layer, search by name or description, show one kind of merit
+  with the chips above the map, or use the list instead of the map. Domains
+  have their own colour and name on the map; merit pins take their domain's
+  colour (small dots zoomed out, the merit type's icon zoomed in); the sewers
+  are dashed lines.
+- The map is [MapLibre GL JS](https://maplibre.org) 5.24.1 drawing
+  [OpenFreeMap](https://openfreemap.org) vector tiles
+  (`https://tiles.openfreemap.org/planet`, free, no key). The attribution
+  "OpenFreeMap © OpenMapTiles Data from OpenStreetMap" is always shown. Nothing
+  needs configuring: there is no key and no environment variable. MapLibre, the
+  merit icons and the label fonts are vendored in `apps/web/app/static/vendor/`
+  (see its README for versions and licences); the only request the map makes to
+  another host is for tiles, from the viewer's browser.
+- If the tiles fail to load (the host is down or blocked), the domains, sewers,
+  merits and their labels still draw on a plain dark background, with a "street
+  map could not be loaded" notice above the map. If the browser has no WebGL
+  (or the map library did not load), no map is drawn, a notice says so, and the
+  search, chips, layer toggles and list still work. Both notices sit above the
+  map, which on a phone is above the panel.
+- The app sends no Content-Security-Policy. If one is ever added to `/atlas/`,
+  MapLibre needs `worker-src blob:`, `img-src data: blob:`,
+  `connect-src https://tiles.openfreemap.org` and script from this site
+  ([design record](design/ATLAS.md)); a test enforces this for the atlas.
 
 ## What it never shows
 
