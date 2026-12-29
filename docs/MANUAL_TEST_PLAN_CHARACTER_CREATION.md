@@ -147,15 +147,20 @@ The most common path. Budget is **15 XP**.
 | 3.10g | As staff, open a *submitted* draft holding Ingrained Discipline in the staff draft editor (`/st/draft/<id>`, sheet view), and find the flaw under **Flaws**. Pick a Discipline the character is not eligible for (outside the clan, or under 3 dots), **Save**, then **← Review**. Repeat for a *revision requested* draft and a plain *draft* | The flaw has a Discipline list offering **every** known Discipline, not only eligible ones. The save works. The review page still shows the yellow *Ingrained Discipline needs a Storyteller's check* warning for the choice and the consent box, and approval is refused without it. The player's own sheet (**Me** page) has no such list. As the player, saving the same ineligible choice to the draft in review is still refused |
 | 3.10h | After 3.10g, open the audit log | The `cc_draft_save` entry for the staff save ends with *detail changes: Ingrained Discipline: Auspex -> Potence* (old and new Discipline). A staff save that changes no detail has no such text, and the entry never holds the sheet |
 
-> **Local runner.** 3.1, 3.5 and 3.7 run: a submitted draft is listed for staff
-> (asserted only in `submit-refusals`), approved from its review page, and the roster's
-> `creation_xp` is read back (`character-creation-local`, `revision-cycle`,
-> `tampering`, `normalisation`). **Manual:** 3.2 partly (the review page's Creation XP budget /
-> Spent / Banks into play row: the figures, budget, spent and banks, are asserted only in 7.1
-> and 7.3 of `tampering`, for those two tampered sheets; how the row reads on an ordinary
-> draft stays manual), 3.3 partly (the banked figure equals the unspent budget in 7.1 and 7.3,
-> and the cap of 5 shows as the roster's `creation_xp` in 7.4, both on edited sheets), 3.4
-> (the forfeit warning text), 3.6 (a sect other than Anarch), 3.8 to 3.10h.
+> **Local runner.** These run in `npm run e2e:local` (the per-step table is in
+> [LOCAL_E2E_RUNNER.md](LOCAL_E2E_RUNNER.md#coverage-by-manual-plan-step)).
+> 3.1 (a submitted draft is listed for staff, asserted only in `submit-refusals`) and 3.5 (approve) run in several
+> specs. 3.2, 3.3, 3.4 and 3.7 run in `review-xp-figures`: five honest neonates, each with a hand-edited spend after
+> submit, leave 15, 6, 5, 3 and (overspent) minus 3 XP unspent; the review page's budget, spent and banks figures are
+> read as text, the forfeit warning's wording shows at 15 and 6 and is absent at 5 and 3, and the roster's
+> `creation_xp` equals the banked figure. 3.6: clan and age in `normalisation` and `tampering`; a chosen sect that
+> the clan does not map to (Camarilla and Hecata on a Brujah) in `review-page`. 3.8 and 3.8a run in
+> `roster-name-match` (the same player's draft links, in the same and in other capitals; another player's, and a
+> character staff added with no player, are refused). 3.10 runs in `review-page` (7.8's two Helena dots on a Brujah,
+> with a Toreador control).
+> **Manual:** 3.2 to 3.4 for a draft that is not a neonate (an Ancilla or In Memoriam budget) and how the card looks;
+> 3.6's Autarkis and None flags (Set 15) and a draft with no sect; 3.8a's two roster characters whose names differ
+> only in capitals; 3.9; 3.10 for a dot open to more than one clan; 3.10a to 3.10h.
 
 ---
 
@@ -252,7 +257,7 @@ approve. Each of those saves writes a `cc_draft_save` audit row, except a refuse
 | 7.5 | `age_category: "methuselah"` | Roster age category reads Neonate, but it banks **0** creation XP: an age the app does not know gets no budget, by design |
 | 7.6 | Corrupt the JSON entirely | `/cc-admin/drafts` still lists every other draft; the player's own draft list returns that one with `character_data: null` rather than a 500 |
 | 7.7 | A draft written before the current schema | Review screen warns "older character-creator format" and lists what it missed |
-| 7.8 | On a Brujah, add `"Descendant of Helena: Skin-Deep"` to `merits`, or `{"loresheet_id": "descendant-of-helena", "dot": 1}` to `loresheet_purchases` | Review warns that it is not open to Brujah (Toreador only); approval still works. A `loresheet_id` that does not exist is listed as *could not be checked*, not passed |
+| 7.8 | On a Brujah, add `"Descendant of Helena: Skin-Deep"` to `merits`, or `{"loresheet_id": "descendant-of-helena", "dot": 1}` to `loresheet_purchases` | Review warns that it is not open to Brujah (Toreador only); approval still works. A `loresheet_id` that does not exist is listed as *could not be checked*, not passed; that draft's approval is refused, because every pick must be in the loresheet catalogue (#479) |
 | 7.9 | Set `backgrounds` to `7`, `"x"` or `{}`, or an entry to `{"name": null, "level": 2}`, `[7]`, `{"name": "Allies", "level": "abc"}` or `{"name": "Allies", "level": 2.5}` | The review page opens with a red *Approval is blocked* notice and the Send back form. Approve refuses with a message, the draft stays as it was and nothing reaches the roster. Send back works and writes a `cc_draft_request_revision` audit row. Separately, two entries `Allies` 3 and `allies` 1 approve as one Allies at 3 |
 | 7.10 | `PUT` a draft, then `POST` a new one, with a lone surrogate in the body: `"Allies\ud800"` as a background name, in `character_name`, in a nested story field, or as a dict key (send the raw JSON, e.g. with `curl --data`) | `400` with code `unencodable_text` and a message naming the path (for a key, the field name). Nothing is stored (the draft is as it was; no new draft) and no `cc_draft_save` or `cc_draft_create` row is written. A draft already stored this way (dev database) still opens on the review page, the drafts list and the living sheet with a replacement mark, can be sent back, and **Approve** refuses; a sheet import holding one cannot be approved; in the staff sheet editor the textarea shows the escaped `\ud800` (an unedited save is refused) and such a specialty has no Remove button |
 | 7.11 | In the staff sheet editor for an approved character, give Athletics both `Jump` and `jump` (edit the JSON), then use **Remove** with the specialty box set to `JUMP`; then `jump`; then `Jump` | `JUMP` is refused with "differ only in case" and nothing changes (no audit row). `jump` removes exactly `jump` and leaves `Jump`; with only one spelling left, a differently-cased request (`JUMP`) removes it. An exact match always wins over a case-insensitive one |
@@ -274,9 +279,24 @@ approve. Each of those saves writes a `cc_draft_save` audit row, except a refuse
 > is not open to gets the rollout gate's `character_creation_disabled`, a player is
 > turned away from the staff pages (a redirect or a 403) while a hand-built approve goes
 > to login, and an approved draft cannot be edited or deleted.
-> **Manual:** 7.6 to 7.8 and 7.10 to 7.16 (a corrupt stored blob needs a database
-> write, 7.7 an old-format draft, 7.8 loresheet checks, 7.10 to 7.13 raw request
-> bodies, 7.14 spends, 7.15 and 7.16 the damaged-data and import pages).
+> `review-page.spec.ts` runs 7.7 (drafts at schema version 3 and with no version: the
+> *older character-creator format* warning with the version and the lines the contract lists
+> for what it missed, and approval still works) and 7.8 (a Freebies merit and a Starting XP
+> purchase of Helena's dots on a Brujah: both listed, both badged *Not open to clan*,
+> approval works; a purchase with an unknown loresheet id: listed as *could not be
+> checked*, approval refused). `unencodable-text.spec.ts` runs the request half of 7.10
+> (a raw JSON body with a lone surrogate in a background name, the character name, a nested
+> story field and a field name: `400` `unencodable_text` on save and on create, nothing stored
+> or audited). `damaged-sheet.spec.ts` runs 7.15 (the five wrong-typed fields the step names:
+> the red notice, no Approve button, a hand-built approval with the right fingerprint refused
+> as damaged, Request Revision working, and a text `touchstones` control that approves).
+> **Manual:** 7.6 (a corrupt stored blob needs a database write the app has no endpoint for);
+> 7.7 for any other version; 7.8 beyond the Helena dots; 7.10's stored-draft half (what the review
+> page, the lists, the sheet, approval, the sheet import and the staff sheet editor do with a
+> draft already stored with a lone surrogate); 7.11 to 7.14 (7.13 needs the bot's API token and
+> 7.14 spends made through the bot, neither of which exists here; 7.11 and 7.12 would run here
+> and are not yet automated); 7.15's non-JSON and non-object stored text and the database-outage page;
+> 7.16 (the import form would run here and is not yet automated).
 
 ---
 

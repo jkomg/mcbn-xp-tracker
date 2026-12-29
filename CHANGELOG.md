@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+- **The local e2e runner covers more of the manual plan, and its launcher checks
+  are tighter (Refs #432, slice 3; Refs #601).** Nothing on the web app changed:
+  no pricing, approval, XP, audit or database behaviour, and `packages/` and
+  `.github/` are untouched. `npm run e2e:local` now runs five more spec files
+  against the real Flask app on a throwaway SQLite database, with no Discord,
+  `.env` or shared environment. `review-xp-figures` reads the staff review page's
+  Creation XP card as text for five honest neonates (15, 6, 5 and 3 XP unspent, and
+  one overspent): the budget, spent and banks-into-play figures, the forfeit
+  warning's wording at 15 and 6 and its absence at 5 and 3, and that the roster's
+  `creation_xp` equals the banked figure (plan 3.2, 3.3, 3.4, 3.7). `damaged-sheet`
+  gives a submitted draft each of the five wrong-typed fields plan 7.15 names:
+  staff see the damaged notice and no Approve button, a hand-built approval
+  carrying the right fingerprint is refused as damaged (not as stale), Request
+  Revision works, and a control with a text `touchstones` approves. `review-page`
+  covers 7.7 (a draft at schema version 3, 8 or none lists exactly what it missed
+  and still approves), 7.8 and 3.10 (Helena's dots on a Brujah are listed and
+  badged *Not open to clan* and approve; an unknown loresheet id is listed as *could
+  not be checked* and its approval is refused) and 3.6 (a Brujah who chose Camarilla
+  or Hecata is filed under it, not under the Anarch the clan maps to).
+  `unencodable-text` covers the request half of 7.10 (a lone surrogate in four
+  places is refused with `400` on save and on create, and nothing is stored or
+  audited). `roster-name-match` covers 3.8 and 3.8a (a same-player draft links
+  and leaves the roster character's XP alone; another player's, and a character
+  staff added with no player, are refused). *Launcher:* a python-dotenv that can be
+  imported but whose version cannot be read (a vendored copy, or metadata with no
+  `Version`) is now refused, where "no metadata" used to read as "not installed";
+  the order test now notices the import of `app` itself, not just the call to
+  `create_app()`, and no longer needs an installed `werkzeug` (so `-I` hiding a user
+  site-packages cannot break it); a `SIGTERM` or `SIGHUP` during the launcher's
+  cleanup no longer skips the steps after it, with tests for both. The launcher
+  also switches off the app's 120-requests-a-minute per-address limit on the scratch
+  app (every test shares 127.0.0.1, so `--repeat-each` was refused with `429`),
+  with a test that the app refuses without it. Generated names are repeat-aware
+  and at most 32 characters (a long unbroken draft name overflows My Characters on
+  a phone: #630). Not done: a
+  second Ctrl-C still `SIGKILL`s the launcher before it can run its leftover-process
+  sweep (it needs a separate sweep command). *Docs:* `docs/LOCAL_E2E_RUNNER.md`,
+  the manual test plan and `docs/TESTING_CHARACTER_CREATION.md` list which steps
+  each spec covers and which stay manual, plan 7.8 now says an unknown loresheet id
+  blocks approval, and the tables in the runner doc that could not be wrapped are
+  lists.
+
 - **Cleanups, batch 4: local e2e runner order, a `/roll` fallback test and doc
   wording (Refs #601).** Nothing on the web app, no pricing, approval, XP, audit
   or database behaviour changed, and `packages/` and `.github/` are untouched.

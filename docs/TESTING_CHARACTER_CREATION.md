@@ -24,8 +24,10 @@ separate Discord OAuth app. Nothing you do here touches production data.
 > runs the creator and staff review against a throwaway local Flask and SQLite
 > database, signed in as a made-up staff user, and made-up players.
 > It runs the wizard to the roster, the revision cycle, submit refusals, tampered
-> sheets, name and category normalisation, and the player's pages at phone width, and
-> its coverage table says which manual-plan steps those are. The rest of the plan, and
+> sheets, name and category normalisation, the player's pages at phone width, the
+> staff review page's XP figures and warnings, damaged sheets, roster name matches
+> and text that cannot be saved, and its coverage list says which manual-plan steps
+> those are. The rest of the plan, and
 > anything that needs Discord, stays manual. See [LOCAL_E2E_RUNNER.md](LOCAL_E2E_RUNNER.md).
 
 ## Getting in

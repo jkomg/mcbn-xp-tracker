@@ -118,6 +118,24 @@ class IsolationTest(unittest.TestCase):
         self.assertEqual(result, url)
         fetch.assert_not_called()
 
+    def _statuses_for(self, remote_addr, count=130):
+        client = self.app.test_client()
+        return [client.get('/api/health', environ_overrides={'REMOTE_ADDR': remote_addr}).status_code
+                for _ in range(count)]
+
+    def test_the_app_refuses_requests_over_its_per_address_allowance_until_the_launcher_lifts_it(self):
+        import app as app_pkg
+        self.assertTrue(app_pkg.limiter.enabled, 'the app should start with its limit on')
+        try:
+            before = self._statuses_for('10.9.0.1')
+            self.assertIn(429, before)  # control: without the lift the suite hits this part-way through
+            self.assertEqual(before[0], 200)
+            self.server.lift_request_rate_limit()
+            after = self._statuses_for('10.9.0.2')
+            self.assertEqual(set(after), {200})
+        finally:
+            app_pkg.limiter.enabled = True
+
     def test_the_guard_accepts_the_clean_app(self):
         self.server.check_isolation(self.app, self.scratch)
 
@@ -168,6 +186,46 @@ class IsolationTest(unittest.TestCase):
 
     def test_the_installed_python_dotenv_is_new_enough(self):
         self.assertIsNone(self.server.dotenv_problem(self.server.installed_dotenv_version()))
+
+    def test_a_python_dotenv_whose_version_cannot_be_read_is_refused(self):
+        # The version is read from package metadata, which a vendored copy has none of and a
+        # dist-info with no Version line cannot give. Both leave something importable that
+        # would read a .env file, so "no metadata" must not read as "not installed".
+        from unittest import mock
+
+        server = self.server
+        no_metadata = metadata_error = mock.Mock(side_effect=server.metadata.PackageNotFoundError('python-dotenv'))
+        no_version = mock.Mock(side_effect=KeyError('Version'))  # Python 3.12 on a dist-info with no Version
+        empty_version = mock.Mock(return_value=None)  # older Pythons return None there
+        importable, absent = object(), None
+        cases = (
+            ('vendored copy, no metadata', no_metadata, importable, server.UNREADABLE_DOTENV),
+            ('dist-info without Version (KeyError)', no_version, importable, server.UNREADABLE_DOTENV),
+            ('dist-info without Version (None)', empty_version, importable, server.UNREADABLE_DOTENV),
+            ('dist-info without Version, nothing importable', no_version, absent, server.UNREADABLE_DOTENV),
+            ('not installed at all', metadata_error, absent, None),
+            ('installed with a version', mock.Mock(return_value='1.2.2'), absent, '1.2.2'),
+        )
+        for label, version, spec, expected in cases:
+            with self.subTest(label), mock.patch.object(server.metadata, 'version', version), \
+                    mock.patch.object(server, 'find_spec', return_value=spec):
+                self.assertEqual(server.installed_dotenv_version(), expected)
+        # What the launcher then does with each answer.
+        self.assertIsNone(server.dotenv_problem(None))
+        self.assertIsNone(server.dotenv_problem('1.2.2'))
+        self.assertIn('cannot be read', server.dotenv_problem(server.UNREADABLE_DOTENV))
+        with mock.patch.object(server, 'installed_dotenv_version', return_value=server.UNREADABLE_DOTENV):
+            with self.assertRaises(server.RefusedToStart):
+                server.refuse_unsafe_dotenv()
+
+    def test_an_unusable_module_entry_still_counts_as_an_importable_python_dotenv(self):
+        # `find_spec` raises ValueError for a module in sys.modules whose __spec__ is None.
+        from unittest import mock
+
+        server = self.server
+        with mock.patch.object(server.metadata, 'version', side_effect=server.metadata.PackageNotFoundError('x')), \
+                mock.patch.object(server, 'find_spec', side_effect=ValueError('dotenv.__spec__ is None')):
+            self.assertEqual(server.installed_dotenv_version(), server.UNREADABLE_DOTENV)
 
     def test_the_guard_refuses_a_creator_pilot_list_that_is_not_exactly_the_two_local_pilots(self):
         server = self.server
@@ -282,37 +340,91 @@ class IsolationTest(unittest.TestCase):
 
 
 class DotenvOrderTest(unittest.TestCase):
-    """The python-dotenv check has to run before config.py can read a .env file."""
+    """The python-dotenv check has to run before config.py can read a .env file.
 
-    def _run_main(self, version):
-        # A real process with a stand-in `app` package, so nothing here builds the
-        # real app: it only reports whether main() got as far as create_app().
+    config.py reads the .env when the `app` package is imported, so the check must come before
+    the import itself, not merely before `create_app()` is called. The stand-in below is found
+    by an import hook that reports the moment anything asks for `app`; a pre-populated
+    `sys.modules` entry would hide exactly that. `werkzeug.serving` is stood in for too, so the
+    test needs no installed package (it also runs under `-I`, which hides a user site-packages).
+    """
+
+    def _run_main(self, setup, extra_path=None):
+        # A real process with a stand-in `app` package, so nothing here builds the real app:
+        # it only reports whether main() imported `app` and whether it got as far as create_app().
         with tempfile.TemporaryDirectory(prefix='mcbn-e2e-local-order-') as tmp:
             code = (
-                'import importlib.util, sys, types\n'
+                'import importlib.abc, importlib.machinery, importlib.util, sys, types\n'
                 f'spec = importlib.util.spec_from_file_location("s", {str(SERVER_PATH)!r})\n'
                 'm = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n'
-                f'm.installed_dotenv_version = lambda: {version!r}\n'
+                + (f'sys.path.insert(0, {extra_path!r})\n' if extra_path else '')
+                + setup +
                 'def create_app():\n'
-                '    print("REACHED create_app")\n'
+                '    print("REACHED create_app", flush=True)\n'
                 '    raise SystemExit(0)\n'
-                'fake = types.ModuleType("app"); fake.create_app = create_app\n'
-                'sys.modules["app"] = fake\n'
+                'class AppFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):\n'
+                '    def find_spec(self, name, path, target=None):\n'
+                '        if name != "app":\n'
+                '            return None\n'
+                '        print("IMPORTED app", flush=True)\n'
+                '        return importlib.machinery.ModuleSpec(name, self)\n'
+                '    def create_module(self, spec):\n'
+                '        return None\n'
+                '    def exec_module(self, module):\n'
+                '        module.create_app = create_app\n'
+                'sys.meta_path.insert(0, AppFinder())\n'
+                'for name in ("werkzeug", "werkzeug.serving"):\n'
+                '    sys.modules[name] = types.ModuleType(name)\n'
+                'sys.modules["werkzeug.serving"].make_server = lambda *a, **k: None\n'
                 f'sys.argv = ["server.py", "--scratch", {str(Path(tmp) / "scratch")!r}, "--run-token", "0" * 32]\n'
                 'm.main()\n'
             )
             return subprocess.run(
                 [sys.executable, '-I', '-c', code], capture_output=True, text=True, timeout=60)
 
+    def _with_version(self, version):
+        return f'm.installed_dotenv_version = lambda: {version!r}\n'
+
     def test_an_old_python_dotenv_stops_main_before_the_app_is_imported(self):
-        result = self._run_main('1.1.1')
+        result = self._run_main(self._with_version('1.1.1'))
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('IMPORTED app', result.stdout)
         self.assertNotIn('REACHED create_app', result.stdout)
         self.assertIn('python-dotenv', result.stderr)
 
-    def test_a_new_enough_python_dotenv_lets_main_reach_create_app(self):
-        result = self._run_main('1.2.2')
-        self.assertIn('REACHED create_app', result.stdout, result.stdout + result.stderr)
+    def test_a_new_enough_python_dotenv_lets_main_import_the_app_and_reach_create_app(self):
+        # The control for the test above: the same stand-in does report an import and a call.
+        result = self._run_main(self._with_version('1.2.2'))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.split(), ['IMPORTED', 'app', 'REACHED', 'create_app'], result.stderr)
+
+    def test_a_vendored_python_dotenv_with_no_metadata_stops_main_before_the_app_is_imported(self):
+        # A real `dotenv` package on the path and no package metadata for python-dotenv at all.
+        with tempfile.TemporaryDirectory(prefix='mcbn-e2e-local-vendored-') as vendor:
+            (Path(vendor) / 'dotenv').mkdir()
+            (Path(vendor) / 'dotenv' / '__init__.py').write_text('', encoding='utf-8')
+            setup = (
+                'def no_metadata(name):\n'
+                '    raise m.metadata.PackageNotFoundError(name)\n'
+                'm.metadata.version = no_metadata\n'
+                'sys.modules.pop("dotenv", None)\n'
+            )
+            result = self._run_main(setup, extra_path=vendor)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('IMPORTED app', result.stdout)
+        self.assertIn('python-dotenv', result.stderr)
+        self.assertIn('cannot be read', result.stderr)
+
+    def test_a_python_dotenv_whose_metadata_has_no_version_stops_main_before_the_app_is_imported(self):
+        # A real dist-info with no Version line, found first on the path.
+        with tempfile.TemporaryDirectory(prefix='mcbn-e2e-local-noversion-') as vendor:
+            info = Path(vendor) / 'python_dotenv-0.dist-info'
+            info.mkdir()
+            (info / 'METADATA').write_text('Metadata-Version: 2.1\nName: python-dotenv\n', encoding='utf-8')
+            result = self._run_main('', extra_path=vendor)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('IMPORTED app', result.stdout)
+        self.assertIn('cannot be read', result.stderr)
 
 
 class SignalTest(unittest.TestCase):
@@ -330,6 +442,46 @@ class SignalTest(unittest.TestCase):
         result = subprocess.run([sys.executable, '-I', '-c', code], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.stdout.strip(), 'alive', result.stderr)
         self.assertEqual(result.returncode, 0)
+
+    def _run_cleanup_with_a_signal_in_the_middle(self, ignore_stop_signals=True):
+        # A real process runs `shut_down` with the leftover sweep replaced by one that is hit
+        # by SIGTERM and SIGHUP part-way, and says which steps ran and whether the scratch is gone.
+        code = (
+            'import importlib.util, os, signal, sys, tempfile\n'
+            'from pathlib import Path\n'
+            f'spec = importlib.util.spec_from_file_location("s", {str(SERVER_PATH)!r})\n'
+            'm = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n'
+            'm.install_signal_handlers()\n'
+            + ('' if ignore_stop_signals else 'm.ignore_stop_signals = lambda: None\n') +
+            'scratch = tempfile.mkdtemp(prefix="mcbn-e2e-local-cleanup-")\n'
+            'calls = []\n'
+            'class Server:\n'
+            '    def shutdown(self):\n'
+            '        calls.append("shutdown")\n'
+            'class Thread:\n'
+            '    def join(self, timeout=None):\n'
+            '        calls.append("join")\n'
+            'def sweep(token):\n'
+            '    os.kill(os.getpid(), signal.SIGTERM)\n'
+            '    os.kill(os.getpid(), signal.SIGHUP)\n'
+            '    calls.append("sweep")\n'
+            '    return "no leftover processes"\n'
+            'm.kill_tagged_processes = sweep\n'
+            'm.shut_down(Server(), Thread(), Path(scratch), "0" * 32, True)\n'
+            'print(calls, os.path.exists(scratch))\n'
+        )
+        return subprocess.run([sys.executable, '-I', '-c', code], capture_output=True, text=True, timeout=30)
+
+    def test_a_stop_signal_during_cleanup_does_not_skip_the_rest_of_it(self):
+        result = self._run_cleanup_with_a_signal_in_the_middle()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "['sweep', 'shutdown', 'join'] False", result.stderr)
+
+    def test_without_ignoring_them_that_signal_would_have_skipped_it(self):
+        # The control: the same run with the protection removed ends early and leaves the scratch.
+        result = self._run_cleanup_with_a_signal_in_the_middle(ignore_stop_signals=False)
+        self.assertNotIn('False', result.stdout)
+        self.assertNotIn("'shutdown'", result.stdout)
 
     def test_sigterm_and_sighup_still_stop_it(self):
         server = _load_server()

@@ -123,7 +123,7 @@ for (const { step, tag, edit, status, code, message } of refusals) {
 }
 
 test("a refused draft can be fixed and then submits", async ({ page: staff, player, template }) => {
-    const name = uniqueName("FixedThenSubmitted")
+    const name = uniqueName("FixedSubmit")
     const id = await saveDraftCopy(player, template, name, (data) => { data.background_stories = {} })
     expect((await submitDraft(player, id)).status()).toBe(422)
 
