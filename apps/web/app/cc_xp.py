@@ -110,6 +110,7 @@ def _loresheet_disciplines(character_data: dict) -> dict[str, tuple[str, bool]]:
 
 def _has_trade_among_equals(character_data: dict) -> bool:
     """The four-dot Low Clan loresheet, bought with freebies (a merit) or XP."""
+    from .character_sheet import loresheet_purchase_matches  # avoid an import cycle at load
     return any(
         # Low Clan dot 4: by its sheet and dot when the Freebies merit names
         # them (#479), so a renamed sheet still counts; else by name.
@@ -119,8 +120,26 @@ def _has_trade_among_equals(character_data: dict) -> bool:
         for m in _dicts(character_data.get('merits'))
     ) or any(
         p.get('loresheet_id') == 'low-clan' and _as_int(p.get('dot')) == 4
+        # A purchase after approval stores the loresheet as typed ("Low Clan"),
+        # so it is also matched the way every other loresheet comparison is (#582).
+        or loresheet_purchase_matches(p, 'low-clan', 4)
         for p in _dicts(character_data.get('loresheet_purchases'))
     )
+
+
+def _trade_pick_effect() -> tuple[str | None, list]:
+    """Where the Trade Among Equals pick is saved, from the catalogue: the
+    ``loresheet_choices`` key (``low-clan:4:<effect index>``) and the pick's
+    options, in order. ``(None, [])`` when there is no readable catalogue."""
+    from .cc_background_stories import _catalog_entries  # avoid an import cycle at load
+    entry = next((e for e in _catalog_entries() if e.get('id') == 'low-clan'), None)
+    dot = next((d for d in _dicts(entry.get('dots')) if d.get('dot') == 4), None) if entry else None
+    effects = dot.get('effects') if dot and isinstance(dot.get('effects'), list) else []
+    index = next((i for i, e in enumerate(effects) if isinstance(e, dict) and e.get('kind') == 'pick'), None)
+    if index is None:
+        return None, []
+    options = effects[index].get('options')
+    return f'low-clan:4:{index}', options if isinstance(options, list) else []
 
 
 def _trade_choice(character_data: dict) -> tuple[bool, str | None]:
@@ -134,23 +153,25 @@ def _trade_choice(character_data: dict) -> tuple[bool, str | None]:
     choice existed (or no readable catalogue). Mirrors ``savedTradeChoice`` in
     ccPurchases.ts; eligibility is checked by the caller.
     """
-    from .cc_background_stories import _catalog_entries  # avoid an import cycle at load
-    entry = next((e for e in _catalog_entries() if e.get('id') == 'low-clan'), None)
-    dot = next((d for d in _dicts(entry.get('dots')) if d.get('dot') == 4), None) if entry else None
-    effects = dot.get('effects') if dot and isinstance(dot.get('effects'), list) else []
-    index = next((i for i, e in enumerate(effects) if isinstance(e, dict) and e.get('kind') == 'pick'), None)
+    key, options = _trade_pick_effect()
     choices = character_data.get('loresheet_choices')
-    key = f'low-clan:4:{index}'
-    if index is None or not isinstance(choices, dict) or key not in choices:
+    if key is None or not isinstance(choices, dict) or key not in choices:
         return False, None
     choice = choices[key]
-    picked = choice.get('pick') if isinstance(choice, dict) else None
-    options = effects[index].get('options') if isinstance(effects[index].get('options'), list) else []
-    picked = pick_index(picked)
+    picked = pick_index(choice.get('pick') if isinstance(choice, dict) else None)
     if picked is None or not 0 <= picked < len(options):
         return True, None
     option = options[picked]
     return True, (_text(option.get('label')).lower() if isinstance(option, dict) else None) or None
+
+
+def _trade_eligible(discipline: str, clan: str, in_clan: set[str],
+                    opened: dict[str, tuple[str, bool]]) -> bool:
+    """Whether Trade Among Equals can price ``discipline`` (lowercase) in-clan: a
+    Low Clan Discipline that is not the clan's own (Caitiff have none) and that no
+    loresheet dot already prices in-clan."""
+    return (discipline in _LOW_CLAN_DISCIPLINES and (clan == 'caitiff' or discipline not in in_clan)
+            and not opened.get(discipline, ('', False))[1])
 
 
 def _trade_pick(character_data: dict, purchases: list[dict], clan: str, in_clan: set[str],
@@ -171,8 +192,7 @@ def _trade_pick(character_data: dict, purchases: list[dict], clan: str, in_clan:
         return None, False, None
 
     def eligible(d: str) -> bool:
-        return (d in _LOW_CLAN_DISCIPLINES and (clan == 'caitiff' or d not in in_clan)
-                and not opened.get(d, ('', False))[1])
+        return _trade_eligible(d, clan, in_clan, opened)
 
     recorded, named = _trade_choice(character_data)
     if recorded:
@@ -208,6 +228,25 @@ def trade_among_equals_pick(character_data: dict) -> dict | None:
         character_data, _dicts(character_data.get('cc_xp_purchases')), clan,
         _CLAN_DISCIPLINES.get(clan, set()), _loresheet_disciplines(character_data))
     return {'discipline': discipline, 'named': named, 'stale': stale}
+
+
+def trade_among_equals_pick_options(character_data: dict) -> tuple[str | None, list[tuple[int, str]]]:
+    """What staff may record as the Trade Among Equals pick (#582): the
+    ``loresheet_choices`` key it is saved under, and ``(option index, Discipline)``
+    for each of the catalogue's options the sheet is eligible to pick (same test as
+    pricing, so a recorded pick is never stale on arrival). No options for a
+    sheet without the loresheet, a Thin-blood, or no readable catalogue."""
+    key, options = _trade_pick_effect()
+    clan = _text(character_data.get('clan')).lower()
+    if key is None or clan == 'thin-blood' or not _has_trade_among_equals(character_data):
+        return key, []
+    in_clan = _CLAN_DISCIPLINES.get(clan, set())
+    opened = _loresheet_disciplines(character_data)
+    return key, [
+        (i, name) for i, option in enumerate(options)
+        if isinstance(option, dict) and (name := _text(option.get('label')).lower())
+        and _trade_eligible(name, clan, in_clan, opened)
+    ]
 
 
 def trade_among_equals_spend_discipline(character_data: dict) -> str | None:

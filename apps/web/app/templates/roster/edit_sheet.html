@@ -126,6 +126,53 @@
         </div>
         {% endif %}
 
+        {% if draft and trade_pick %}
+        <div class="card border-secondary mb-3" data-testid="trade-pick-card">
+            <div class="card-header py-2">
+                <small class="text-muted" style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.08em;">
+                    <i class="bi bi-arrow-left-right"></i> Trade Among Equals
+                </small>
+            </div>
+            <div class="card-body" style="font-size:0.85rem;">
+                <p class="mb-2" data-testid="trade-pick-current">
+                    {% if trade_pick.current.stale is not none %}
+                    <span class="text-warning">The saved pick{% if trade_pick.current.stale %} ({{ trade_pick.current.stale|title }}){% endif %} no longer qualifies, so nothing is priced in-clan.</span>
+                    {% elif trade_pick.current.discipline and trade_pick.current.named %}
+                    Pick recorded: <strong>{{ trade_pick.current.discipline|title }}</strong> is priced in-clan.
+                    {% elif trade_pick.current.discipline %}
+                    No pick recorded; the first Low Clan Discipline bought with Starting XP, <strong>{{ trade_pick.current.discipline|title }}</strong>, is priced in-clan.
+                    {% else %}
+                    No pick recorded, so no Discipline is priced in-clan yet.
+                    {% endif %}
+                </p>
+                {% if trade_pick.options %}
+                <form method="POST" action="{{ url_for('roster.set_trade_among_equals_pick', name=char.character_name) }}" class="d-flex flex-column gap-2">
+                    <input type="hidden" name="action" value="set">
+                    <select name="discipline" class="form-select form-select-sm" required>
+                        {% for option in trade_pick.options %}
+                        <option value="{{ option }}" {% if option == trade_pick.current.discipline and trade_pick.current.named %}selected{% endif %}>{{ option|title }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                        <i class="bi bi-check2"></i> Record pick
+                    </button>
+                </form>
+                {% else %}
+                <p class="text-muted mb-0">No Low Clan Discipline can be picked for this character.</p>
+                {% endif %}
+                {% if trade_pick.current.named or trade_pick.current.stale is not none %}
+                <form method="POST" action="{{ url_for('roster.set_trade_among_equals_pick', name=char.character_name) }}" class="mt-2">
+                    <input type="hidden" name="action" value="clear">
+                    <button type="submit" class="btn btn-sm btn-outline-danger">
+                        <i class="bi bi-x"></i> Clear pick
+                    </button>
+                </form>
+                {% endif %}
+                <div class="form-text mt-2">No XP is charged. The change is audited.</div>
+            </div>
+        </div>
+        {% endif %}
+
         <div class="card border-info">
             <div class="card-header bg-info bg-opacity-10 py-2">
                 <h6 class="mb-0"><i class="bi bi-info-circle"></i> Key Fields</h6>
