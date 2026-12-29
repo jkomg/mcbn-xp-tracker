@@ -148,8 +148,10 @@ def test_logged_in_player_gets_the_page():
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
     assert 'id="atlas-map"' in html
-    assert '/static/vendor/leaflet/leaflet.js' in html     # vendored, not a CDN
+    assert '/static/vendor/maplibre-gl/maplibre-gl.js' in html      # vendored, not a CDN
+    assert '/static/vendor/maplibre-gl/maplibre-gl.css' in html
     assert 'unpkg.com' not in html
+    assert 'leaflet' not in html.lower()
     assert resp.headers['Cache-Control'] == 'private, no-store'
 
 
@@ -187,61 +189,192 @@ def test_client_only_links_coteries_to_wiki_paths():
 
 
 # ---------------------------------------------------------------------------
-# Basemap key: page config only, never the data, never a logged-out visitor
+# Basemap: OpenFreeMap, keyless. The page names the tile host; nothing else is
+# configured, vendored files are served from this site, and both failure
+# states have a notice on the page.
 # ---------------------------------------------------------------------------
 
-FAKE_KEY = 'fake-key-for-tests-0123'
-
-
-def _keyed_app(key=FAKE_KEY):
-    app = _app()
-    app.config['CARTO_BASEMAP_KEY'] = key
-    return app
-
-
-def test_page_carries_the_keyed_tile_template_when_a_key_is_set():
-    app = _keyed_app()
-    html = _client(app, PLAYER_ID).get('/atlas/').get_data(as_text=True)
-    assert ('data-tile-url="https://basemaps.cartocdn.com/rastertiles/dark_all/'
-            '{z}/{x}/{y}.png?key=' + FAKE_KEY + '"') in html
-    assert 'Street map unavailable' not in html
-    assert '{s}' not in html
-
-
-@pytest.mark.parametrize('key', [None, '', '   '])
-def test_page_has_no_tile_url_and_shows_a_note_without_a_key(key):
-    app = _keyed_app(key)
-    html = _client(app, PLAYER_ID).get('/atlas/').get_data(as_text=True)
-    assert 'data-tile-url' not in html
-    assert 'cartocdn' not in html
-    assert 'Street map unavailable' in html
-
-
-def test_data_endpoint_never_contains_the_key():
-    app = _keyed_app()
-    _coterie(app, 'The Night Choir')
-    resp = _client(app, PLAYER_ID).get('/atlas/data.json')
+def _page(client=None):
+    resp = (client or _client(_app(), PLAYER_ID)).get('/atlas/')
     assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
-    assert FAKE_KEY not in body
-    assert 'cartocdn' not in body
-    assert 'key=' not in body
+    return resp.get_data(as_text=True)
 
 
-def test_logged_out_visitor_never_sees_the_key():
-    app = _keyed_app()
-    client = _client(app)
-    for path in ('/atlas/', '/atlas/data.json'):
-        resp = client.get(path, follow_redirects=True)
-        assert FAKE_KEY not in resp.get_data(as_text=True)
-        assert FAKE_KEY not in str(resp.headers)
+def test_page_names_the_openfreemap_tile_source_and_needs_no_key():
+    html = _page()
+    assert 'data-tiles-url="https://tiles.openfreemap.org/planet"' in html
+    assert atlas_module.TILES_URL == 'https://tiles.openfreemap.org/planet'
+    assert 'key=' not in html
 
 
-def test_client_adds_no_tile_layer_without_a_tile_url():
+def test_carto_basemap_is_gone():
+    app = _app()
+    assert 'CARTO_BASEMAP_KEY' not in app.config
+    app.config['CARTO_BASEMAP_KEY'] = 'ignored-leftover'          # a stale env var must do nothing
+    client = _client(app, PLAYER_ID)
+    for body in (client.get('/atlas/').get_data(as_text=True),
+                 client.get('/atlas/data.json').get_data(as_text=True),
+                 ATLAS_JS.read_text(encoding='utf-8')):
+        assert 'cartocdn' not in body.lower()
+        assert 'ignored-leftover' not in body
+    assert not hasattr(atlas_module, '_tile_url')
+    assert 'CARTO_BASEMAP_KEY' not in (WEB / 'config.py').read_text(encoding='utf-8')
+
+
+def test_page_has_both_failure_notices_and_they_start_hidden():
+    html = _page()
+    tiles = re.search(r'<div id="atlas-tiles-warning" class="([^"]*)"[^>]*>(.*?)</div>', html, re.S)
+    nomap = re.search(r'<div id="atlas-nomap-warning" class="([^"]*)"[^>]*>(.*?)</div>', html, re.S)
+    assert tiles and nomap
+    assert 'd-none' in tiles.group(1) and 'd-none' in nomap.group(1)
+    assert 'street map could not be loaded' in tiles.group(2)
+    assert 'domains, merits and the list still work' in tiles.group(2)
+    assert 'no WebGL' in nomap.group(2)
+    assert 'list below still work' in nomap.group(2)
+    assert 'id="atlas-list"' in html                              # the keyboard list is in the page itself
+
+
+def test_page_has_the_search_chips_and_card_the_script_drives():
+    html = _page()
+    for marker in ('id="atlas-search"', 'id="atlas-chips"', 'id="atlas-results"',
+                   'id="atlas-detail"', 'id="atlas-layers"', 'id="atlas-legend"'):
+        assert marker in html
+
+
+@pytest.mark.parametrize('path', [
+    'vendor/maplibre-gl/maplibre-gl.js',
+    'vendor/maplibre-gl/maplibre-gl.css',
+    'vendor/maplibre-gl/LICENSE',
+    'vendor/bootstrap-icons/LICENSE',
+    'vendor/noto-sans-glyphs/LICENSE',
+    'vendor/noto-sans-glyphs/Noto Sans Regular/0-255.pbf',
+    'vendor/noto-sans-glyphs/Noto Sans Bold/0-255.pbf',
+    'atlas/atlas.js',
+    'atlas/atlas.css',
+])
+def test_vendored_assets_are_served_from_this_site(path):
+    app = _app()
+    resp = _client(app, PLAYER_ID).get('/static/' + path)
+    assert resp.status_code == 200, path
+    assert len(resp.get_data()) > 500
+    resp.close()
+
+
+def test_page_links_resolve_to_served_files():
+    app = _app()
+    client = _client(app, PLAYER_ID)
+    html = client.get('/atlas/').get_data(as_text=True)
+    for url in re.findall(r'(?:src|href)="(/static/[^"]+)"', html):
+        resp = client.get(url)
+        assert resp.status_code == 200, url
+        resp.close()
+    glyphs = re.search(r'data-glyphs-url="([^"]+)"', html).group(1)
+    assert glyphs.endswith('/') and glyphs.startswith('/static/')
+    # The style asks for glyphs as <fontstack>/<range>.pbf under that base.
+    for stack in ('Noto Sans Regular', 'Noto Sans Bold'):
+        resp = client.get(f'{glyphs}{stack}/0-255.pbf')
+        assert resp.status_code == 200, stack
+        resp.close()
+    icons = re.search(r'data-icons-url="([^"]+)"', html).group(1)
+    resp = client.get(icons + 'star-fill.svg')
+    assert resp.status_code == 200
+    assert b'<svg' in resp.get_data()
+
+
+def test_vendored_maplibre_matches_the_pinned_version():
+    vendor = WEB / 'app' / 'static' / 'vendor'
+    readme = (vendor / 'README.md').read_text(encoding='utf-8')
+    version = re.search(r'\| 5\.\d+\.\d+ \(npm `maplibre-gl`\)', readme)
+    assert version, 'record the MapLibre version in app/static/vendor/README.md'
+    pinned = re.search(r'\d+\.\d+\.\d+', version.group(0)).group(0)
+    js = (vendor / 'maplibre-gl' / 'maplibre-gl.js').read_text(encoding='utf-8')
+    assert f'maplibre-gl-js/blob/v{pinned}/LICENSE' in js
+    assert 'sourceMappingURL' not in js[-200:]                    # no 404 for a map we do not ship
+    assert '3-Clause BSD' in js[:300]
+    assert 'Redistribution and use in source and binary forms' in (
+        vendor / 'maplibre-gl' / 'LICENSE').read_text(encoding='utf-8')
+    assert 'MIT License' in (vendor / 'bootstrap-icons' / 'LICENSE').read_text(encoding='utf-8')
+    assert 'SIL OPEN FONT LICENSE' in (vendor / 'noto-sans-glyphs' / 'LICENSE').read_text(encoding='utf-8').upper()
+    assert not (vendor / 'leaflet').exists()
+
+
+def _js_icon_map():
+    block = re.search(r'var MERIT_ICONS = \{(.*?)\};', ATLAS_JS.read_text(encoding='utf-8'), re.S).group(1)
+    return dict(re.findall(r"'([^']+)':\s*'([^']+)'", block))
+
+
+def test_every_merit_type_has_a_vendored_icon_and_none_is_a_cdn_font():
+    icons = _js_icon_map()
+    merit_types = set()
+    for f in json.loads(GEOJSON.read_text(encoding='utf-8'))['features']:
+        if f['properties']['layer'] == 'merits':
+            merit_types.add(re.search(r'^Merit: (.+?) (•+)', f['properties']['description'], re.M).group(1))
+    assert merit_types and merit_types <= set(icons), merit_types - set(icons)
+    vendored = {p.stem for p in (WEB / 'app' / 'static' / 'vendor' / 'bootstrap-icons').glob('*.svg')}
+    assert set(icons.values()) | {'geo-alt-fill'} == vendored     # the fallback pin, and nothing unused
+
+
+def test_client_reads_its_hosts_from_the_page_not_from_code():
     code = ATLAS_JS.read_text(encoding='utf-8')
-    assert 'cartocdn' not in code          # the URL is the server's to supply
-    assert "getAttribute('data-tile-url')" in code
-    assert re.search(r'if \(tileUrl\)\s*\{\s*var tileLayer = L\.tileLayer\(tileUrl', code)
+    assert "getAttribute('data-tiles-url')" in code
+    assert 'tiles.openfreemap.org' not in code
+    assert 'http://' not in code
+    # The only absolute URLs in the script are the attribution links.
+    hosts = set(re.findall(r'https://([^/"\']+)', code))
+    assert hosts == {'openfreemap.org', 'www.openmaptiles.org', 'www.openstreetmap.org'}, hosts
+
+
+def test_attribution_names_openfreemap_openmaptiles_and_openstreetmap_and_is_not_collapsed():
+    code = ATLAS_JS.read_text(encoding='utf-8')
+    for name in ('OpenFreeMap', 'OpenMapTiles', 'OpenStreetMap'):
+        assert name in code
+    assert 'compact: false' in code
+    assert 'attributionControl: false' in code and 'new maplibregl.AttributionControl' in code
+
+
+def test_tile_and_webgl_failures_are_handled_in_the_client():
+    code = ATLAS_JS.read_text(encoding='utf-8')
+    # No WebGL, or no library: no map, a notice, and the list still renders.
+    assert "typeof maplibregl === 'undefined' || !webglAvailable()" in code
+    assert "els.nomapWarning.classList.remove('d-none')" in code
+    assert "root.classList.add('no-map')" in code
+    # A failing tile host only raises the notice; it never removes the GeoJSON layers.
+    assert "e.sourceId !== 'o'" in code
+    assert 'showTilesWarning(true)' in code
+    assert "glyphs: absolute(cfg.glyphsUrl)" in code             # labels do not need the tile host
+
+
+# ---------------------------------------------------------------------------
+# Content-Security-Policy. The app sets none today, so nothing blocks MapLibre
+# (a blob: worker, data:/blob: images, tile and font fetches). If a policy is
+# ever added to the atlas, these are the directives it must grant, narrowly.
+# ---------------------------------------------------------------------------
+
+def _csp_sources(csp, directive):
+    parts = {}
+    for chunk in csp.split(';'):
+        tokens = chunk.split()
+        if tokens:
+            parts[tokens[0]] = tokens[1:]
+    return set(parts.get(directive) or parts.get('default-src') or [])
+
+
+def test_atlas_responses_either_set_no_csp_or_allow_what_maplibre_needs():
+    app = _app()
+    client = _client(app, PLAYER_ID)
+    for path in ('/atlas/', '/atlas/data.json'):
+        resp = client.get(path)
+        csp = resp.headers.get('Content-Security-Policy')
+        if csp is None:
+            continue
+        if path == '/atlas/':
+            assert "'self'" in _csp_sources(csp, 'script-src')
+            assert 'blob:' in _csp_sources(csp, 'worker-src') or 'blob:' in _csp_sources(csp, 'script-src')
+            assert {'data:', 'blob:'} <= _csp_sources(csp, 'img-src')
+            assert 'https://tiles.openfreemap.org' in _csp_sources(csp, 'connect-src')
+            for directive in ('script-src', 'img-src', 'connect-src', 'worker-src'):
+                assert '*' not in _csp_sources(csp, directive)          # narrowest: no wildcard
+                assert 'https:' not in _csp_sources(csp, directive)
 
 
 # ---------------------------------------------------------------------------
@@ -308,12 +441,15 @@ def test_client_never_writes_server_text_as_html():
     code = re.sub(r'/\*.*?\*/', '', src, flags=re.S)
     code = re.sub(r'(?m)^\s*//.*$', '', code)
     for sink in ('innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write',
-                 'bindPopup', 'setContent', 'DOMParser', 'createContextualFragment',
-                 'eval(', 'new Function'):
+                 'setHTML', 'setDOMContent', 'bindPopup', 'bindTooltip', 'setContent',
+                 'DOMParser', 'createContextualFragment', 'eval(', 'new Function'):
         assert sink not in code, f'atlas.js uses {sink}'
-    # Leaflet treats a string tooltip as HTML; the node helper is the only way in.
-    assert 'bindTooltip(tooltipNode(' in code
-    assert not re.search(r'bindTooltip\(\s*[\'"`f]', code)
+    # A hover tip takes text, not markup; the card and list are built with textContent.
+    assert '.setText(r.name)' in code
+    assert re.search(r"if \(k === 'text'\) node\.textContent = props\[k\]", code)
+    # The one HTML string handed to MapLibre is the attribution constant.
+    assert code.count('customAttribution') == 1
+    assert 'customAttribution: ATTRIBUTION' in code
 
 
 def test_hostile_text_is_served_as_inert_json(monkeypatch):

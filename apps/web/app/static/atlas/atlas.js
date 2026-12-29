@@ -1,57 +1,82 @@
-/* MCbN atlas (read-only). Everything from the server is data: names and
- * descriptions only ever reach the page through textContent, and tooltips are
- * given DOM nodes, never strings (Leaflet treats a string as HTML). */
+/* MCbN atlas (read-only): MapLibre GL over OpenFreeMap vector tiles (#627).
+ *
+ * Everything from the server is data. Names and descriptions only ever reach
+ * the page through textContent (and Popup.setText), never as markup. The one
+ * HTML string in this file is the attribution line, a constant of this file.
+ *
+ * Failure states are deliberate:
+ *  - tiles fail to load: the domains, sewers and merits are GeoJSON layers on a
+ *    plain background and the label glyphs are vendored, so they still draw;
+ *    a notice says the street map is missing.
+ *  - no WebGL (or the library did not load): no map at all, a notice, and the
+ *    search, the filters and the list work as before.
+ */
 (function () {
   'use strict';
 
   var root = document.getElementById('atlas');
-  if (!root || typeof L === 'undefined') {
-    var s = document.getElementById('atlas-status');
-    if (s) s.textContent = 'The map library did not load. Reload the page to try again.';
-    return;
-  }
-
-  var PALETTE = {
-    domains: { color: '#e5484d', fill: '#e5484d', fillOpacity: 0.18, weight: 2 },
-    sewers:  { color: '#d9a441', weight: 4, opacity: 0.9 },
-    merits:  { color: '#ffffff', fill: '#f5c542', fillOpacity: 0.95, weight: 1.5, radius: 6 }
-  };
-  var ATTRIBUTION =
-    '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors ' +
-    '&copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
+  if (!root) return;
 
   var els = {
     status: document.getElementById('atlas-status'),
-    tiles: document.getElementById('atlas-tiles-warning'),
+    tilesWarning: document.getElementById('atlas-tiles-warning'),
+    nomapWarning: document.getElementById('atlas-nomap-warning'),
     layers: document.getElementById('atlas-layers'),
+    legend: document.getElementById('atlas-legend'),
     list: document.getElementById('atlas-list'),
     detail: document.getElementById('atlas-detail'),
     search: document.getElementById('atlas-search'),
     count: document.getElementById('atlas-count'),
+    results: document.getElementById('atlas-results'),
+    chips: document.getElementById('atlas-chips'),
+    toolbar: document.getElementById('atlas-toolbar'),
+    wrap: document.getElementById('atlas-wrap'),
+    map: document.getElementById('atlas-map'),
     prov: document.getElementById('atlas-provenance')
   };
+  var cfg = {
+    dataUrl: root.getAttribute('data-data-url'),
+    tilesUrl: root.getAttribute('data-tiles-url'),
+    glyphsUrl: root.getAttribute('data-glyphs-url'),
+    iconsUrl: root.getAttribute('data-icons-url')
+  };
 
-  var map = L.map('atlas-map', { zoomControl: true, minZoom: 8 });
-  map.attributionControl.setPrefix(false);
-  var tileErrors = 0;
-  // The keyed tile URL arrives in the page, not the data JSON. With no key
-  // there is no tile layer (and no request to CARTO) at all.
-  var tileUrl = root.getAttribute('data-tile-url');
-  if (tileUrl) {
-    var tileLayer = L.tileLayer(tileUrl, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
-    tileLayer.on('tileerror', function () {
-      tileErrors += 1;
-      if (tileErrors >= 3) els.tiles.classList.remove('d-none');
-    });
-    tileLayer.on('tileload', function () {
-      tileErrors = 0;
-      els.tiles.classList.add('d-none');
-    });
-  }
+  // ---- Look ---------------------------------------------------------------
 
-  var state = { data: null, enabled: {}, query: '', selectedId: null };
-  var groups = {};      // layer id -> L.layerGroup
-  var leafletById = {}; // feature id -> Leaflet layer
+  var DOMAIN_COLOURS = {
+    'Downtown': '#e5535b', 'Midtown': '#c77dff', 'East Nashville': '#4cc9b0',
+    'North Nashville': '#f2a65a', 'South Nashville': '#5aa9e6', 'West Nashville': '#8bc34a',
+    'Madison': '#ff8fab', 'Donelson': '#ffd166', 'Antioch': '#9aa5ff'
+  };
+  var SPARE_COLOURS = ['#e0e0e0', '#ffadad', '#caffbf', '#9bf6ff', '#bdb2ff'];
+  var NEUTRAL = '#cfd2da';
+  var SEWER_COLOUR = '#d9a441';
+  var INK = '#12141a';
+
+  // Merit type -> Bootstrap Icons file (vendored, MIT). Unknown types get the pin.
+  var MERIT_ICONS = {
+    'Nightlife': 'music-note-beamed', 'Shelter': 'house-heart-fill', 'City Hall': 'bank2',
+    'Cultural Landmark': 'star-fill', 'Police Station': 'shield-fill', 'Transit': 'bus-front-fill',
+    'Hospital': 'hospital-fill', 'Campus': 'mortarboard-fill', 'Back Alleys': 'signpost-split-fill',
+    'Transitions': 'arrow-repeat', 'Prison': 'lock-fill', 'Funerary': 'flower1',
+    'Marketplace': 'shop', 'Gated Community': 'gem', 'Members Only': 'key-fill',
+    'Abandoned Building': 'building-fill-slash', 'Firehouse': 'fire', 'Apartment Towers': 'buildings-fill'
+  };
+  var FALLBACK_ICON = 'geo-alt-fill';
+
+  // Attribution is required by OpenFreeMap, OpenMapTiles and OpenStreetMap, and
+  // stays visible (not collapsed behind an (i) button). It is the same string
+  // OpenFreeMap's TileJSON carries, so MapLibre shows it once when the tiles
+  // load and ours is what remains when they do not.
+  var ATTRIBUTION =
+    '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> ' +
+    '<a href="https://www.openmaptiles.org/" target="_blank">&copy; OpenMapTiles</a> ' +
+    'Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>';
+
+  var HOME = [-86.78, 36.16];
+  var REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---- Small helpers --------------------------------------------------------
 
   // A wiki link must stay on this site (also under a mount prefix).
   function sameOriginPath(url) {
@@ -71,68 +96,544 @@
     return node;
   }
 
-  function matches(text) {
-    return !state.query || String(text || '').toLowerCase().indexOf(state.query) !== -1;
+  function swatch(colour, cls) {
+    var s = el('span', { class: 'atlas-swatch ' + (cls || ''), 'aria-hidden': 'true' });
+    s.style.background = colour;
+    return s;
   }
-  function featureMatches(f) {
-    return matches(f.properties.name) || matches(f.properties.description);
+
+  function absolute(path) { return new URL(path, window.location.href).href; }
+
+  // ---- Records: the data endpoint's features, parsed once ---------------------
+
+  var state = {
+    records: [], byId: {}, layers: [], coteries: [],
+    enabled: {}, query: '', kind: 'All', selectedId: null, hoverDomain: null
+  };
+
+  function colourForDomain(name, index) {
+    return DOMAIN_COLOURS[name] || SPARE_COLOURS[index % SPARE_COLOURS.length];
   }
+
+  function buildRecords(data) {
+    var domainIndex = 0;
+    state.records = data.geojson.features.map(function (f) {
+      var p = f.properties, desc = String(p.description || '');
+      var dm = /^Domain: (.+)$/m.exec(desc);
+      var mm = /^Merit: (.+?) (•+)/m.exec(desc);
+      var rec = {
+        id: p.id, layer: p.layer, feature: f,
+        name: String(p.name || '').replace(/^The Sewers: /, ''),
+        // The Domain/Merit/Territory lines are shown in the card's subtitle.
+        body: desc.split('\n').filter(function (l) { return !/^(Merit|Domain|Territory): /.test(l); }).join('\n'),
+        domain: dm ? dm[1].trim() : '', merit: mm ? mm[1] : '', dots: mm ? mm[2] : '',
+        colour: NEUTRAL, icon: FALLBACK_ICON
+      };
+      if (rec.layer === 'domains') { rec.colour = colourForDomain(rec.name, domainIndex); domainIndex += 1; }
+      else if (rec.layer === 'sewers') rec.colour = SEWER_COLOUR;
+      else if (rec.layer === 'merits') {
+        rec.icon = MERIT_ICONS[rec.merit] || FALLBACK_ICON;
+      }
+      return rec;
+    });
+    var domainColour = {};
+    state.records.forEach(function (r) { if (r.layer === 'domains') domainColour[r.name] = r.colour; });
+    state.records.forEach(function (r) {
+      if (r.layer === 'merits') r.colour = domainColour[r.domain] || NEUTRAL;
+      state.byId[r.id] = r;
+    });
+    state.records.forEach(function (r) {
+      if (r.layer === 'domains') {
+        r.meritCount = state.records.filter(function (m) { return m.layer === 'merits' && m.domain === r.name; }).length;
+      }
+    });
+  }
+
+  function recordsOf(layer) {
+    return state.records.filter(function (r) { return r.layer === layer; });
+  }
+
+  function haystack(r) {
+    return (r.name + ' ' + r.merit + ' ' + r.domain + ' ' + r.body).toLowerCase();
+  }
+  function matchesQuery(r) { return !state.query || haystack(r).indexOf(state.query) !== -1; }
+  function matchesKind(r) { return r.layer !== 'merits' || state.kind === 'All' || (r.merit || 'Other') === state.kind; }
+  // What the viewer asked to see. Domains are context: they stay on the map
+  // (and in the list) while a search or merit filter narrows the pins.
+  function shown(r) {
+    if (r.layer === 'domains') return true;
+    return matchesQuery(r) && matchesKind(r);
+  }
+  function listShown(r) {
+    if (r.layer === 'domains') return matchesQuery(r);
+    return shown(r);
+  }
+
   function layerLabel(id) {
-    var l = state.data.layers.filter(function (x) { return x.id === id; })[0];
+    var l = state.layers.filter(function (x) { return x.id === id; })[0];
     return l ? l.label : id;
   }
 
-  function styleFor(f) {
-    var p = PALETTE[f.properties.layer] || PALETTE.domains;
-    var s = f.properties.style || {};
-    if (f.properties.layer === 'domains') {
-      return { color: p.color, weight: s.strokeWidth || p.weight, fillColor: p.fill, fillOpacity: p.fillOpacity };
-    }
-    return { color: p.color, weight: p.weight, opacity: p.opacity };
+  function subtitle(r) {
+    if (r.layer === 'domains') return 'Domain, ' + r.meritCount + (r.meritCount === 1 ? ' merit' : ' merits');
+    if (r.layer === 'merits') return (r.merit ? r.merit + ' ' + r.dots : 'Merit') + (r.domain ? ', ' + r.domain : '');
+    return layerLabel('sewers');
   }
 
-  function tooltipNode(name) {
-    var n = document.createElement('span');
-    n.textContent = name;
-    return n;
+  // ---- Map geometry helpers ---------------------------------------------------
+
+  function outerRing(f) {
+    var g = f.geometry;
+    if (g.type === 'Polygon') return g.coordinates[0];
+    if (g.type === 'MultiPolygon') return g.coordinates[0][0];
+    return [];
   }
 
-  function renderMap() {
-    Object.keys(groups).forEach(function (id) { groups[id].clearLayers(); });
-    leafletById = {};
-    state.data.geojson.features.forEach(function (f) {
-      var layerId = f.properties.layer;
-      if (!state.enabled[layerId] || !featureMatches(f)) return;
-      var g = groups[layerId];
-      var layer;
-      if (f.geometry.type === 'Point') {
-        var ll = [f.geometry.coordinates[1], f.geometry.coordinates[0]];
-        var pal = layerId === 'sewers' ? PALETTE.sewers : PALETTE.merits;
-        layer = L.circleMarker(ll, {
-          radius: layerId === 'sewers' ? 5 : pal.radius,
-          color: pal.color, weight: 1.5,
-          fillColor: layerId === 'sewers' ? PALETTE.sewers.color : PALETTE.merits.fill,
-          fillOpacity: 0.95
-        });
-      } else {
-        layer = L.geoJSON(f, { style: function () { return styleFor(f); } });
-      }
-      layer.bindTooltip(tooltipNode(f.properties.name), { sticky: true });
-      layer.on('click', function () { select(f.properties.id, false); });
-      layer.addTo(g);
-      leafletById[f.properties.id] = layer;
+  function boundsOf(f) {
+    var b = new maplibregl.LngLatBounds();
+    (function add(c) {
+      if (typeof c[0] === 'number') b.extend([c[0], c[1]]); else c.forEach(add);
+    })(f.geometry.coordinates);
+    return b;
+  }
+
+  // Where to write a domain's name: the point inside the border that is
+  // farthest from the border and from every merit pin, so a label is not
+  // written across a cluster of pins. Grid search; the polygons are small.
+  function labelPoint(ring, pins) {
+    var k = Math.cos(HOME[1] * Math.PI / 180);
+    var P = ring.map(function (c) { return [c[0] * k, c[1]]; });
+    var Q = pins.map(function (c) { return [c[0] * k, c[1]]; });
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    P.forEach(function (c) {
+      minX = Math.min(minX, c[0]); maxX = Math.max(maxX, c[0]);
+      minY = Math.min(minY, c[1]); maxY = Math.max(maxY, c[1]);
     });
+    var step = Math.max(maxX - minX, maxY - minY) / 70, best = null, bestScore = -1;
+    function inside(x, y) {
+      var yes = false;
+      for (var i = 0, j = P.length - 1; i < P.length; j = i++) {
+        if ((P[i][1] > y) !== (P[j][1] > y) &&
+            x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) yes = !yes;
+      }
+      return yes;
+    }
+    function edgeDistance(x, y) {
+      var d = Infinity;
+      for (var i = 0, j = P.length - 1; i < P.length; j = i++) {
+        var ax = P[j][0], ay = P[j][1], bx = P[i][0], by = P[i][1];
+        var dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+        var t = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0;
+        d = Math.min(d, Math.hypot(x - (ax + t * dx), y - (ay + t * dy)));
+      }
+      return d;
+    }
+    for (var x = minX; x <= maxX; x += step) {
+      for (var y = minY; y <= maxY; y += step) {
+        if (!inside(x, y)) continue;
+        var score = edgeDistance(x, y);
+        for (var q = 0; q < Q.length && score > bestScore; q++) {
+          score = Math.min(score, Math.hypot(x - Q[q][0], y - Q[q][1]));
+        }
+        if (score > bestScore) { bestScore = score; best = [x / k, y]; }
+      }
+    }
+    return best || ring[0];
+  }
+
+  function featureCollection(features) { return { type: 'FeatureCollection', features: features }; }
+
+  function mapSources() {
+    var pins = recordsOf('merits').map(function (r) { return r.feature.geometry.coordinates; });
+    var domains = recordsOf('domains');
+    var sewerLines = [], outfalls = [];
+    recordsOf('sewers').forEach(function (r) {
+      var f = { type: 'Feature', properties: { id: r.id, name: r.name }, geometry: r.feature.geometry };
+      (r.feature.geometry.type === 'Point' ? outfalls : sewerLines).push(f);
+    });
+    return {
+      domains: featureCollection(domains.map(function (r) {
+        return { type: 'Feature', properties: { id: r.id, name: r.name, colour: r.colour }, geometry: r.feature.geometry };
+      })),
+      labels: featureCollection(domains.map(function (r) {
+        return { type: 'Feature', properties: { name: r.name },
+          geometry: { type: 'Point', coordinates: labelPoint(outerRing(r.feature), pins) } };
+      })),
+      lines: featureCollection(sewerLines),
+      outfalls: featureCollection(outfalls),
+      merits: featureCollection(recordsOf('merits').map(function (r) {
+        return { type: 'Feature', properties: { id: r.id, name: r.name, colour: r.colour, icon: r.icon },
+          geometry: r.feature.geometry };
+      }))
+    };
+  }
+
+  // ---- The map ----------------------------------------------------------------
+
+  var map = null, mapReady = false, popup = null, tileErrors = 0;
+  var LAYER_GROUPS = {
+    domains: ['dom-fill', 'dom-fill-hover', 'dom-fill-sel', 'dom-casing', 'dom-line',
+              'dom-sel-casing', 'dom-sel', 'dom-label'],
+    sewers: ['sewer-line', 'sewer-sel', 'outfall'],
+    merits: ['merit-dot', 'merit-sel', 'merit-icon']
+  };
+
+  function road(id, classes, colour, width, minzoom) {
+    return {
+      id: id, type: 'line', source: 'o', 'source-layer': 'transportation', minzoom: minzoom || 0,
+      filter: ['in', ['get', 'class'], ['literal', classes]],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': colour,
+        'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 9, width * 0.4, 13, width * 1.6, 17, width * 9]
+      }
+    };
+  }
+
+  function buildStyle(src) {
+    var none = ['==', ['get', 'id'], ''];
+    return {
+      version: 8,
+      glyphs: absolute(cfg.glyphsUrl) + '{fontstack}/{range}.pbf',
+      sources: {
+        o: { type: 'vector', url: cfg.tilesUrl },
+        domains: { type: 'geojson', data: src.domains },
+        labels: { type: 'geojson', data: src.labels },
+        lines: { type: 'geojson', data: src.lines },
+        outfalls: { type: 'geojson', data: src.outfalls },
+        merits: { type: 'geojson', data: src.merits }
+      },
+      layers: [
+        { id: 'bg', type: 'background', paint: { 'background-color': '#171a21' } },
+        { id: 'park', type: 'fill', source: 'o', 'source-layer': 'park', paint: { 'fill-color': '#1b2822' } },
+        { id: 'wood', type: 'fill', source: 'o', 'source-layer': 'landcover',
+          filter: ['in', ['get', 'class'], ['literal', ['wood', 'grass']]],
+          paint: { 'fill-color': '#1a231f', 'fill-opacity': 0.7 } },
+        // Domain tint sits under water and roads so the street map stays crisp.
+        { id: 'dom-fill', type: 'fill', source: 'domains',
+          paint: { 'fill-color': ['get', 'colour'], 'fill-opacity': 0.13 } },
+        { id: 'dom-fill-hover', type: 'fill', source: 'domains', filter: none,
+          paint: { 'fill-color': ['get', 'colour'], 'fill-opacity': 0.12 } },
+        { id: 'dom-fill-sel', type: 'fill', source: 'domains', filter: none,
+          paint: { 'fill-color': ['get', 'colour'], 'fill-opacity': 0.17 } },
+        { id: 'water', type: 'fill', source: 'o', 'source-layer': 'water', paint: { 'fill-color': '#2b4a63' } },
+        { id: 'waterway', type: 'line', source: 'o', 'source-layer': 'waterway', minzoom: 11,
+          paint: { 'line-color': '#2b4a63', 'line-width': 1.2 } },
+        { id: 'building', type: 'fill', source: 'o', 'source-layer': 'building', minzoom: 13.5,
+          paint: { 'fill-color': '#2a2e39' } },
+        road('road-minor', ['minor', 'service'], '#2d323e', 0.8, 12.5),
+        road('road-mid', ['secondary', 'tertiary'], '#3a404e', 1, 10.5),
+        road('road-major', ['primary', 'trunk'], '#4b5263', 1.4),
+        road('road-motorway', ['motorway'], '#77706a', 2),
+        // Borders: every domain first, then the selected one on top, so a
+        // neighbour's border never hides it.
+        { id: 'dom-casing', type: 'line', source: 'domains', layout: { 'line-join': 'round' },
+          paint: { 'line-color': INK, 'line-width': 6, 'line-opacity': 0.7 } },
+        { id: 'dom-line', type: 'line', source: 'domains', layout: { 'line-join': 'round' },
+          paint: { 'line-color': ['get', 'colour'], 'line-width': 2.2 } },
+        { id: 'dom-sel-casing', type: 'line', source: 'domains', filter: none, layout: { 'line-join': 'round' },
+          paint: { 'line-color': INK, 'line-width': 8 } },
+        { id: 'dom-sel', type: 'line', source: 'domains', filter: none, layout: { 'line-join': 'round' },
+          paint: { 'line-color': ['get', 'colour'], 'line-width': 4.5 } },
+        { id: 'sewer-line', type: 'line', source: 'lines',
+          layout: { 'line-cap': 'butt', 'line-join': 'round' },
+          paint: { 'line-color': SEWER_COLOUR, 'line-width': 3, 'line-dasharray': [2, 1.5] } },
+        { id: 'sewer-sel', type: 'line', source: 'lines', filter: none,
+          layout: { 'line-cap': 'butt', 'line-join': 'round' },
+          paint: { 'line-color': '#fff', 'line-width': 4.5, 'line-dasharray': [2, 1.5] } },
+        { id: 'outfall', type: 'circle', source: 'outfalls',
+          paint: { 'circle-radius': 5, 'circle-color': SEWER_COLOUR, 'circle-stroke-color': INK, 'circle-stroke-width': 2 } },
+        { id: 'road-names', type: 'symbol', source: 'o', 'source-layer': 'transportation_name', minzoom: 12.5,
+          layout: { 'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+                    'text-font': ['Noto Sans Regular'], 'text-size': 11 },
+          paint: { 'text-color': '#a9adb8', 'text-halo-color': '#171a21', 'text-halo-width': 1.5 } },
+        { id: 'place-names', type: 'symbol', source: 'o', 'source-layer': 'place', minzoom: 12,
+          filter: ['in', ['get', 'class'], ['literal', ['suburb', 'neighbourhood', 'quarter']]],
+          layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 12 },
+          paint: { 'text-color': '#c4c7d0', 'text-halo-color': '#171a21', 'text-halo-width': 1.5 } },
+        // Pins: small dots zoomed out, bigger with the merit's icon zoomed in.
+        { id: 'merit-dot', type: 'circle', source: 'merits',
+          paint: {
+            'circle-color': ['get', 'colour'], 'circle-stroke-color': INK, 'circle-stroke-width': 2,
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 3, 11, 4.5, 11.6, 5, 12.2, 11, 14, 14, 16, 15]
+          } },
+        { id: 'merit-sel', type: 'circle', source: 'merits', filter: none,
+          paint: {
+            'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5,
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 7, 11.6, 8, 12.2, 15, 14, 18, 16, 19]
+          } },
+        // Domain names go on top of the pins, at the spot farthest from them.
+        { id: 'dom-label', type: 'symbol', source: 'labels', maxzoom: 13.5,
+          layout: {
+            'text-field': ['upcase', ['get', 'name']], 'text-font': ['Noto Sans Bold'],
+            'text-size': ['interpolate', ['linear'], ['zoom'], 9, 11, 12, 17],
+            'text-letter-spacing': 0.1, 'text-max-width': 7,
+            'text-allow-overlap': true, 'text-ignore-placement': true
+          },
+          paint: {
+            'text-color': '#fff', 'text-halo-color': INK, 'text-halo-width': 2,
+            'text-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 1, 13.5, 0]
+          } }
+      ]
+    };
+  }
+
+  function webglAvailable() {
+    try {
+      var c = document.createElement('canvas');
+      return !!(c.getContext('webgl2') || c.getContext('webgl'));
+    } catch (e) { return false; }
+  }
+
+  function noMap(reasonShown) {
+    root.classList.remove('has-map');
+    root.classList.add('no-map');
+    els.map.hidden = true;
+    if (reasonShown !== false) els.nomapWarning.classList.remove('d-none');
+    if (map) { try { map.remove(); } catch (e) { /* already gone */ } }
+    map = null; mapReady = false;
+  }
+
+  function showTilesWarning(on) { els.tilesWarning.classList.toggle('d-none', !on); }
+
+  function loadIcons() {
+    var names = {};
+    state.records.forEach(function (r) { if (r.layer === 'merits') names[r.icon] = true; });
+    var pending = Object.keys(names).map(function (name) {
+      return new Promise(function (resolve) {
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var c = document.createElement('canvas');
+            c.width = c.height = 48;
+            var g = c.getContext('2d');
+            g.drawImage(img, 0, 0, 48, 48);
+            if (map && !map.hasImage(name)) map.addImage(name, g.getImageData(0, 0, 48, 48), { pixelRatio: 2 });
+          } catch (e) { /* the pin stays a plain dot */ }
+          resolve();
+        };
+        img.onerror = resolve;
+        img.src = cfg.iconsUrl + name + '.svg';
+      });
+    });
+    Promise.all(pending).then(function () {
+      if (!map || map.getLayer('merit-icon')) return;
+      map.addLayer({
+        id: 'merit-icon', type: 'symbol', source: 'merits', minzoom: 12.2,
+        layout: {
+          'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 12.2, 0.42, 14, 0.62, 16, 0.7]
+        }
+      }, 'dom-label');
+      applyToMap();
+    });
+  }
+
+  function createMap(src) {
+    if (typeof maplibregl === 'undefined' || !webglAvailable()) { noMap(); return; }
+    try {
+      map = new maplibregl.Map({
+        container: els.map,
+        style: buildStyle(src),
+        center: HOME, zoom: 10,
+        minZoom: 8, maxZoom: 18,
+        attributionControl: false,
+        dragRotate: false, pitchWithRotate: false, touchPitch: false
+      });
+    } catch (e) { noMap(); return; }
+    map.touchZoomRotate.disableRotation();
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    map.addControl(new maplibregl.AttributionControl({ compact: false, customAttribution: ATTRIBUTION }), 'bottom-right');
+    root.classList.add('has-map');
+    popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 14, className: 'atlas-tip' });
+
+    map.on('style.load', function () {
+      mapReady = true;
+      applyToMap();
+      loadIcons();
+      fitAll();
+    });
+
+    // Tiles are the only thing the map fetches from outside this site.
+    map.on('error', function (e) {
+      if (!e || e.sourceId !== 'o') return;
+      if (e.error && e.error.status === 404) return;   // an empty tile
+      tileErrors += 1;
+      showTilesWarning(true);
+    });
+    map.on('sourcedata', function (e) {
+      if (e.sourceId === 'o' && e.tile) { tileErrors = 0; showTilesWarning(false); }
+    });
+    map.on('webglcontextlost', function () { noMap(); });
+
+    function hit(point) {
+      var box = [[point.x - 9, point.y - 9], [point.x + 9, point.y + 9]];
+      var pin = map.queryRenderedFeatures(box, { layers: ['merit-dot', 'outfall', 'sewer-line'] })[0] ||
+                map.queryRenderedFeatures(point, { layers: ['dom-fill'] })[0];
+      return pin && state.byId[pin.properties.id] ? pin : null;
+    }
+    map.on('click', function (e) {
+      var h = hit(e.point);
+      if (h) select(h.properties.id, h.layer.id === 'dom-fill' ? 'fit' : 'none');
+    });
+    map.on('mousemove', function (e) {
+      var h = hit(e.point);
+      map.getCanvas().style.cursor = h ? 'pointer' : '';
+      var r = h && state.byId[h.properties.id];
+      setHoverDomain(r && r.layer === 'domains' ? r.id : null);
+      if (r && r.layer !== 'domains') popup.setLngLat(e.lngLat).setText(r.name).addTo(map);
+      else popup.remove();
+    });
+    map.on('mouseout', function () { popup.remove(); setHoverDomain(null); });
+  }
+
+  function idFilter(ids) { return ['in', ['get', 'id'], ['literal', ids]]; }
+  function equalsId(id) { return ['==', ['get', 'id'], id || '']; }
+
+  function setHoverDomain(id) {
+    if (state.hoverDomain === id) return;
+    state.hoverDomain = id;
+    if (mapReady) map.setFilter('dom-fill-hover', equalsId(id));
+  }
+
+  // Push the current layers, search, filter and selection to the map.
+  function applyToMap() {
+    if (!map || !mapReady) return;
+    Object.keys(LAYER_GROUPS).forEach(function (group) {
+      LAYER_GROUPS[group].forEach(function (id) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', state.enabled[group] ? 'visible' : 'none');
+      });
+    });
+    var pins = recordsOf('merits').filter(shown).map(function (r) { return r.id; });
+    var sewers = recordsOf('sewers').filter(shown).map(function (r) { return r.id; });
+    ['merit-dot', 'merit-icon'].forEach(function (id) { if (map.getLayer(id)) map.setFilter(id, idFilter(pins)); });
+    map.setFilter('sewer-line', idFilter(sewers));
+    map.setFilter('outfall', idFilter(sewers));
+    var sel = state.selectedId && state.byId[state.selectedId];
+    var kind = sel ? sel.layer : '';
+    map.setFilter('dom-fill-sel', equalsId(kind === 'domains' ? sel.id : ''));
+    map.setFilter('dom-sel', equalsId(kind === 'domains' ? sel.id : ''));
+    map.setFilter('dom-sel-casing', equalsId(kind === 'domains' ? sel.id : ''));
+    map.setFilter('sewer-sel', equalsId(kind === 'sewers' ? sel.id : ''));
+    map.setFilter('merit-sel', equalsId(kind === 'merits' ? sel.id : ''));
+  }
+
+  function mapPadding() {
+    var top = (root.classList.contains('has-map') ? els.toolbar.offsetHeight : 0) + 24;
+    var bottom = els.detail.hidden ? 40 : els.detail.offsetHeight + 56;
+    return { top: top, bottom: bottom, left: 30, right: 30 };
+  }
+
+  function fitAll() {
+    if (!map) return;
+    var b = new maplibregl.LngLatBounds();
+    recordsOf('domains').forEach(function (r) { b.extend(boundsOf(r.feature)); });
+    if (!b.isEmpty()) map.fitBounds(b, { padding: mapPadding(), duration: 0 });
+    else map.jumpTo({ center: HOME, zoom: 10 });
+  }
+
+  function focusOn(r) {
+    if (!map || !mapReady) return;
+    var opts = { padding: mapPadding(), animate: !REDUCED_MOTION };
+    if (r.layer === 'merits' || r.feature.geometry.type === 'Point') {
+      var c = r.feature.geometry.coordinates;
+      map.flyTo({ center: [c[0], c[1]], zoom: Math.max(map.getZoom(), 14), padding: opts.padding,
+                  essential: !REDUCED_MOTION });
+    } else {
+      map.fitBounds(boundsOf(r.feature), { padding: opts.padding, maxZoom: 14, animate: opts.animate });
+    }
+  }
+
+  // ---- Panel: layers, legend, chips, search, list, card -------------------------
+
+  function renderLayerControls() {
+    els.layers.textContent = '';
+    state.layers.forEach(function (layer) {
+      var id = 'atlas-layer-' + layer.id;
+      var cb = el('input', { type: 'checkbox', id: id, class: 'form-check-input mt-1' });
+      cb.checked = true;
+      cb.addEventListener('change', function () {
+        state.enabled[layer.id] = cb.checked;
+        refresh();
+      });
+      var sw = swatch(layer.id === 'sewers' ? SEWER_COLOUR : layer.id === 'merits' ? NEUTRAL : 'transparent',
+                      'is-' + layer.kind);
+      if (layer.id === 'domains') {
+        sw.style.background = 'linear-gradient(90deg,' +
+          recordsOf('domains').map(function (r) { return r.colour; }).join(',') + ')';
+      }
+      var label = el('label', { for: id }, [sw, el('span', { text: layer.label })]);
+      label.appendChild(el('span', { class: 'd-block small text-muted', text: layer.blurb }));
+      els.layers.appendChild(el('div', { class: 'atlas-layer-row' }, [cb, label]));
+    });
+    els.legend.textContent = '';
+    els.legend.appendChild(el('span', { class: 'atlas-legend-title', text: 'Pin colour is the merit\u2019s domain: ' }));
+    recordsOf('domains').forEach(function (r) {
+      els.legend.appendChild(el('span', { class: 'atlas-legend-item' }, [swatch(r.colour, 'is-point'), el('span', { text: r.name })]));
+    });
+  }
+
+  function renderChips() {
+    var counts = {}, total = 0;
+    recordsOf('merits').forEach(function (r) {
+      var k = r.merit || 'Other';
+      counts[k] = (counts[k] || 0) + 1; total += 1;
+    });
+    var kinds = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || (a < b ? -1 : 1); });
+    els.chips.textContent = '';
+    ['All'].concat(kinds).forEach(function (k) {
+      var b = el('button', { type: 'button', text: k === 'All' ? 'All merits ' + total : k + ' ' + counts[k] });
+      b.setAttribute('aria-pressed', k === state.kind ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        state.kind = k;
+        Array.prototype.forEach.call(els.chips.children, function (c) { c.setAttribute('aria-pressed', c === b ? 'true' : 'false'); });
+        refresh();
+      });
+      els.chips.appendChild(b);
+    });
+  }
+
+  function renderResults() {
+    els.results.textContent = '';
+    var q = state.query;
+    if (!q) { els.results.hidden = true; return; }
+    // A name match outranks a mention in somebody's description.
+    var found = state.records.filter(function (r) {
+      return state.enabled[r.layer] && matchesQuery(r);
+    }).sort(function (a, b) {
+      var an = a.name.toLowerCase().indexOf(q) === -1 ? 1 : 0, bn = b.name.toLowerCase().indexOf(q) === -1 ? 1 : 0;
+      return an - bn;
+    });
+    found.slice(0, 8).forEach(function (r) {
+      var b = el('button', { type: 'button' }, [
+        el('span', { class: 'atlas-result-name', text: r.name }),
+        el('span', { class: 'atlas-result-sub', text: subtitle(r) })
+      ]);
+      b.addEventListener('click', function () { chooseResult(r); });
+      els.results.appendChild(el('li', {}, [b]));
+    });
+    if (!found.length) els.results.appendChild(el('li', { class: 'atlas-result-none', text: 'Nothing matches.' }));
+    els.results.hidden = false;
+  }
+
+  function chooseResult(r) {
+    els.search.value = '';
+    state.query = '';
+    els.results.hidden = true;
+    refresh();
+    select(r.id, 'focus');
   }
 
   function renderList() {
     els.list.textContent = '';
-    var shown = 0;
-    state.data.layers.forEach(function (layer) {
+    var total = 0;
+    state.layers.forEach(function (layer) {
       if (!state.enabled[layer.id]) return;
       var items = [];
       if (layer.id === 'coteries') {
-        state.data.coteries.forEach(function (c) {
-          if (!matches(c.name) && !matches(c.summary)) return;
+        state.coteries.forEach(function (c) {
+          var text = (c.name + ' ' + c.summary).toLowerCase();
+          if (state.query && text.indexOf(state.query) === -1) return;
           var li = el('li', { class: 'coterie-item' });
           var a = el('a', { text: c.name });
           if (sameOriginPath(c.wiki_url)) a.setAttribute('href', c.wiki_url);
@@ -141,97 +642,108 @@
           items.push(li);
         });
       } else {
-        state.data.geojson.features.forEach(function (f) {
-          if (f.properties.layer !== layer.id || !featureMatches(f)) return;
-          var btn = el('button', { type: 'button', text: f.properties.name });
-          if (f.properties.id === state.selectedId) btn.setAttribute('aria-current', 'true');
-          btn.addEventListener('click', function () { select(f.properties.id, true); });
+        recordsOf(layer.id).forEach(function (r) {
+          if (!listShown(r)) return;
+          var btn = el('button', { type: 'button' }, [el('span', { text: r.name })]);
+          if (layer.id !== 'domains') btn.appendChild(el('span', { class: 'atlas-sub', text: subtitle(r) }));
+          if (r.id === state.selectedId) btn.setAttribute('aria-current', 'true');
+          btn.addEventListener('click', function () { select(r.id, 'focus'); });
           items.push(el('li', {}, [btn]));
         });
       }
-      shown += items.length;
-      var group = el('div', { class: 'atlas-group' }, [
-        el('h4', { text: layer.label + ' (' + items.length + ')' })
-      ]);
+      total += items.length;
+      var group = el('div', { class: 'atlas-group' }, [el('h4', { text: layer.label + ' (' + items.length + ')' })]);
       if (items.length) group.appendChild(el('ul', { class: 'atlas-list' }, items));
       else group.appendChild(el('p', { class: 'small text-muted mb-0',
         text: layer.id === 'coteries' && !state.query ? 'No coteries with a wiki page yet.' : 'Nothing matches.' }));
       els.list.appendChild(group);
     });
-    els.count.textContent = state.query ? shown + (shown === 1 ? ' result' : ' results') : '';
+    els.count.textContent = state.query ? total + (total === 1 ? ' result' : ' results') : '';
   }
 
-  function renderDetail(f) {
-    els.detail.textContent = '';
-    els.detail.appendChild(el('h3', { text: f.properties.name }));
-    els.detail.appendChild(el('div', { class: 'small text-muted', text: layerLabel(f.properties.layer) }));
-    els.detail.appendChild(el('p', { class: 'atlas-desc', text: f.properties.description || 'No description.' }));
+  function renderDetail(r) {
+    var card = els.detail;
+    card.textContent = '';
+    var close = el('button', { type: 'button', class: 'atlas-card-close', 'aria-label': 'Close details', text: '\u00d7' });
+    close.addEventListener('click', function () { select(null); });
+    card.appendChild(close);
+    card.appendChild(el('h3', { text: r.name }));
+    card.appendChild(el('div', { class: 'atlas-card-sub' }, [swatch(r.colour, 'is-square'), el('span', { text: subtitle(r) })]));
+    card.appendChild(el('p', { class: 'atlas-desc', text: r.body || 'No description.' }));
+    card.hidden = false;
+    card.scrollTop = 0;
   }
 
-  function select(id, pan) {
-    var f = state.data.geojson.features.filter(function (x) { return x.properties.id === id; })[0];
-    if (!f) return;
-    state.selectedId = id;
-    renderDetail(f);
+  // how: 'focus' moves the map (and focus) to it, 'fit' only frames a domain
+  // the viewer clicked, 'none' leaves the camera alone.
+  function select(id, how) {
+    var r = id && state.byId[id];
+    state.selectedId = r ? r.id : null;
+    if (r) renderDetail(r); else { els.detail.hidden = true; els.detail.textContent = ''; }
+    applyToMap();
     renderList();
-    var layer = leafletById[id];
-    if (pan && layer) {
-      if (layer.getBounds) map.fitBounds(layer.getBounds(), { maxZoom: 14, padding: [20, 20] });
-      else map.setView(layer.getLatLng(), Math.max(map.getZoom(), 14));
+    if (r && (how === 'focus' || how === 'fit')) focusOn(r);
+    if (r && how === 'focus') {
+      if (root.classList.contains('has-map')) {
+        // Chosen from the list under the map (phones): bring the map and card into view.
+        var top = els.wrap.getBoundingClientRect().top;
+        if (top < 0 || top > window.innerHeight * 0.5) els.wrap.scrollIntoView({ block: 'start', behavior: REDUCED_MOTION ? 'auto' : 'smooth' });
+      } else {
+        els.detail.focus();
+      }
     }
-    if (pan) els.detail.focus({ preventScroll: false });
-  }
-
-  function renderLayerControls() {
-    els.layers.textContent = '';
-    state.data.layers.forEach(function (layer) {
-      var id = 'atlas-layer-' + layer.id;
-      var cb = el('input', { type: 'checkbox', id: id, class: 'form-check-input mt-1' });
-      cb.checked = true;
-      cb.addEventListener('change', function () {
-        state.enabled[layer.id] = cb.checked;
-        refresh();
-      });
-      var swatch = el('span', { class: 'atlas-swatch is-' + layer.kind, 'aria-hidden': 'true' });
-      var pal = PALETTE[layer.id];
-      if (pal) swatch.style.background = pal.fill || pal.color;
-      var label = el('label', { for: id }, [swatch, el('span', { text: layer.label })]);
-      label.appendChild(el('span', { class: 'd-block small text-muted', text: layer.blurb }));
-      els.layers.appendChild(el('div', { class: 'atlas-layer-row' }, [cb, label]));
-    });
   }
 
   function refresh() {
-    state.data.layers.forEach(function (l) {
-      if (!groups[l.id]) return;
-      if (state.enabled[l.id]) groups[l.id].addTo(map); else map.removeLayer(groups[l.id]);
-    });
-    renderMap();
+    applyToMap();
     renderList();
+    renderResults();
   }
 
   function init(data) {
-    state.data = data;
-    data.layers.forEach(function (l) {
-      state.enabled[l.id] = true;
-      if (l.id !== 'coteries') groups[l.id] = L.layerGroup().addTo(map);
-    });
+    state.layers = data.layers;
+    state.coteries = data.coteries || [];
+    data.layers.forEach(function (l) { state.enabled[l.id] = true; });
+    buildRecords(data);
     renderLayerControls();
-    refresh();
-    var all = L.geoJSON(data.geojson);
-    if (all.getBounds().isValid()) map.fitBounds(all.getBounds(), { padding: [20, 20] });
-    else map.setView([36.16, -86.78], 11);
+    renderChips();
+    renderList();
     els.status.classList.add('d-none');
     els.prov.textContent = 'Source: ' + data.provenance.source_title +
-      ' (' + data.provenance.source_file + ', SHA-256 ' + data.provenance.source_sha256.slice(0, 12) + '…).';
+      ' (' + data.provenance.source_file + ', SHA-256 ' + data.provenance.source_sha256.slice(0, 12) + '\u2026).';
+
     els.search.addEventListener('input', function () {
       state.query = els.search.value.trim().toLowerCase();
       refresh();
     });
+    els.search.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { els.search.value = ''; state.query = ''; refresh(); }
+      else if (e.key === 'Enter') {
+        var first = els.results.querySelector('button');
+        if (first) { e.preventDefault(); first.click(); }
+      } else if (e.key === 'ArrowDown') {
+        var b = els.results.querySelector('button');
+        if (b) { e.preventDefault(); b.focus(); }
+      }
+    });
+    els.results.addEventListener('keydown', function (e) {
+      var b = document.activeElement;
+      if (!b || b.tagName !== 'BUTTON') return;
+      var li = b.parentNode, next = e.key === 'ArrowDown' ? li.nextSibling : e.key === 'ArrowUp' ? li.previousSibling : null;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        var target = next && next.querySelector('button');
+        if (target) target.focus(); else if (e.key === 'ArrowUp') els.search.focus();
+      } else if (e.key === 'Escape') { els.search.focus(); }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && state.selectedId && !els.detail.hidden && document.activeElement !== els.search) select(null);
+    });
+
+    createMap(mapSources());
   }
 
-  map.setView([36.16, -86.78], 11); // shown while the data loads
-  fetch(root.getAttribute('data-data-url'), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+  fetch(cfg.dataUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
     .then(function (r) {
       if (r.status === 401) throw new Error('Your session has ended. Sign in again to see the atlas.');
       if (!r.ok) throw new Error('The atlas data could not be loaded (' + r.status + ').');

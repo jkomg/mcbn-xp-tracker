@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **Atlas: a new map front end, MapLibre GL over OpenFreeMap (Refs #497, #627).**
+  Owner decision on #627: build the new Atlas with OpenFreeMap and keep today's
+  borders. The map now draws OpenFreeMap vector tiles (no key) in a dark style
+  with MapLibre GL JS 5.24.1, replacing Leaflet and the CARTO raster tiles. Each
+  domain has its own colour and name; merit pins take their domain's colour, are
+  small dots zoomed out and carry the merit type's icon zoomed in; the sewers are
+  dashed lines. New search (names first), one-at-a-time merit-type chips and a
+  detail card. Kept: the login requirement, `401` on `/atlas/data.json`, the
+  server-side field allowlist (the data output is unchanged), the coteries list
+  with wiki links, layer toggles, the keyboard-usable list and text-only
+  rendering. Fixed against the mock-up: a domain's name is drawn on top of the
+  pins at the point farthest from them; the selected domain's border is drawn
+  above every other border; the detail card leaves the attribution clear on a
+  phone. If the tiles fail, the domains, sewers, merits and their labels still
+  draw with a notice above the map; with no WebGL the map is replaced by a notice
+  and the list, search and chips keep working. MapLibre, 19 Bootstrap Icons
+  (1.13.2, MIT) and the Noto Sans label glyphs (OFL) are vendored with their
+  licences, and Leaflet is removed. **Removed:** the `CARTO_BASEMAP_KEY`
+  setting and env var (nothing else read it, and no workflow in `.github/`
+  mentions it, so none was touched). The app sets no Content-Security-Policy, so none was
+  changed; `docs/ATLAS.md` lists what MapLibre would need if one is added. No
+  boundary geometry, database, `packages/` or workflow change.
+
 - **Bot `/roll`: a roll with no successes now reads "Failed" (Refs #430).** The
   owner settled the open dice questions on #528: a zero-success roll reads
   "Failed" rather than "Total Failure" (a Hunger 1 still makes it a Bestial

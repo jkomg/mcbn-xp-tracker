@@ -292,7 +292,7 @@ config keys, and HTTP, Google and Turso client use.
 | Discord alerts | `discord_alert.py` | `DISCORD_WEBHOOK_URL` is empty |
 | Discord sign-in | `blueprints/dashboard.py` | `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` are empty. `/auth/discord` would send a person's own browser to discord.com with no client id; the server calls Discord only in the callback, which needs a Discord code the run never has |
 | Bot-facing API tokens | `blueprints/api.py` | the three `WEB_APP_API_*TOKEN` values are empty |
-| Atlas basemap | `blueprints/atlas.py` | `CARTO_BASEMAP_KEY` is empty, so the page draws no tiles |
+| Atlas basemap | `static/atlas/atlas.js` | Not shut: the *browser* fetches OpenFreeMap tiles (keyless, third-party) when the atlas page is open; the server makes no call. Offline, the atlas shows its "street map could not be loaded" notice and the shapes still draw |
 | Log files | `WEB_LOG_DIR` | empty |
 
 Two things are not blocked, because neither is an integration of this app: the

@@ -207,10 +207,10 @@ The go-live steps and rollback are in
 A read-only `/atlas/` page for logged-in players, with toggleable layers
 (Domains, The Sewers, Domain Merits, Coteries), search and a list alternative.
 Geometry comes from a checked-in GeoJSON built by
-`apps/web/scripts/build_atlas_geojson.py`. The CARTO basemap needs the
-`CARTO_BASEMAP_KEY` env var, which the owner binds in the deploy workflows;
-unset, there is no street map and the page says so. No coterie has a
-location, so none is drawn on the map. See `docs/ATLAS.md`.
+`apps/web/scripts/build_atlas_geojson.py`. This release's basemap was CARTO
+tiles behind a `CARTO_BASEMAP_KEY` env var; that was replaced after this release
+by MapLibre over OpenFreeMap, which needs no key (#627, see `docs/ATLAS.md`). No
+coterie has a location, so none is drawn on the map.
 
 ---
 
