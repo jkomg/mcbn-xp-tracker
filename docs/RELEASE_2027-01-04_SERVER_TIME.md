@@ -91,20 +91,28 @@ before **Monday, January 4 at 12 PM CT**.
       character: left behind by one deleted earlier). All three are deleted. It
       also shows what is kept and what is on neither list. Write down the
       character count.
-   4. **One deviation to confirm.** The owner's rule was to keep every
-      unapproved draft. A draft linked to a roster character (for example a
-      sheet import awaiting review, whatever its status) points at the character
-      by foreign key and cannot outlive it, so it is **deleted**; the dry run
-      prints `DEVIATION FROM "KEEP EVERY UNAPPROVED DRAFT": N unapproved
-      draft(s) linked to a roster character will be deleted because they cannot
-      outlive it` and lists them. Unlinked unapproved drafts stay. (Instead of
-      deleting them, the link could be cleared so the draft stays; that changes
-      what the draft is, so it is not done unless the owner asks.)
+   4. **Drafts linked to a character: a choice.** The owner's rule is to keep
+      every unapproved draft (`draft`, `submitted`, `revision_requested`,
+      `sheet_review`). One that is linked to a roster character (for example a
+      sheet import awaiting review) points at the character by foreign key, so
+      it cannot stay as it is. If there are any, the dry run prints `DECISION
+      NEEDED`, lists them and gives the two choices, and `--apply` **refuses,
+      writing nothing**, until one is given. Ask the owner (the answer is
+      being asked on #528) and add it to the apply command:
+      - `--linked-drafts delete`: delete those drafts with the roster.
+      - `--linked-drafts detach`: keep them and clear their link to the
+        character. The zip also holds them as they were. A detached sheet
+        import approved later creates a new roster character by name; it no
+        longer updates an existing one.
+      With none linked, the option is not needed. Approved drafts, and denied or
+      superseded ones linked to a character, are deleted either way.
    5. Apply, typing that count:
       ```bash
-      python scripts/clear_roster.py --out ~/mcbn-archive --apply --expect-characters N
+      python scripts/clear_roster.py --out ~/mcbn-archive --apply --expect-characters N [--linked-drafts delete|detach]
       ```
-      It writes `clear-roster-<time>.zip`, reads it back and checks it, takes
+      It creates the `~/mcbn-archive` directory if it is missing (the dry run
+      writes nothing, not even that), and writes `clear-roster-<time>.zip`
+      (never over an earlier one: a clash gets `-2`, `-3`), reads it back and checks it, takes
       the database's write lock, checks the rows still match the zip exactly,
       then deletes everything in one transaction. If the count is wrong, a row
       changed in between (someone added a character or a claim), or the zip
@@ -125,11 +133,13 @@ before **Monday, January 4 at 12 PM CT**.
    What it deletes: characters in any status and, with them, claims, spends,
    ledger entries, backgrounds and blanks, wish list, coteries with their
    members, invitations and advantages, boons, contact threads and messages,
-   scene requests, and the drafts that are approved or linked to a roster
-   character. What it keeps by the owner's ruling: play periods, settings,
-   creation restrictions, the audit log, wiki pages, plots and scenes, Discord
-   stats, and every other draft (`draft`, `submitted`, `revision_requested`,
-   and any denied or superseded one). Anything else (rumors, retirement jobs,
+   scene requests, and the approved drafts (plus any denied or superseded one
+   linked to a roster character). What it keeps by the owner's ruling: play
+   periods, settings, creation restrictions, the audit log, wiki pages, plots
+   and scenes, Discord stats, and every unapproved draft (`draft`, `submitted`,
+   `revision_requested`, `sheet_review`; those linked to a character are
+   deleted or detached as chosen in step 4 above) and any unlinked denied or
+   superseded one. Anything else (rumors, retirement jobs,
    sync and log tables) is left alone and counted in the dry run.
 
    **Tested** (against a scratch SQLite file and the fake Turso server in
@@ -138,7 +148,9 @@ before **Monday, January 4 at 12 PM CT**.
    concurrent-edit refusals; rollback on a failure part-way; the write lock;
    a second run; a new character with a deleted name starting clean; a pending
    retirement job and a rumor surviving unchanged; a dry run leaving the
-   database file byte-for-byte identical and refusing a behind schema.
+   database file byte-for-byte identical and refusing a behind schema; the
+   linked-draft choice (refusal without it, delete, detach, rollback); the zip
+   never overwriting an earlier one; the output directory being created.
    The real libsql server's `BEGIN IMMEDIATE` is **not** tested: only the fake
    server's version of it, which is SQLite underneath. Treat the first dry run
    on production as the check that it can reach and read the database.

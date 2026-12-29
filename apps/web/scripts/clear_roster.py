@@ -23,11 +23,17 @@ threads, which only exist for the old roster.
 
 What it keeps, by the owner's ruling (#623): play periods, settings, creation
 restrictions, the audit log, wiki pages, plots and scenes, Discord stats, and
-every draft that is not approved and not linked to a roster character (draft,
-submitted, revision_requested, and any denied or superseded one). A draft that
-is not approved but IS linked to a roster character (a sheet import waiting for
-review, say) cannot outlive that character and goes with it; the dry run lists
-those. Every other table (rumors, retirement jobs, sync and log tables) is on
+every unapproved draft (draft, submitted, revision_requested, sheet_review) and
+any unlinked denied or superseded one. A keep-list draft that is LINKED to a
+roster character (a sheet import waiting for review, say) cannot stay as it is:
+the link is a foreign key to a character being deleted. The operator must choose,
+with --linked-drafts: `delete` removes those drafts with the roster; `detach`
+keeps them and sets roster_character_id to NULL (the zip also holds their rows as
+they were, and nothing else about them changes). --apply refuses, writing nothing,
+until the choice is made; the dry run lists the drafts and both commands. (A
+detached draft approved later makes a new roster character by name instead of
+updating one.) Approved drafts, and denied or superseded drafts linked to a roster
+character, are deleted either way. Every other table (rumors, retirement jobs, sync and log tables) is on
 neither list: it is left alone, its row count is shown, and the zip's manifest
 records it as untouched. Nothing is changed in any of them.
 
@@ -40,8 +46,12 @@ The order of events with --apply:
     4. still under the lock, the live rows are read again and must equal the zip
        exactly, and the character count must still match; any difference rolls
        back and deletes nothing, so an edit between dry run and apply is refused;
-    5. the rows are deleted by id, a row count checked per table, and committed
-       once. Any failure rolls back everything.
+    5. detached drafts have their link cleared, the other rows are deleted by id,
+       a row count is checked per table, and it is committed once. Any failure
+       rolls back everything.
+The zip is created with exclusive creation and a name that does not exist yet (a
+-2, -3 suffix on a clash), so an earlier archive is never overwritten. --apply
+creates the --out directory if it is missing; the dry run writes nothing.
 Running it again on an already-cleared roster deletes nothing.
 
 It does not start the web app (create_app builds and migrates the schema, and starts
@@ -75,7 +85,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from flask import Flask  # noqa: E402
-from sqlalchemy import delete, func, inspect, or_, select  # noqa: E402
+from sqlalchemy import and_, delete, func, inspect, or_, select, update  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
 from app.date_utils import parse_date_added  # noqa: E402
@@ -237,8 +247,24 @@ def open_database(read_only: bool = True, environ=None) -> Flask:
 
 # ── reading ────────────────────────────────────────────────────────────────
 
-def _draft_is_deleted(table):
-    return or_(table.c.status == 'approved', table.c.roster_character_id.isnot(None))
+# Drafts the owner said to keep. One that is linked to a roster character cannot stay as it is:
+# the link is a foreign key to the character being deleted. The operator chooses (--linked-drafts).
+PROTECTED_DRAFT_STATUSES = ['draft', 'submitted', 'revision_requested', 'sheet_review']
+DETACHED = 'character_drafts_detached'   # the zip file / plan key holding drafts whose link is cleared
+
+
+def _draft_is_linked_protected(table):
+    return and_(table.c.roster_character_id.isnot(None), table.c.status.in_(PROTECTED_DRAFT_STATUSES))
+
+
+def _draft_is_deleted(table, linked_drafts=None):
+    """Approved drafts, and any linked draft that is not on the keep list (denied, superseded), always;
+    linked keep-list drafts only when the operator chose 'delete'."""
+    clauses = [table.c.status == 'approved',
+               and_(table.c.roster_character_id.isnot(None), table.c.status.notin_(PROTECTED_DRAFT_STATUSES))]
+    if linked_drafts == 'delete':
+        clauses.append(_draft_is_linked_protected(table))
+    return or_(*clauses)
 
 
 def _fetch(model, where=None) -> list[dict]:
@@ -262,12 +288,19 @@ def _canon(rows) -> str:
     return json.dumps(json.loads(json.dumps(rows, default=str)), sort_keys=True)
 
 
-def build_plan() -> dict:
-    """Read everything the script reports on and everything it would delete."""
+def build_plan(linked_drafts: str | None = None) -> dict:
+    """Read everything the script reports on and everything it would delete.
+
+    `linked_drafts` is the operator's choice for keep-list drafts linked to a roster character:
+    'delete' (they go with the roster), 'detach' (their link is cleared, they stay) or None
+    (not chosen: they are neither, and --apply refuses).
+    """
     rows = {}
     for model in DELETE_ORDER:
-        where = _draft_is_deleted(model.__table__) if model is CharacterDraft else None
+        where = _draft_is_deleted(model.__table__, linked_drafts) if model is CharacterDraft else None
         rows[model.__tablename__] = _fetch(model, where)
+    linked_protected = _fetch(CharacterDraft, _draft_is_linked_protected(CharacterDraft.__table__))
+    rows[DETACHED] = linked_protected if linked_drafts == 'detach' else []
     roster = rows['characters']
     roster_names = [c['character_name'] for c in roster]
     keys = {name_key(n) for n in roster_names}
@@ -306,7 +339,7 @@ def build_plan() -> dict:
         if table.name in DELETE_TABLES and table.name != 'character_drafts':
             continue
         if table.name == 'character_drafts':
-            left_alone[table.name] = _count(table, ~_draft_is_deleted(draft_table))
+            left_alone[table.name] = _count(table, ~_draft_is_deleted(draft_table, linked_drafts))
         else:
             left_alone[table.name] = _count(table)
 
@@ -315,14 +348,17 @@ def build_plan() -> dict:
         jobs = db.metadata.tables['retirement_automation_jobs']
         pending_jobs = _count(jobs, or_(jobs.c.discord_completed_at.is_(None), jobs.c.wiki_synced_at.is_(None)))
 
-    linked_unapproved = [d for d in rows['character_drafts'] if d['status'] != 'approved']
-    spc_ids = {d['roster_character_id'] for d in rows['character_drafts'] if d['is_spc']}
+    linked_other = [d for d in rows['character_drafts']
+                    if d['status'] != 'approved' and d['status'] not in PROTECTED_DRAFT_STATUSES]
+    spc_ids = {d['roster_character_id'] for d in rows['character_drafts'] + rows[DETACHED] if d['is_spc']}
     return {
         'rows': rows,
         'split': split,
         'left_alone': left_alone,
         'pending_retirement_jobs': pending_jobs,
-        'linked_unapproved_drafts': linked_unapproved,
+        'linked_protected_drafts': linked_protected,
+        'linked_other_drafts': linked_other,
+        'linked_drafts': linked_drafts,
         'spc_ids': spc_ids,
         'characters': len(roster),
     }
@@ -330,7 +366,7 @@ def build_plan() -> dict:
 
 def _same(a: dict, b: dict) -> list[str]:
     """Names of the tables whose rows differ between two row maps."""
-    return [t for t in DELETE_TABLES if _canon(a.get(t, [])) != _canon(b.get(t, []))]
+    return [t for t in DELETE_TABLES + [DETACHED] if _canon(a.get(t, [])) != _canon(b.get(t, []))]
 
 
 # ── reporting ──────────────────────────────────────────────────────────────
@@ -391,18 +427,39 @@ def report(plan: dict, app, today: date | None = None) -> None:
     print('  ORPHANED: the name matches no character (left by one deleted earlier). AMBIGUOUS: the name matches '
           'several characters that differ only by capitals, so by the app\'s rule it is nobody\'s. Both are deleted '
           'too, since every character is.')
-    if plan['linked_unapproved_drafts']:
+    mode = plan['linked_drafts']
+    linked = plan['linked_protected_drafts']
+    if linked:
         print()
-        print(f'  DEVIATION FROM "KEEP EVERY UNAPPROVED DRAFT": {len(plan["linked_unapproved_drafts"])} unapproved '
-              'draft(s) linked to a roster character will be deleted because they cannot outlive it '
-              '(the link is a foreign key to the character):')
-        for d in plan['linked_unapproved_drafts'][:20]:
+        print(f'  DECISION NEEDED: {len(linked)} draft(s) on the owner\'s keep list (draft, submitted, '
+              'revision_requested, sheet_review) are linked to a roster character. The link is a foreign key '
+              'to a character about to be deleted, so they cannot stay as they are:')
+        for d in linked[:20]:
             print(f'    {d["id"]}  {d["status"]:<18} {d["character_name"] or ""}')
+        if mode == 'delete':
+            print('  --linked-drafts delete: these drafts WILL BE DELETED with the roster.')
+        elif mode == 'detach':
+            print('  --linked-drafts detach: these drafts STAY, their roster link cleared (detached). '
+                  'Approving one later would create a new roster character by name rather than update one.')
+        else:
+            print('  Choose one when applying (--apply refuses until you do):')
+            print('    --linked-drafts delete   delete these drafts with the roster')
+            print('    --linked-drafts detach   keep these drafts and clear their roster link')
+    if plan['linked_other_drafts']:
+        print()
+        print(f'  {len(plan["linked_other_drafts"])} denied/superseded draft(s) linked to a roster character '
+              '(not on the keep list) are deleted with it:')
+        for d in plan['linked_other_drafts'][:20]:
+            print(f'    {d["id"]}  {d["status"]:<18} {d["character_name"] or ""}')
+    if mode == 'detach':
+        print()
+        print(f'  character_drafts: {len(plan["rows"][DETACHED])} detached (link cleared, kept), '
+              f'{len(plan["rows"]["character_drafts"])} deleted.')
     print()
     print('KEPT BY THE OWNER\'S RULING (not touched):')
     for table in KEPT_BY_RULING + ['character_drafts']:
         if table in plan['left_alone']:
-            note = '  (every draft not approved and not linked to a roster character)' if table == 'character_drafts' else ''
+            note = '  (every draft not approved and not linked to a roster character, plus any detached)' if table == 'character_drafts' else ''
             print(f'  {table:<32} {plan["left_alone"][table]:>6}{note}')
     print()
     print('ON NEITHER LIST (left alone; the owner is to decide):')
@@ -420,13 +477,14 @@ def report(plan: dict, app, today: date | None = None) -> None:
 # ── the zip ────────────────────────────────────────────────────────────────
 
 def write_zip(plan: dict, out_dir: str, stamp: str, dialect: str) -> str:
-    path = os.path.abspath(os.path.join(out_dir, f'clear-roster-{stamp}.zip'))
     manifest = {
         'archived_at': stamp,
         'issue': 623,
         'database': dialect,
         'characters': plan['characters'],
         'deleted': {t: len(plan['rows'][t]) for t in DELETE_TABLES},
+        'detached_drafts': len(plan['rows'][DETACHED]),
+        'linked_drafts_option': plan['linked_drafts'],
         'orphans': {t: s['orphan'] for t, s in plan['split'].items()},
         'untouched': dict(sorted(plan['left_alone'].items())),
     }
@@ -434,17 +492,35 @@ def write_zip(plan: dict, out_dir: str, stamp: str, dialect: str) -> str:
         f'Archived {stamp} before clearing the roster for go-live (#623).\n'
         f'{plan["characters"]} characters and the rows listed in manifest.json "deleted" were removed.\n'
         'Each <table>.json is a list of that table\'s deleted rows, every column. "untouched" in the\n'
-        'manifest is the row count of every table the script did not change.\n\n'
+        'manifest is the row count of every table the script did not change. character_drafts_detached.json\n'
+        'holds drafts that were KEPT with their roster link cleared (their rows as they were before).\n\n'
         'To restore: the last night\'s Turso dump (docs/RUN_LOCAL_FROM_BACKUP.md) is the whole database; this\n'
         'zip is the exact rows removed. There is no restore script: re-insert the JSON rows by hand, parents\n'
         'before children (characters, coteries, character_backgrounds first). Dates and times are text.\n'
     )
-    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr('manifest.json', json.dumps(manifest, indent=2, default=str))
-        zf.writestr('README.txt', readme)
-        for table in DELETE_TABLES:
-            zf.writestr(f'{table}.json', json.dumps(plan['rows'][table], indent=2, default=str))
-    return path
+    # The directory is created here, by --apply only (the dry run writes nothing).
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+    except OSError as exc:
+        raise Refused(f'cannot use {out_dir} for the zip: {exc}') from exc
+    # Exclusive creation ('x'): an existing archive is never opened for writing, even if another run
+    # chose the same name a moment ago. On a collision the next name is tried.
+    for attempt in range(1, 1000):
+        suffix = '' if attempt == 1 else f'-{attempt}'
+        path = os.path.abspath(os.path.join(out_dir, f'clear-roster-{stamp}{suffix}.zip'))
+        try:
+            zf = zipfile.ZipFile(path, 'x', zipfile.ZIP_DEFLATED)
+        except FileExistsError:
+            continue
+        except OSError as exc:
+            raise Refused(f'cannot write the zip at {path}: {exc}') from exc
+        with zf:
+            zf.writestr('manifest.json', json.dumps(manifest, indent=2, default=str))
+            zf.writestr('README.txt', readme)
+            for table in DELETE_TABLES + [DETACHED]:
+                zf.writestr(f'{table}.json', json.dumps(plan['rows'][table], indent=2, default=str))
+        return path
+    raise Refused(f'could not find a free zip name for {stamp} in {out_dir}')
 
 
 def verify_zip(path: str, plan: dict) -> dict:
@@ -456,13 +532,14 @@ def verify_zip(path: str, plan: dict) -> dict:
             if bad:
                 raise Refused(f'zip check failed on {bad}')
             names = set(zf.namelist())
-            for needed in ['manifest.json', 'README.txt'] + [f'{t}.json' for t in DELETE_TABLES]:
+            for needed in ['manifest.json', 'README.txt'] + [f'{t}.json' for t in DELETE_TABLES + [DETACHED]]:
                 if needed not in names:
                     raise Refused(f'zip is missing {needed}')
             manifest = json.loads(zf.read('manifest.json'))
-            for table in DELETE_TABLES:
+            for table in DELETE_TABLES + [DETACHED]:
                 held[table] = json.loads(zf.read(f'{table}.json'))
-                if len(held[table]) != manifest['deleted'].get(table):
+                expected = manifest['detached_drafts'] if table == DETACHED else manifest['deleted'].get(table)
+                if len(held[table]) != expected:
                     raise Refused(f'zip manifest count for {table} disagrees with its rows')
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
         raise Refused(f'zip could not be read back: {exc}') from exc
@@ -501,12 +578,12 @@ def _rollback_quietly() -> None:
         pass
 
 
-def apply_deletes(held: dict, expect: int) -> dict:
+def apply_deletes(held: dict, expect: int, linked_drafts: str | None = None) -> dict:
     """Under the write lock: re-read, require an exact match with the zip, delete, commit once."""
     _rollback_quietly()
     try:
         _take_write_lock()
-        live = build_plan()
+        live = build_plan(linked_drafts)
         if live['characters'] != expect:
             raise Refused(f'the roster has {live["characters"]} characters now, not {expect}. Nothing deleted.')
         differ = _same(live['rows'], held)
@@ -515,6 +592,20 @@ def apply_deletes(held: dict, expect: int) -> dict:
                           '). Nothing deleted; run it again.')
         before = dict(live['left_alone'])
         deleted = {}
+        detached = held[DETACHED]
+        if detached:
+            # The drafts stay; only their link to a character that is about to go is cleared. updated_at is
+            # set to itself: a Core UPDATE would otherwise stamp it through the column's onupdate.
+            drafts = CharacterDraft.__table__
+            ids = [r['id'] for r in detached]
+            n = 0
+            for i in range(0, len(ids), _CHUNK):
+                n += db.session.execute(
+                    update(drafts).where(drafts.c.id.in_(ids[i:i + _CHUNK]), drafts.c.roster_character_id.isnot(None))
+                    .values(roster_character_id=None, updated_at=drafts.c.updated_at)).rowcount
+            if n != len(ids):
+                raise Refused(f'character_drafts: detached {n} drafts, expected {len(ids)}. Rolled back.')
+            deleted[DETACHED] = n
         for model in DELETE_ORDER:
             table = model.__tablename__
             ids = [r['id'] for r in held[table]]
@@ -523,12 +614,19 @@ def apply_deletes(held: dict, expect: int) -> dict:
                 raise Refused(f'{table}: deleted {n} rows, expected {len(ids)}. Rolled back.')
             deleted[table] = n
         for model in DELETE_ORDER:
-            left = _fetch(model, _draft_is_deleted(model.__table__) if model is CharacterDraft else None)
+            left = _fetch(model, _draft_is_deleted(model.__table__, linked_drafts) if model is CharacterDraft else None)
             if left:
                 raise Refused(f'{model.__tablename__} still has {len(left)} rows to delete. Rolled back.')
-        after = build_plan()['left_alone']
+        after = build_plan(linked_drafts)['left_alone']
         if after != before:
             raise Refused('a table that should be left alone changed. Rolled back.')
+        if detached:
+            now = {r['id']: r for r in _fetch(CharacterDraft, CharacterDraft.__table__.c.id.in_(
+                [r['id'] for r in detached]))}
+            for old in detached:
+                want = json.loads(_canon({**old, 'roster_character_id': None}))
+                if json.loads(_canon(now.get(old['id'], {}))) != want:
+                    raise Refused(f'draft {old["id"]} is not as expected after detaching. Rolled back.')
     except BaseException:
         _rollback_quietly()
         raise
@@ -546,7 +644,10 @@ def main(argv=None) -> int:
     parser.add_argument('--apply', action='store_true', help='write the zip, then delete (default: dry run)')
     parser.add_argument('--expect-characters', type=int, metavar='N',
                         help='the character count the dry run showed; --apply refuses if it differs')
-    parser.add_argument('--out', default='.', help='directory for the zip (default: here)')
+    parser.add_argument('--out', default='.', help='directory for the zip, created by --apply if missing (default: here)')
+    parser.add_argument('--linked-drafts', choices=['delete', 'detach'],
+                        help='what to do with keep-list drafts linked to a roster character (see the dry run): '
+                             'delete them with the roster, or detach (keep them, clear the link)')
     args = parser.parse_args(argv)
     if args.apply and args.expect_characters is None:
         parser.error('--apply needs --expect-characters N (the count the dry run showed)')
@@ -559,7 +660,7 @@ def main(argv=None) -> int:
         print(f'REFUSED: {exc} Nothing was changed.')
         return 1
     with app.app_context():
-        plan = build_plan()
+        plan = build_plan(args.linked_drafts)
         report(plan, app)
         total = sum(len(v) for v in plan['rows'].values())
         if not args.apply:
@@ -567,13 +668,19 @@ def main(argv=None) -> int:
             if args.expect_characters is not None and args.expect_characters != plan['characters']:
                 print(f'--expect-characters {args.expect_characters} does not match the {plan["characters"]} '
                       'characters above: --apply would refuse.')
+            choice = ' --linked-drafts <delete|detach>' if plan['linked_protected_drafts'] and not args.linked_drafts else ''
             print('Dry run: nothing deleted, no file written. To delete: re-run with '
-                  f'--apply --expect-characters {plan["characters"]}')
+                  f'--apply --expect-characters {plan["characters"]}{choice}')
             return 0
         print()
         if plan['characters'] != args.expect_characters:
             print(f'REFUSED: the roster has {plan["characters"]} characters, not {args.expect_characters}. '
                   'Nothing deleted, no file written.')
+            return 1
+        if plan['linked_protected_drafts'] and not args.linked_drafts:
+            print(f'REFUSED: {len(plan["linked_protected_drafts"])} keep-list draft(s) are linked to a roster character '
+                  'and the choice has not been made. Add --linked-drafts delete (delete them with the roster) or '
+                  '--linked-drafts detach (keep them, clear their link). Nothing deleted, no file written.')
             return 1
         if total == 0:
             print('Nothing to delete: the roster and its rows are already clear.')
@@ -584,7 +691,7 @@ def main(argv=None) -> int:
             print(f'Wrote {path}')
             held = verify_zip(path, plan)
             print('Read the zip back: every row matches. Deleting...')
-            deleted = apply_deletes(held, args.expect_characters)
+            deleted = apply_deletes(held, args.expect_characters, args.linked_drafts)
         except Refused as exc:
             print(f'REFUSED: {exc}')
             return 1
@@ -598,6 +705,8 @@ def main(argv=None) -> int:
         print('Deleted (all in one transaction):')
         for table in DELETE_TABLES:
             print(f'  {table:<32} {deleted[table]:>6}')
+        if deleted.get(DETACHED):
+            print(f'  character_drafts (detached, kept) {deleted[DETACHED]:>6}')
         print(f'Keep the zip: {path}')
         return 0
 

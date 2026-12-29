@@ -5,21 +5,22 @@
 - **A tool to clear the roster before go-live (#623).** `apps/web/scripts/clear_roster.py`
   deletes every character in any status, with their claims, spends, ledger entries,
   backgrounds and blanks, wish list, coteries (members, invitations, advantages), boons,
-  contact threads and messages, scene requests, and the drafts that are approved or
-  linked to a roster character. Name-keyed rows left behind by characters deleted
+  contact threads and messages, scene requests, and the approved drafts. Name-keyed rows left behind by characters deleted
   earlier go too; the dry run lists them apart as orphans, and lists names that fit
   several characters differing only by capitals as ambiguous (nobody's by the app's
   rule; deleted as well). Play periods, settings, creation restrictions, the audit log,
-  wiki pages, plots and scenes, Discord stats and every other draft stay, and every table
+  wiki pages, plots and scenes, Discord stats and every unapproved draft stay, and every table
   on neither list is left alone and counted in the dry run and the zip's manifest.
-  **Deviation to confirm:** the owner's rule was to keep every unapproved draft, but an
-  unapproved draft linked to a roster character (a sheet import awaiting review, or any
-  other status) is deleted, because the link is a foreign key and cannot outlive the
-  character; the dry run says how many and lists them. The default is a dry run that
+  **A choice for the owner:** a keep-list draft (`draft`, `submitted`,
+  `revision_requested`, `sheet_review`) that is linked to a roster character cannot stay
+  as it is, because the link is a foreign key to a character being deleted. The dry run
+  lists these and `--apply` refuses, writing nothing, until `--linked-drafts delete`
+  (delete them with the roster) or `--linked-drafts detach` (keep them, clear the link;
+  the zip holds their rows as they were) is given. The default is a dry run that
   changes and writes nothing; `--apply` needs `--expect-characters N`, writes a zip of
   every row to delete, reads it back, takes the write lock first, requires the live rows
   to equal the zip, and deletes in one transaction (any mismatch or failure deletes
-  nothing; if the COMMIT's result is lost it says UNKNOWN, even if the clean-up
+  nothing; the zip is never overwritten and `--apply` creates its output directory; if the COMMIT's result is lost it says UNKNOWN, even if the clean-up
   rollback also fails). It opens only the database (read-only for SQLite, never creating
   a file): it does not run the app factory, so no `create_all`, no migrations and no
   Sheets client, and it refuses a schema that is not current rather than fixing it. It

@@ -142,7 +142,11 @@ class World:
     def __init__(self, script, app, db_path, tmp_path, fake=None):
         self.script, self.app, self.db_path, self.tmp_path, self.fake = script, app, str(db_path), tmp_path, fake
 
-    def run(self, *argv):
+    def run(self, *argv, linked='delete'):
+        """main() with the zip in tmp_path. For --apply the choice about linked keep-list drafts
+        is 'delete' unless a test says otherwise (linked=None: not given)."""
+        if '--apply' in argv and linked and '--linked-drafts' not in argv:
+            argv = (*argv, '--linked-drafts', linked)
         return self.script.main(['--out', str(self.tmp_path), *argv])
 
     def zips(self):
@@ -273,8 +277,10 @@ def test_the_dry_run_reports_what_is_kept_and_what_is_on_neither_list(world, cap
     for table in ('rumors', 'retirement_automation_jobs', 'sheets_sync_errors', 'app_log_entries'):
         assert table in neither
     assert '1 retirement job(s) are still pending' in neither
-    assert 'DEVIATION FROM "KEEP EVERY UNAPPROVED DRAFT": 3 unapproved draft(s) linked to a roster character ' \
-           'will be deleted because they cannot outlive it' in out
+    assert 'DECISION NEEDED: 3 draft(s) on the owner\'s keep list' in out
+    assert '--linked-drafts delete   delete these drafts with the roster' in out
+    assert '--linked-drafts detach   keep these drafts and clear their roster link' in out
+    assert '--apply --expect-characters 5 --linked-drafts <delete|detach>' in out
     for status in ('sheet_review', 'draft', 'submitted'):
         assert f'D-{status}' in out
 
@@ -731,6 +737,209 @@ def test_archiving_the_nights_refuses_before_the_clear_and_passes_after_it(world
     assert world.run('--apply', '--expect-characters', '5') == 0
     assert archive.main() == 0
     assert world.count('play_periods') == 0
+
+
+# ── keep-list drafts linked to a roster character: the operator chooses ─────
+
+LINKED = ['draft', 'sheet_review', 'submitted']   # the three the seed links to roster characters
+
+
+def _linked_rows(world):
+    with world.app.app_context():
+        return {r['id']: r for r in world.script._fetch(
+            world.script.CharacterDraft, world.script._draft_is_linked_protected(CharacterDraft.__table__))}
+
+
+def test_apply_refuses_without_the_choice_and_writes_nothing(world, capsys):
+    before = world.state()
+    assert world.run('--apply', '--expect-characters', '5', linked=None) == 1
+    out = capsys.readouterr().out
+    assert 'REFUSED: 3 keep-list draft(s) are linked to a roster character and the choice has not been made' in out
+    assert '--linked-drafts delete' in out and '--linked-drafts detach' in out
+    assert world.state() == before and world.zips() == []
+
+
+def test_a_wrong_choice_is_a_usage_error(world):
+    before = world.state()
+    with pytest.raises(SystemExit) as exc:
+        world.run('--apply', '--expect-characters', '5', '--linked-drafts', 'keep')
+    assert exc.value.code == 2 and world.state() == before and world.zips() == []
+
+
+def test_the_choice_is_not_needed_when_no_keep_list_draft_is_linked(world):
+    world.raw("DELETE FROM character_drafts WHERE roster_character_id IS NOT NULL AND status IN "
+              "('draft', 'submitted', 'sheet_review')")
+    assert world.run('--apply', '--expect-characters', '5', linked=None) == 0
+    assert world.count('characters') == 0
+
+
+def test_delete_removes_the_linked_drafts_with_the_roster(world, capsys):
+    assert world.run('--apply', '--expect-characters', '5', '--linked-drafts', 'delete') == 0
+    assert _drafts(world) == KEPT_DRAFT_STATUSES
+    [path] = world.zips()
+    with zipfile.ZipFile(path) as zf:
+        drafts = json.loads(zf.read('character_drafts.json'))
+        assert {d['character_name'] for d in drafts} >= {f'D-{s}' for s in LINKED}
+        assert json.loads(zf.read('character_drafts_detached.json')) == []
+        assert json.loads(zf.read('manifest.json'))['linked_drafts_option'] == 'delete'
+
+
+def test_detach_keeps_the_drafts_with_only_their_link_cleared(world, capsys):
+    world.raw("UPDATE character_drafts SET updated_at = '2026-12-01 00:00:00.000000' WHERE character_name = 'D-draft'")
+    linked_before = _linked_rows(world)
+    assert len(linked_before) == 3 and all(r['roster_character_id'] for r in linked_before.values())
+    before = world.state()
+    assert world.run('--apply', '--expect-characters', '5', '--linked-drafts', 'detach') == 0
+    assert 'character_drafts (detached, kept)' in capsys.readouterr().out
+    with world.app.app_context():
+        rows = {r['id']: r for r in world.script._fetch(CharacterDraft)}
+    assert len(rows) == 8 and world.count('characters') == 0
+    for did, old in linked_before.items():
+        assert rows[did] == {**old, 'roster_character_id': None}, 'only the link changed (updated_at too stays)'
+    assert sorted(r['status'] for r in rows.values()) == sorted(KEPT_DRAFT_STATUSES + LINKED)
+    assert all(r['roster_character_id'] is None for r in rows.values())
+    after = world.state()
+    assert {t for t in before if before[t] != after[t]} == set(CLEARED) | {'character_drafts'}
+    [path] = world.zips()
+    with zipfile.ZipFile(path) as zf:
+        manifest = json.loads(zf.read('manifest.json'))
+        saved = json.loads(zf.read('character_drafts_detached.json'))
+        assert manifest['detached_drafts'] == 3 and manifest['linked_drafts_option'] == 'detach'
+        assert manifest['deleted']['character_drafts'] == 3
+        assert {d['id']: d['roster_character_id'] for d in saved} == {i: r['roster_character_id']
+                                                                       for i, r in linked_before.items()}
+        assert manifest['untouched']['character_drafts'] == 8
+
+
+def test_the_dry_run_says_what_each_choice_does(world, capsys):
+    before = world.state()
+    assert world.run('--linked-drafts', 'detach') == 0
+    out = capsys.readouterr().out
+    assert 'these drafts STAY, their roster link cleared (detached)' in out
+    assert 'character_drafts: 3 detached (link cleared, kept), 3 deleted.' in out
+    assert world.run('--linked-drafts', 'delete') == 0
+    assert 'these drafts WILL BE DELETED with the roster' in capsys.readouterr().out
+    assert world.state() == before and world.zips() == []
+
+
+@pytest.mark.parametrize('mode', ['delete', 'detach'])
+@pytest.mark.parametrize('sql', [
+    "UPDATE character_drafts SET status = 'revision_requested' WHERE character_name = 'D-draft'",
+    "UPDATE character_drafts SET roster_character_id = 1 WHERE character_name = 'D-denied'",
+    "UPDATE character_drafts SET revision_notes = 'edited' WHERE character_name = 'D-submitted'",
+], ids=['status changed', 'another draft linked', 'linked draft edited'])
+def test_a_concurrent_change_to_the_linked_drafts_is_refused(world, capsys, mode, sql):
+    real = world.script.verify_zip
+    after_edit = {}
+
+    def verify_then_edit(path, plan):
+        held = real(path, plan)
+        world.raw(sql)
+        after_edit.update(world.state())
+        return held
+
+    world.script.verify_zip = verify_then_edit
+    rc = world.run('--apply', '--expect-characters', '5', '--linked-drafts', mode)
+    assert rc == 1 and 'REFUSED' in capsys.readouterr().out
+    assert world.state() == after_edit
+
+
+@pytest.mark.parametrize('trigger', [
+    'BEFORE UPDATE ON character_drafts',
+    'BEFORE DELETE ON characters',
+    'BEFORE DELETE ON coteries',
+], ids=['at the detach', 'at the last delete', 'mid delete'])
+def test_a_failure_during_a_detach_run_rolls_back_the_detach_too(world, capsys, trigger):
+    world.raw(f"CREATE TRIGGER boom {trigger} BEGIN SELECT RAISE(ABORT, 'boom'); END")
+    before = world.state()
+    linked = _linked_rows(world)
+    assert world.run('--apply', '--expect-characters', '5', '--linked-drafts', 'detach') == 1
+    assert 'FAILED, nothing deleted (rolled back)' in capsys.readouterr().out
+    assert world.state() == before
+    assert _linked_rows(world) == linked, 'the links are still there'
+
+
+def test_a_wrong_detach_count_rolls_back(world, capsys, monkeypatch):
+    real_execute = db.session.execute
+
+    def lying(stmt, *a, **k):
+        res = real_execute(stmt, *a, **k)
+        if getattr(stmt, 'is_update', False) and 'character_drafts' in str(stmt):
+            class Short:
+                rowcount = res.rowcount - 1
+            return Short()
+        return res
+
+    before = world.state()
+    with monkeypatch.context() as m:
+        m.setattr(db.session, 'execute', lying)
+        assert world.run('--apply', '--expect-characters', '5', '--linked-drafts', 'detach') == 1
+    assert 'detached 2 drafts, expected 3. Rolled back.' in capsys.readouterr().out
+    assert world.state() == before
+
+
+# ── the zip is never overwritten, and its directory is made by --apply ──────
+
+class _Frozen:
+    """datetime stand-in whose now() is always the same second."""
+    @staticmethod
+    def now(tz=None):
+        return datetime(2026, 12, 29, 12, 0, 0, tzinfo=tz)
+
+
+def test_two_applies_in_the_same_second_keep_both_archives(world, monkeypatch):
+    monkeypatch.setattr(world.script, 'datetime', _Frozen)
+    assert world.run('--apply', '--expect-characters', '5') == 0
+    [first] = world.zips()
+    first_bytes = first.read_bytes()
+    world.raw("INSERT INTO characters (character_name, status, active) VALUES ('Fresh', 'active', 1)")
+    assert world.run('--apply', '--expect-characters', '1') == 0
+    names = sorted(p.name for p in world.zips())
+    assert names == ['clear-roster-20261229T120000Z-2.zip', 'clear-roster-20261229T120000Z.zip']
+    assert first.read_bytes() == first_bytes, 'the first archive was not touched'
+    with zipfile.ZipFile(first) as zf:
+        assert len(json.loads(zf.read('characters.json'))) == 5
+
+
+def test_an_archive_already_at_the_name_is_never_opened_for_writing(world, monkeypatch):
+    monkeypatch.setattr(world.script, 'datetime', _Frozen)
+    existing = world.tmp_path / 'clear-roster-20261229T120000Z.zip'
+    existing.write_bytes(b'someone else\'s archive')
+    assert world.run('--apply', '--expect-characters', '5') == 0
+    assert existing.read_bytes() == b'someone else\'s archive'
+    assert (world.tmp_path / 'clear-roster-20261229T120000Z-2.zip').exists()
+
+
+def test_the_zip_is_opened_exclusively(world, monkeypatch):
+    modes = []
+    real = zipfile.ZipFile
+
+    def spy(path, mode='r', *a, **k):
+        modes.append(mode)
+        return real(path, mode, *a, **k)
+
+    monkeypatch.setattr(world.script.zipfile, 'ZipFile', spy)
+    world.run('--apply', '--expect-characters', '5')
+    assert modes.count('x') == 1 and 'w' not in modes
+
+
+def test_apply_creates_a_missing_output_directory_and_the_dry_run_does_not(world, tmp_path):
+    out = tmp_path / 'new' / 'archive'
+    assert world.script.main(['--out', str(out)]) == 0
+    assert not out.exists(), 'a dry run writes nothing, not even the directory'
+    assert world.script.main(['--out', str(out), '--apply', '--expect-characters', '5',
+                              '--linked-drafts', 'delete']) == 0
+    assert len(list(out.glob('clear-roster-*.zip'))) == 1 and world.count('characters') == 0
+
+
+def test_an_output_directory_that_cannot_be_made_refuses_before_any_deletion(world, tmp_path, capsys):
+    blocker = tmp_path / 'a-file'
+    blocker.write_text('x')
+    before = world.state()
+    assert world.script.main(['--out', str(blocker / 'sub'), '--apply', '--expect-characters', '5',
+                              '--linked-drafts', 'delete']) == 1
+    assert 'REFUSED: cannot use' in capsys.readouterr().out
+    assert world.state() == before
 
 
 # ── names that differ only by capitals ──────────────────────────────────────
