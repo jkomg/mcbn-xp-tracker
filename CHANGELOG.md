@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **A tool to clear the roster before go-live (#623).** `apps/web/scripts/clear_roster.py`
+  deletes every character in any status, with their claims, spends, ledger entries,
+  backgrounds and blanks, wish list, coteries (members, invitations, advantages), boons,
+  contact threads and messages, scene requests, and the drafts that are approved or
+  linked to a roster character; name-keyed rows left behind by characters deleted
+  earlier go too, and are listed apart as orphans. Play periods, settings, creation
+  restrictions, the audit log, wiki pages, plots and scenes, Discord stats and every
+  other draft stay, and every table on neither list is left alone and counted in the
+  dry run and the zip's manifest. The default is a dry run that changes and writes
+  nothing; `--apply` needs `--expect-characters N`, writes a zip of every row to delete,
+  reads it back, takes the write lock first, requires the live rows to equal the zip,
+  and deletes in one transaction (any mismatch or failure deletes nothing). It never
+  retires anyone or touches Discord. Run steps are in
+  `docs/RELEASE_2027-01-04_SERVER_TIME.md`. The app itself is unchanged. Tests on SQLite
+  and the fake Turso (now able to enforce foreign keys) cover every table, kept
+  tables, drafts, name reuse, refusals, a concurrent edit, rollback and a second run.
+
 - **Cleanups, batch 4: local e2e runner order, a `/roll` fallback test and doc
   wording (Refs #601).** Nothing on the web app, no pricing, approval, XP, audit
   or database behaviour changed, and `packages/` and `.github/` are untouched.

@@ -80,6 +80,77 @@ before **Monday, January 4 at 12 PM CT**.
    - Don't use the Periods page's import from the Sheets mirror afterwards: the
      mirror still lists the old periods and would bring them back.
    - On dev, do the same if dev should look right.
+**2a. Clear the roster (#623).** The owner runs it, with the production env,
+from `apps/web/`, after step 2 and before anyone is approved for the new game
+(an approval made first would be counted as one of the characters to clear).
+Don't retire anyone first: retiring queues Discord channel moves, and this
+script never touches Discord.
+
+1. Check last night's Turso dump exists (step 1). With the zip, it is the only
+   copy.
+2. Dry run (changes nothing, writes no file):
+   ```bash
+   python scripts/clear_roster.py --out ~/mcbn-archive
+   ```
+   Read all of it. The first line names the database: make sure it is
+   production. The list holds **every** character, retired ones too, with a
+   flag on any that look like an SPC (`SPC`, or `SPC? (no player linked)`) or
+   new (`NEW`, added in the last 14 days). Everything on the list is deleted.
+   Then it counts the rows deleted per table (the last column splits a
+   character's rows from ORPHANS: rows whose name matches no character, left
+   behind by one deleted earlier), what is kept, and what is on neither list.
+   Write down the character count.
+3. Apply, typing that count:
+   ```bash
+   python scripts/clear_roster.py --out ~/mcbn-archive --apply --expect-characters N
+   ```
+   It writes `clear-roster-<time>.zip`, reads it back and checks it, takes the
+   database's write lock, checks the rows still match the zip exactly, then
+   deletes everything in one transaction. If the count is wrong, a row changed
+   in between (someone added a character or a claim), or the zip does not
+   check out, it prints `REFUSED` and deletes nothing: run the dry run again.
+   If anything fails part-way, everything is rolled back. If it says the final
+   commit's result is `UNKNOWN`, run the dry run: it shows what is left.
+4. Run the dry run once more: it should say `CHARACTERS TO DELETE: 0`. Running
+   `--apply --expect-characters 0` again is safe and deletes nothing.
+5. **Keep the zip** outside the repository (staff drive), with the dump. Each
+   `<table>.json` is every deleted row, whole; `manifest.json` has the counts
+   deleted and a count for every table left untouched. There is no restore
+   script. If it was a mistake, restore from the dump
+   ([RUN_LOCAL_FROM_BACKUP.md](RUN_LOCAL_FROM_BACKUP.md)), or put the rows back
+   by hand (parents first: characters, coteries, character_backgrounds).
+
+What it deletes: characters in any status and, with them, claims, spends,
+ledger entries, backgrounds and blanks, wish list, coteries with their members,
+invitations and advantages, boons, contact threads and messages, scene
+requests, and the drafts that are approved or linked to a roster character (a
+sheet import waiting for review is linked, so it goes too). What it keeps by
+the owner's ruling: play periods, settings, creation restrictions, the audit
+log, wiki pages, plots and scenes, Discord stats, and every other draft
+(`draft`, `submitted`, `revision_requested`, and any denied or superseded one).
+Anything else (rumors, retirement jobs, sync and log tables) is left alone and
+counted in the dry run.
+
+What it does not do, and what happens next:
+- **Discord is untouched.** Old cubby channels and forum threads stay where
+  they are. The bot's cubby sync only reads the roster (never writes one from
+  Discord), so with an empty roster it has nothing to check. Commands that need
+  a character answer that none is found, and the wiki sync skips the PC
+  tracker. Wiki pages stay.
+- **Nothing refills the roster.** The Sheets mirror is written from the
+  database and never read back (the nightly reconcile only appends database
+  rows missing from Sheets), and nothing imports at startup. A character
+  appears only by an approved draft, the staff add-character form or API, or
+  `migrate_sheets_to_db.py` run by hand.
+- **Pending retirement jobs still run.** The bot works from the job's own name
+  and cubby channel, not the roster, so clearing breaks none of them, and the
+  script does not delete them. Finish or resolve any the dry run counts before
+  go-live: a new character given the name of a retired one would pick up that
+  name's unfinished job.
+- **Rumors** keep the requester's name as plain text; a pending one would still
+  post if approved.
+- The old Sheets rows stay in the mirror (append-only).
+
 3. **Night 1's play period (Jan 4 – Jan 18).** With automatic period creation
    on (Settings: Auto-Create Periods, and the bot's `AUTO_PERIOD_CREATOR_ENABLED`),
    it is created on Jan 3 from the calendar; check the Periods page on Jan 3.
