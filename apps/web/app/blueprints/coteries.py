@@ -17,12 +17,19 @@ from app.db import (
     db, Coterie, CoterieMember, CoterieAdvantage, CoterieInvitation,
     DbCharacter, DbCharacterBackground, DbSpendRequest,
 )
+from app.db_errors import commit_may_have_applied
 from app.db_service import DBService
 
 # Creation-phase limits (V5 house rules)
 _CREATION_DOMAIN_MAX = 3   # max dots in any single domain rating at creation
 _CREATION_FLAW_MAX = 4     # max flaw dots (each grants +1 Advantage/Background dot)
 _CREATION_DOTS_PER_MEMBER = 2  # free dots each member contributes at formation
+
+# Internal tag on the advantages, flaws and allocations made through the formation
+# routes. Sign-off counts only rows carrying it as the creation pool, and the
+# formation routes (which hold the formation lock and enforce the dot limits) are
+# the ONLY writers allowed to produce it: no free-text field may carry it.
+_CREATION_MARKER = '__creation__'
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +57,175 @@ def _slugify(name: str) -> str:
     slug = re.sub(r'[\s_]+', '-', slug)
     slug = re.sub(r'-+', '-', slug).strip('-')
     return slug or 'coterie'
+
+
+def _staff_name() -> str:
+    return session.get('staff_user') or session.get('discord_name') or 'staff'
+
+
+def _claim(model, row_id: int, expected: dict, **values) -> bool:
+    """The FIRST write of a state change: a conditional UPDATE, then True if it matched.
+
+    `UPDATE ... WHERE id = :id AND <column> = <expected>` takes the write lock (on
+    Turso it opens the transaction with BEGIN IMMEDIATE, on SQLite it takes the write
+    lock), and it matches only while the row is still in the state the route checked
+    on an unlocked read. A second staff member who got there first leaves it matching
+    no row: this returns False after rolling back, and the route refuses without
+    writing anything or an audit row. The same shape as the status-checked UPDATE in
+    DBService.approve_spend (#577). `expected` maps column name -> required value
+    (None means IS NULL); pass {} to take the lock on a row that must merely still
+    exist, with `values` writing a column to itself.
+    """
+    table = model.__table__
+    conditions = [table.c.id == row_id]
+    for column, wanted in expected.items():
+        conditions.append(table.c[column].is_(None) if wanted is None
+                          else table.c[column] == wanted)
+    result = db.session.execute(table.update().where(*conditions).values(**values))
+    if result.rowcount != 1:
+        db.session.rollback()
+        return False
+    return True
+
+
+def _lock_forming(coterie: Coterie) -> bool:
+    """Take the write lock and confirm the coterie is still in formation.
+
+    Every route that changes what sign-off reviews (the creation dots, flaws and
+    allocations, the member list that sizes the pool, the free-dot pool itself)
+    calls this BEFORE it reads the pool or validates anything, and submission
+    does the same before it validates. The conditional UPDATE is the first write,
+    so it holds the write lock until the route commits or rolls back; a request
+    that checked 'forming' on an unlocked read and then lost the race to a
+    submission or an approval matches no row and is refused, changing nothing.
+    Everything the session loaded before the lock is stale (another request may
+    have changed the pool in between), so it is expired and re-read under the lock.
+    A caller that then refuses must roll back (`_refuse`) to release the lock.
+    """
+    if not _claim(Coterie, coterie.id, {'creation_state': 'forming'},
+                  updated_at=datetime.now(timezone.utc)):
+        return False
+    db.session.expire_all()
+    return True
+
+
+def _lock_pool(coterie: Coterie) -> bool:
+    """Take the write lock on a coterie of any state and re-read it.
+
+    For a route that spends or edits the free-dot pool but is also legitimate
+    after formation (a member adding a pool advantage): it only has to be
+    serialised against submission, which holds the same lock while it validates.
+    """
+    if not _claim(Coterie, coterie.id, {}, status=Coterie.__table__.c.status):
+        return False          # the coterie was deleted in the meantime
+    db.session.expire_all()
+    return True
+
+
+def _carries_creation_marker(*texts: str) -> bool:
+    """Whether any user-supplied text contains the reserved formation marker."""
+    return any(_CREATION_MARKER in (t or '') for t in texts)
+
+
+def _member_under_lock(coterie: Coterie, member_id: int) -> CoterieMember | None:
+    """The acting member, re-read after the lock expired the session.
+
+    Staff may remove a member between the unlocked check and the lock; the object
+    loaded before is then gone and touching it would raise.
+    """
+    member = db.session.get(CoterieMember, member_id)
+    if member is None or member.coterie_id != coterie.id:
+        return None
+    return member
+
+
+_NOT_A_MEMBER = 'You are no longer a member of this coterie.'
+_NOT_ACTING = ('That character is no longer active or no longer yours, so it cannot '
+               'act in this coterie.')
+
+
+def _acting_problem(member: CoterieMember, discord_id: str) -> str | None:
+    """Whether the character acting is still one this player may act as.
+
+    Checked on the member as re-read under the write lock: the unlocked check at
+    the top of a route can pass for a character that was retired, or handed to
+    another player, a moment before the lock was taken. Read fresh, the character
+    is no longer active or no longer carries this Discord id.
+    """
+    character = member.character
+    if character is None or not character.active or character.player_discord != discord_id:
+        return _NOT_ACTING
+    return None
+
+# A pool advantage's rating is 1 to 5 dots (the V5 background and merit range); the
+# cap also keeps an absurd number from reaching the database (an integer too large
+# for it is an unhandled error).
+_MAX_ADVANTAGE_DOTS = 5
+
+
+def _parse_dots(raw: str | None, default: int = 1) -> int | None:
+    """A whole number of dots from a form field, or None if it is not one.
+
+    Missing means `default`. Anything else must be plain ASCII digits: a sign, a
+    decimal, text, or digits that int() reads but nobody typed (superscripts) are
+    refused, not silently turned into the default.
+    """
+    if raw is None:
+        return default
+    raw = raw.strip()
+    # Longer than any rating could be: int() refuses more than 4300 digits with an
+    # unhandled ValueError, and a number that big is not a rating anyway.
+    if not (raw.isascii() and raw.isdigit()) or len(raw) > 18:
+        return None
+    return int(raw)
+
+
+def _refuse(slug: str, message: str, category: str = 'danger'):
+    """Refuse after the write lock was taken: release it, then explain."""
+    db.session.rollback()
+    flash(message, category)
+    return redirect(url_for('coteries.view', slug=slug))
+
+
+def _commit_audited(actor: str, action_type: str, target: str,
+                    details: str, what: str) -> bool:
+    """Commit the pending change and its audit row as one transaction.
+
+    The audit row is staged on the session, so it lands in the same commit as
+    the change it records: both persist or neither does (a failed audit write
+    must not leave an unaudited approval). Log-only, like the other coterie
+    audit entries: no Sheets mirror call is made here (the nightly reconcile
+    backfills audit rows to the sheet like any other action). `what` completes
+    "Could not ...", e.g. "approve The Accord".
+
+    Returns True when committed. Otherwise flashes why and returns False, and the
+    caller redirects. Two different failures, as in the spend approval:
+      * the commit failed: the session is rolled back, so nothing was changed, and
+        the user is told to try again;
+      * the adapter says the commit MAY have reached Turso (COMMIT was sent, the
+        answer was lost): the change and its audit row may both be saved, so the
+        user is told to check before retrying, never that nothing changed.
+    """
+    try:
+        db_service.stage_audit_row(
+            staff_user=actor, action_type=action_type, target=target,
+            details=details)
+        db.session.commit()
+    except Exception as exc:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        if commit_may_have_applied(exc):
+            logger.error('%s: commit outcome unknown', action_type, exc_info=True)
+            flash(f'Could not confirm that the request to {what} succeeded: the '
+                  'database did not answer. It may have been saved; check the '
+                  'audit log and the coterie page before trying again.', 'warning')
+        else:
+            logger.exception('%s failed', action_type)
+            flash(f'Could not {what}; nothing was changed. Try again.', 'danger')
+        return False
+    return True
 
 
 def _get_coterie_or_404(slug: str) -> Coterie:
@@ -296,7 +472,7 @@ def view(slug: str):
     forming = _is_forming(coterie)
     public_advantages = [
         a for a in coterie.advantages
-        if not (forming and a.notes == '__creation__')
+        if not (forming and a.notes == _CREATION_MARKER)
     ]
     pool_backgrounds = [a for a in public_advantages if a.advantage_type == 'background']
     pool_merits = [a for a in public_advantages if a.advantage_type == 'merit']
@@ -388,7 +564,9 @@ def new():
             updated_at=now,
         )
         db.session.add(coterie)
-        db.session.commit()
+        if not _commit_audited(_staff_name(), 'coterie_created', name,
+                               'Created by staff (pending).', f'create "{name}"'):
+            return render_template('coteries/new.html')
         flash(f'Coterie "{name}" created.', 'success')
         return redirect(url_for('coteries.manage', slug=coterie.slug))
 
@@ -574,6 +752,9 @@ def add_advantage(slug: str):
     discord_id = get_player_discord_id()
     member = _get_acting_member(coterie, discord_id)
     player_char = member.character if member else None
+    # Scalars first: the write lock below expires the session, and an expired
+    # instance of a member staff removed in the meantime raises when touched.
+    member_id = member.id if member else None
 
     # Must be a member or staff
     is_member_flag = member is not None
@@ -581,7 +762,7 @@ def add_advantage(slug: str):
         abort(403)
 
     name = request.form.get('name', '').strip()
-    dots = request.form.get('dots', 1, type=int)
+    dots = _parse_dots(request.form.get('dots'))
     advantage_type = request.form.get('advantage_type', 'background')
     notes = request.form.get('notes', '').strip()
 
@@ -589,21 +770,38 @@ def add_advantage(slug: str):
         flash('Advantage name is required.', 'danger')
         return redirect(url_for('coteries.view', slug=slug))
 
-    if dots < 1:
-        flash('Dots must be at least 1.', 'danger')
+    if dots is None or not 1 <= dots <= _MAX_ADVANTAGE_DOTS:
+        flash(f'Dots must be a whole number from 1 to {_MAX_ADVANTAGE_DOTS}.', 'danger')
         return redirect(url_for('coteries.view', slug=slug))
 
     if advantage_type not in ('background', 'merit', 'flaw'):
         advantage_type = 'background'
 
-    # Spending from the shared free dot pool (flaws add dots, don't spend them)
+    # The marker is internal: only the formation routes may write it, so that
+    # sign-off's count of creation dots and flaws cannot be forged from here.
+    if _carries_creation_marker(name, notes):
+        flash('That text is reserved and cannot be used in a name or notes.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+
+    added_by = player_char.character_name if player_char else 'staff'
+
+    # Spending from the shared free dot pool (flaws add dots, don't spend them).
+    # The pool is read under the write lock, so this cannot spend dots that a
+    # submission, which holds the same lock while it validates, has just counted.
     if advantage_type != 'flaw' and is_member_flag and not is_staff():
+        if not _lock_pool(coterie):
+            abort(404)
+        member = _member_under_lock(coterie, member_id)
+        if member is None:
+            return _refuse(slug, _NOT_A_MEMBER)
+        problem = _acting_problem(member, discord_id)
+        if problem:
+            return _refuse(slug, problem)
         if not _drain_pool(coterie, dots, prefer=member):
-            flash(
+            return _refuse(
+                slug,
                 f'Only {_pool_available(coterie)} free dot(s) remaining in the pool.',
-                'danger',
             )
-            return redirect(url_for('coteries.view', slug=slug))
 
     adv = CoterieAdvantage(
         coterie_id=coterie.id,
@@ -611,7 +809,7 @@ def add_advantage(slug: str):
         dots=dots,
         advantage_type=advantage_type,
         notes=notes,
-        added_by=player_char.character_name if player_char else 'staff',
+        added_by=added_by,
         created_at=datetime.now(timezone.utc),
     )
     db.session.add(adv)
@@ -705,8 +903,21 @@ def approve_donation(slug: str, bg_id: int):
         donation_pending_coterie_id=coterie.id,
     ).first_or_404()
 
-    bg.donated_coterie_id = coterie.id
-    bg.donation_pending_coterie_id = None
+    # The marker is reserved for the formation routes (see _CREATION_MARKER).
+    notes = request.form.get('flaw_notes', '').strip()
+    if _carries_creation_marker(notes):
+        flash('That text is reserved and cannot be used in flaw notes.', 'danger')
+        return redirect(url_for('coteries.manage', slug=slug))
+
+    # Claimed first, under the write lock: a request another staff member has just
+    # approved or denied (or the player cancelled) matches no row, so nothing is
+    # written twice and no second audit row is made.
+    if not _claim(DbCharacterBackground, bg.id,
+                  {'donation_pending_coterie_id': coterie.id},
+                  donated_coterie_id=coterie.id, donation_pending_coterie_id=None):
+        flash('This donation request is no longer pending (it was just approved, '
+              'denied or withdrawn). Reload to see its current state.', 'warning')
+        return redirect(url_for('coteries.manage', slug=slug))
     # Deliberately does NOT blank the dots. Donating hands the background to the
     # coterie as an asset its members spend over time through
     # blank_donated_background; it does not withhold the dots from everyone.
@@ -718,7 +929,6 @@ def approve_donation(slug: str, bg_id: int):
     # coterie's outstanding blanks when the donation ends, returning the
     # background to its owner intact.
 
-    notes = request.form.get('flaw_notes', '').strip()
     if notes:
         flaw_adv = CoterieAdvantage(
             coterie_id=coterie.id,
@@ -732,8 +942,15 @@ def approve_donation(slug: str, bg_id: int):
         db.session.add(flaw_adv)
 
     coterie.updated_at = datetime.now(timezone.utc)
-    db.session.commit()
-    flash(f'{bg.background_name} ({bg.character_name}) approved and added to {coterie.name}.', 'success')
+    background_name, owner_name = bg.background_name, bg.character_name
+    details = f'{background_name} donated to {coterie.name}.'
+    if notes:
+        details += ' Flaw notes recorded on the coterie.'
+    if not _commit_audited(_staff_name(), 'coterie_donation_approved',
+                           owner_name, details,
+                           f'approve {background_name} ({owner_name})'):
+        return redirect(url_for('coteries.manage', slug=slug))
+    flash(f'{background_name} ({owner_name}) approved and added to {coterie.name}.', 'success')
     return redirect(url_for('coteries.manage', slug=slug))
 
 
@@ -748,9 +965,19 @@ def deny_donation(slug: str, bg_id: int):
         donation_pending_coterie_id=coterie.id,
     ).first_or_404()
 
-    bg.donation_pending_coterie_id = None
-    db.session.commit()
-    flash(f'Donation request for {bg.background_name} ({bg.character_name}) denied.', 'info')
+    background_name, owner_name = bg.background_name, bg.character_name
+    if not _claim(DbCharacterBackground, bg.id,
+                  {'donation_pending_coterie_id': coterie.id},
+                  donation_pending_coterie_id=None):
+        flash('This donation request is no longer pending (it was just approved, '
+              'denied or withdrawn). Reload to see its current state.', 'warning')
+        return redirect(url_for('coteries.manage', slug=slug))
+    if not _commit_audited(
+            _staff_name(), 'coterie_donation_denied', owner_name,
+            f'{background_name} donation to {coterie.name} denied.',
+            f'deny the donation request for {background_name} ({owner_name})'):
+        return redirect(url_for('coteries.manage', slug=slug))
+    flash(f'Donation request for {background_name} ({owner_name}) denied.', 'info')
     return redirect(url_for('coteries.manage', slug=slug))
 
 
@@ -999,7 +1226,21 @@ def propose():
             updated_at=now,
         )
         db.session.add(coterie)
-        db.session.flush()  # get coterie.id
+        db.session.flush()  # get coterie.id; the INSERT takes the write lock
+
+        # Everything above was read before the lock. A second proposal, or an
+        # invitation answered, at the same moment can have put this character in a
+        # coterie since, and the database only forbids the same coterie twice. So
+        # eligibility is checked again here, on fresh reads under the lock.
+        proposer_id = player_char.id
+        db.session.refresh(player_char)
+        if (not player_char.active
+                or player_char.player_discord != discord_id
+                or CoterieMember.query.filter_by(roster_character_id=proposer_id).first()):
+            db.session.rollback()
+            flash('Your character is already in a coterie, is no longer active, or is no '
+                  'longer yours.', 'warning')
+            return redirect(url_for('coteries.index'))
 
         # Add proposer as leader
         db.session.add(CoterieMember(
@@ -1030,7 +1271,12 @@ def propose():
             ))
             invited_count += 1
 
-        db.session.commit()
+        if not _commit_audited(
+                f'player:{player_char.character_name}', 'coterie_proposed', name,
+                f'Proposed by {player_char.character_name}; '
+                f'{invited_count} invitation(s) sent.', f'propose "{name}"'):
+            return render_template('coteries/propose.html', player_char=player_char,
+                                   eligible=eligible, invitable=invitable)
         note = (f' {invited_count} invitation(s) sent — they join the coterie, and add '
                 'their creation dots, once they accept.') if invited_count else ''
         flash(f'Coterie "{name}" proposed!{note}', 'success')
@@ -1044,6 +1290,37 @@ def propose():
 # Invited player: accept / decline; members: revoke
 # ---------------------------------------------------------------------------
 
+def _acceptance_problem(coterie: Coterie, invite: CoterieInvitation,
+                        discord_id: str) -> str | None:
+    """Why this invitation cannot be accepted right now, from fresh reads."""
+    if invite.status != 'pending':
+        return 'This invitation has already been answered or withdrawn.'
+    # Re-check here, not just at invite time: the character may have joined
+    # another coterie while this invitation was outstanding.
+    if CoterieMember.query.filter_by(roster_character_id=invite.roster_character_id).first():
+        return f'{invite.character.character_name} is already in a coterie.'
+    # And the player must not already be acting in this coterie through another
+    # character. propose() can invite two of one player's characters, and each
+    # invitation is answered separately, so both could join and each commit two
+    # creation dots — while _get_acting_member returns exactly one of them,
+    # leaving the other a member who can never act but whose dots are spent.
+    existing = _get_acting_member(coterie, discord_id)
+    if existing is not None:
+        return (f'{existing.character.character_name} is already your character in '
+                f'{coterie.name}.')
+    # Same reason, for retirement or death: accepting commits creation dots to
+    # the formation budget, and an inactive character must not be in it.
+    if not invite.character.active:
+        return (f'{invite.character.character_name} is no longer active and cannot '
+                f'join a coterie.')
+    # And the answer must still come from the character's player: the character
+    # can change hands between the unlocked lookup and the lock.
+    if invite.character.player_discord != discord_id:
+        return (f'{invite.character.character_name} is no longer your character and '
+                f'cannot answer this invitation.')
+    return None
+
+
 @bp.route('/<slug>/invite/<int:invite_id>/accept', methods=['POST'])
 @require_login
 def accept_invitation(slug: str, invite_id: int):
@@ -1053,34 +1330,32 @@ def accept_invitation(slug: str, invite_id: int):
     if invite is None:
         abort(403)
 
-    # Re-check here, not just at invite time: the character may have joined
-    # another coterie while this invitation was outstanding.
-    if CoterieMember.query.filter_by(roster_character_id=invite.roster_character_id).first():
-        flash(f'{invite.character.character_name} is already in a coterie.', 'warning')
+    discord_id = get_player_discord_id()
+    # Scalars first: a failed lock rolls the session back, which expires everything,
+    # and a coterie staff deleted meanwhile cannot be read again.
+    coterie_name = coterie.name
+    # Eligibility is checked twice: here for a friendly early refusal, and again
+    # after the write lock, because two simultaneous answers (two of one player's
+    # characters, or one character invited to two coteries) both pass an unlocked
+    # check. The lock is the database's single write lock, so the second answer to
+    # reach it sees the first one's membership.
+    problem = _acceptance_problem(coterie, invite, discord_id)
+    if problem:
+        flash(problem, 'warning')
         return redirect(url_for('coteries.index'))
 
-    # And the player must not already be acting in this coterie through another
-    # character. propose() can invite two of one player's characters, and each
-    # invitation is answered separately, so both could join and each commit two
-    # creation dots — while _get_acting_member returns exactly one of them,
-    # leaving the other a member who can never act but whose dots are spent.
-    existing = _get_acting_member(coterie, get_player_discord_id())
-    if existing is not None:
-        flash(
-            f'{existing.character.character_name} is already your character in '
-            f'{coterie.name}.',
-            'warning',
-        )
+    # Joining adds creation dots to the pool, so it is serialised against
+    # submission like the other creation edits: an answer that arrives after the
+    # coterie was submitted (the leader withdrew the invitation and submitted) would
+    # add unspent dots to a pool sign-off has already counted.
+    if not _lock_forming(coterie):
+        flash(f'{coterie_name} is no longer in the formation phase (or no longer exists).',
+              'warning')
         return redirect(url_for('coteries.index'))
-
-    # Same reason, for retirement or death: accepting commits creation dots to
-    # the formation budget, and an inactive character must not be in it.
-    if not invite.character.active:
-        flash(
-            f'{invite.character.character_name} is no longer active and cannot '
-            f'join a coterie.',
-            'warning',
-        )
+    problem = _acceptance_problem(coterie, invite, discord_id)
+    if problem:
+        db.session.rollback()
+        flash(problem, 'warning')
         return redirect(url_for('coteries.index'))
 
     now = datetime.now(timezone.utc)
@@ -1107,12 +1382,24 @@ def accept_invitation(slug: str, invite_id: int):
 @require_login
 def decline_invitation(slug: str, invite_id: int):
     coterie = _get_coterie_or_404(slug)
-    invite = _get_pending_invite(coterie, get_player_discord_id(), invite_id)
+    discord_id = get_player_discord_id()
+    invite = _get_pending_invite(coterie, discord_id, invite_id)
     if invite is None:
         abort(403)
 
-    invite.status = 'declined'
-    invite.responded_at = datetime.now(timezone.utc)
+    # Conditional on still being pending: an invitation accepted a moment ago must
+    # not be overwritten with 'declined' while its character is a member.
+    if not _claim(CoterieInvitation, invite.id, {'status': 'pending'},
+                  status='declined', responded_at=datetime.now(timezone.utc)):
+        flash('This invitation has already been answered or withdrawn.', 'warning')
+        return redirect(url_for('coteries.index'))
+    db.session.expire_all()
+    invitee = db.session.get(CoterieInvitation, invite_id)
+    if (invitee is None or not invitee.character.active
+            or invitee.character.player_discord != discord_id):
+        db.session.rollback()
+        flash(_NOT_ACTING, 'warning')
+        return redirect(url_for('coteries.index'))
     db.session.commit()
     flash(f'Invitation to {coterie.name} declined.', 'info')
     return redirect(url_for('coteries.index'))
@@ -1129,10 +1416,20 @@ def revoke_invitation(slug: str, invite_id: int):
     invite = CoterieInvitation.query.filter_by(
         id=invite_id, coterie_id=coterie.id, status='pending'
     ).first_or_404()
-    invite.status = 'revoked'
-    invite.responded_at = datetime.now(timezone.utc)
+    invitee = invite.character.character_name
+    # Conditional on still being pending (see decline_invitation): withdrawing an
+    # invitation that was just accepted must not relabel it 'revoked'.
+    if not _claim(CoterieInvitation, invite.id, {'status': 'pending'},
+                  status='revoked', responded_at=datetime.now(timezone.utc)):
+        flash('This invitation has already been answered or withdrawn.', 'warning')
+        return redirect(url_for('coteries.view', slug=slug))
+    # The member who withdraws must still be one under the lock: a character
+    # retired or handed over since the unlocked check above cannot act.
+    db.session.expire_all()
+    if not is_staff() and _get_acting_member(coterie, get_player_discord_id()) is None:
+        return _refuse(slug, _NOT_ACTING)
     db.session.commit()
-    flash(f'Invitation to {invite.character.character_name} withdrawn.', 'info')
+    flash(f'Invitation to {invitee} withdrawn.', 'info')
     return redirect(url_for('coteries.view', slug=slug))
 
 
@@ -1145,7 +1442,7 @@ def _is_forming(coterie: Coterie) -> bool:
 
 
 def _creation_flaw_dots(coterie: Coterie) -> int:
-    return sum(a.dots for a in coterie.advantages if a.advantage_type == 'flaw' and a.notes == '__creation__')
+    return sum(a.dots for a in coterie.advantages if a.advantage_type == 'flaw' and a.notes == _CREATION_MARKER)
 
 
 def _creation_budget(coterie: Coterie) -> dict:
@@ -1175,47 +1472,57 @@ def creation_allocate(slug: str):
     member = _get_acting_member(coterie, discord_id)
     if member is None:
         abort(403)
-    player_char = member.character
+    member_id = member.id
 
     target_kind = request.form.get('target_kind', '')
     target_name = request.form.get('target_name', '').strip()
-    dots = request.form.get('dots', 1, type=int)
+    dots = _parse_dots(request.form.get('dots'))
 
-    if dots < 1:
-        flash('Must allocate at least 1 dot.', 'danger')
+    if dots is None or dots < 1:
+        flash('Must allocate a whole number of dots, at least 1.', 'danger')
         return redirect(url_for('coteries.view', slug=slug))
+
+    # Lock first, then read the pool: a submission or approval that got in between
+    # the check above and this write leaves no row to claim, and the budget below is
+    # read under the lock, so two members cannot both spend the same dots.
+    if not _lock_forming(coterie):
+        flash('This coterie is not in the formation phase.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+    member = _member_under_lock(coterie, member_id)
+    if member is None:
+        return _refuse(slug, _NOT_A_MEMBER)
+    problem = _acting_problem(member, discord_id)
+    if problem:
+        return _refuse(slug, problem)
+    player_char = member.character
 
     # Check pool budget
     budget = _creation_budget(coterie)
     if dots > budget['left']:
-        flash(f'Only {budget["left"]} creation dot(s) remaining.', 'danger')
-        return redirect(url_for('coteries.view', slug=slug))
+        return _refuse(slug, f'Only {budget["left"]} creation dot(s) remaining.')
 
     if target_kind in ('chasse', 'lien', 'portillon'):
         current = getattr(coterie, target_kind)
         if current + dots > _CREATION_DOMAIN_MAX:
-            flash(f'{target_kind.title()} cannot exceed {_CREATION_DOMAIN_MAX} at creation.', 'danger')
-            return redirect(url_for('coteries.view', slug=slug))
+            return _refuse(slug, f'{target_kind.title()} cannot exceed {_CREATION_DOMAIN_MAX} at creation.')
         setattr(coterie, target_kind, current + dots)
 
     elif target_kind in ('background', 'merit'):
         if not target_name:
-            flash('Trait name is required.', 'danger')
-            return redirect(url_for('coteries.view', slug=slug))
+            return _refuse(slug, 'Trait name is required.')
         adv = CoterieAdvantage(
             coterie_id=coterie.id,
             name=target_name,
             dots=dots,
             advantage_type=target_kind,
-            notes='__creation__',
+            notes=_CREATION_MARKER,
             added_by=player_char.character_name,
             created_at=datetime.now(timezone.utc),
         )
         db.session.add(adv)
 
     else:
-        flash('Invalid target type.', 'danger')
-        return redirect(url_for('coteries.view', slug=slug))
+        return _refuse(slug, 'Invalid target type.')
 
     # Creation dots are spent from the shared pool, drawing on the allocating
     # member's own dots first.
@@ -1243,19 +1550,37 @@ def creation_flaw(slug: str):
     member = _get_acting_member(coterie, discord_id)
     if member is None:
         abort(403)
-    player_char = member.character
+    member_id = member.id
 
     flaw_name = request.form.get('flaw_name', '').strip()
-    dots = request.form.get('dots', 1, type=int)
+    dots = _parse_dots(request.form.get('dots'))
 
     if not flaw_name:
         flash('Flaw name is required.', 'danger')
         return redirect(url_for('coteries.view', slug=slug))
 
+    # A flaw's rating is 1 to the formation maximum: a zero or negative rating
+    # would otherwise pass the upper-bound check below and take dots out of the pool.
+    if dots is None or not 1 <= dots <= _CREATION_FLAW_MAX:
+        flash(f'A flaw is 1 to {_CREATION_FLAW_MAX} dots.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+
+    # Lock first: a flaw credits the pool, so it must not land after a submission
+    # or approval has frozen the pool (see _lock_forming).
+    if not _lock_forming(coterie):
+        flash('This coterie is not in the formation phase.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+    member = _member_under_lock(coterie, member_id)
+    if member is None:
+        return _refuse(slug, _NOT_A_MEMBER)
+    problem = _acting_problem(member, discord_id)
+    if problem:
+        return _refuse(slug, problem)
+    player_char = member.character
+
     current_flaw_dots = _creation_flaw_dots(coterie)
     if current_flaw_dots + dots > _CREATION_FLAW_MAX:
-        flash(f'Maximum {_CREATION_FLAW_MAX} flaw dots allowed at creation.', 'danger')
-        return redirect(url_for('coteries.view', slug=slug))
+        return _refuse(slug, f'Maximum {_CREATION_FLAW_MAX} flaw dots allowed at creation.')
 
     # Create flaw entry (tagged __creation__ so we know it's from formation)
     flaw = CoterieAdvantage(
@@ -1263,7 +1588,7 @@ def creation_flaw(slug: str):
         name=flaw_name,
         dots=dots,
         advantage_type='flaw',
-        notes='__creation__',
+        notes=_CREATION_MARKER,
         added_by=player_char.character_name,
         created_at=datetime.now(timezone.utc),
     )
@@ -1292,10 +1617,26 @@ def creation_remove(slug: str, adv_id: int):
     member = _get_acting_member(coterie, discord_id)
     if member is None:
         abort(403)
+    member_id = member.id
+
+    # Lock first, then find the allocation: removing one returns dots to the pool,
+    # so it must not land after a submission validated a spent pool, or after sign-off.
+    if not _lock_forming(coterie):
+        flash('Cannot edit allocations after sign-off.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+    member = _member_under_lock(coterie, member_id)
+    if member is None:
+        return _refuse(slug, _NOT_A_MEMBER)
+    problem = _acting_problem(member, discord_id)
+    if problem:
+        return _refuse(slug, problem)
 
     adv = CoterieAdvantage.query.filter_by(
-        id=adv_id, coterie_id=coterie.id, notes='__creation__'
-    ).first_or_404()
+        id=adv_id, coterie_id=coterie.id, notes=_CREATION_MARKER
+    ).first()
+    if adv is None:
+        db.session.rollback()
+        abort(404)
 
     dots = adv.dots
     is_flaw = adv.advantage_type == 'flaw'
@@ -1310,20 +1651,20 @@ def creation_remove(slug: str, adv_id: int):
         # can remove a flaw whose bonus dots the coterie has already spent and
         # leave the sheet over-allocated.
         if not _drain_pool(coterie, dots, prefer=owner):
-            flash(
+            return _refuse(
+                slug,
                 f'Cannot remove "{adv.name}" — its bonus dot(s) have already been spent. '
                 'Remove an allocation first.',
-                'danger',
             )
-            return redirect(url_for('coteries.view', slug=slug))
         db.session.delete(adv)
     else:
         db.session.delete(adv)
         _credit_pool(coterie, dots, prefer=owner)
 
     coterie.updated_at = datetime.now(timezone.utc)
+    adv_name = adv.name
     db.session.commit()
-    flash(f'Removed "{adv.name}" — {dots} creation dot(s) {"returned" if not is_flaw else "forfeited"}.', 'info')
+    flash(f'Removed "{adv_name}" — {dots} creation dot(s) {"returned" if not is_flaw else "forfeited"}.', 'info')
     return redirect(url_for('coteries.view', slug=slug))
 
 
@@ -1344,34 +1685,54 @@ def submit_for_review(slug: str):
     member = _get_acting_member(coterie, discord_id)
     if member is None:
         abort(403)
+    member_id, actor_name = member.id, member.character.character_name
+
+    # Take the write lock and flip the state BEFORE validating, then validate on a
+    # re-read under the lock. The conditional UPDATE matches only while the coterie
+    # is still 'forming', so of two simultaneous submits only the first proceeds
+    # (the other is refused and writes no second audit row), and every allocation,
+    # flaw, removal and invitation answer is serialised against it: none can slip
+    # between the validation below and the state change. A failed validation rolls
+    # the flip back.
+    if not _claim(Coterie, coterie.id, {'creation_state': 'forming'},
+                  creation_state='submitted', updated_at=datetime.now(timezone.utc)):
+        flash('This coterie is not in the formation phase.', 'warning')
+        return redirect(url_for('coteries.view', slug=slug))
+    db.session.expire_all()
+    member = _member_under_lock(coterie, member_id)
+    if member is None:
+        return _refuse(slug, _NOT_A_MEMBER)
+    problem = _acting_problem(member, discord_id)
+    if problem:
+        return _refuse(slug, problem)
 
     pending = _pending_invites(coterie)
     if pending:
         names = ', '.join(i.character.character_name for i in pending)
-        flash(
+        return _refuse(
+            slug,
             f'Still waiting on {names} to answer their invitation. Their creation '
             'dots join the pool on accept, so settle invitations before sign-off.',
-            'danger',
         )
-        return redirect(url_for('coteries.view', slug=slug))
 
     # Allocation routes are gated on 'forming', so any dots left unspent at
     # sign-off are lost for good. Block rather than silently burn them.
     budget = _creation_budget(coterie)
     if budget['used'] == 0:
-        flash('Allocate your creation dots before submitting for sign-off.', 'danger')
-        return redirect(url_for('coteries.view', slug=slug))
+        return _refuse(slug, 'Allocate your creation dots before submitting for sign-off.')
     if budget['left'] > 0:
-        flash(
+        return _refuse(
+            slug,
             f'{budget["left"]} creation dot(s) still unspent — allocate them before '
             'submitting, as they cannot be spent after sign-off.',
-            'danger',
         )
-        return redirect(url_for('coteries.view', slug=slug))
 
-    coterie.creation_state = 'submitted'
-    coterie.updated_at = datetime.now(timezone.utc)
-    db.session.commit()
+    if not _commit_audited(
+            f'player:{actor_name}',
+            'coterie_formation_submitted', coterie.name,
+            f'Submitted for staff sign-off by {actor_name}.',
+            'submit the coterie for sign-off'):
+        return redirect(url_for('coteries.view', slug=slug))
     flash('Coterie submitted for staff sign-off. You\'ll hear back soon.', 'success')
     return redirect(url_for('coteries.view', slug=slug))
 
@@ -1392,12 +1753,25 @@ def approve_formation(slug: str):
         )
         return redirect(url_for('coteries.manage', slug=slug))
 
-    coterie.creation_state = 'active'
-    coterie.status = 'active'
-    coterie.creation_notes = None
-    coterie.updated_at = datetime.now(timezone.utc)
-    db.session.commit()
-    flash(f'{coterie.name} formation approved — coterie is now active.', 'success')
+    coterie_name = coterie.name
+    # The state check above ran on an unlocked read. The conditional UPDATE is the
+    # first write and takes the write lock, so of a simultaneous approve and
+    # send-back (or two approvals) exactly one matches 'submitted'. The loser
+    # writes nothing, including an audit row, so a signed-off coterie can never
+    # be left 'forming' and open to player edits.
+    if not _claim(Coterie, coterie.id, {'creation_state': 'submitted'},
+                  creation_state='active', status='active', creation_notes=None,
+                  updated_at=datetime.now(timezone.utc)):
+        flash(f'{coterie_name} is no longer awaiting sign-off (another staff '
+              'member has just handled it). Reload to see its current state.',
+              'warning')
+        return redirect(url_for('coteries.manage', slug=slug))
+    # One commit for the sign-off and its audit row (log-only, no mirror).
+    if not _commit_audited(_staff_name(), 'coterie_formation_approved',
+                           coterie_name, 'Formation approved; coterie is active.',
+                           f'approve {coterie_name}'):
+        return redirect(url_for('coteries.manage', slug=slug))
+    flash(f'{coterie_name} formation approved — coterie is now active.', 'success')
     return redirect(url_for('coteries.manage', slug=slug))
 
 
@@ -1416,11 +1790,22 @@ def sendback_formation(slug: str):
         return redirect(url_for('coteries.manage', slug=slug))
 
     notes = request.form.get('notes', '').strip()
-    coterie.creation_state = 'forming'
-    coterie.creation_notes = notes or None
-    coterie.updated_at = datetime.now(timezone.utc)
-    db.session.commit()
-    flash(f'{coterie.name} sent back to formation with notes.', 'info')
+    coterie_name = coterie.name
+    if not _claim(Coterie, coterie.id, {'creation_state': 'submitted'},
+                  creation_state='forming', creation_notes=notes or None,
+                  updated_at=datetime.now(timezone.utc)):
+        flash(f'{coterie_name} is no longer awaiting sign-off (another staff '
+              'member has just handled it). Reload to see its current state.',
+              'warning')
+        return redirect(url_for('coteries.manage', slug=slug))
+    # The notes themselves are staff feedback to the players and stay on the
+    # coterie; the audit row records only that they were given.
+    if not _commit_audited(
+            _staff_name(), 'coterie_formation_sent_back', coterie_name,
+            'Sent back to formation' + (' with notes.' if notes else ' without notes.'),
+            f'send {coterie_name} back'):
+        return redirect(url_for('coteries.manage', slug=slug))
+    flash(f'{coterie_name} sent back to formation with notes.', 'info')
     return redirect(url_for('coteries.manage', slug=slug))
 
 
@@ -1435,6 +1820,12 @@ def delete(slug: str):
 
     name = coterie.name
 
+    # Take the write lock on the row first: a coterie someone else has just deleted
+    # matches nothing, so it is not deleted (or audited) twice. The details are then
+    # read under the lock, so they describe what was actually removed.
+    if not _claim(Coterie, coterie.id, {}, status=Coterie.__table__.c.status):
+        flash(f'Coterie "{name}" no longer exists (it was just deleted).', 'warning')
+        return redirect(url_for('coteries.index'))
     # Clear background donation references before deleting
     DbCharacterBackground.query.filter_by(donated_coterie_id=coterie.id).update(
         {'donated_coterie_id': None}
@@ -1443,7 +1834,14 @@ def delete(slug: str):
         {'donation_pending_coterie_id': None}
     )
 
+    db.session.refresh(coterie)
+    status, creation_state = coterie.status, coterie.creation_state
+    member_count = len(coterie.members)
     db.session.delete(coterie)  # cascades members + advantages
-    db.session.commit()
+    if not _commit_audited(
+            _staff_name(), 'coterie_deleted', name,
+            f'Deleted (status {status}, creation state {creation_state or "none"}, '
+            f'{member_count} member(s)).', f'delete "{name}"'):
+        return redirect(url_for('coteries.manage', slug=slug))
     flash(f'Coterie "{name}" deleted.', 'success')
     return redirect(url_for('coteries.index'))

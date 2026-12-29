@@ -434,6 +434,11 @@ class DBService:
             'player_spend_submitted', 'player_link_character',
             'coterie_background_blank', 'coterie_background_undonated',
             'coterie_member_removed', 'cc_draft_approve', 'sheet_import_approve',
+            # Donation decisions target the donating character. The other coterie
+            # entries (coterie_activated, coterie_created, coterie_proposed,
+            # coterie_formation_*, coterie_deleted) target a coterie name, which a
+            # character rename must not touch, so they are deliberately absent.
+            'coterie_donation_approved', 'coterie_donation_denied',
             # Bot entries that target a character (not bot_staff_sync or the wiki
             # page entries, which target a roster or a slug).
             'bot_character_status', 'bot_boon_create', 'bot_boon_repay',

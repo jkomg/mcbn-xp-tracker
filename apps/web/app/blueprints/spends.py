@@ -12,6 +12,7 @@ from app.auth import require_staff, get_staff_user
 from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_power_problem
 from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
+from app.db_errors import commit_may_have_applied as _commit_may_have_applied
 from app.db_service import ApprovalRefused
 from app.xp_rules import validate_spend_request
 from app.character_sheet import (
@@ -169,17 +170,6 @@ _APPROVAL_UNKNOWN_MESSAGE = (
     'The approval may have been saved: the database did not confirm it. Reload the '
     'pending queue and the history before trying again.'
 )
-
-
-def _commit_may_have_applied(exc: BaseException) -> bool:
-    """Whether a commit error says the commit may have reached the database (Turso)."""
-    seen = set()
-    while exc is not None and id(exc) not in seen:
-        seen.add(id(exc))
-        if getattr(exc, 'may_have_applied', False):
-            return True
-        exc = getattr(exc, 'orig', None) or exc.__cause__
-    return False
 
 
 class _Problem(NamedTuple):

@@ -834,6 +834,9 @@ def test_a_player_cannot_join_one_coterie_with_two_characters():
     app = _app()
     coterie_id = _coterie(app, [('Fiora', '111')])
     with app.app_context():
+        # Invitations only exist while a coterie is forming (accepting one adds
+        # creation dots, so it is refused once the coterie is submitted or approved).
+        db.session.get(Coterie, coterie_id).creation_state = 'forming'
         for name in ('Kira', 'Nadia'):
             ch = DbCharacter(character_name=name, player_discord='222',
                              active=True, status='active')
