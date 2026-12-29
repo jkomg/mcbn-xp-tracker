@@ -1224,8 +1224,11 @@ _MAX_LORESHEET_RATING = 5   # a loresheet has five dots
 def _loresheet_rating(value) -> int:
     """A Realm of Darkness loresheet rating as a number of dots, 1 to 5 (#596).
 
-    A whole number (3, 3.0 or "3") is read as itself; a missing, zero, negative or
-    non-numeric one is one dot, as a missing rating always was; anything above five is five.
+    A whole number (3, 3.0 or "3") is read as itself; zero, a negative number, a fraction,
+    text that is not a number, true and null are one dot; anything above five is five. An
+    upload never reaches this with a rating that is not a whole number: _rod_wrong_typed
+    refuses text (even "3"), null, a fraction and true first (#599), so those one-dot cases
+    only guard a caller that skips that check. A rating the export leaves out is read as 1.
     """
     if isinstance(value, bool):
         return 1

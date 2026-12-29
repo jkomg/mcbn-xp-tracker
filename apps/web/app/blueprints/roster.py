@@ -1037,7 +1037,6 @@ def import_csv():
             target=name,
             details='Imported via CSV',
         )
-        existing.add(name.lower())
         created += 1
 
     parts = []
