@@ -40,7 +40,7 @@ at.
 
 **Runs.** Six spec files in `apps/character-app/e2e-local/`, each hermetic (one
 server, one scratch database per run, made-up sessions; see
-[Sessions](#sessions-staff-and-two-players)):
+[Sessions](#sessions-staff-and-three-players)):
 
 | Spec | What it does |
 |------|--------------|
@@ -52,8 +52,9 @@ server, one scratch database per run, made-up sessions; see
 | `phone-width.spec.ts` | A player at 390 px wide. My Characters with a draft, a long staff note and its Edit and Delete buttons: nothing sticks out sideways, the controls are fully on screen and wide enough to press. The whole creator is walked on the phone from the first step to Review & Submit, and submitted, with no sideways scroll at the age step, Starting XP, Background Stories and Review. |
 
 The shared pieces are in `e2e-local/support.ts`: the `player`, `otherPlayer` and
-`unlistedPlayer` fixtures (each closed after its test), the `template` fixture (one finished sheet built through the wizard once
-per run and copied by the tampering, refusal and normalisation specs),
+`unlistedPlayer` fixtures (each closed after its test), the `template` fixture
+(one finished sheet built through the wizard once per run and copied by the
+tampering, refusal and normalisation specs),
 `saveDraftCopy`, `putEditedSheet`, `approveInReview`, `rosterRow` and `auditCount`.
 
 **Does not run.**
@@ -80,7 +81,7 @@ spec reaches it. The same table is the pointer in
 |-----------|------------|---------|
 | 2.14, 2.15 (Review, Submit, draft becomes `submitted`) | `character-creation-local`, `revision-cycle`, `phone-width` | Whole wizard walk; the 2.1 to 2.13 content is only what that walk picks |
 | Over-budget submit refused (not a numbered step; it is a server check next to 2.13, which stays **manual**) | `submit-refusals` | A hand-built sheet whose raised attribute overspends the Starting XP budget gets `422` `over_xp_budget`; **manual**: 2.13 itself (the reload and budget-reset exploit) |
-| 3.1, 3.5, 3.7 (staff list, approve, `creation_xp`) | `character-creation-local`, `revision-cycle`, `submit-refusals`, `tampering`, `normalisation` | A submitted draft is listed for staff (asserted only in `submit-refusals`), approval, and the roster's `creation_xp`; **manual**: 3.2 partly (the review page's Creation XP budget / Spent / Banks into play row): the figures (budget, spent, banks) are asserted for the tampered sheets in `tampering`; how the row reads on an ordinary draft stays manual; also manual: 3.3/3.4 (banked figure and forfeit warning), 3.6 (a sect other than Anarch), 3.8 to 3.10h |
+| 3.1, 3.5, 3.7 (staff list, approve, `creation_xp`) | `character-creation-local`, `revision-cycle`, `submit-refusals`, `tampering`, `normalisation` | A submitted draft is listed for staff (asserted only in `submit-refusals`), approval, and the roster's `creation_xp`; **manual**: 3.2 partly (the review page's Creation XP budget / Spent / Banks into play row): the figures (budget, spent, banks) are asserted only in 7.1 and 7.3 of `tampering`, for those two tampered sheets; how the row reads on an ordinary draft stays manual; 3.3 partly (the banked figure equals the unspent budget in 7.1 and 7.3, and the cap of 5 shows as the roster's `creation_xp` in 7.4, both on edited sheets); also manual: 3.4 (the forfeit warning), 3.6 (a sect other than Anarch), 3.8 to 3.10h |
 | 4.1 to 4.5 (revision cycle) | `revision-cycle` | All, including the audit row; 4.3 in a context that never opened the draft |
 | 6.1 to 6.5, 6.7 (normalisation) | `normalisation` | Approval end only, with the clan or age set on the saved sheet; **manual**: 6.6, 6.8, 6.9 to 6.11 |
 | 7.1 to 7.5 (tampering) | `tampering` | All five; 7.5's roster reads Neonate but banks 0 (see the plan note) |
@@ -92,7 +93,8 @@ spec reaches it. The same table is the pointer in
 | Access and ownership (not a numbered step; TESTING_CHARACTER_CREATION.md "Tampering checks") | `tampering` | Another (creation-enabled) player's draft: the ownership refusal on every verb; the rollout gate for an unlisted player; staff-only pages, a forged approve, the locked approved draft |
 
 Everything else is manual: Set 1 (sign-in, new-player landing), Set 2's wizard
-content (2.1 to 2.13d, 2.13 included), Set 3 beyond the rows above (3.2 only as far as the row above says), Set 5 (In Memoriam, closed),
+content (2.1 to 2.13d, 2.13 included), Set 3 beyond the rows above (3.2 and
+3.3 only as far as the row above says), Set 5 (In Memoriam, closed),
 Set 8 (volume; it needs a dev database), and Sets 9 and 11 to 19. Set 7's 7.6 (a
 corrupt blob) needs a database write the app has no endpoint for.
 
@@ -168,8 +170,8 @@ Discord session).
 
 The target cannot come from the environment either: the runner hands Playwright
 only `PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `TMPDIR`, `TERM`, `SHELL` and `CI`
-from your shell (so no `PLAYWRIGHT_*` variable), sets `E2E_LOCAL_BASE_URL` and the four storage-state paths itself
-to the server it just started, and the config refuses any host but loopback.
+from your shell (so no `PLAYWRIGHT_*` variable), sets `E2E_LOCAL_BASE_URL` and
+the four storage-state paths itself to the server it just started, and the config refuses any host but loopback.
 
 Use `--skip-build` only when you have not changed `apps/character-app` since the
 last build: the server serves whatever is in `apps/web/app/static/character-app/`
@@ -216,8 +218,8 @@ Failure output (traces, screenshots, video) goes to
   loopback port, so nothing asks the GCE metadata server for credentials.
 - Forces every setting that could reach a live service to empty (the table
   below). It sets `PYTHON_DOTENV_DISABLED=1`, so `config.py` never loads a `.env`.
-  python-dotenv older than 1.2 ignores that switch, so the guard below refuses to
-  serve under one (`requirements-lock.txt` pins 1.2.2).
+  python-dotenv older than 1.2 ignores that switch, so the launcher refuses to
+  start under one, before it imports the app (`requirements-lock.txt` pins 1.2.2).
 - Invents a session-signing secret, keeps it in memory, and writes nothing that
   contains it except the session cookie below.
 - Points `DATABASE_URL` at a fresh SQLite file in the scratch directory. Flask's
@@ -228,8 +230,7 @@ Failure output (traces, screenshots, video) goes to
 - After `create_app()`, checks the result and **refuses to serve** if the
   database is not the scratch file, any live-service setting is non-empty, a
   Sheets client exists, the Google credential variables are set, `HOME` or
-  `CLOUDSDK_CONFIG` is outside the scratch directory, python-dotenv is older than
-  1.2, the staff list is anything but the made-up id, the effective creation mode is not
+  `CLOUDSDK_CONFIG` is outside the scratch directory, the staff list is anything but the made-up id, the effective creation mode is not
   `staff`, the effective pilot list is anything but the two made-up pilot ids, a made-up
   player id is on the staff list, or the four made-up ids are not four different ids.
 - Signs four session cookies (staff and three players), with the same fields
@@ -264,8 +265,8 @@ suffix, path, bare argument, `sh -c` body, `python -c` argument or `node -e`
 argument. Every real-kill test uses a fresh random token per test process, so two
 copies of the tests (or two `e2e:local` runs) at once do not touch each other. It also
 checks that a process that appears after the first scan is still caught, that
-the launcher never signals itself, that the token must
-be in the anchored shape rather than a substring, that a malformed token (empty, short, non-hex, upper
+the launcher never signals itself, that the token must be in the anchored shape
+rather than a substring, that a malformed token (empty, short, non-hex, upper
 case, not a string) kills nothing, that errors from `ps` or `kill` do not escape,
 that the result does not depend on `TZ` or locale, and a symlinked, non-empty,
 foreign-owned or non-directory `--scratch` is refused. `args.test.mjs` pins the
@@ -347,8 +348,8 @@ to start under a Node whose path contains whitespace, or whose binary is not
 named exactly `node` (`nodejs`, `node22`, `bun`), because such a process could
 not be matched. When the launcher's stdin closes it lists processes with `ps`,
 takes every one of those shapes, adds everything descended from them (that is
-how Chromium and ffmpeg are found), and sends `SIGKILL` to each. It scans at least twice, 0.3 s apart, and keeps scanning while
-it finds anything, so a Playwright that was only just being started when the runner
+how Chromium and ffmpeg are found), and sends `SIGKILL` to each. It scans at
+least twice, 0.3 s apart, and keeps scanning while it finds anything, so a Playwright that was only just being started when the runner
 died is caught too. A token that is not 32 lower-case hex characters kills
 nothing, and the launcher never signals itself. Each pid is signalled within
 milliseconds of the scan that listed it; a pid recycled inside that gap is not a

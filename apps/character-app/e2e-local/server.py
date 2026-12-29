@@ -18,8 +18,8 @@ Isolation, in the order it matters:
      CLOUDSDK_CONFIG, so neither ~/.config/gcloud nor any other user-level
      credential store is readable by the app.
   2. Never reads .env: PYTHON_DOTENV_DISABLED=1 stops config.py's load_dotenv().
-     python-dotenv older than 1.2 ignores that switch, so check_isolation refuses
-     to serve under one.
+     python-dotenv older than 1.2 ignores that switch, so main() refuses to start
+     under one before the app is imported (refuse_unsafe_dotenv).
   3. Every setting that could reach a live service (Sheets, Turso, Discord,
      webhooks, bot tokens, GCS and its bucket, Google application-default
      credentials, the cloud-spend BigQuery table) is forced empty.
@@ -30,10 +30,10 @@ Isolation, in the order it matters:
      server behind. It ignores SIGINT: Ctrl-C reaches it together with the
      runner, and its leftover-process sweep would otherwise SIGKILL Playwright
      before the runner's SIGTERM let Playwright save its trace. Only the runner's
-     closing of stdin, SIGTERM or SIGHUP stop it. On the way out it also kills every process whose command
-     line carries --title=e2e-local-<run token> (the Playwright runner and its
-     worker, started with that Node option) and everything they started, such
-     as Chromium. The token is random, given to this launcher before Playwright
+     closing of stdin, SIGTERM or SIGHUP stop it. On the way out it also kills
+     every process whose command line carries --title=e2e-local-<run token> (the
+     Playwright runner and its worker, started with that Node option) and
+     everything they started, such as Chromium. The token is random, given to this launcher before Playwright
      is started, and is the only thing matched: no file, pid or timestamp is
      trusted (see kill_tagged_processes).
   7. --scratch must be empty, owned by the current user and not a symlink (or
@@ -158,6 +158,17 @@ def installed_dotenv_version() -> str | None:
         return None
 
 
+def refuse_unsafe_dotenv() -> None:
+    """Refuse to start under a python-dotenv that would still read a .env file.
+
+    config.py reads .env when it is imported, so this must run before the app is
+    imported: a check after create_app() would come too late to keep .env out.
+    """
+    problem = dotenv_problem(installed_dotenv_version())
+    if problem:
+        raise RefusedToStart(problem)
+
+
 def configure_environment(scratch: Path) -> None:
     """Rebuild the process environment before config.py is imported."""
     kept = {name: os.environ[name] for name in KEPT_PARENT_ENV if name in os.environ}
@@ -226,9 +237,6 @@ def check_isolation(app, scratch: Path) -> None:
     for name in ('GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT', 'GCLOUD_PROJECT'):
         if os.environ.get(name):
             problems.append(f'{name} is set in the environment')
-    dotenv = dotenv_problem(installed_dotenv_version())
-    if dotenv:
-        problems.append(dotenv)
     scratch_text = str(scratch)
     for name in ('HOME', 'CLOUDSDK_CONFIG'):
         if not os.environ.get(name, '').startswith(scratch_text + os.sep):
@@ -453,6 +461,10 @@ def main() -> int:
         raise SystemExit(f'Refusing to start: {exc}') from exc
     if not TOKEN_RE.fullmatch(args.run_token):
         raise SystemExit('Refusing to start: --run-token must be 32 hex characters.')
+    try:
+        refuse_unsafe_dotenv()
+    except RefusedToStart as exc:
+        raise SystemExit(f'Refusing to start: {exc}') from exc
     configure_environment(scratch)
     # flask-migrate finds migrations/ relative to the working directory.
     os.chdir(WEB_DIR)

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Cleanups, batch 4: local e2e runner order, a `/roll` fallback test and doc
+  wording (Refs #601).** Nothing on the web app, no pricing, approval, XP, audit
+  or database behaviour changed, and `packages/` and `.github/` are untouched.
+  *Local e2e runner (#432):* the launcher now checks the installed python-dotenv
+  in `main()` before it imports the app (it used to check after `create_app()` had
+  already read `.env`, which is too late to keep `.env` out); a new test starts the
+  launcher with a stand-in app and shows an old python-dotenv stops it before
+  `create_app()` is reached, and a new enough one does not. *Bot `/roll` (#430):*
+  new tests pin the `withResponse` fallback: with no message resource on the
+  reply, the menu still works through `fetchReply`, and when `fetchReply` fails
+  too the menu is dropped, the roll stays shown as rolled and the reason is
+  logged. *Docs:* `docs/LOCAL_E2E_RUNNER.md`, the manual test plan and the
+  launcher's header say that 3.2's figures are asserted only in 7.1 and 7.3, that
+  3.3 is covered only on those edited sheets (and 7.4's cap of 5), that a player
+  is turned away from the staff pages (a redirect or a 403) while a forged approve
+  goes to login, and that the python-dotenv check is the launcher's, before the
+  app is imported; the runner doc's dead link to its Sessions section (the heading
+  now says three players) is fixed; the over-long lines are wrapped. The coterie entry for #395
+  now labels its round 4 and round 5 text (rounds checked against the PR's
+  commits) and puts the base text before them.
+
 - **The local e2e runner covers more of the manual plan (Refs #432, slice 2).**
   `npm run e2e:local` now runs five more spec files against the real Flask app on a
   throwaway SQLite database, with no Discord, `.env` or shared environment: the
@@ -171,6 +192,12 @@
   The loser is refused with a plain message for its route ("not in the formation
   phase", "Cannot edit allocations after sign-off", "no longer in the formation
   phase", or the empty-pool message for a spend) and changes nothing.
+  Staff-only corrections (adding or removing a member, domain and advantage
+  edits) are deliberately not locked: a staff edit is itself the review.
+  Sheets: these routes make no immediate Sheets mirror call, but the nightly
+  reconcile (`_reconcile_audit`) copies audit rows to the sheet like any other
+  action. The audit page now links a target to the roster only when it is an
+  existing character (a coterie name linked to a 404). No schema change.
   **Round 3:** accepting an invitation now re-checks eligibility (character
   already in a coterie, player already acting here, character inactive,
   invitation still pending) after the lock, so two of one player's characters, or
@@ -185,25 +212,21 @@
   flaw" can no longer be forged through `/advantages` (before, with that note it
   passed the four-dot formation limit, and could be added after approval). Rows
   already stored with a forged marker are not repaired by this.
-  Staff-only corrections (adding or removing a member, domain and advantage
-  edits) are deliberately not locked: a staff edit is itself the review.
-  Sheets: these routes make no
-  immediate Sheets mirror call, but the nightly reconcile (`_reconcile_audit`)
-  copies audit rows to the sheet like any other action. The audit page now links
-  a target to the roster only when it is an existing character (a coterie name
-  linked to a 404). No schema change.
-  Proposing re-checks the proposer's character after its first write, so one
-  character cannot end up in two coteries, and every route that takes the write
-  lock (propose, accepting or declining an invitation, withdrawing one, allocating,
-  flaws, removals, submitting, a pool advantage) re-checks under it that the acting
-  character is still active and still the player's, refusing plainly otherwise; creation allocations, flaws and pool
-  advantages refuse zero, negative, fractional and huge dots (a number of more than 4300
-  digits used to raise an unhandled error); two refusals that
-  raised (accepting an invitation to a coterie staff just deleted, spending after
-  staff removed you) are plain messages. **Owner check:** a coterie still forming
-  (or sent back to forming) with creation flaws summing above 4 dots, or marker
-  rows a player added, has an inflated creation budget from before the marker was
-  reserved. The owner can run, read-only (agents must not): `SELECT c.slug, c.creation_state, a.id, a.advantage_type, a.dots, a.added_by, a.created_at FROM coterie_advantages AS a JOIN coteries AS c ON c.id = a.coterie_id WHERE a.notes = '__creation__' ORDER BY c.id, a.id;` (legitimate
+  **Round 4:** proposing re-checks the proposer's character after its first
+  write, so one character cannot end up in two coteries; creation allocations,
+  flaws and pool advantages refuse zero, negative and fractional dots, and huge
+  ones; and two refusals that raised (accepting an invitation to a coterie staff
+  just deleted, spending after staff removed you) are plain messages.
+  **Round 5:** every route that takes the write lock (propose, accepting or
+  declining an invitation, withdrawing one, allocating, flaws, removals,
+  submitting, a pool advantage) re-checks under it that the acting character is
+  still active and still the player's, refusing plainly otherwise; and a number
+  of more than 4300 digits used to raise an unhandled error and is now refused
+  like any other bad rating.
+  **Owner check:** a coterie still forming (or sent back to forming) with
+  creation flaws summing above 4 dots, or marker rows a player added, has an
+  inflated creation budget from before the marker was reserved. The owner can
+  run, read-only (agents must not): `SELECT c.slug, c.creation_state, a.id, a.advantage_type, a.dots, a.added_by, a.created_at FROM coterie_advantages AS a JOIN coteries AS c ON c.id = a.coterie_id WHERE a.notes = '__creation__' ORDER BY c.id, a.id;` (legitimate
   rows are included, so provenance needs a manual look) and `SELECT c.slug, c.creation_state, SUM(a.dots) AS flaw_dots FROM coterie_advantages AS a JOIN coteries AS c ON c.id = a.coterie_id WHERE a.notes = '__creation__' AND a.advantage_type = 'flaw' GROUP BY c.id HAVING SUM(a.dots) > 4;`
   Still unaudited (listed in the release
   note): staff adding a member, invitations (`accept_invitation`, decline,

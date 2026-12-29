@@ -224,6 +224,42 @@ describe('/roll', () => {
     expect(sent).not.toHaveProperty('fetchReply');
   });
 
+  it('falls back to fetchReply when Discord sends no message resource, and the menu still works', async () => {
+    faces.queue = [2, 9];
+    const { interaction, reply, pressUpdate } = makeInteraction({ pool: 1 }, { values: ['0'] });
+    interaction.reply.mockResolvedValueOnce({ resource: { message: null } } as never);
+    const fetchReply = vi.fn(async () => reply);
+    Object.assign(interaction, { fetchReply });
+    await run(roll, interaction);
+    expect(fetchReply).toHaveBeenCalledTimes(1);
+    expect(pressUpdate).toHaveBeenCalledTimes(1);
+    expect(logged.some((l) => l.event === 'v5_reroll')).toBe(true);
+  });
+
+  it('drops the menu and keeps the roll shown when there is no message resource and fetchReply fails', async () => {
+    faces.queue = [2];
+    const { interaction, reply, pressUpdate } = makeInteraction({ pool: 1 }, { values: ['0'] });
+    interaction.reply.mockResolvedValueOnce({ resource: { message: null } } as never);
+    const fetchReply = vi.fn(async () => {
+      throw new Error('Unknown Message');
+    });
+    Object.assign(interaction, { fetchReply });
+    await run(roll, interaction);
+    expect(fetchReply).toHaveBeenCalledTimes(1);
+    // Nothing was waited on and no reroll happened.
+    expect(reply.awaitMessageComponent).not.toHaveBeenCalled();
+    expect(pressUpdate).not.toHaveBeenCalled();
+    expect(logged.some((l) => l.event === 'v5_reroll')).toBe(false);
+    const ended = logged.find((l) => l.event === 'v5_reroll_ended');
+    expect(ended?.context.reason).toBe('Unknown Message');
+    // The roller keeps the roll as rolled, with the menu removed so it cannot be used late.
+    expect(interaction.editReply).toHaveBeenCalledTimes(1);
+    const resent = interaction.editReply.mock.calls[0][0] as unknown as { embeds: Array<{ toJSON: () => unknown }>; components: unknown[] };
+    expect(resent.components).toEqual([]);
+    const embed = resent.embeds[0].toJSON() as ReturnType<typeof embedOf>;
+    expect(field(embed, 'Result')).toBe('0 successes\n💀 Total Failure');
+  });
+
   it('does not let another player use the reroll menu, and tells them so privately', async () => {
     faces.queue = [2];
     const stranger = makeStranger();
