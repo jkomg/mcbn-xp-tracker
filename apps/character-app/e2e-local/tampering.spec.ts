@@ -31,17 +31,35 @@ import {
  * this spec does not open).
  */
 
+/**
+ * The finished template spends none of a neonate's 15 XP, so honestly it banks 5, which is also the
+ * banking cap (MAX_BANKED_XP in packages/rules/cc_xp.json). A tampered budget that the server
+ * wrongly trusted would be clipped back to 5 and look identical. Cases that tamper with the
+ * budget therefore first spend 12 XP on skills (cc_xp._spent_on_traits: each dot costs its new
+ * rating x 3, measured against cc_base_skills): Academics 0 to 2 is 3 + 6 and Craft 0 to 1 is 3.
+ * That leaves 3, so an honest approval banks 3, and a trusted 500 budget or 20 inherited XP
+ * would show as 5. The review page's own figures are checked first, so the premise is not assumed.
+ */
+function spendTwelve(data: CharacterData) {
+    const skills = data.skills as Record<string, number>
+    skills.academics = 2
+    skills.craft = 1
+}
+
 const approvals: Array<{
     step: string
     tag: string
     edit: (data: CharacterData) => void
+    /** What the review page says approval will use, checked before staff approve. */
+    review?: { budget: number; spent: number; banks: number }
     expected: { clan: string; ageCategory: string; creationXp: number; meta: string }
 }> = [
     {
-        step: "7.1 a neonate claiming a 500 XP budget banks at most 5",
+        step: "7.1 a neonate claiming a 500 XP budget banks what it has left of 15 (3), not 5",
         tag: "Budget500",
-        edit: (data) => { data.cc_xp_budget = 500 },
-        expected: { clan: "Brujah", ageCategory: "Neonate", creationXp: 5, meta: "Brujah · Anarch · Neonate" },
+        edit: (data) => { spendTwelve(data); data.cc_xp_budget = 500 },
+        review: { budget: 15, spent: 12, banks: 3 },
+        expected: { clan: "Brujah", ageCategory: "Neonate", creationXp: 3, meta: "Brujah · Anarch · Neonate" },
     },
     {
         step: "7.2 a ghoul claiming a 50 XP budget banks 0",
@@ -52,8 +70,9 @@ const approvals: Array<{
     {
         step: "7.3 inherited XP is ignored entirely",
         tag: "Inherited",
-        edit: (data) => { data.inherited_xp = 20 },
-        expected: { clan: "Brujah", ageCategory: "Neonate", creationXp: 5, meta: "Brujah · Anarch · Neonate" },
+        edit: (data) => { spendTwelve(data); data.inherited_xp = 20 },
+        review: { budget: 15, spent: 12, banks: 3 },
+        expected: { clan: "Brujah", ageCategory: "Neonate", creationXp: 3, meta: "Brujah · Anarch · Neonate" },
     },
     {
         step: "7.4 a clan that does not exist is stored blank, not as the junk string",
@@ -71,7 +90,7 @@ const approvals: Array<{
     },
 ]
 
-for (const { step, tag, edit, expected } of approvals) {
+for (const { step, tag, edit, review, expected } of approvals) {
     test(`Set ${step}`, async ({ page: staff, player, template }) => {
         const name = uniqueName(tag)
         const id = await saveDraftCopy(player, template, name)
@@ -80,6 +99,15 @@ for (const { step, tag, edit, expected } of approvals) {
         // The hand edit, after submit, as a player with a copy of their session would.
         const edited = await putEditedSheet(player, id, edit)
         expect(edited.status(), await edited.text()).toBe(200)
+
+        if (review) {
+            // The premise: the figures approval will use are below the cap, so a tampered
+            // budget could not hide behind the clip to 5.
+            await staff.goto(`/cc-admin/drafts/${id}`)
+            await expect(staff.locator(".card-body", { hasText: "Creation XP budget:" }).last()).toContainText(
+                new RegExp(`budget:\\s*${review.budget}\\s*Spent:\\s*${review.spent}\\s*Banks into play:\\s*${review.banks}\\b`, "i"),
+            )
+        }
 
         await approveInReview(staff, id)
         const row = await rosterRow(staff, name)

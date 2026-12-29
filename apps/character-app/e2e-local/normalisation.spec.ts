@@ -30,6 +30,7 @@ const cases: Array<{
     steps: string
     tag: string
     edit: (data: CharacterData) => void
+    /** creationXp 5 is the banking cap (15 unspent), so it says nothing about the budget logic; tampering.spec.ts covers that. */
     roster: { clan: string; ageCategory: string; creationXp: number }
     /** The sect the edit form's select shows, or null where the character has none (a blank proves nothing there). */
     sect: string | null

@@ -89,6 +89,7 @@ test("a player builds and submits a neonate on a phone", async ({ player }) => {
     // Back on My Characters nothing offers to edit the submitted draft (the page lists only
     // drafts and revision requests; a submitted one waits for staff).
     await player.goto("/player/")
+    await expect(player.getByRole("heading", { name: "My Characters" }), "My Characters did not load").toBeVisible()
     await expect(player.locator(`a[href*="draft=${draftId}"]`)).toHaveCount(0)
     await expectNoSidewaysScroll(player, "My Characters after submit")
 })

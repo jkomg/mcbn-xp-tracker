@@ -76,6 +76,6 @@ test("a draft sent back is edited by the player, resubmitted and approved (Set 4
     await approveInReview(staff, draftId)
     expect(await rosterRow(staff, name)).toEqual({ clan: "Brujah", ageCategory: "Neonate", sect: "Anarch", creationXp: 5 })
     await player.goto("/player/")
-    await expect(player.locator(`#draft-row-${draftId}`)).toHaveCount(0)
     await expect(player.getByText(name).first()).toBeVisible()
+    await expect(player.locator(`#draft-row-${draftId}`)).toHaveCount(0)
 })

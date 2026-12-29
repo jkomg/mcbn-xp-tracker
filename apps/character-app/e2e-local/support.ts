@@ -236,10 +236,16 @@ export async function rosterRow(staff: Page, name: string) {
     }
 }
 
-/** Whether the roster holds a character of this name (its edit page opens, rather than 404). */
+/**
+ * Whether the roster holds a character of this name: its edit page opens (200) or is missing
+ * (404, `roster.edit_form`). Any other status (a 500, a redirect to login) is neither answer, so
+ * it fails here rather than reading as "absent" and passing a negative check.
+ */
 export async function rosterCharacterExists(staff: Page, name: string): Promise<boolean> {
     const response = await staff.request.get(`/roster/${encodeURIComponent(name)}/edit`, { maxRedirects: 0 })
-    return response.status() === 200
+    const status = response.status()
+    expect([200, 404], `The roster edit page for ${name} answered ${status}, neither found nor missing.`).toContain(status)
+    return status === 200
 }
 
 /**
