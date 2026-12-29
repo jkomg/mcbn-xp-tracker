@@ -26,10 +26,15 @@ Isolation, in the order it matters:
      refuses to serve if any of that did not hold (check_isolation).
   6. It exits when its stdin closes, so a runner that dies cannot leave a
      server behind. On the way out it also kills the Playwright process group
-     named in <scratch>/tests.pid (the runner removes that file once it has
-     stopped the group itself) and, with --cleanup-scratch, deletes --scratch.
+     recorded in <scratch>/tests.pid, but only after checking that the file is
+     ours and that the group's leader is still the same process the runner
+     recorded (see kill_stray_tests), and, with --cleanup-scratch, deletes
+     --scratch.
+  7. --scratch must be empty, owned by the current user and not a symlink (or
+     not exist yet); a database path that already exists is refused.
 
-test_server_isolation.py pins 1-5; run.mjs runs it before every start.
+test_server_isolation.py and test_kill_stray_tests.py pin these; run.mjs runs
+them before every start.
 """
 
 from __future__ import annotations
@@ -40,6 +45,8 @@ import os
 import secrets
 import shutil
 import signal
+import stat
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -191,14 +198,128 @@ def mint_staff_storage_state(app, host: str) -> dict:
     }
 
 
-def kill_stray_tests(scratch: Path) -> None:
-    """Kill the Playwright process group a dead runner left behind, if any."""
+def prepare_scratch(raw: str) -> Path:
+    """Return the scratch directory, creating it, or refuse one we did not make.
+
+    An existing directory must be a real directory (not a symlink), owned by the
+    current user, and empty; nothing may already sit at the database path. The
+    check is on the path as given, before it is resolved, so a symlink cannot be
+    followed into somewhere else.
+    """
+    path = Path(raw)
     try:
-        pgid = int((scratch / 'tests.pid').read_text(encoding='utf-8').strip())
-        if pgid > 1 and hasattr(os, 'killpg'):
-            os.killpg(pgid, signal.SIGKILL)
-    except (OSError, ValueError):
-        pass  # no file, already gone, or not ours to signal
+        info = os.lstat(path)
+    except FileNotFoundError:
+        path.mkdir(parents=True, mode=0o700)
+        return path.resolve()
+    if stat.S_ISLNK(info.st_mode):
+        raise RefusedToStart(f'--scratch {raw!r} is a symlink')
+    if not stat.S_ISDIR(info.st_mode):
+        raise RefusedToStart(f'--scratch {raw!r} is not a directory')
+    if hasattr(os, 'getuid') and info.st_uid != os.getuid():
+        raise RefusedToStart(f'--scratch {raw!r} is not owned by the current user')
+    if any(path.iterdir()):
+        raise RefusedToStart(f'--scratch {raw!r} is not empty')
+    db = path / 'db.sqlite'
+    if os.path.lexists(db):  # unreachable while the directory is empty; kept explicit
+        raise RefusedToStart(f'{db} already exists')
+    return path.resolve()
+
+
+def ps_field(pid: int, field: str) -> str:
+    """One `ps -o <field>=` value for a pid, or '' if there is no such process."""
+    try:
+        result = subprocess.run(
+            ['ps', '-o', f'{field}=', '-p', str(pid)],
+            capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    return ' '.join(result.stdout.split())
+
+
+def read_tests_record(scratch: Path, uid: int | None = None) -> dict | None:
+    """Read <scratch>/tests.pid if it is a trustworthy regular file, else None.
+
+    Opened with O_NOFOLLOW (a symlink fails), then fstat'd: it must be a regular
+    file owned by us. The path is built from the scratch directory this process
+    created or was given empty, never from the file's own content.
+    """
+    uid = os.getuid() if uid is None and hasattr(os, 'getuid') else uid
+    path = scratch / 'tests.pid'
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        if uid is not None and info.st_uid != uid:
+            return None
+        if info.st_size > 4096:
+            return None
+        raw = os.read(fd, 4096).decode('utf-8')
+    except (OSError, UnicodeDecodeError):
+        return None
+    finally:
+        os.close(fd)
+    try:
+        record = json.loads(raw)
+    except ValueError:
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def kill_stray_tests(
+    scratch: Path,
+    *,
+    uid: int | None = None,
+    protected_groups: frozenset[int] = frozenset(),
+    ps=ps_field,
+    killpg=None,
+) -> str:
+    """Kill the Playwright process group a dead runner left behind, if it is still ours.
+
+    Returns a short reason string (printed by main). tests.pid holds
+    {"pid", "lstart", "command"} as written by run.mjs for the Playwright runner,
+    which leads its own group. The group is signalled only if every check holds:
+
+      - the file is a regular file we own, opened without following symlinks;
+      - pid is an int above 1 and below 2**31, is not this process's group or any
+        group in `protected_groups` (the runner's, noted at start-up);
+      - that pid is still alive, still leads its own group, started at the
+        recorded time, and still has the recorded command line, which must be
+        the Playwright runner (`@playwright/test/cli.js`).
+
+    A reused pid fails the start-time or command check, so an unrelated process
+    is not signalled. If the leader has already exited its workers cannot be
+    verified and are left alone; they exit when their parent's pipe closes.
+    """
+    killpg = killpg or getattr(os, 'killpg', None)
+    if killpg is None:
+        return 'no killpg on this platform'
+    record = read_tests_record(scratch, uid)
+    if record is None:
+        return 'no usable tests.pid'
+    pid, lstart, command = record.get('pid'), record.get('lstart'), record.get('command')
+    if type(pid) is not int or not isinstance(lstart, str) or not isinstance(command, str):
+        return 'tests.pid has the wrong shape'
+    if not lstart or not command or not 1 < pid < 2**31:
+        return f'tests.pid names an unusable pid ({pid!r})'
+    if pid == os.getpgrp() or pid in protected_groups:
+        return f'pid {pid} is a protected process group'
+    if '@playwright/test/cli.js' not in command:
+        return 'recorded command is not the Playwright runner'
+    try:
+        if ps(pid, 'lstart') != lstart or ps(pid, 'command') != command:
+            return f'pid {pid} no longer matches the recorded Playwright runner; not signalled'
+        if ps(pid, 'pgid') != str(pid):
+            return f'pid {pid} does not lead its own process group; not signalled'
+        killpg(pid, signal.SIGKILL)
+    except (OSError, ValueError, OverflowError) as exc:
+        return f'could not signal group {pid}: {exc}'
+    return f'killed Playwright process group {pid}'
 
 
 def main() -> int:
@@ -211,8 +332,13 @@ def main() -> int:
     if args.host not in ('127.0.0.1', 'localhost'):
         raise SystemExit('This launcher only binds to loopback.')
 
-    scratch = Path(args.scratch).resolve()
-    scratch.mkdir(parents=True, exist_ok=True)
+    try:
+        scratch = prepare_scratch(args.scratch)
+    except RefusedToStart as exc:
+        raise SystemExit(f'Refusing to start: {exc}') from exc
+    # The runner's group, noted now while it is certainly alive, so nothing here
+    # can ever signal it.
+    protected = frozenset({os.getpgrp(), os.getpgid(os.getppid())}) if hasattr(os, 'getpgid') else frozenset()
     configure_environment(scratch)
     # flask-migrate finds migrations/ relative to the working directory.
     os.chdir(WEB_DIR)
@@ -249,7 +375,12 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        kill_stray_tests(scratch)
+        try:
+            outcome = kill_stray_tests(scratch, protected_groups=protected)
+            if outcome.startswith(('killed', 'could not', 'pid')):
+                print(f'e2e-local server: {outcome}', file=sys.stderr, flush=True)
+        except Exception as exc:  # nothing here may keep the scratch directory alive
+            print(f'e2e-local server: stray-tests check failed: {exc}', file=sys.stderr, flush=True)
         server.shutdown()
         thread.join(timeout=10)
         if args.cleanup_scratch:

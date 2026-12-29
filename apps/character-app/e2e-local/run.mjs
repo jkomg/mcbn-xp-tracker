@@ -17,6 +17,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os"
 import { delimiter, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { checkPlaywrightArgs } from "./args.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const appDir = resolve(here, "..")
@@ -24,12 +25,20 @@ const webDir = resolve(appDir, "../web")
 
 const argv = process.argv.slice(2)
 const flags = { skipBuild: false, keep: false }
-const playwrightArgs = []
+const passThrough = []
 for (const arg of argv) {
     if (arg === "--skip-build") flags.skipBuild = true
     else if (arg === "--keep") flags.keep = true
-    else playwrightArgs.push(arg)
+    else passThrough.push(arg)
 }
+// Everything else goes to `playwright test`, but only from a short allow-list (args.mjs):
+// a different --config would undo the loopback pin in playwright.local.config.ts.
+const checkedArgs = checkPlaywrightArgs(passThrough)
+if (!checkedArgs.ok) {
+    console.error(`[e2e-local] ${checkedArgs.error}\n[e2e-local] See docs/LOCAL_E2E_RUNNER.md for the options this runner passes to Playwright.`)
+    process.exit(2)
+}
+const playwrightArgs = checkedArgs.args
 
 // The only variables the children inherit. Anything else in this shell, such
 // as a stray GOOGLE_* or TURSO_* variable, never reaches Flask or the build.
@@ -110,7 +119,11 @@ async function stopServer() {
     await waitForExit(proc, 2_000)
 }
 
-/** Send `signal` to the Playwright process group (its workers, Chromium and ffmpeg too). */
+/**
+ * Send `signal` to the Playwright process group. That group holds the Playwright
+ * runner and its worker; Chromium and ffmpeg start in groups of their own, so this
+ * does not reach them (see stopTests).
+ */
 function signalTests(signal) {
     if (!tests || tests.pid === undefined) return
     try {
@@ -121,10 +134,13 @@ function signalTests(signal) {
 }
 
 /**
- * Stop the Playwright run and everything it started. It is spawned detached, so
- * it leads its own process group and a signal to this process alone would not
- * reach it; this does. SIGTERM first, SIGKILL after a few seconds, and a final
- * sweep of the group for browser processes that outlived their parent.
+ * Stop the Playwright run. It is spawned detached, so it leads its own process
+ * group and a signal to this process alone would not reach it; this does.
+ * SIGTERM first, SIGKILL after a few seconds, then a final SIGKILL to the group
+ * for a runner or worker still in it. The group holds only the Playwright runner
+ * and its worker. Chromium and ffmpeg lead groups of their own, so no signal here
+ * reaches them: they exit when their pipe to the worker closes as it dies, which
+ * the survivor tests check (docs/LOCAL_E2E_RUNNER.md, Cleanup).
  */
 async function stopTests() {
     const proc = tests
@@ -190,14 +206,16 @@ if (!flags.skipBuild) {
 
 // The launcher's promises (nothing live is reachable) are pinned by a test; a
 // run that cannot show them holding does not start a server.
-log("checking the launcher's isolation guards")
-const selfCheck = spawnSync(python, ["-m", "unittest", "discover", "-s", here], {
-    cwd: webDir,
-    env: safeEnv,
-    encoding: "utf8",
-})
-if (selfCheck.status !== 0) {
-    await fail(`the isolation self-check failed (exit ${selfCheck.status}); not starting a server.\n${selfCheck.stdout}${selfCheck.stderr}`)
+log("checking the launcher's isolation guards and the argument filter")
+const selfChecks = [
+    ["the launcher isolation tests", python, ["-m", "unittest", "discover", "-s", here], webDir],
+    ["the argument filter tests", process.execPath, ["--test", join(here, "args.test.mjs")], appDir],
+]
+for (const [label, command, args, cwd] of selfChecks) {
+    const result = spawnSync(command, args, { cwd, env: safeEnv, encoding: "utf8" })
+    if (result.status !== 0) {
+        await fail(`${label} failed (exit ${result.status}); not starting a server.\n${result.stdout}${result.stderr}`)
+    }
 }
 
 scratch = mkdtempSync(join(tmpdir(), "mcbn-e2e-local-"))
@@ -245,13 +263,21 @@ tests = spawn(
             E2E_LOCAL_STORAGE_STATE: join(scratch, "storage-state.json"),
         },
         stdio: "inherit",
-        // Its own process group, so one signal reaches the workers and browsers too.
+        // Its own process group, so one signal reaches the Playwright runner and
+        // its worker. (Browsers lead their own groups; see stopTests.)
         detached: true,
     }
 )
 // Written for the launcher's watchdog: if this process is killed outright, the
-// launcher sees its stdin close and kills this group before it removes the scratch directory.
-writeFileSync(join(scratch, "tests.pid"), String(tests.pid))
+// launcher sees its stdin close and, after checking that this file is ours and that
+// the process is still the one recorded here (same start time and command line),
+// kills its group before it removes the scratch directory.
+const psValue = (field) => spawnSync("ps", ["-o", `${field}=`, "-p", String(tests.pid)], { encoding: "utf8" }).stdout.split(/\s+/).filter(Boolean).join(" ")
+writeFileSync(
+    join(scratch, "tests.pid"),
+    JSON.stringify({ pid: tests.pid, lstart: psValue("lstart"), command: psValue("command") }),
+    { flag: "wx", mode: 0o600 }
+)
 const exitCode = await new Promise((done) => {
     tests.on("exit", (code, signal) => done(code ?? (signal ? 1 : 0)))
 })
