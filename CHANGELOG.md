@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Bot `/roll`: a roll with no successes now reads "Failed" (Refs #430).** The
+  owner settled the open dice questions on #528: a zero-success roll reads
+  "Failed" rather than "Total Failure" (a Hunger 1 still makes it a Bestial
+  Failure); the Rouse reroll stays manual; Remorse is 10 - Humanity - Stains, at
+  least 1; a pair of 10s that misses its difficulty reads "Failed". Only the label
+  and colour changed, and the commands stay off unless `DICE_COMMANDS_ENABLED=true`.
+  Nothing on the web app changed.
+
 - **Cleanups, batch 4: local e2e runner order, a `/roll` fallback test and doc
   wording (Refs #601).** Nothing on the web app, no pricing, approval, XP, audit
   or database behaviour changed, and `packages/` and `.github/` are untouched.
@@ -122,8 +130,8 @@
   and untouched. `/frenzy`, `/resonance`, `/compulsion` and `/wake` are not ported:
   no rules are recorded for them. Command files can now carry an `enabled` flag
   that the registry reads, which is how this is gated. `packages/` is unchanged.
-  Three owner questions are listed in `docs/BOT.md`, including that the Rouse
-  reroll stays a manual choice because Saulot's reroll has no Blood Potency link
+  The owner settled the open questions on 29 Dec (see the entry above), so
+  `docs/BOT.md` now records them: the Rouse reroll stays a manual choice because Saulot's reroll has no Blood Potency link
   and the repo's only table (`discRouse`) is about Discipline power levels, which
   `/roll` and `/rouse` do not know. Tests: 81 new in `apps/bot`, including a check of
   each rule that fails when the rule is broken.
