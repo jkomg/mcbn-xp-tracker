@@ -1,11 +1,12 @@
 import { defineConfig, devices } from "@playwright/test"
 
 /**
- * Playwright config for the local full-stack runner (#432, slice S1).
+ * Playwright config for the local full-stack runner (#432, slices S1 and S2).
  *
  * Not run directly: `npm run e2e:local` (e2e-local/run.mjs) starts Flask on a
- * throwaway SQLite database, then passes this config the server's address and a
- * signed-in staff session through the two variables below. Kept apart from
+ * throwaway SQLite database, then passes this config the server's address and
+ * made-up sessions (staff by default; three players, which the specs open
+ * through e2e-local/support.ts) through the variables below. Kept apart from
  * playwright.config.ts (hermetic, stubbed API, runs in CI) and
  * playwright.live.config.ts (a real deployment, needs Discord).
  *
@@ -14,8 +15,13 @@ import { defineConfig, devices } from "@playwright/test"
 
 const baseURL = process.env.E2E_LOCAL_BASE_URL
 const storageState = process.env.E2E_LOCAL_STORAGE_STATE
-if (!baseURL || !storageState) {
-    throw new Error("Run this through `npm run e2e:local`; it starts the server and sets the address and session.")
+const playerStates = [
+    process.env.E2E_LOCAL_PLAYER_STORAGE_STATE,
+    process.env.E2E_LOCAL_OTHER_PLAYER_STORAGE_STATE,
+    process.env.E2E_LOCAL_UNLISTED_PLAYER_STORAGE_STATE,
+]
+if (!baseURL || !storageState || playerStates.some((state) => !state)) {
+    throw new Error("Run this through `npm run e2e:local`; it starts the server and sets the address and the sessions.")
 }
 // Belt and braces: the runner only ever starts a loopback server.
 const host = new URL(baseURL).hostname

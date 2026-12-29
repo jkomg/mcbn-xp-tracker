@@ -31,6 +31,13 @@ as described in
 [Which image is deployed](DEV_ENVIRONMENT.md#which-image-is-deployed). See also
 [CONTRIBUTING.md](../CONTRIBUTING.md#deploy-paths).
 
+**Some steps also run locally, with no Discord, as part of `npm run e2e:local`.**
+Where that is so, the set says which spec covers which step (in a line headed
+*Local runner*) and which steps stay manual. Those specs prove the app's behaviour
+against a throwaway Flask and SQLite database; they do not replace looking at the
+page on dev. The full table is in
+[LOCAL_E2E_RUNNER.md](LOCAL_E2E_RUNNER.md#coverage-by-manual-plan-step).
+
 Each set is independent. Sets 1–3 are the core paths; 4–7 are where the recent
 bugs lived and where new ones are most likely. Set 9 covers the landing page's
 *Save and start new*, Set 15 the sect choice, Set 16 Mystic of the Void, and
@@ -61,6 +68,13 @@ to see it as a player would; staff see extra UI that hides these branches.
 > 1.4 is the one to be pedantic about. The link carries `?new=1`; without it the
 > creator resumes the last draft from localStorage and autosaves over it —
 > including a draft already submitted for review.
+
+> **Local runner.** None of 1.1 to 1.6 is automated. `phone-width.spec.ts` is not a
+> numbered step: it is a phone layout check only (My Characters with a draft, a long
+> staff note, Edit and Delete, and the creator from the first step to Submit at 390 px
+> wide, with no sideways scroll). **Manual:** all of 1.1 to 1.6 (they need a real
+> Discord sign-in or a player with no characters), 2.3b's pool text on a real phone,
+> and how it feels.
 
 ---
 
@@ -95,7 +109,14 @@ The most common path. Budget is **15 XP**.
 | 2.13c | Undo the Mawla (or loresheet dot) that allowed it | The Discipline is refunded too, and the page says so |
 | 2.13d | Buy a background, go back to **Freebies**, Confirm | The background is still there and did not use freebie dots. Spent is unchanged |
 | 2.14 | Continue | Advances to Review & Submit — the button does something |
-| 2.15 | Submit for Review | Draft becomes `submitted`; appears under Pending Drafts |
+| 2.15 | Submit for Review | Draft becomes `submitted`. It leaves the player's *Pending Drafts* list on My Characters, which shows only `draft` and `revision_requested` rows on purpose, and the staff dashboard's *Pending Drafts* count and **CC Admin → Drafts** include it |
+
+> **Local runner.** `character-creation-local`, `revision-cycle` and `phone-width`
+> walk a neonate through the wizard to 2.14 and 2.15 (Review, Submit; the draft
+> becomes `submitted`). Separately from 2.13, `submit-refusals` checks the server
+> refusing a hand-built sheet that overspends its Starting XP budget (`422`
+> `over_xp_budget`). **Manual:** 2.1 to 2.13d, 2.13 included (what each step offers and
+> blocks, and the reload and budget-reset exploit itself).
 
 > 2.13 is the budget-reset exploit. Before the fix, reloading let you spend the
 > whole budget a second time.
@@ -126,6 +147,14 @@ The most common path. Budget is **15 XP**.
 | 3.10g | As staff, open a *submitted* draft holding Ingrained Discipline in the staff draft editor (`/st/draft/<id>`, sheet view), and find the flaw under **Flaws**. Pick a Discipline the character is not eligible for (outside the clan, or under 3 dots), **Save**, then **← Review**. Repeat for a *revision requested* draft and a plain *draft* | The flaw has a Discipline list offering **every** known Discipline, not only eligible ones. The save works. The review page still shows the yellow *Ingrained Discipline needs a Storyteller's check* warning for the choice and the consent box, and approval is refused without it. The player's own sheet (**Me** page) has no such list. As the player, saving the same ineligible choice to the draft in review is still refused |
 | 3.10h | After 3.10g, open the audit log | The `cc_draft_save` entry for the staff save ends with *detail changes: Ingrained Discipline: Auspex -> Potence* (old and new Discipline). A staff save that changes no detail has no such text, and the entry never holds the sheet |
 
+> **Local runner.** 3.1, 3.5 and 3.7 run: a submitted draft is listed for staff
+> (asserted only in `submit-refusals`), approved from its review page, and the roster's
+> `creation_xp` is read back (`character-creation-local`, `revision-cycle`,
+> `tampering`, `normalisation`). **Manual:** 3.2 partly (the review page's Creation XP budget /
+> Spent / Banks into play row: the figures, budget, spent and banks, are asserted for the tampered
+> sheets in `tampering`; how the row reads on an ordinary draft stays manual), 3.3 and 3.4 (the banked figure and forfeit warning
+> text), 3.6 (a sect other than Anarch), 3.8 to 3.10h.
+
 ---
 
 ## Set 4 — Revision cycle
@@ -138,6 +167,12 @@ The most common path. Budget is **15 XP**.
 | 4.3a | Resubmit | Back to `submitted` |
 | 4.4 | Staff view | The original note is still visible (deliberate — it keeps ST context) |
 | 4.5 | Approve | Roster character created as normal |
+
+> **Local runner.** `revision-cycle.spec.ts` runs 4.1 to 4.5 start to finish with a
+> made-up staff user and a made-up player, and checks the one `cc_draft_request_revision`
+> audit row. 4.3 is done in a browser context that has never opened the draft.
+> **Manual:** the Discord notification a send-back sends, and how the note reads to a
+> real player.
 
 ---
 
@@ -185,6 +220,12 @@ manual. Budget is **era-derived**, not the flat 35.
 | 6.10 | Now pick **Brujah** | *Removed Loresheet Merits* names the Freebies Helena dot and the Advantage Points it frees. *Removed Loresheets* names the Starting XP Helena dot and the XP it frees. Both Theo Bell dots stay. Advantage Points on Freebies and Spent on Starting XP change by exactly those amounts |
 | 6.11 | Hard-reload | Still Brujah, still without either Helena dot |
 
+> **Local runner.** `normalisation.spec.ts` runs 6.1 to 6.5 and 6.7 at the approval end:
+> a finished sheet is saved with the clan or age the creator writes (*Ministry*,
+> *Thin-blood*, *ghoul*, *mortal*), submitted and approved, and the roster edit form
+> and clan filter are read back. It does not walk the wizard's own clan or basics steps.
+> **Manual:** 6.6, 6.8, and 6.9 to 6.11.
+
 > The creator and roster spelled these differently. Mis-normalised characters
 > are invisible to clan filters and rejected by the bot's own roster endpoint.
 >
@@ -206,7 +247,7 @@ approve. Each of those saves writes a `cc_draft_save` audit row, except a refuse
 | 7.2 | `cc_xp_budget: 50` on a ghoul | Banks 0 |
 | 7.3 | `inherited_xp: 20` | Ignored entirely |
 | 7.4 | `clan: "Definitely Not A Clan"` | Roster clan stored blank, not the junk string |
-| 7.5 | `age_category: "methuselah"` | Falls back to Neonate |
+| 7.5 | `age_category: "methuselah"` | Roster age category reads Neonate, but it banks **0** creation XP: an age the app does not know gets no budget, by design |
 | 7.6 | Corrupt the JSON entirely | `/cc-admin/drafts` still lists every other draft; the player's own draft list returns that one with `character_data: null` rather than a 500 |
 | 7.7 | A draft written before the current schema | Review screen warns "older character-creator format" and lists what it missed |
 | 7.8 | On a Brujah, add `"Descendant of Helena: Skin-Deep"` to `merits`, or `{"loresheet_id": "descendant-of-helena", "dot": 1}` to `loresheet_purchases` | Review warns that it is not open to Brujah (Toreador only); approval still works. A `loresheet_id` that does not exist is listed as *could not be checked*, not passed |
@@ -218,6 +259,22 @@ approve. Each of those saves writes a `cc_draft_save` audit row, except a refuse
 | 7.14 | Approve (single and **Approve selected**) a spend for a character who has no approved sheet (or whose spend category the sheet patch does not handle) | The approval and XP charge stand; a yellow warning says the character sheet was not updated and to check it manually. A spend that does patch the sheet shows no warning |
 | 7.15 | `PUT /api/cc/characters/<id>` a draft whose `character_data` holds a wrong-typed field (send the raw JSON): `"attributes": "strong"`, `"disciplines": 7`, `"merits": [null]`, `"skillSpecialties": {"a": 1}`, `"touchstones": [1]`. Submit it, then open its review page as staff (#598) | The page opens (no 500) with a red *This draft's saved data is damaged* notice and no sheet, **no Approve button**, and only **Request Revision** and **Delete Draft**. A hand-built `POST .../approve` (with a fresh `reviewed_fingerprint`) is refused with *Approval aborted: this draft's saved data is damaged*; the draft stays *submitted*, no roster character is made and nothing is audited. Request Revision works and the player can open the draft in the creator. Text that is not JSON, JSON that is not an object, and `"touchstones": "text"` still open as before (an empty or plain draft, not the notice). A database outage on the page is an ordinary error page, never the notice |
 | 7.16 | As a player, import a Realm of Darkness export where one rating is text (`"merits": [{"name": "Linguistics", "rating": "two"}]`), then one where an attribute is text (`"attributes": {"strength": "strong"}`) (#599) | The import form comes back with a red message *This sheet could not be imported, and nothing was saved* naming the value (`merits[0] "Linguistics": rating is text ("two"), not a number`, `attributes.strength is text ("strong"), not a number`); no pending import is created, an import already waiting for review is left as it was, and nothing is audited. A normal export, one with extra keys, unrated skills or a skill given as a digit string, still imports and reviews as before |
+
+> **Local runner.** `tampering.spec.ts` runs 7.1 to 7.5 (the edit is the creator's own
+> PUT, made after the draft is submitted, and staff approve from the review page) and
+> one variant of 7.9, `backgrounds = 7`: the blocked notice, the refused approval, an
+> empty roster and a working send back with its audit row. **Manual for 7.9:** the other
+> malformed variants (`"x"`, `{}`, an entry with a null name, `[7]`, a text or fractional
+> level) and "`Allies` 3 and `allies` 1 approve as one `Allies` at 3". On 7.5 the roster
+> reads *Neonate* and the draft banks 0, as the step now says. The same spec checks the
+> ownership and role walls: a second player who may create characters gets the ownership
+> check's 403 on someone else's draft (read, save, submit, delete), a player the creator
+> is not open to gets the rollout gate's `character_creation_disabled`, a player is sent
+> to login from the staff pages and from a hand-built approve, and an approved draft
+> cannot be edited or deleted.
+> **Manual:** 7.6 to 7.8 and 7.10 to 7.16 (a corrupt stored blob needs a database
+> write, 7.7 an old-format draft, 7.8 loresheet checks, 7.10 to 7.13 raw request
+> bodies, 7.14 spends, 7.15 and 7.16 the damaged-data and import pages).
 
 ---
 
@@ -298,6 +355,14 @@ other flaw to fill the flaw budget).
 | 10.8 | With a draft that has a story background but no write-up, `POST /api/cc/characters/<id>/submit` directly | `422` with `"code": "missing_background_stories"` and the missing groups listed |
 | 10.9 | Staff: approve the draft, open the character page | A **Background Stories** section shows each write-up with its picks, dots and sphere |
 | 10.10 | Repeat with predator type **Sandman** | Sidebar lists **Resources •**; Background Stories asks for a Resources write-up; the review page lists Resources marked *From predator type*; after approval the character has Resources 1 |
+
+> **Local runner.** `submit-refusals.spec.ts` runs 10.2 (Review & Submit names the
+> missing stories, **Submit for Review** is disabled, **Go to Background Stories**
+> returns to the step, and writing them lets the draft submit) and 10.8 (a `422` with
+> `missing_background_stories`; the draft stays a draft and no submit is audited). The
+> smoke spec writes the stories for a Sandman neonate (the 10.10 start). **Manual:**
+> 10.1, 10.3 to 10.7 and 10.9 (the cards, the sphere picker and the staff and sheet
+> displays).
 
 ## Set 11 — Loresheet effects (#479)
 
@@ -404,6 +469,11 @@ can edit in a dev database for the tampering rows.
 | 12.30 | Save with the Discipline list left on *Choose a Discipline* and the text box blank, then with a text box holding only `**`, then with a forged `detail_flaws_0=Bogus` post | Blank: *No detail was changed.* The other two are refused with a message and nothing is written, none of them audited (#532) |
 | 12.31 | Import a sheet with two **Linguistics** merits at different ratings, give them French and German, save, then swap the two and save again | The swap is saved and the sheet shows the new order. The audit entry names each entry, e.g. `merits[0] Linguistics (rating 1): French -> German; merits[2] Linguistics (rating 3): German -> French` (#532) |
 | 12.32 | Open the same pending import in two tabs. Save **Auspex** in the first, then choose **Potence** and save in the second | The second save is refused as changed since you opened it, with nothing written and no audit entry; Auspex stays. Reload the second tab and save again, and it works (#532) |
+
+> **Local runner.** `submit-refusals.spec.ts` runs the server half of the missing-detail
+> refusal: a Folkloric Bane flaw with no detail is `422` `missing_merit_detail`, the draft
+> stays a draft and nothing is audited. **Manual:** every other Set 12 step (the detail
+> boxes and lists, display on the review page, sheets and PDF, and the staff editor).
 
 ## Set 13 — Flaws linked to their background (#264)
 

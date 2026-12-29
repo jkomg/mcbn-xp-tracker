@@ -13,8 +13,12 @@ npm run e2e:local
 ```
 
 It builds the SPA, starts Flask, runs the specs in `apps/character-app/e2e-local/`,
-stops Flask and deletes its scratch directory. A run takes under a minute;
-most of that is the SPA build. Part of #432.
+stops Flask and deletes its scratch directory. A run takes about a minute: the
+Playwright specs are about 44 s of it and the SPA build about 5 s (`--skip-build`
+saves the build, and the rest is the isolation self-checks and start-up).
+
+This is part of #432. Slice 1 added the runner and a smoke scenario. Slice 2 added the
+specs listed under [Coverage](#coverage-by-manual-plan-step).
 
 ## What it is for
 
@@ -34,30 +38,100 @@ at.
 
 ## What it runs, and what it does not
 
-**Runs.** The smoke scenario in
-`e2e-local/character-creation-local.spec.ts`: a neonate is built through the real
-wizard (the same `e2e/wizard.ts` steps the other suites use, plus the Background
-Stories step), autosaved and submitted to Flask, opened on the staff review page,
-approved, and read back from the roster edit form and roster list. A second test
-checks the login is real: with no cookie, `/api/auth/me` is 401 and
-`/cc-admin/drafts` redirects to login.
+**Runs.** Six spec files in `apps/character-app/e2e-local/`, each hermetic (one
+server, one scratch database per run, made-up sessions; see
+[Sessions](#sessions-staff-and-two-players)):
+
+| Spec | What it does |
+|------|--------------|
+| `character-creation-local.spec.ts` | The smoke scenario (slice 1): a neonate is built through the real wizard, submitted, approved by staff and read back from the roster edit form and roster list. A second test checks the login is real: with no cookie, `/api/auth/me` is 401 and `/cc-admin/drafts` redirects to login. |
+| `revision-cycle.spec.ts` | Manual plan Set 4. A player builds and submits a neonate; staff send it back with a two-line note; the player's My Characters shows the status and the note; Edit, in a fresh browser context, opens that draft; the player resubmits; staff see the note still on the review page; staff approve; the roster holds the character. Also asserts the status, the stored note and exactly one `cc_draft_request_revision` audit row. |
+| `submit-refusals.spec.ts` | Drafts that cannot be submitted. Through the wizard: Review & Submit names the unwritten background stories, disables Submit and links back; writing them lets the same draft submit (Set 10). At the API, on copies of a finished sheet: no stories, a raised attribute that overspends the Starting XP budget, and a Folkloric Bane flaw with no detail each get a `422` with its code (`missing_background_stories`, `over_xp_budget`, `missing_merit_detail`); the draft stays `draft` and has no `cc_draft_submitted` audit row; a fixed draft then submits, is listed for staff and is audited once (Sets 10 and 12; the overspend check is a separate server refusal, not plan step 2.13). |
+| `tampering.spec.ts` | Manual plan Set 7. A player edits the saved sheet by hand (the creator's own PUT) and staff approve: a 500 XP budget and 20 `inherited_xp` change nothing (the sheet first spends 12 of its 15 XP, so an honest approval banks 3; unspent, it would bank the 5-XP cap and hide a trusted budget; the review page's budget, spent and banked figures are checked first), a ghoul's 50 banks 0, a junk clan is stored blank (read from the roster page's printed text, since the edit form's clan `<select>` shows a blank for any value it has no option for), an unknown age reads Neonate on the roster and banks nothing (7.1 to 7.5). A `backgrounds` list that is the number 7 (one variant of 7.9) blocks approval with the red notice and the flash message, leaves nothing on the roster, and can still be sent back. Ownership and roles: a second player the creator is open to (a pilot, like the owner) gets the ownership check's `403` `{"error": "Forbidden"}` on read, change, submit and delete of someone else's draft, so the check itself is what is tested; a player the creator is not open to gets `403` `character_creation_disabled` from the rollout gate; a player is turned away from the staff pages and from a hand-built approve that carries a valid CSRF token; an approved draft is locked; no session means a redirect to login. |
+| `normalisation.spec.ts` | Manual plan Set 6, at the approval end: a Ministry character reads *The Ministry* and the clan filter finds it, a Thin-blood reads *Thin-Blood*, a ghoul stays a Ghoul with 0 creation XP, a mortal reads Mortal for both clan and age (6.1 to 6.5, 6.7). Each is checked both in the edit form and in the text the roster page prints under the character's name. |
+| `phone-width.spec.ts` | A player at 390 px wide. My Characters with a draft, a long staff note and its Edit and Delete buttons: nothing sticks out sideways, the controls are fully on screen and wide enough to press. The whole creator is walked on the phone from the first step to Review & Submit, and submitted, with no sideways scroll at the age step, Starting XP, Background Stories and Review. |
+
+The shared pieces are in `e2e-local/support.ts`: the `player`, `otherPlayer` and
+`unlistedPlayer` fixtures (each closed after its test), the `template` fixture (one finished sheet built through the wizard once
+per run and copied by the tampering, refusal and normalisation specs),
+`saveDraftCopy`, `putEditedSheet`, `approveInReview`, `rosterRow` and `auditCount`.
 
 **Does not run.**
 
 - Discord sign-in, the bot, and anything that posts to Discord (Manual Test Plan
-  Set 1 and the Discord round trips).
+  Set 1's sign-in and the Discord round trips, and the notification a send-back
+  or approval sends).
 - Google Sheets mirroring, Turso and Cloud Storage. None is configured, and the
   launcher checks at start-up that none is (see below).
-- The rest of the manual plan: staff review beyond the one approval, the revision
-  cycle, tampered drafts, normalisation and volume (Sets 3 to 8), and the feature
-  sets that follow: save and start new (Set 9), background stories (Set 10),
-  loresheet effects (Set 11), merit and flaw details (Set 12), flaws linked to
-  their background (Set 13), merit and flaw restrictions (Set 14), sect choice
-  (Set 15), Mystic of the Void (Set 16), the optional coterie pick (Set 17),
-  Ingrained Discipline powers (Set 18) and powers above their dots (Set 19). The
-  existing live spec covers some of Sets 3 to 8 against dev; moving any of them
-  here is a later slice.
+- Most of the manual plan. [Coverage](#coverage-by-manual-plan-step) says which
+  steps each spec covers and which are still manual. The existing live spec covers
+  some of Sets 3 to 8 against dev; moving more of them here is a later slice.
+- Ancilla and In Memoriam: Ancilla needs a roster character 60 days old, and no
+  spec here makes one.
 - Anything in CI. `ci.yml` does not call this runner.
+
+## Coverage by manual plan step
+
+"Spec" is the file in `apps/character-app/e2e-local/`. A step is **manual** when no
+spec reaches it. The same table is the pointer in
+[MANUAL_TEST_PLAN_CHARACTER_CREATION.md](MANUAL_TEST_PLAN_CHARACTER_CREATION.md).
+
+| Plan step | Covered by | How far |
+|-----------|------------|---------|
+| 2.14, 2.15 (Review, Submit, draft becomes `submitted`) | `character-creation-local`, `revision-cycle`, `phone-width` | Whole wizard walk; the 2.1 to 2.13 content is only what that walk picks |
+| Over-budget submit refused (not a numbered step; it is a server check next to 2.13, which stays **manual**) | `submit-refusals` | A hand-built sheet whose raised attribute overspends the Starting XP budget gets `422` `over_xp_budget`; **manual**: 2.13 itself (the reload and budget-reset exploit) |
+| 3.1, 3.5, 3.7 (staff list, approve, `creation_xp`) | `character-creation-local`, `revision-cycle`, `submit-refusals`, `tampering`, `normalisation` | A submitted draft is listed for staff (asserted only in `submit-refusals`), approval, and the roster's `creation_xp`; **manual**: 3.2 partly (the review page's Creation XP budget / Spent / Banks into play row): the figures (budget, spent, banks) are asserted for the tampered sheets in `tampering`; how the row reads on an ordinary draft stays manual; also manual: 3.3/3.4 (banked figure and forfeit warning), 3.6 (a sect other than Anarch), 3.8 to 3.10h |
+| 4.1 to 4.5 (revision cycle) | `revision-cycle` | All, including the audit row; 4.3 in a context that never opened the draft |
+| 6.1 to 6.5, 6.7 (normalisation) | `normalisation` | Approval end only, with the clan or age set on the saved sheet; **manual**: 6.6, 6.8, 6.9 to 6.11 |
+| 7.1 to 7.5 (tampering) | `tampering` | All five; 7.5's roster reads Neonate but banks 0 (see the plan note) |
+| 7.9 (damaged `backgrounds`), one variant | `tampering` | Only `backgrounds = 7`: the blocked notice, the refused approval, an empty roster, and a working send back with its audit row. **Manual**: the other malformed variants (`"x"`, `{}`, an entry with a null name, `[7]`, a text or fractional level) and "`Allies` 3 and `allies` 1 approve as one `Allies` at 3" |
+| 7.6 to 7.8, 7.10 to 7.16 | none | **Manual** |
+| 10 (background stories) | `submit-refusals`, `character-creation-local` | The wizard gate, the server's refusal and the happy path; not the sphere picker for Allies, Contacts and Influence |
+| 12 (merit and flaw details) | `submit-refusals` | The server's `missing_merit_detail` refusal only; **manual**: the detail boxes, lists and display (12.1 to 12.23) |
+| Player pages on a phone (not a numbered step: a phone layout check only) | `phone-width` | My Characters and the creator walk at 390 px: no sideways scroll, controls on screen. It does not run Set 1's steps (1.1 to 1.6) or 2.3b; **manual**: those, how it feels, and a real phone |
+| Access and ownership (not a numbered step; TESTING_CHARACTER_CREATION.md "Tampering checks") | `tampering` | Another (creation-enabled) player's draft: the ownership refusal on every verb; the rollout gate for an unlisted player; staff-only pages, a forged approve, the locked approved draft |
+
+Everything else is manual: Set 1 (sign-in, new-player landing), Set 2's wizard
+content (2.1 to 2.13d, 2.13 included), Set 3 beyond the rows above (3.2 only as far as the row above says), Set 5 (In Memoriam, closed),
+Set 8 (volume; it needs a dev database), and Sets 9 and 11 to 19. Set 7's 7.6 (a
+corrupt blob) needs a database write the app has no endpoint for.
+
+## Sessions: staff and three players
+
+The launcher signs four session cookies for the run and writes each as a Playwright
+storage state in the scratch directory. The runner passes their paths to Playwright as
+`E2E_LOCAL_STORAGE_STATE` (staff, the default for every spec's `page`),
+`E2E_LOCAL_PLAYER_STORAGE_STATE`, `E2E_LOCAL_OTHER_PLAYER_STORAGE_STATE` and
+`E2E_LOCAL_UNLISTED_PLAYER_STORAGE_STATE`. All four use ids that belong to nobody.
+
+| Session | `is_staff` | May create characters | Used for |
+|---------|-----------|-----------------------|----------|
+| staff (`...01`) | yes | yes (creation mode `staff`) | review, approval, roster |
+| player (`...02`) | no | yes: on `CHARACTER_CREATION_PILOT_DISCORD_IDS` | building, submitting, resubmitting |
+| other player (`...03`) | no | yes: also on the pilot list | "someone else": because the creator is open to them, what they meet on a player's draft is the ownership check, not the rollout gate |
+| unlisted player (`...04`) | no | no: on no list | the rollout gate itself (`character_creation_disabled`) |
+
+Why two pilots: a player the creator is closed to gets the gate's `403` before the
+ownership check runs, so a test that used only that player would pass even if the
+ownership check were deleted. The ownership refusal is `403` with `{"error": "Forbidden"}`
+and no `code`; the gate's is `403` with `code: "character_creation_disabled"`, and the
+spec asserts the first exactly. (Checked by bypassing the ownership check in a throwaway
+edit to `character_creator.py`, one verb at a time and all four together: each run failed,
+then the edit was reverted. That check was done once by hand; it is not part of the
+suite or the repository.)
+
+The player cookies carry only what the Discord callback writes for a person who is not
+staff (`discord_id`, `discord_name`): no `authenticated` flag, no `staff_user`. Whether
+a session is staff is decided by the app (`is_staff()` against the allow-list), so the
+cookie cannot grant it. `mint_player_storage_state` refuses an id on the staff
+allow-list, and the guard refuses to serve unless the app's effective creation mode
+(`character_creation_mode()`) is `staff` and its effective pilot list
+(`pilot_discord_ids()`, read inside an app context so a settings-table override counts) is
+exactly the two made-up pilot ids, none of the four ids is shared, and no player id is on
+the staff list. `test_server_isolation.py` checks all of it with the real app: no player
+is staff, only staff and the two pilots may open the creator, and a player cannot reach a
+staff page. There is still no login route, flag
+or setting in `apps/web` (see "Why the login is not in the app").
 
 ## Flags
 
@@ -94,7 +168,7 @@ Discord session).
 
 The target cannot come from the environment either: the runner hands Playwright
 only `PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `TMPDIR`, `TERM`, `SHELL` and `CI`
-from your shell (so no `PLAYWRIGHT_*` variable), sets `E2E_LOCAL_BASE_URL` itself
+from your shell (so no `PLAYWRIGHT_*` variable), sets `E2E_LOCAL_BASE_URL` and the four storage-state paths itself
 to the server it just started, and the config refuses any host but loopback.
 
 Use `--skip-build` only when you have not changed `apps/character-app` since the
@@ -148,15 +222,19 @@ Failure output (traces, screenshots, video) goes to
   contains it except the session cookie below.
 - Points `DATABASE_URL` at a fresh SQLite file in the scratch directory. Flask's
   own start-up builds the schema and stamps the migration head.
-- Sets `CHARACTER_CREATION_MODE=staff` and puts one made-up Discord id on the
-  staff and settings-admin allow-lists.
+- Sets `CHARACTER_CREATION_MODE=staff`, puts one made-up Discord id on the
+  staff and settings-admin allow-lists, and puts two made-up player ids on the
+  creator's pilot list (`CHARACTER_CREATION_PILOT_DISCORD_IDS`; a third player is on no list).
 - After `create_app()`, checks the result and **refuses to serve** if the
   database is not the scratch file, any live-service setting is non-empty, a
   Sheets client exists, the Google credential variables are set, `HOME` or
   `CLOUDSDK_CONFIG` is outside the scratch directory, python-dotenv is older than
-  1.2, or the staff list is anything but the made-up id.
-- Signs one session cookie, with the same fields the Discord callback writes, and
-  saves it as a Playwright storage state in the scratch directory.
+  1.2, the staff list is anything but the made-up id, the effective creation mode is not
+  `staff`, the effective pilot list is anything but the two made-up pilot ids, a made-up
+  player id is on the staff list, or the four made-up ids are not four different ids.
+- Signs four session cookies (staff and three players), with the same fields
+  the Discord callback writes, and saves each as a Playwright storage state in the
+  scratch directory.
 - Serves on `127.0.0.1` with an OS-chosen port, and shuts down when its stdin
   closes or it gets `SIGTERM` or `SIGHUP`. It ignores `SIGINT`: Ctrl-C reaches it
   and the runner together, and if it acted on it, its sweep would `SIGKILL`
@@ -193,7 +271,9 @@ that the result does not depend on `TZ` or locale, and a symlinked, non-empty,
 foreign-owned or non-directory `--scratch` is refused. `args.test.mjs` pins the
 argument allow-list, including every spelling of `--config`.
 
-Run them by hand with
+Run them by hand (build the SPA first, with `npm run build` in `apps/character-app`:
+`test_server_isolation.py` requests `/player/new`, which is a 404 on a fresh worktree
+until `apps/web/app/static/character-app/` exists) with
 `cd apps/web && ./venv/bin/python -m unittest discover -s ../character-app/e2e-local`
 and `cd apps/character-app && node --test e2e-local/args.test.mjs`.
 
@@ -293,11 +373,23 @@ replace the `mcbn-xp-tracker-web` container and does not need Docker.
 
 ## Adding a scenario
 
-Put a `*.spec.ts` file in `apps/character-app/e2e-local/`. The base URL and the
-staff session come from the config, so use relative URLs (`page.goto("/player/new")`)
+Put a `*.spec.ts` file in `apps/character-app/e2e-local/` and import `test` and
+`expect` from `./support`, not from `@playwright/test`: that `test` adds the
+`player`, `otherPlayer`, `unlistedPlayer` and `template` fixtures (see "Sessions" above) and makes
+the staff `page` accept the review page's confirm dialogs. The base URL and the
+sessions come from the config, so use relative URLs (`page.goto("/player/new")`)
 and `page.request`. Reuse `e2e/wizard.ts` for the wizard steps so a changed test id
-breaks every suite at once. Each run starts with an empty database, and the
-server is shared by all specs in the run, so give characters unique names.
+breaks every suite at once; to avoid walking the wizard again, copy the `template`
+sheet with `saveDraftCopy` and change what the scenario is about. Each run starts
+with an empty database, and the server is shared by all specs in the run, so build
+names with `uniqueName("Tag")`. A spec must not rely on another spec having run, and
+must not change what the others read (the creation mode, the pilot list, staff).
+When a step becomes automated, update the coverage table above and the pointer in the
+manual plan in the same change.
+
+The specs are not type-checked by `npm run typecheck` (it covers `src/`), and
+Playwright strips types without checking them. Check a new spec with
+`npx tsc --noEmit --skipLibCheck --module esnext --moduleResolution bundler --target esnext --strict --types node e2e-local/*.ts e2e/wizard.ts`.
 
 Note for anyone moving the live specs here: `e2e-live/character-creation-live.spec.ts`
 takes the same steps as `e2e/wizard.ts` and does not fill in the Background Stories

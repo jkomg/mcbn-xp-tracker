@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- **The local e2e runner covers more of the manual plan (Refs #432, slice 2).**
+  `npm run e2e:local` now runs five more spec files against the real Flask app on a
+  throwaway SQLite database, with no Discord, `.env` or shared environment: the
+  revision cycle (Set 4, steps 4.1 to 4.5, with the audit row), submit refusals (no
+  background stories through the wizard, and `422`s for no stories, an overspent
+  Starting XP budget and a flaw missing its detail), tampered sheets and the
+  ownership and role checks around them (Set 7: 7.1 to 7.5, and 7.9's
+  `backgrounds = 7` variant only), name and
+  category normalisation at approval (Set 6: 6.1 to 6.5 and 6.7), and the player's
+  pages and a full creator walk at 390 px wide. The launcher now signs three made-up
+  player sessions besides the staff one (per-run secret, scratch database only): two on
+  the creator's pilot list, so that a second player the creator is open to meets the
+  ownership check itself (and not the rollout gate) on someone else's draft, and one on
+  no list, which meets the gate. The guard pins the app's effective creation mode and
+  pilot list. There is still no login route, flag or setting
+  in the web app, and nothing under `apps/web/app`, `packages/` or `.github/` changed.
+  `docs/LOCAL_E2E_RUNNER.md` has a table of which plan steps each spec covers, and
+  `docs/MANUAL_TEST_PLAN_CHARACTER_CREATION.md` points to it from each set it touches,
+  saying which steps stay manual (among them 2.13, the other 7.9 variants, and 3.2 on an ordinary draft; the review page's
+  budget, spent and banks figures are asserted only for the tampered sheets in 7.1 and 7.3).
+  The plan's 2.15 and 7.5 wording now matches what the app does: a submitted draft
+  leaves a player's Pending Drafts list on purpose, and an unknown age reads Neonate but
+  banks 0 creation XP.
+
 - **Cleanups, batch 3: the local e2e runner and the `/roll` command (Refs
   #601).** Hardening, wording and tests only; nothing on the web app, no
   pricing, approval, XP, audit or database behaviour changed, and `packages/`

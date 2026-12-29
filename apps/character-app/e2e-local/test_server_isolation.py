@@ -169,6 +169,102 @@ class IsolationTest(unittest.TestCase):
     def test_the_installed_python_dotenv_is_new_enough(self):
         self.assertIsNone(self.server.dotenv_problem(self.server.installed_dotenv_version()))
 
+    def test_the_guard_refuses_a_creator_pilot_list_that_is_not_exactly_the_two_local_pilots(self):
+        server = self.server
+        both = f'{server.PLAYER_DISCORD_ID},{server.OTHER_PLAYER_DISCORD_ID}'
+        for value in ('1,2', '', server.PLAYER_DISCORD_ID, server.OTHER_PLAYER_DISCORD_ID,
+                      f'{both},{server.UNLISTED_PLAYER_DISCORD_ID}', f'{both},1'):
+            with self.subTest(value):
+                self._assert_refused_with_config('CHARACTER_CREATION_PILOT_DISCORD_IDS', value)
+        # Order and spacing do not matter: what the app reads is the set.
+        original = self.app.config['CHARACTER_CREATION_PILOT_DISCORD_IDS']
+        self.app.config['CHARACTER_CREATION_PILOT_DISCORD_IDS'] = f' {server.OTHER_PLAYER_DISCORD_ID} , {server.PLAYER_DISCORD_ID}'
+        try:
+            server.check_isolation(self.app, self.scratch)
+        finally:
+            self.app.config['CHARACTER_CREATION_PILOT_DISCORD_IDS'] = original
+
+    def test_the_guard_refuses_a_creation_mode_that_is_not_staff(self):
+        for value in ('everyone', 'off', ''):
+            with self.subTest(value):
+                self._assert_refused_with_config('CHARACTER_CREATION_MODE', value)
+
+    def test_the_guard_reads_the_settings_table_the_app_reads_not_only_config(self):
+        from app.app_settings import set_app_setting
+        from app.db import AppSetting, db
+
+        with self.app.app_context():
+            try:
+                set_app_setting('CHARACTER_CREATION_PILOT_DISCORD_IDS', '1,2', 'test')
+                with self.assertRaises(self.server.RefusedToStart) as caught:
+                    self.server.check_isolation(self.app, self.scratch)
+                self.assertIn('CHARACTER_CREATION_PILOT_DISCORD_IDS', str(caught.exception))
+            finally:
+                record = db.session.get(AppSetting, 'CHARACTER_CREATION_PILOT_DISCORD_IDS')
+                if record is not None:
+                    db.session.delete(record)
+                    db.session.commit()
+        self.server.check_isolation(self.app, self.scratch)
+
+    def test_the_guard_refuses_a_player_id_on_the_staff_allow_list(self):
+        server = self.server
+        for player in (server.PLAYER_DISCORD_ID, server.OTHER_PLAYER_DISCORD_ID, server.UNLISTED_PLAYER_DISCORD_ID):
+            with self.subTest(player):
+                original = self.app.config['ALLOWED_DISCORD_IDS']
+                self.app.config['ALLOWED_DISCORD_IDS'] = {server.STAFF_DISCORD_ID, player}
+                try:
+                    with self.assertRaises(server.RefusedToStart) as caught:
+                        server.check_isolation(self.app, self.scratch)
+                    self.assertIn('allow-list', str(caught.exception))
+                finally:
+                    self.app.config['ALLOWED_DISCORD_IDS'] = original
+
+    def test_the_pilot_ids_are_exactly_the_two_listed_players(self):
+        server = self.server
+        self.assertEqual(server.PILOT_DISCORD_IDS, {server.PLAYER_DISCORD_ID, server.OTHER_PLAYER_DISCORD_ID})
+        self.assertNotIn(server.UNLISTED_PLAYER_DISCORD_ID, server.PILOT_DISCORD_IDS)
+        self.assertEqual(len({server.STAFF_DISCORD_ID, *server.PILOT_DISCORD_IDS, server.UNLISTED_PLAYER_DISCORD_ID}), 4)
+
+    def test_the_player_sessions_are_not_staff_and_only_the_pilots_may_create(self):
+        server = self.server
+        host = '127.0.0.1'
+        states = {
+            'staff': server.mint_staff_storage_state(self.app, host),
+            'player': server.mint_player_storage_state(
+                self.app, host, server.PLAYER_DISCORD_ID, server.PLAYER_NAME),
+            'other': server.mint_player_storage_state(
+                self.app, host, server.OTHER_PLAYER_DISCORD_ID, server.OTHER_PLAYER_NAME),
+            'unlisted': server.mint_player_storage_state(
+                self.app, host, server.UNLISTED_PLAYER_DISCORD_ID, server.UNLISTED_PLAYER_NAME),
+        }
+
+        def fetch(who, path):
+            client = self.app.test_client()
+            cookie = states[who]['cookies'][0]
+            client.set_cookie(cookie['name'], cookie['value'], domain=host)
+            return client.get(path, base_url=f'http://{host}', follow_redirects=False)
+
+        for who, is_staff in (('staff', True), ('player', False), ('other', False), ('unlisted', False)):
+            with self.subTest(who):
+                me = fetch(who, '/api/auth/me')
+                self.assertEqual(me.status_code, 200)
+                self.assertIs(me.get_json()['is_staff'], is_staff)
+        # Staff and both pilot players may create; the unlisted player is turned away.
+        self.assertEqual(fetch('player', '/api/cc/characters').status_code, 200)
+        for who in ('staff', 'player', 'other'):
+            with self.subTest(f'{who} may open the creator'):
+                self.assertEqual(fetch(who, '/player/new').status_code, 200)
+        self.assertEqual(fetch('unlisted', '/player/new').status_code, 302)
+        # No staff page opens to a player.
+        for who in ('player', 'other', 'unlisted'):
+            with self.subTest(f'{who} on staff pages'):
+                self.assertEqual(fetch(who, '/cc-admin/drafts').status_code, 302)
+
+    def test_a_player_session_cannot_be_minted_for_a_staff_id(self):
+        with self.assertRaises(self.server.RefusedToStart):
+            self.server.mint_player_storage_state(
+                self.app, '127.0.0.1', self.server.STAFF_DISCORD_ID, 'imposter')
+
     def _assert_refused_with_config(self, key, value):
         original = self.app.config[key] if key in self.app.config else None
         had = key in self.app.config
