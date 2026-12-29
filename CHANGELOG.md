@@ -64,16 +64,21 @@
   immediate Sheets mirror call, but the nightly reconcile (`_reconcile_audit`)
   copies audit rows to the sheet like any other action. The audit page now links
   a target to the roster only when it is an existing character (a coterie name
+  linked to a 404). No schema change.
   Proposing re-checks the proposer's character after its first write, so one
-  character cannot end up in two coteries; creation allocations, flaws and pool
-  advantages refuse zero, negative, fractional and huge dots; two refusals that
+  character cannot end up in two coteries, and every route that takes the write
+  lock (propose, accepting or declining an invitation, withdrawing one, allocating,
+  flaws, removals, submitting, a pool advantage) re-checks under it that the acting
+  character is still active and still the player's, refusing plainly otherwise; creation allocations, flaws and pool
+  advantages refuse zero, negative, fractional and huge dots (a number of more than 4300
+  digits used to raise an unhandled error); two refusals that
   raised (accepting an invitation to a coterie staff just deleted, spending after
   staff removed you) are plain messages. **Owner check:** a coterie still forming
   (or sent back to forming) with creation flaws summing above 4 dots, or marker
   rows a player added, has an inflated creation budget from before the marker was
   reserved. The owner can run, read-only (agents must not): `SELECT c.slug, c.creation_state, a.id, a.advantage_type, a.dots, a.added_by, a.created_at FROM coterie_advantages AS a JOIN coteries AS c ON c.id = a.coterie_id WHERE a.notes = '__creation__' ORDER BY c.id, a.id;` (legitimate
   rows are included, so provenance needs a manual look) and `SELECT c.slug, c.creation_state, SUM(a.dots) AS flaw_dots FROM coterie_advantages AS a JOIN coteries AS c ON c.id = a.coterie_id WHERE a.notes = '__creation__' AND a.advantage_type = 'flaw' GROUP BY c.id HAVING SUM(a.dots) > 4;`
-  linked to a 404). No schema change. Still unaudited (listed in the release
+  Still unaudited (listed in the release
   note): staff adding a member, invitations (`accept_invitation`, decline,
   revoke), donation requests and cancellations, creation allocation, flaw and
   removal (`creation_allocate`, `creation_flaw`, `creation_remove`: guarded

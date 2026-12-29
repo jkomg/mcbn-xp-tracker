@@ -230,13 +230,16 @@ acting member is re-read under the lock. The marker `__creation__` is reserved:
 the formation routes alone write it, and the name or notes of a pool advantage and
 a donation's flaw notes are refused if they contain it.
 
+The player routes that take the write lock also re-check, under it, that the acting
+character is still active and still belongs to the acting player (a character
+retired or handed over a moment earlier gets a plain refusal and changes nothing).
 Proposing a coterie re-checks the proposer's character after its first write
-(still active, in no coterie), so two proposals from one character, or a proposal
+(still active, still theirs, in no coterie), so two proposals from one character, or a proposal
 racing an acceptance elsewhere, cannot leave it in two coteries; the loser changes
 nothing and writes no audit row. Dots on a creation allocation, a creation flaw
 and a pool advantage must be whole numbers (a flaw 1 to 4, a pool advantage 1 to 5,
 a creation allocation at least 1); zero, negative, fractional and absurdly large
-values are refused instead of persisting and subtracting from the pool. Answering an
+values (including a number of more than 4300 digits, which used to raise) are refused instead of persisting and subtracting from the pool. Answering an
 invitation to a coterie staff deleted a moment earlier, or spending from the pool
 after staff removed you, now gets a plain refusal instead of an error page.
 

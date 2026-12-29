@@ -140,6 +140,22 @@ def _member_under_lock(coterie: Coterie, member_id: int) -> CoterieMember | None
 
 
 _NOT_A_MEMBER = 'You are no longer a member of this coterie.'
+_NOT_ACTING = ('That character is no longer active or no longer yours, so it cannot '
+               'act in this coterie.')
+
+
+def _acting_problem(member: CoterieMember, discord_id: str) -> str | None:
+    """Whether the character acting is still one this player may act as.
+
+    Checked on the member as re-read under the write lock: the unlocked check at
+    the top of a route can pass for a character that was retired, or handed to
+    another player, a moment before the lock was taken. Read fresh, the character
+    is no longer active or no longer carries this Discord id.
+    """
+    character = member.character
+    if character is None or not character.active or character.player_discord != discord_id:
+        return _NOT_ACTING
+    return None
 
 # A pool advantage's rating is 1 to 5 dots (the V5 background and merit range); the
 # cap also keeps an absurd number from reaching the database (an integer too large
@@ -157,7 +173,9 @@ def _parse_dots(raw: str | None, default: int = 1) -> int | None:
     if raw is None:
         return default
     raw = raw.strip()
-    if not (raw.isascii() and raw.isdigit()):
+    # Longer than any rating could be: int() refuses more than 4300 digits with an
+    # unhandled ValueError, and a number that big is not a rating anyway.
+    if not (raw.isascii() and raw.isdigit()) or len(raw) > 18:
         return None
     return int(raw)
 
@@ -776,6 +794,9 @@ def add_advantage(slug: str):
         member = _member_under_lock(coterie, member_id)
         if member is None:
             return _refuse(slug, _NOT_A_MEMBER)
+        problem = _acting_problem(member, discord_id)
+        if problem:
+            return _refuse(slug, problem)
         if not _drain_pool(coterie, dots, prefer=member):
             return _refuse(
                 slug,
@@ -1214,10 +1235,11 @@ def propose():
         proposer_id = player_char.id
         db.session.refresh(player_char)
         if (not player_char.active
+                or player_char.player_discord != discord_id
                 or CoterieMember.query.filter_by(roster_character_id=proposer_id).first()):
             db.session.rollback()
-            flash('Your character is already in a coterie, or is no longer active.',
-                  'warning')
+            flash('Your character is already in a coterie, is no longer active, or is no '
+                  'longer yours.', 'warning')
             return redirect(url_for('coteries.index'))
 
         # Add proposer as leader
@@ -1291,6 +1313,11 @@ def _acceptance_problem(coterie: Coterie, invite: CoterieInvitation,
     if not invite.character.active:
         return (f'{invite.character.character_name} is no longer active and cannot '
                 f'join a coterie.')
+    # And the answer must still come from the character's player: the character
+    # can change hands between the unlocked lookup and the lock.
+    if invite.character.player_discord != discord_id:
+        return (f'{invite.character.character_name} is no longer your character and '
+                f'cannot answer this invitation.')
     return None
 
 
@@ -1355,7 +1382,8 @@ def accept_invitation(slug: str, invite_id: int):
 @require_login
 def decline_invitation(slug: str, invite_id: int):
     coterie = _get_coterie_or_404(slug)
-    invite = _get_pending_invite(coterie, get_player_discord_id(), invite_id)
+    discord_id = get_player_discord_id()
+    invite = _get_pending_invite(coterie, discord_id, invite_id)
     if invite is None:
         abort(403)
 
@@ -1364,6 +1392,13 @@ def decline_invitation(slug: str, invite_id: int):
     if not _claim(CoterieInvitation, invite.id, {'status': 'pending'},
                   status='declined', responded_at=datetime.now(timezone.utc)):
         flash('This invitation has already been answered or withdrawn.', 'warning')
+        return redirect(url_for('coteries.index'))
+    db.session.expire_all()
+    invitee = db.session.get(CoterieInvitation, invite_id)
+    if (invitee is None or not invitee.character.active
+            or invitee.character.player_discord != discord_id):
+        db.session.rollback()
+        flash(_NOT_ACTING, 'warning')
         return redirect(url_for('coteries.index'))
     db.session.commit()
     flash(f'Invitation to {coterie.name} declined.', 'info')
@@ -1388,6 +1423,11 @@ def revoke_invitation(slug: str, invite_id: int):
                   status='revoked', responded_at=datetime.now(timezone.utc)):
         flash('This invitation has already been answered or withdrawn.', 'warning')
         return redirect(url_for('coteries.view', slug=slug))
+    # The member who withdraws must still be one under the lock: a character
+    # retired or handed over since the unlocked check above cannot act.
+    db.session.expire_all()
+    if not is_staff() and _get_acting_member(coterie, get_player_discord_id()) is None:
+        return _refuse(slug, _NOT_ACTING)
     db.session.commit()
     flash(f'Invitation to {invitee} withdrawn.', 'info')
     return redirect(url_for('coteries.view', slug=slug))
@@ -1451,6 +1491,9 @@ def creation_allocate(slug: str):
     member = _member_under_lock(coterie, member_id)
     if member is None:
         return _refuse(slug, _NOT_A_MEMBER)
+    problem = _acting_problem(member, discord_id)
+    if problem:
+        return _refuse(slug, problem)
     player_char = member.character
 
     # Check pool budget
@@ -1530,6 +1573,9 @@ def creation_flaw(slug: str):
     member = _member_under_lock(coterie, member_id)
     if member is None:
         return _refuse(slug, _NOT_A_MEMBER)
+    problem = _acting_problem(member, discord_id)
+    if problem:
+        return _refuse(slug, problem)
     player_char = member.character
 
     current_flaw_dots = _creation_flaw_dots(coterie)
@@ -1581,6 +1627,9 @@ def creation_remove(slug: str, adv_id: int):
     member = _member_under_lock(coterie, member_id)
     if member is None:
         return _refuse(slug, _NOT_A_MEMBER)
+    problem = _acting_problem(member, discord_id)
+    if problem:
+        return _refuse(slug, problem)
 
     adv = CoterieAdvantage.query.filter_by(
         id=adv_id, coterie_id=coterie.id, notes=_CREATION_MARKER
@@ -1650,8 +1699,12 @@ def submit_for_review(slug: str):
         flash('This coterie is not in the formation phase.', 'warning')
         return redirect(url_for('coteries.view', slug=slug))
     db.session.expire_all()
-    if _member_under_lock(coterie, member_id) is None:
+    member = _member_under_lock(coterie, member_id)
+    if member is None:
         return _refuse(slug, _NOT_A_MEMBER)
+    problem = _acting_problem(member, discord_id)
+    if problem:
+        return _refuse(slug, problem)
 
     pending = _pending_invites(coterie)
     if pending:

@@ -1316,3 +1316,140 @@ def test_answering_an_invitation_to_a_coterie_staff_deleted_is_refused_not_an_er
     assert any('no longer' in m for m in _flashes(kira))
     assert _coteries(app) == []
     assert _members(app) == []
+
+
+# ---------------------------------------------------------------------------
+# Repair round 5: oversized ratings, and a character retired or handed over
+# between a route's unlocked check and its write lock
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize('dots', [str(10 ** 30), str(2 ** 63), str(2 ** 63 - 1), '9' * 19,
+                                  '9' * 4301, '9' * 20000])
+@pytest.mark.parametrize('route, data', [
+    ('creation/allocate', {'target_kind': 'chasse'}),
+    ('creation/flaw', {'flaw_name': 'Adversary'}),
+    ('advantages', {'name': 'Contacts', 'advantage_type': 'background'}),
+    ('advantages', {'name': 'Rival', 'advantage_type': 'flaw'}),
+])
+def test_an_oversized_rating_is_refused_plainly_not_with_an_error(route, data, dots):
+    """int() raises on more than 4300 digits, and a huge integer is not a rating."""
+    app = _app()
+    coterie_id = _forming_with_member(app)
+    fiora = _client(app, '111')
+
+    res = fiora.post(f'/coteries/{SLUG}/{route}', data={**data, 'dots': dots})
+
+    assert res.status_code == 302
+    assert _advantages(app, coterie_id) == []
+    assert _domain(app, coterie_id) == 0
+    assert _pool(app, coterie_id) == 2
+
+
+def _retire(app, name):
+    def act():
+        with app.app_context():
+            DbCharacter.query.filter_by(character_name=name).one().active = False
+            db.session.commit()
+    return act
+
+
+def _hand_over(app, name, new_owner='999'):
+    def act():
+        with app.app_context():
+            DbCharacter.query.filter_by(character_name=name).one().player_discord = new_owner
+            db.session.commit()
+    return act
+
+
+def _everything(app, coterie_id):
+    return (_state(app, coterie_id), _advantages(app, coterie_id), _pool(app, coterie_id),
+            _domain(app, coterie_id), len(_rows(app)))
+
+
+_CHANGES = [('retired', _retire), ('handed over', _hand_over)]
+
+
+@pytest.mark.parametrize('change', [c[0] for c in _CHANGES])
+@pytest.mark.parametrize('route', ['allocate', 'flaw', 'advantage', 'remove', 'submit'])
+def test_a_character_retired_or_handed_over_before_the_lock_cannot_act(make_app, route, change):
+    app = make_app()
+    coterie_id = _forming_with_member(app)
+    fiora = _client(app, '111')
+    if route == 'submit':
+        fiora.post(f'/coteries/{SLUG}/creation/allocate',
+                   data={'target_kind': 'chasse', 'dots': '2'})
+    if route == 'remove':
+        fiora.post(f'/coteries/{SLUG}/creation/allocate',
+                   data={'target_kind': 'background', 'target_name': 'Contacts', 'dots': '1'})
+    before = _everything(app, coterie_id)
+    with app.app_context():
+        adv = CoterieAdvantage.query.first()
+        adv_id = adv.id if adv else 0
+    request = {
+        'allocate': (f'/coteries/{SLUG}/creation/allocate', {'target_kind': 'chasse', 'dots': '1'}),
+        'flaw': (f'/coteries/{SLUG}/creation/flaw', {'flaw_name': 'Adversary', 'dots': '1'}),
+        'advantage': (f'/coteries/{SLUG}/advantages',
+                      {'name': 'Contacts', 'dots': '1', 'advantage_type': 'background'}),
+        'remove': (f'/coteries/{SLUG}/creation/remove/{adv_id}', {}),
+        'submit': (f'/coteries/{SLUG}/submit-for-review', {}),
+    }[route]
+    stop = _before_the_first_write(app, dict(_CHANGES)[change](app, 'Fiora'))
+
+    res = fiora.post(request[0], data=request[1])
+    stop()
+
+    assert res.status_code == 302
+    assert any('no longer active or no longer yours' in m for m in _flashes(fiora))
+    assert _everything(app, coterie_id) == before, 'nothing written, no audit row'
+
+
+@pytest.mark.parametrize('change', [c[0] for c in _CHANGES])
+def test_a_character_changed_before_the_lock_cannot_propose(make_app, change):
+    app = make_app()
+    _characters(app, ('Fiora', '111'))
+    fiora = _client(app, '111')
+    stop = _before_the_first_write(app, dict(_CHANGES)[change](app, 'Fiora'))
+
+    fiora.post('/coteries/propose', data={'name': 'Alpha'})
+    stop()
+
+    assert _coteries(app) == []
+    assert _members(app) == []
+    assert _rows(app, 'coterie_proposed') == []
+    assert any('is no longer active' in m for m in _flashes(fiora))
+
+
+@pytest.mark.parametrize('change', [c[0] for c in _CHANGES])
+@pytest.mark.parametrize('answer', ['accept', 'decline'])
+def test_a_character_changed_before_the_lock_cannot_answer_an_invitation(make_app, change, answer):
+    app = make_app()
+    ids = _characters(app, ('Fiora', '111'), ('Kira', '222'))
+    _client(app, '111').post('/coteries/propose', data={
+        'name': 'Lamplighters', 'invite_ids': [ids['Kira']]})
+    invite_id = _invite_ids(app)['Kira']
+    kira = _client(app, '222')
+    stop = _before_the_first_write(app, dict(_CHANGES)[change](app, 'Kira'))
+
+    res = kira.post(f'/coteries/lamplighters/invite/{invite_id}/{answer}')
+    stop()
+
+    assert res.status_code == 302
+    assert _members(app) == [('lamplighters', 'Fiora')]
+    with app.app_context():
+        assert CoterieInvitation.query.one().status == 'pending'
+
+
+@pytest.mark.parametrize('change', [c[0] for c in _CHANGES])
+def test_a_member_changed_before_the_lock_cannot_withdraw_an_invitation(make_app, change):
+    app = make_app()
+    ids = _characters(app, ('Fiora', '111'), ('Kira', '222'))
+    fiora = _client(app, '111')
+    fiora.post('/coteries/propose', data={'name': 'Lamplighters', 'invite_ids': [ids['Kira']]})
+    invite_id = _invite_ids(app)['Kira']
+    stop = _before_the_first_write(app, dict(_CHANGES)[change](app, 'Fiora'))
+
+    fiora.post(f'/coteries/lamplighters/invite/{invite_id}/revoke')
+    stop()
+
+    with app.app_context():
+        assert CoterieInvitation.query.one().status == 'pending'
