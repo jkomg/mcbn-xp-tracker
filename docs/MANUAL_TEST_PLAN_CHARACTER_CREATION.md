@@ -150,8 +150,9 @@ The most common path. Budget is **15 XP**.
 > **Local runner.** 3.1, 3.5 and 3.7 run: a submitted draft is listed for staff
 > (asserted only in `submit-refusals`), approved from its review page, and the roster's
 > `creation_xp` is read back (`character-creation-local`, `revision-cycle`,
-> `tampering`, `normalisation`). **Manual:** 3.2 (the review page's Creation XP budget /
-> Spent / Banks into play row), 3.3 and 3.4 (the banked figure and forfeit warning
+> `tampering`, `normalisation`). **Manual:** 3.2 partly (the review page's Creation XP budget /
+> Spent / Banks into play row: the figures, budget, spent and banks, are asserted for the tampered
+> sheets in `tampering`; how the row reads on an ordinary draft stays manual), 3.3 and 3.4 (the banked figure and forfeit warning
 > text), 3.6 (a sect other than Anarch), 3.8 to 3.10h.
 
 ---

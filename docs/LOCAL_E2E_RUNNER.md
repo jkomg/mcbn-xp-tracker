@@ -80,7 +80,7 @@ spec reaches it. The same table is the pointer in
 |-----------|------------|---------|
 | 2.14, 2.15 (Review, Submit, draft becomes `submitted`) | `character-creation-local`, `revision-cycle`, `phone-width` | Whole wizard walk; the 2.1 to 2.13 content is only what that walk picks |
 | Over-budget submit refused (not a numbered step; it is a server check next to 2.13, which stays **manual**) | `submit-refusals` | A hand-built sheet whose raised attribute overspends the Starting XP budget gets `422` `over_xp_budget`; **manual**: 2.13 itself (the reload and budget-reset exploit) |
-| 3.1, 3.5, 3.7 (staff list, approve, `creation_xp`) | `character-creation-local`, `revision-cycle`, `submit-refusals`, `tampering`, `normalisation` | A submitted draft is listed for staff (asserted only in `submit-refusals`), approval, and the roster's `creation_xp`; **manual**: 3.2 (the review page's Creation XP budget / Spent / Banks into play row), 3.3/3.4 (banked figure and forfeit warning), 3.6 (a sect other than Anarch), 3.8 to 3.10h |
+| 3.1, 3.5, 3.7 (staff list, approve, `creation_xp`) | `character-creation-local`, `revision-cycle`, `submit-refusals`, `tampering`, `normalisation` | A submitted draft is listed for staff (asserted only in `submit-refusals`), approval, and the roster's `creation_xp`; **manual**: 3.2 partly (the review page's Creation XP budget / Spent / Banks into play row): the figures (budget, spent, banks) are asserted for the tampered sheets in `tampering`; how the row reads on an ordinary draft stays manual; also manual: 3.3/3.4 (banked figure and forfeit warning), 3.6 (a sect other than Anarch), 3.8 to 3.10h |
 | 4.1 to 4.5 (revision cycle) | `revision-cycle` | All, including the audit row; 4.3 in a context that never opened the draft |
 | 6.1 to 6.5, 6.7 (normalisation) | `normalisation` | Approval end only, with the clan or age set on the saved sheet; **manual**: 6.6, 6.8, 6.9 to 6.11 |
 | 7.1 to 7.5 (tampering) | `tampering` | All five; 7.5's roster reads Neonate but banks 0 (see the plan note) |
@@ -92,7 +92,7 @@ spec reaches it. The same table is the pointer in
 | Access and ownership (not a numbered step; TESTING_CHARACTER_CREATION.md "Tampering checks") | `tampering` | Another (creation-enabled) player's draft: the ownership refusal on every verb; the rollout gate for an unlisted player; staff-only pages, a forged approve, the locked approved draft |
 
 Everything else is manual: Set 1 (sign-in, new-player landing), Set 2's wizard
-content (2.1 to 2.13d, 2.13 included), Set 3 beyond the rows above (3.2 included), Set 5 (In Memoriam, closed),
+content (2.1 to 2.13d, 2.13 included), Set 3 beyond the rows above (3.2 only as far as the row above says), Set 5 (In Memoriam, closed),
 Set 8 (volume; it needs a dev database), and Sets 9 and 11 to 19. Set 7's 7.6 (a
 corrupt blob) needs a database write the app has no endpoint for.
 
