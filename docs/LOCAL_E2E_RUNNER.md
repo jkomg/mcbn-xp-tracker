@@ -48,9 +48,12 @@ checks the login is real: with no cookie, `/api/auth/me` is 401 and
   Set 1 and the Discord round trips).
 - Google Sheets mirroring, Turso and Cloud Storage. None is configured, and the
   launcher checks at start-up that none is (see below).
-- The revision cycle, tampered drafts, normalisation and volume sets
-  (`docs/MANUAL_TEST_PLAN_CHARACTER_CREATION.md` Sets 3 to 8). The existing live
-  spec covers some of these against dev; moving them here is a later slice.
+- The rest of the manual plan: the revision cycle, tampered drafts,
+  normalisation and volume (Sets 3 to 8), and the feature sets that follow:
+  save and start new (Set 9), background stories (Set 10), loresheet effects
+  (Set 11), merit and flaw details (Set 12), flaws linked to their background
+  (Set 13) and the later ones. The existing live spec covers some of Sets 3 to 8
+  against dev; moving any of them here is a later slice.
 - Anything in CI. `ci.yml` does not call this runner.
 
 ## Flags
@@ -105,16 +108,20 @@ Failure output (traces, screenshots, video) goes to
 `run.mjs` (the runner) does the following:
 
 1. Builds the catalogues and the SPA, unless `--skip-build`.
-2. Runs the self-checks (`test_server_isolation.py`, `test_kill_stray_tests.py`
+2. Runs the self-checks (`test_server_isolation.py`, `test_kill_tagged.py`
    and `args.test.mjs`; see below) and refuses to start a server if one fails.
-3. Makes a scratch directory under the system temp directory.
-4. Starts `server.py`, the launcher, handing it only `PATH`, `LANG`, `LC_ALL`,
-   `TMPDIR` and `TERM`.
+3. Makes a scratch directory under the system temp directory and a random run
+   token.
+4. Starts `server.py`, the launcher, handing it the token and only `PATH`,
+   `LANG`, `LC_ALL`, `TMPDIR` and `TERM`. The launcher knows the token before
+   Playwright exists.
 5. Waits for the launcher to report a port, then checks `/api/health`.
 6. Runs Playwright with `playwright.local.config.ts`, which refuses any host but
-   `127.0.0.1` or `localhost`. Playwright is started as the leader of its own
-   process group, so one signal reaches the Playwright runner and its worker.
-   Chromium and ffmpeg lead groups of their own (see Cleanup).
+   `127.0.0.1` or `localhost`. Playwright is started with the Node option
+   `--title=e2e-local-<token>` (it appears in its command line and its worker
+   inherits it) and as the leader of its own process group, so one signal reaches
+   the Playwright runner and its worker. Chromium and ffmpeg lead groups of their
+   own (see Cleanup).
 7. When Playwright finishes, or the runner is told to stop: sends the Playwright
    group `SIGTERM`, then `SIGKILL` after 5 seconds if it has not exited, and a
    final `SIGKILL` to whatever is left in that group. Then it closes the
@@ -146,13 +153,12 @@ Failure output (traces, screenshots, video) goes to
 - Signs one session cookie, with the same fields the Discord callback writes, and
   saves it as a Playwright storage state in the scratch directory.
 - Serves on `127.0.0.1` with an OS-chosen port, and shuts down when its stdin
-  closes or it gets `SIGTERM` or `SIGHUP`. On the way out it may kill the Playwright
-  process group recorded in `<scratch>/tests.pid` (see Cleanup for the checks) and
-  deletes the scratch directory.
+  closes or it gets `SIGTERM` or `SIGHUP`. On the way out it kills any leftover
+  process of this run, found by its token (see Cleanup), and deletes the scratch
+  directory.
 - Accepts `--scratch` only if it is a directory that does not exist yet (it is
   created mode 0700), or an existing one that is not a symlink, is owned by the
-  current user and is empty. A symlinked directory, a planted `db.sqlite` or
-  `tests.pid`, or any other content is refused before anything is written.
+  current user and is empty. A symlinked directory, a planted `db.sqlite`, or any other content is refused before anything is written.
 
 `test_server_isolation.py` runs the launcher's environment setup and the real
 `create_app()` in a process whose environment is deliberately poisoned (a bucket
@@ -163,14 +169,17 @@ fetched or mirrored, and that the guard refuses each live setting, a
 non-scratch database, ambient Google credentials and a `HOME` outside the
 scratch directory.
 
-`test_kill_stray_tests.py` pins what the launcher will signal and what scratch
-it accepts: refused pids (0, 1, negative, non-numeric, huge, its own group, the
-runner's group), a symlinked, oversized, malformed, directory or foreign-owned
-`tests.pid`, a start time or command line that no longer matches, a process that
-does not lead its group, and a symlinked or non-empty scratch directory. Its one
-positive case starts a throwaway child group of its own and checks that only that
-group dies. `args.test.mjs` pins the argument allow-list, including every spelling
-of `--config`.
+`test_kill_tagged.py` pins what the launcher kills on the way out and what scratch
+it accepts. It starts real throwaway processes: one carrying the run token with
+a child of its own in a separate process group (the stand-in for Chromium), one
+with a different token, and one with none. Only the first pair dies. It also
+checks that a process that appears after the first scan is still caught, that
+the launcher never signals itself, that the token must be an exact argument
+rather than a substring, that a malformed token (empty, short, non-hex, upper
+case, not a string) kills nothing, that errors from `ps` or `kill` do not escape,
+that the result does not depend on `TZ` or locale, and a symlinked, non-empty,
+foreign-owned or non-directory `--scratch` is refused. `args.test.mjs` pins the
+argument allow-list, including every spelling of `--config`.
 
 Run them by hand with
 `cd apps/web && ./venv/bin/python -m unittest discover -s ../character-app/e2e-local`
@@ -220,23 +229,26 @@ What a signal reaches. Playwright is started as the leader of its own process
 group, and that group holds the Playwright runner and its one worker. The runner
 signals that group (`SIGTERM`, then `SIGKILL` after 5 seconds). Chromium and
 ffmpeg are **not** in it: each leads a process group of its own, so no signal to
-the Playwright group reaches them. They exit because their pipe to the worker
-closes when the worker dies; the survivor test below shows they do.
+the Playwright group reaches them. On a normal stop they exit because their pipe
+to the worker closes when the worker dies.
 
-`SIGKILL` of the runner cannot be handled, so the launcher covers it. Its stdin
-closes, and it reads `<scratch>/tests.pid`, a JSON record `{pid, lstart, command}`
-the runner wrote for the Playwright runner. It signals that process group only
-if all of these hold: the file is a regular file owned by the current user,
-opened without following symlinks and under 4 KB; `pid` is a number above 1 and
-below 2^31 that is not the launcher's own group or the runner's group (noted at
-start-up); and `ps` shows that pid still alive, still leading its own group, with
-the recorded start time and exactly the recorded command line, which contains
-`@playwright/test/cli.js`. A recycled pid fails the start-time or command check
-and nothing is signalled. If the Playwright runner itself is already gone, its
-worker cannot be verified and is left to exit on its own when its parent's pipe
-closes. The launcher then stops and deletes the scratch directory. If something
-kills both the runner and the launcher, a small `mcbn-e2e-local-*` directory stays
-in the system temp directory; delete it by hand.
+`SIGKILL` of the runner cannot be handled, so the launcher covers it, and it does
+so without trusting a file, a pid or a timestamp. The runner makes a random
+128-bit token and gives it to the launcher when it starts it, before Playwright
+exists. Playwright is started with `--title=e2e-local-<token>`, which shows in
+its command line (as `--title=e2e-local-<token>` at exec, and as just `e2e-local-<token>` once Node has renamed the process) and in its worker's. When the launcher's stdin closes it lists
+processes with `ps`, takes every one that has either of those as a whole argument, adds everything
+descended from them (that is how Chromium and ffmpeg are found), and sends
+`SIGKILL` to each. It scans at least twice, 0.3 s apart, and keeps scanning while
+it finds anything, so a Playwright that was only just being started when the runner
+died is caught too. A token that is not 32 lower-case hex characters kills
+nothing, and the launcher never signals itself. Each pid is signalled within
+milliseconds of the scan that listed it; a pid recycled inside that gap is not a
+realistic case. The launcher then stops and deletes the scratch directory. If
+something kills both the runner and the launcher, a small `mcbn-e2e-local-*`
+directory stays in the system temp directory, and a Playwright left running keeps
+going until its remaining tests have failed against the dead server; delete the
+directory by hand and check `ps` for the token's processes.
 
 To re-check it by hand, start `node e2e-local/run.mjs --skip-build --repeat-each=60`
 (a run long enough that the signal lands mid-test), send `kill -TERM <pid>` to that

@@ -13,7 +13,8 @@
  * production site. It is not part of CI. See docs/LOCAL_E2E_RUNNER.md.
  */
 import { spawn, spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { randomBytes } from "node:crypto"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { delimiter, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -153,11 +154,13 @@ async function stopTests() {
             await waitForExit(proc, 2_000)
         }
     }
-    signalTests("SIGKILL") // whatever is left in the group
+    // Whatever is left in the group. If the leader exited and a worker lingers, its group
+    // id could in principle have been reused by an unrelated process in the last few
+    // seconds; a recycled group id is unlikely inside this window, and the group is one
+    // this process created. The launcher's token sweep (server.py) does not rely on
+    // group ids at all.
+    signalTests("SIGKILL")
     tests = null
-    // The launcher kills a group named here if this process dies without getting
-    // this far. Nothing is left to kill now, so take the name away.
-    if (scratch) rmSync(join(scratch, "tests.pid"), { force: true })
 }
 
 function cleanup() {
@@ -218,10 +221,16 @@ for (const [label, command, args, cwd] of selfChecks) {
     }
 }
 
+// Names this run to the launcher before anything it must clean up exists. Playwright
+// is started with `--title=e2e-local-<token>`, which shows in its command line and is
+// handed on to its worker, so if this process is killed outright the launcher can find
+// and kill both, and the browsers under them, by that token alone.
+const runToken = randomBytes(16).toString("hex")
+
 scratch = mkdtempSync(join(tmpdir(), "mcbn-e2e-local-"))
 log(`scratch directory: ${scratch}`)
 
-server = spawn(python, [join(here, "server.py"), "--scratch", scratch, ...(flags.keep ? [] : ["--cleanup-scratch"])], {
+server = spawn(python, [join(here, "server.py"), "--scratch", scratch, "--run-token", runToken, ...(flags.keep ? [] : ["--cleanup-scratch"])], {
     cwd: scratch,
     // The launcher rebuilds its own environment; hand it as little as possible.
     env: Object.fromEntries(["PATH", "LANG", "LC_ALL", "TMPDIR", "TERM"].filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]])),
@@ -254,7 +263,7 @@ if (!health || !health.ok) {
 
 tests = spawn(
     process.execPath,
-    [join(appDir, "node_modules/@playwright/test/cli.js"), "test", "--config=playwright.local.config.ts", ...playwrightArgs],
+    [`--title=e2e-local-${runToken}`, join(appDir, "node_modules/@playwright/test/cli.js"), "test", "--config=playwright.local.config.ts", ...playwrightArgs],
     {
         cwd: appDir,
         env: {
@@ -264,20 +273,15 @@ tests = spawn(
         },
         stdio: "inherit",
         // Its own process group, so one signal reaches the Playwright runner and
-        // its worker. (Browsers lead their own groups; see stopTests.)
+        // its worker. (Browsers lead their own groups; see stopTests.) The
+        // launcher's token sweep covers the case where this process is killed.
         detached: true,
     }
 )
-// Written for the launcher's watchdog: if this process is killed outright, the
-// launcher sees its stdin close and, after checking that this file is ours and that
-// the process is still the one recorded here (same start time and command line),
-// kills its group before it removes the scratch directory.
-const psValue = (field) => spawnSync("ps", ["-o", `${field}=`, "-p", String(tests.pid)], { encoding: "utf8" }).stdout.split(/\s+/).filter(Boolean).join(" ")
-writeFileSync(
-    join(scratch, "tests.pid"),
-    JSON.stringify({ pid: tests.pid, lstart: psValue("lstart"), command: psValue("command") }),
-    { flag: "wx", mode: 0o600 }
-)
+// Test-only hook (used by the repair test for a runner that dies right after starting
+// Playwright): hold here instead of waiting for the run to finish. Nothing sets it in
+// normal use.
+if (process.env.E2E_LOCAL_TEST_HOLD_AFTER_SPAWN) await new Promise((done) => setTimeout(done, 120_000))
 const exitCode = await new Promise((done) => {
     tests.on("exit", (code, signal) => done(code ?? (signal ? 1 : 0)))
 })

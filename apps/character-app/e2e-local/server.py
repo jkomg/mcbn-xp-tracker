@@ -25,15 +25,16 @@ Isolation, in the order it matters:
   5. After create_app() builds the app, the launcher checks the result and
      refuses to serve if any of that did not hold (check_isolation).
   6. It exits when its stdin closes, so a runner that dies cannot leave a
-     server behind. On the way out it also kills the Playwright process group
-     recorded in <scratch>/tests.pid, but only after checking that the file is
-     ours and that the group's leader is still the same process the runner
-     recorded (see kill_stray_tests), and, with --cleanup-scratch, deletes
-     --scratch.
+     server behind. On the way out it also kills every process whose command
+     line carries --title=e2e-local-<run token> (the Playwright runner and its
+     worker, started with that Node option) and everything they started, such
+     as Chromium. The token is random, given to this launcher before Playwright
+     is started, and is the only thing matched: no file, pid or timestamp is
+     trusted (see kill_tagged_processes).
   7. --scratch must be empty, owned by the current user and not a symlink (or
      not exist yet); a database path that already exists is refused.
 
-test_server_isolation.py and test_kill_stray_tests.py pin these; run.mjs runs
+test_server_isolation.py and test_kill_tagged.py pin these; run.mjs runs
 them before every start.
 """
 
@@ -42,6 +43,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -49,6 +51,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 WEB_DIR = Path(__file__).resolve().parents[2] / 'web'
@@ -234,106 +237,103 @@ def prepare_scratch(raw: str) -> Path:
     return path.resolve()
 
 
-def ps_field(pid: int, field: str) -> str:
-    """One `ps -o <field>=` value for a pid, or '' if there is no such process."""
-    try:
-        result = subprocess.run(
-            ['ps', '-o', f'{field}=', '-p', str(pid)],
-            capture_output=True, text=True, timeout=10, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return ''
-    return ' '.join(result.stdout.split())
+TOKEN_RE = re.compile(r'[0-9a-f]{32}')
 
 
-def read_tests_record(scratch: Path, uid: int | None = None) -> dict | None:
-    """Read <scratch>/tests.pid if it is a trustworthy regular file, else None.
+def title_markers(token: str) -> frozenset[str]:
+    """How the run's processes show in `ps`: the Node option run.mjs gives Playwright.
 
-    Opened with O_NOFOLLOW (a symlink fails), then fstat'd: it must be a regular
-    file owned by us. The path is built from the scratch directory this process
-    created or was given empty, never from the file's own content.
+    Node's child_process.fork hands its options on, so the worker carries it too.
+    At exec the argument reads --title=e2e-local-<token>; once Node has started it
+    sets the process title, and `ps` then shows only e2e-local-<token>. Both are
+    matched, as a whole argument and nothing looser.
     """
-    uid = os.getuid() if uid is None and hasattr(os, 'getuid') else uid
-    path = scratch / 'tests.pid'
-    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
-    try:
-        fd = os.open(path, flags)
-    except OSError:
-        return None
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            return None
-        if uid is not None and info.st_uid != uid:
-            return None
-        if info.st_size > 4096:
-            return None
-        raw = os.read(fd, 4096).decode('utf-8')
-    except (OSError, UnicodeDecodeError):
-        return None
-    finally:
-        os.close(fd)
-    try:
-        record = json.loads(raw)
-    except ValueError:
-        return None
-    return record if isinstance(record, dict) else None
+    return frozenset({f'--title=e2e-local-{token}', f'e2e-local-{token}'})
 
 
-def kill_stray_tests(
-    scratch: Path,
+def list_processes() -> list[tuple[int, int, str]]:
+    """Every process as (pid, ppid, command line), from one `ps` call."""
+    result = subprocess.run(
+        ['ps', '-axww', '-o', 'pid=,ppid=,command='],
+        capture_output=True, text=True, timeout=15, check=True)
+    processes = []
+    for line in result.stdout.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            processes.append((int(parts[0]), int(parts[1]), parts[2]))
+    return processes
+
+
+def find_tagged(processes, token: str, never: frozenset[int]) -> set[int]:
+    """The tagged processes plus everything descended from them, minus `never`.
+
+    A process is tagged if its command line has the exact argument
+    --title=e2e-local-<token> or e2e-local-<token> (see title_markers). Descendants are followed through the parent pids
+    in this one listing, which is how Chromium and ffmpeg (children of the
+    worker, in process groups of their own) are reached.
+    """
+    markers = title_markers(token)
+    found = {pid for pid, _ppid, command in processes if markers & set(command.split())}
+    children: dict[int, list[int]] = {}
+    for pid, ppid, _command in processes:
+        children.setdefault(ppid, []).append(pid)
+    queue = list(found)
+    while queue:
+        for child in children.get(queue.pop(), ()):
+            if child not in found:
+                found.add(child)
+                queue.append(child)
+    return found - never
+
+
+def kill_tagged_processes(
+    token: str,
     *,
-    uid: int | None = None,
-    protected_groups: frozenset[int] = frozenset(),
-    ps=ps_field,
-    killpg=None,
+    never: frozenset[int] = frozenset(),
+    processes=list_processes,
+    kill=os.kill,
+    sleep=time.sleep,
+    pause: float = 0.3,
+    max_rounds: int = 6,
 ) -> str:
-    """Kill the Playwright process group a dead runner left behind, if it is still ours.
+    """SIGKILL what the run with this token started, wherever it has got to.
 
-    Returns a short reason string (printed by main). tests.pid holds
-    {"pid", "lstart", "command"} as written by run.mjs for the Playwright runner,
-    which leads its own group. The group is signalled only if every check holds:
-
-      - the file is a regular file we own, opened without following symlinks;
-      - pid is an int above 1 and below 2**31, is not this process's group or any
-        group in `protected_groups` (the runner's, noted at start-up);
-      - that pid is still alive, still leads its own group, started at the
-        recorded time, and still has the recorded command line, which must be
-        the Playwright runner (`@playwright/test/cli.js`).
-
-    A reused pid fails the start-time or command check, so an unrelated process
-    is not signalled. If the leader has already exited its workers cannot be
-    verified and are left alone; they exit when their parent's pipe closes.
+    Returns a short description. Safe by construction: it only ever signals a
+    process that carries a 128-bit random token no other program has, or a
+    descendant of one, and a malformed token (empty, short, not hex) kills
+    nothing. It scans at least twice, `pause` apart, so a Playwright that was
+    only just being started when the runner died is still caught, and keeps
+    going while it finds anything. Each pid is signalled within milliseconds of
+    the scan that listed it; a pid recycled inside that gap is not a realistic
+    case.
     """
-    killpg = killpg or getattr(os, 'killpg', None)
-    if killpg is None:
-        return 'no killpg on this platform'
-    record = read_tests_record(scratch, uid)
-    if record is None:
-        return 'no usable tests.pid'
-    pid, lstart, command = record.get('pid'), record.get('lstart'), record.get('command')
-    if type(pid) is not int or not isinstance(lstart, str) or not isinstance(command, str):
-        return 'tests.pid has the wrong shape'
-    if not lstart or not command or not 1 < pid < 2**31:
-        return f'tests.pid names an unusable pid ({pid!r})'
-    if pid == os.getpgrp() or pid in protected_groups:
-        return f'pid {pid} is a protected process group'
-    if '@playwright/test/cli.js' not in command:
-        return 'recorded command is not the Playwright runner'
-    try:
-        if ps(pid, 'lstart') != lstart or ps(pid, 'command') != command:
-            return f'pid {pid} no longer matches the recorded Playwright runner; not signalled'
-        if ps(pid, 'pgid') != str(pid):
-            return f'pid {pid} does not lead its own process group; not signalled'
-        killpg(pid, signal.SIGKILL)
-    except (OSError, ValueError, OverflowError) as exc:
-        return f'could not signal group {pid}: {exc}'
-    return f'killed Playwright process group {pid}'
+    if not isinstance(token, str) or not TOKEN_RE.fullmatch(token):
+        return 'refused: the run token is not 32 hex characters'
+    never = never | {os.getpid()}
+    killed: set[int] = set()
+    for round_number in range(max_rounds):
+        try:
+            found = find_tagged(processes(), token, never)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return f'could not list processes: {exc}'
+        for pid in sorted(found):
+            try:
+                kill(pid, signal.SIGKILL)
+                killed.add(pid)
+            except (OSError, OverflowError):
+                pass  # already gone, or not ours
+        if round_number >= 1 and not found:
+            break
+        sleep(pause)
+    return f'killed {len(killed)} leftover process(es)' if killed else 'no leftover processes'
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--scratch', required=True, help='empty directory for the database and outputs')
     parser.add_argument('--host', default='127.0.0.1')
+    parser.add_argument('--run-token', required=True,
+                        help='32 hex characters naming this run; see kill_tagged_processes')
     parser.add_argument('--cleanup-scratch', action='store_true',
                         help='delete --scratch on the way out')
     args = parser.parse_args()
@@ -344,9 +344,8 @@ def main() -> int:
         scratch = prepare_scratch(args.scratch)
     except RefusedToStart as exc:
         raise SystemExit(f'Refusing to start: {exc}') from exc
-    # The runner's group, noted now while it is certainly alive, so nothing here
-    # can ever signal it.
-    protected = frozenset({os.getpgrp(), os.getpgid(os.getppid())}) if hasattr(os, 'getpgid') else frozenset()
+    if not TOKEN_RE.fullmatch(args.run_token):
+        raise SystemExit('Refusing to start: --run-token must be 32 hex characters.')
     configure_environment(scratch)
     # flask-migrate finds migrations/ relative to the working directory.
     os.chdir(WEB_DIR)
@@ -387,11 +386,11 @@ def main() -> int:
         # stdout and stderr are pipes to a runner that may already be dead, so
         # even logging can raise.
         try:
-            outcome = kill_stray_tests(scratch, protected_groups=protected)
-            if outcome.startswith(('killed', 'could not', 'pid')):
+            outcome = kill_tagged_processes(args.run_token)
+            if not outcome.startswith('no leftover'):
                 log_quietly(f'e2e-local server: {outcome}')
         except Exception as exc:
-            log_quietly(f'e2e-local server: stray-tests check failed: {exc}')
+            log_quietly(f'e2e-local server: leftover-process check failed: {exc}')
         try:
             server.shutdown()
             thread.join(timeout=10)
