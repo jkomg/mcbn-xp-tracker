@@ -89,7 +89,7 @@ Rules as the owner set them on #528:
 | Difficulty | Optional, 1-15. With none, the roll fails only on zero successes. With one, it fails below it, and the result shows the margin. |
 | Messy Critical | A pair of 10s in which at least one 10 is a Hunger die. A lone Hunger 10 is only a success. Hunger 10s are paired first, so with three 10s (two regular, one Hunger) the roll is messy whatever order the dice came up in. |
 | Bestial Failure | A failed roll on which a Hunger die shows 1. A roll that succeeds is never bestial, and a regular 1 is never bestial. |
-| Total Failure | Zero successes with no Hunger 1. |
+| Failed (no successes) | Zero successes with no Hunger 1. Reads "Failed", the same as a roll that falls short of its difficulty (owner, 29 Dec). |
 | Failed | Some successes but fewer than the difficulty. A pair of 10s (four successes) that still misses its difficulty is Failed, not a Critical. |
 | Willpower reroll | After a roll, a menu lists the regular dice. The roller picks 1-3 to reroll, including dice that already succeeded. One reroll per roll. Hunger dice cannot be picked. The embed reminds the player to mark 1 superficial Willpower on their sheet; the bot does not track it. With more than 25 regular dice the menu lists failed dice first and stops at 25. |
 | Blood Surge | Give `blood-potency` and the pool gains the surge dice (BP 0: 1; 1-2: 2; 3-4: 3; 5-6: 4; 7-8: 5; 9-10: 6; the same numbers as the character app's Blood Potency table) and the roll adds a Rouse die. |
@@ -97,11 +97,7 @@ Rules as the owner set them on #528:
 | Rouse check | 6+ passes. `reroll` rolls two dice and keeps the best. The player chooses whether to reroll; see the open question below. |
 | Remorse | Dice = unmarked Humanity boxes: 10 - Humanity - marked Stains, at least 1. Any success passes. A failure costs 1 Humanity (not below 0). Stains clear either way. With 0 Stains marked the bot makes no roll, as the sheet's button is disabled then. |
 
-Open owner questions (not decided in code):
-
-1. **Rouse reroll and Blood Potency.** The Rouse reroll was to follow Blood Potency as in the book table only if Saulot's code and this repo's rules text agree. They do not: Saulot's reroll is a manual choice with no Blood Potency link, and the repo's only table (`discRouse` in the character app's `BloodPotency.ts`, such as "Lvl 2 and below") applies to Discipline power levels, which a `/roll` does not know. So the reroll stays a manual option. Options: (a) keep it manual; (b) add an optional power-level input and allow the reroll when the table's level covers it.
-2. **Remorse inputs.** The ruling was "ask for marked stains, not dots". The command asks for Humanity (filled dots) and marked Stains, since the pool needs both. Confirm that is meant, or say if Humanity should not be asked for.
-3. **"Total Failure".** Saulot names a zero-success roll "Total Failure"; the character app says "Failed". The bot keeps Saulot's name.
+Settled by the owner on 29 Dec (#528): the Rouse reroll stays a manual choice for now (it does not follow Blood Potency); Remorse asks for Humanity and marked Stains and rolls 10 - Humanity - Stains dice, at least 1; a roll with no successes reads "Failed", never "Total Failure"; a pair of 10s that misses its difficulty reads "Failed", never Critical or Messy.
 
 ## Background Services
 

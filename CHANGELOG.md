@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Bot `/roll`: a roll with no successes now reads "Failed" (Refs #430).** The
+  owner settled the open dice questions on #528: a zero-success roll reads
+  "Failed" rather than "Total Failure" (a Hunger 1 still makes it a Bestial
+  Failure); the Rouse reroll stays manual; Remorse is 10 - Humanity - Stains, at
+  least 1; a pair of 10s that misses its difficulty reads "Failed". Only the label
+  and colour changed, and the commands stay off unless `DICE_COMMANDS_ENABLED=true`.
+  Nothing on the web app changed.
+
 - **Cleanups, batch 4: local e2e runner order, a `/roll` fallback test and doc
   wording (Refs #601).** Nothing on the web app, no pricing, approval, XP, audit
   or database behaviour changed, and `packages/` and `.github/` are untouched.
