@@ -399,17 +399,28 @@ and `cd apps/character-app && node --test e2e-local/args.test.mjs`.
 Swept by searching `apps/web/app` and `apps/web/config.py` for environment reads,
 config keys, and HTTP, Google and Turso client use.
 
-| Integration | Where | How it is shut |
-|-------------|-------|----------------|
-| Google Sheets mirror | `sheets.py`, `sheets_sync.py` | `SPREADSHEET_ID`, `GOOGLE_CREDENTIALS_JSON` and `GOOGLE_CREDENTIALS_FILE` are empty, so no client or worker is created; the guard checks both |
-| Turso | `turso_http.py` | `DATABASE_URL` is the scratch SQLite file, `TURSO_AUTH_TOKEN` is empty; the guard checks `TURSO_CONNECT_URL` |
-| Google Cloud Storage (wiki cover and image mirroring) | `gcs.py`, `wiki.py`, `blueprints/api.py` | `GCS_BUCKET_NAME` is empty, application-default credentials are unreachable (`HOME`, `CLOUDSDK_CONFIG`, `GOOGLE_APPLICATION_CREDENTIALS`, metadata server). An empty bucket does not stop `mirror_to_gcs` from running: it still builds a storage client, and stops at `google.auth.default()` finding no credentials because `HOME` and `CLOUDSDK_CONFIG` are redirected. The proper guard (refusing to mirror with an empty bucket) belongs in `apps/web`, which this runner does not change. The test shows `google.auth.default()` finds nothing and a Discord cover URL is returned unchanged with no download |
-| Cloud spend (BigQuery) | `cloud_spend.py`, settings | `CLOUD_SPEND_BILLING_TABLE` and `CLOUD_SPEND_ADMIN_DISCORD_IDS` are empty, so the page is closed and the code stops before it asks for credentials |
-| Discord alerts | `discord_alert.py` | `DISCORD_WEBHOOK_URL` is empty |
-| Discord sign-in | `blueprints/dashboard.py` | `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` are empty. `/auth/discord` would send a person's own browser to discord.com with no client id; the server calls Discord only in the callback, which needs a Discord code the run never has |
-| Bot-facing API tokens | `blueprints/api.py` | the three `WEB_APP_API_*TOKEN` values are empty |
-| Atlas basemap | `static/atlas/atlas.js` | Not shut: the *browser* fetches OpenFreeMap tiles (keyless, third-party) when the atlas page is open; the server makes no call. Offline, the atlas shows its "street map could not be loaded" notice and the shapes still draw |
-| Log files | `WEB_LOG_DIR` | empty |
+- **Google Sheets mirror** (`sheets.py`, `sheets_sync.py`): `SPREADSHEET_ID`, `GOOGLE_CREDENTIALS_JSON` and
+  `GOOGLE_CREDENTIALS_FILE` are empty, so no client or worker is created; the guard checks both
+- **Turso** (`turso_http.py`): `DATABASE_URL` is the scratch SQLite file, `TURSO_AUTH_TOKEN` is empty; the guard
+  checks `TURSO_CONNECT_URL`
+- **Google Cloud Storage (wiki cover and image mirroring)** (`gcs.py`, `wiki.py`, `blueprints/api.py`):
+  `GCS_BUCKET_NAME` is empty, application-default credentials are unreachable (`HOME`, `CLOUDSDK_CONFIG`,
+  `GOOGLE_APPLICATION_CREDENTIALS`, metadata server). An empty bucket does not stop `mirror_to_gcs` from running: it
+  still builds a storage client, and stops at `google.auth.default()` finding no credentials because `HOME` and
+  `CLOUDSDK_CONFIG` are redirected. The proper guard (refusing to mirror with an empty bucket) belongs in `apps/web`,
+  which this runner does not change. The test shows `google.auth.default()` finds nothing and a Discord cover URL is
+  returned unchanged with no download
+- **Cloud spend (BigQuery)** (`cloud_spend.py`, settings): `CLOUD_SPEND_BILLING_TABLE` and
+  `CLOUD_SPEND_ADMIN_DISCORD_IDS` are empty, so the page is closed and the code stops before it asks for credentials
+- **Discord alerts** (`discord_alert.py`): `DISCORD_WEBHOOK_URL` is empty
+- **Discord sign-in** (`blueprints/dashboard.py`): `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` are empty.
+  `/auth/discord` would send a person's own browser to discord.com with no client id; the server calls Discord only in
+  the callback, which needs a Discord code the run never has
+- **Bot-facing API tokens** (`blueprints/api.py`): the three `WEB_APP_API_*TOKEN` values are empty
+- **Atlas basemap** (`static/atlas/atlas.js`): Not shut: the *browser* fetches OpenFreeMap tiles (keyless,
+  third-party) when the atlas page is open; the server makes no call. Offline, the atlas shows its "street map could
+  not be loaded" notice and the shapes still draw
+- **Log files** (`WEB_LOG_DIR`): empty
 
 Two things are not blocked, because neither is an integration of this app: the
 pages the browser itself loads (for example web fonts or images that templates
