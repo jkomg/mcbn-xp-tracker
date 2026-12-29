@@ -102,12 +102,12 @@ before **Monday, January 4 at 12 PM CT**.
       - `--linked-drafts delete`: delete those drafts with the roster.
       - `--linked-drafts detach`: keep them and clear their link to the
         character. The zip also holds them as they were. Detach keeps a
-        draft's **content, not its place**. Read from the code
-        (`cc_admin.py` at `fcf98242`; not tested): approving a detached
-        **sheet import** only marks it approved, so it creates no character and
-        links to none, and staff should have the player import again once the
-        new character exists. Approving a detached **creator draft** makes (or
-        finds) a roster character by name.
+        draft's **content, not its place**. Approving a detached **sheet
+        import** only marks it approved, so it creates no character and links to
+        none (tested through the real staff approve route), and staff should
+        have the player import again once the new character exists. Approving a
+        detached **creator draft** makes (or finds) a roster character by name
+        (read from the code, `cc_admin.py` at `fcf98242`; not tested).
       With none linked, the option is not needed. Approved drafts, and denied or
       superseded ones linked to a character, are deleted either way.
    5. Apply, typing the count from the dry run in place of `N`. Run **only
@@ -154,7 +154,7 @@ before **Monday, January 4 at 12 PM CT**.
    periods, settings, creation restrictions, the audit log, wiki pages, plots
    and scenes, Discord stats, and every unapproved draft (`draft`, `submitted`,
    `revision_requested`, `sheet_review`; those linked to a character are
-   deleted or detached as chosen in step 4 above) and any unlinked denied or
+   deleted or detached as chosen in sub-step 4 above) and any unlinked denied or
    superseded one. Anything else (rumors, retirement jobs,
    sync and log tables) is left alone and counted in the dry run.
 
@@ -165,8 +165,11 @@ before **Monday, January 4 at 12 PM CT**.
    a second run; a new character with a deleted name starting clean; a pending
    retirement job and a rumor surviving unchanged; a dry run leaving the
    database file byte-for-byte identical and refusing a behind schema; the
-   linked-draft choice (refusal without it, delete, detach, rollback); the zip
-   never overwriting an earlier one; the output directory being created.
+   linked-draft choice (refusal without it, delete, detach, rollback, and the
+   choice checked again under the lock); a detached sheet import, approved
+   through the real staff route (SQLite only), being marked approved with no
+   character created or linked; the zip never overwriting an earlier one; the
+   output directory being created.
    The real libsql server's `BEGIN IMMEDIATE` is **not** tested: only the fake
    server's version of it, which is SQLite underneath. Treat the first dry run
    on production as the check that it can reach and read the database.

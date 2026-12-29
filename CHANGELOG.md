@@ -17,9 +17,10 @@
   lists these and `--apply` refuses, writing nothing, until `--linked-drafts delete`
   (delete them with the roster) or `--linked-drafts detach` (keep them, clear the link;
   the zip holds their rows as they were) is given; the choice is checked again under the
-  write lock. Detach keeps a draft's content, not its place: read from the code, approving
-  a detached sheet import only marks it approved (no character is created or linked), while
-  approving a detached creator draft makes or finds a roster character by name. Approved
+  write lock. Detach keeps a draft's content, not its place: approving a detached sheet
+  import only marks it approved (no character is created or linked; tested through the
+  real staff approve route), while approving a detached creator draft makes or finds a
+  roster character by name (read from the code, not tested). Approved
   drafts, and denied or superseded drafts linked to a roster character (not on the keep
   list), are deleted under either choice and do not need one. The default is a dry run that
   changes and writes nothing; `--apply` needs `--expect-characters N`, writes a zip of

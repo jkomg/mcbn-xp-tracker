@@ -31,10 +31,11 @@ with --linked-drafts: `delete` removes those drafts with the roster; `detach`
 keeps them and sets roster_character_id to NULL (the zip also holds their rows as
 they were, and nothing else about them changes). --apply refuses, writing nothing,
 until the choice is made; the dry run lists the drafts and both commands. Detach
-keeps a draft's content, not its place: read from the code (cc_admin.py at fcf98242),
-approving a detached SHEET IMPORT only marks it approved, creating no character and
-linking to none (the player imports again once the new character exists), while
-approving a detached creator draft makes or finds a roster character by name.
+keeps a draft's content, not its place: approving a detached SHEET IMPORT only marks
+it approved, creating no character and linking to none (tested through the real staff
+approve route; the player imports again once the new character exists), while
+approving a detached creator draft makes or finds a roster character by name (read
+from the code, cc_admin.py at fcf98242; not tested).
 Approved drafts, and denied or superseded drafts linked to a roster
 character, are deleted either way. Every other table (rumors, retirement jobs, sync and log tables) is on
 neither list: it is left alone, its row count is shown, and the zip's manifest
