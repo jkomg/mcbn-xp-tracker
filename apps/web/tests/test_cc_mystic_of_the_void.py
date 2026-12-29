@@ -21,6 +21,7 @@ from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
 import app.blueprints.cc_admin as cc_admin_module
 from app.blueprints.cc_admin import bp as cc_admin_bp
 from app.blueprints.character_creator import bp as character_creator_bp
+import app.cc_mystic_of_the_void as mystic_module
 from app.cc_mystic_of_the_void import (
     OBLIVION_POWERS,
     holds_mystic_problem,
@@ -28,10 +29,12 @@ from app.cc_mystic_of_the_void import (
     mystic_review,
     mystic_staff_notes,
     mystic_submit_problem,
+    pick_problems,
 )
 from app.db import CharacterDraft, db
 from app.db_service import DBService
 from tests.approve_helpers import approve_post
+from tests.conftest import BUILT_POWER_CATALOG, require_built_power_catalog
 from tests.test_cc_draft_lifecycle import (
     _DEFAULT_DATA,
     _player_client,
@@ -40,6 +43,18 @@ from tests.test_cc_draft_lifecycle import (
     _seed_draft,
     _staff_client,
 )
+
+# The table is the built catalogue's Oblivion powers (#545 item 4), and the sheets
+# below are made from it when this file is imported, so a missing catalogue stops
+# the file here: a failure in CI (REQUIRE_LORESHEET_CATALOG), a skip elsewhere.
+# The missing-catalogue cases are in test_cc_mystic_catalogue.py.
+if not os.path.exists(BUILT_POWER_CATALOG):
+    try:
+        require_built_power_catalog()
+    except pytest.fail.Exception as exc:
+        raise RuntimeError(str(exc)) from exc
+    except pytest.skip.Exception as exc:
+        pytest.skip(str(exc), allow_module_level=True)
 
 _TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates')
 
@@ -115,10 +130,41 @@ def _status(app, draft_id):
 
 # ── The rules ────────────────────────────────────────────────────────────────
 
+@pytest.fixture(autouse=True)
+def _built_catalogue():
+    mystic_module._cached_table.cache_clear()
+    yield
+    mystic_module._cached_table.cache_clear()
+
+
 def test_the_table_has_the_creators_oblivion_powers():
-    # The character app's test compares it to Disciplines.ts exactly; this pins its shape.
     assert len(OBLIVION_POWERS) == 22
     assert OBLIVION_POWERS['Ashes to Ashes'] == 1 and OBLIVION_POWERS['Skuld Fulfilled'] == 5
+
+
+def test_the_table_is_the_built_catalogues_oblivion_entries():
+    """The module keeps no table of its own. What the catalogue lists as Oblivion is what it knows,
+    in the catalogue's order; the creator's test holds those entries equal to Disciplines.ts."""
+    with open(BUILT_POWER_CATALOG, encoding='utf-8') as f:
+        built = [(e['name'], e['level']) for e in json.load(f) if e['discipline'] == 'oblivion']
+    assert list(OBLIVION_POWERS.items()) == built
+    assert len(built) == 22
+
+
+def test_the_table_follows_the_catalogue_it_is_pointed_at(tmp_path, monkeypatch):
+    path = tmp_path / 'discipline-power-catalog.json'
+    path.write_text(json.dumps([
+        {'discipline': 'oblivion', 'name': 'Made Up Power', 'level': 1},
+        {'discipline': 'dominate', 'name': 'Compel', 'level': 1},
+    ]), encoding='utf-8')
+    monkeypatch.setattr(mystic_module, '_CATALOG_JSON', str(path))
+    mystic_module._cached_table.cache_clear()
+    assert dict(OBLIVION_POWERS) == {'Made Up Power': 1}
+    assert 'Ashes to Ashes' not in OBLIVION_POWERS and 'Compel' not in OBLIVION_POWERS
+    sheet = {**_sheet(_mystic(1, ['Made Up Power']), known=()),
+             'disciplines': [{'name': 'Shadow Cloak', 'level': 1, 'discipline': 'oblivion'}]}
+    assert pick_problems(sheet, ['Made Up Power']) == [None]
+    assert pick_problems(sheet, ['Ashes to Ashes'])[0][0] == 'mystic_unknown_power'
 
 
 def test_nothing_is_wrong_when_the_merit_is_not_taken():

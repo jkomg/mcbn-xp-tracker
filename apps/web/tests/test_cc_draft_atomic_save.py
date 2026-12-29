@@ -715,6 +715,7 @@ def test_a_save_holding_a_wrong_mystic_of_the_void_is_bound_to_the_status_it_was
     assert _row(app, draft_id)['data'] == before['data']
 
 
+@pytest.mark.usefixtures('oblivion_catalogue')
 def test_a_save_holding_a_valid_mystic_of_the_void_is_not_bound():
     """Only a sheet the submit check would refuse is bound; a valid one still lands
     when a submit slips in first, as any autosave does."""

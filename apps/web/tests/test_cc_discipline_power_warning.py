@@ -246,6 +246,7 @@ def test_the_review_page_has_no_warning_for_a_sheet_the_creator_could_have_built
     assert WARNING not in body
 
 
+@pytest.mark.usefixtures('oblivion_catalogue')
 def test_the_review_page_has_no_warning_for_a_mystic_pick(app):
     mystic = {'name': 'Mystic of the Void', 'level': 1, 'summary': '', 'excludes': [], 'type': 'merit',
               'powers': ['Ashes to Ashes']}
