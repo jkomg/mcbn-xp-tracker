@@ -23,7 +23,12 @@
   setting and env var (nothing else read it, and no workflow in `.github/`
   mentions it, so none was touched). The app sets no Content-Security-Policy, so none was
   changed; `docs/ATLAS.md` lists what MapLibre would need if one is added. No
-  boundary geometry, database, `packages/` or workflow change.
+  boundary geometry, database, `packages/` or workflow change. Review repairs:
+  focus moves to the detail card after a list or search pick and returns to the
+  list item, search box or map on close; a search pick hidden by the merit chip
+  now resets the chip; a missing TileJSON (or any non-empty-tile failure) raises
+  the street-map notice, while a 404 on a single tile does not; attribution links
+  carry `rel="noopener noreferrer"`; DOM tests (jsdom) cover these.
 
 - **Bot `/roll`: a roll with no successes now reads "Failed" (Refs #430).** The
   owner settled the open dice questions on #528: a zero-success roll reads

@@ -10,6 +10,8 @@ import hashlib
 import importlib.util
 import json
 import re
+import shutil
+import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -328,8 +330,11 @@ def test_attribution_names_openfreemap_openmaptiles_and_openstreetmap_and_is_not
     code = ATLAS_JS.read_text(encoding='utf-8')
     for name in ('OpenFreeMap', 'OpenMapTiles', 'OpenStreetMap'):
         assert name in code
-    assert 'compact: false' in code
-    assert 'attributionControl: false' in code and 'new maplibregl.AttributionControl' in code
+    # Our own always-open line, with safe links; MapLibre's control (collapsible,
+    # HTML strings, and a second copy from the TileJSON) is off.
+    assert 'attributionControl: false' in code
+    assert 'AttributionControl' not in code and 'customAttribution' not in code
+    assert "rel: 'noopener noreferrer'" in code
 
 
 def test_tile_and_webgl_failures_are_handled_in_the_client():
@@ -340,6 +345,7 @@ def test_tile_and_webgl_failures_are_handled_in_the_client():
     assert "root.classList.add('no-map')" in code
     # A failing tile host only raises the notice; it never removes the GeoJSON layers.
     assert "e.sourceId !== 'o'" in code
+    assert 'e.tile && (status === 404 || status === 204)' in code   # only an empty tile is ignored
     assert 'showTilesWarning(true)' in code
     assert "glyphs: absolute(cfg.glyphsUrl)" in code             # labels do not need the tile host
 
@@ -375,6 +381,63 @@ def test_atlas_responses_either_set_no_csp_or_allow_what_maplibre_needs():
             for directive in ('script-src', 'img-src', 'connect-src', 'worker-src'):
                 assert '*' not in _csp_sources(csp, directive)          # narrowest: no wildcard
                 assert 'https:' not in _csp_sources(csp, directive)
+
+
+# ---------------------------------------------------------------------------
+# Behaviour in a DOM (jsdom, with MapLibre faked): focus, filters, notices.
+# tests/atlas_dom/harness.mjs runs the real template and the real atlas.js.
+# ---------------------------------------------------------------------------
+
+HARNESS = HERE / 'atlas_dom' / 'harness.mjs'
+JSDOM_DIR = REPO / 'apps' / 'character-app' / 'node_modules' / 'jsdom'
+
+
+@pytest.fixture(scope='module')
+def dom_results(tmp_path_factory):
+    node = shutil.which('node')
+    if not node or not JSDOM_DIR.exists():
+        # Same rule as the loresheet catalogue: CI sets this and must not skip.
+        import os
+        message = 'needs node and jsdom (npm ci in apps/character-app)'
+        if os.environ.get('REQUIRE_LORESHEET_CATALOG') == '1':
+            pytest.fail(message)
+        pytest.skip(message)
+    app = _app()
+    client = _client(app, PLAYER_ID)
+    out = tmp_path_factory.mktemp('atlas_dom')
+    (out / 'page.html').write_text(client.get('/atlas/').get_data(as_text=True), encoding='utf-8')
+    (out / 'data.json').write_text(client.get('/atlas/data.json').get_data(as_text=True), encoding='utf-8')
+    proc = subprocess.run([node, str(HARNESS), str(out / 'page.html'), str(ATLAS_JS), str(out / 'data.json')],
+                          capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, proc.stderr
+    return {r['name']: r for r in json.loads(proc.stdout)}
+
+
+DOM_SCENARIOS = [
+    'focus_moves_to_the_card_after_a_list_pick',
+    'closing_returns_focus_to_the_list_item',
+    'escape_returns_focus_to_the_list_item',
+    'a_search_pick_focuses_the_card_and_closing_returns_to_search',
+    'a_map_click_pick_returns_focus_to_the_map_on_close',
+    'a_search_pick_outside_the_active_chip_widens_the_filter',
+    'the_selection_ring_never_draws_on_a_hidden_pin',
+    'a_missing_tilejson_shows_the_outage_notice',
+    'an_empty_tile_404_does_not_show_the_notice',
+    'a_failing_tile_request_shows_the_notice_and_a_later_tile_clears_it',
+    'errors_from_other_sources_do_not_show_the_tile_notice',
+    'attribution_is_visible_and_its_links_are_safe',
+    'without_webgl_there_is_a_notice_no_map_and_a_working_list',
+]
+
+
+def test_every_dom_scenario_ran(dom_results):
+    assert set(dom_results) == set(DOM_SCENARIOS)
+
+
+@pytest.mark.parametrize('name', DOM_SCENARIOS)
+def test_atlas_dom_scenario(dom_results, name):
+    result = dom_results[name]
+    assert result['ok'], result.get('error')
 
 
 # ---------------------------------------------------------------------------
@@ -447,9 +510,8 @@ def test_client_never_writes_server_text_as_html():
     # A hover tip takes text, not markup; the card and list are built with textContent.
     assert '.setText(r.name)' in code
     assert re.search(r"if \(k === 'text'\) node\.textContent = props\[k\]", code)
-    # The one HTML string handed to MapLibre is the attribution constant.
-    assert code.count('customAttribution') == 1
-    assert 'customAttribution: ATTRIBUTION' in code
+    # No HTML string reaches MapLibre at all: the attribution is built from nodes.
+    assert 'customAttribution' not in code
 
 
 def test_hostile_text_is_served_as_inert_json(monkeypatch):

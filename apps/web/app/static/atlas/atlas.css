@@ -57,7 +57,8 @@
   max-height: 40vh; overflow: auto;
 }
 .atlas-card[hidden] { display: none; }
-.atlas-card:focus { outline: 2px solid #fff; outline-offset: 2px; }
+.atlas-card:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.atlas-card:focus:not(:focus-visible) { outline: 0; }
 .atlas-card h3 { margin: 0 36px 2px 0; font-size: 17px; color: inherit; }
 .atlas-card-sub { font-size: 13px; color: #b9bdc8; margin-bottom: 8px; }
 .atlas-card .atlas-desc { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-line; }
@@ -70,10 +71,15 @@
   width: min(340px, calc(100% - 20px)); max-height: min(250px, 45%);
 }
 
-/* Attribution stays visible and clear of the card (the card sits above it). */
-.atlas .maplibregl-ctrl-attrib { font-size: 11px; background: rgba(18, 20, 26, .78); color: #b9bdc8; }
-.atlas .maplibregl-ctrl-attrib a { color: #d5d8e0; }
-.atlas .maplibregl-ctrl-attrib a:hover { color: #fff; }
+/* Attribution stays visible (always expanded, even when the tiles fail) and
+ * clear of the card, which sits above it. */
+.atlas-attrib {
+  position: absolute; z-index: 5; right: 1px; bottom: 1px; max-width: calc(100% - 2px);
+  padding: 1px 6px; font-size: 11px; line-height: 18px; color: #b9bdc8;
+  background: rgba(18, 20, 26, .78); border-radius: 4px 0 6px 0;
+}
+.atlas-attrib a { color: #d5d8e0; }
+.atlas-attrib a:hover, .atlas-attrib a:focus-visible { color: #fff; }
 .atlas-tip .maplibregl-popup-content {
   background: #1a1d25; color: #ece9e4; padding: 5px 9px; font-size: 13px; border: 1px solid #3a3f4c; border-radius: 6px;
 }

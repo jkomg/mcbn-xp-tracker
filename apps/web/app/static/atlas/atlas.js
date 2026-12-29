@@ -31,6 +31,7 @@
     chips: document.getElementById('atlas-chips'),
     toolbar: document.getElementById('atlas-toolbar'),
     wrap: document.getElementById('atlas-wrap'),
+    stage: document.getElementById('atlas-stage'),
     map: document.getElementById('atlas-map'),
     prov: document.getElementById('atlas-provenance')
   };
@@ -65,13 +66,15 @@
   var FALLBACK_ICON = 'geo-alt-fill';
 
   // Attribution is required by OpenFreeMap, OpenMapTiles and OpenStreetMap, and
-  // stays visible (not collapsed behind an (i) button). It is the same string
-  // OpenFreeMap's TileJSON carries, so MapLibre shows it once when the tiles
-  // load and ours is what remains when they do not.
-  var ATTRIBUTION =
-    '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> ' +
-    '<a href="https://www.openmaptiles.org/" target="_blank">&copy; OpenMapTiles</a> ' +
-    'Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>';
+  // stays visible (not collapsed behind an (i) button), including when the tiles
+  // fail. MapLibre's own control is off: it would also show the TileJSON's copy
+  // of this line, and it builds links from HTML strings. This one is built from
+  // nodes, so its links can carry rel="noopener noreferrer".
+  var ATTRIBUTION = [
+    { text: 'OpenFreeMap', href: 'https://openfreemap.org' }, ' ',
+    { text: '\u00a9 OpenMapTiles', href: 'https://www.openmaptiles.org/' }, ' Data from ',
+    { text: 'OpenStreetMap', href: 'https://www.openstreetmap.org/copyright' }
+  ];
 
   var HOME = [-86.78, 36.16];
   var REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -108,7 +111,7 @@
 
   var state = {
     records: [], byId: {}, layers: [], coteries: [],
-    enabled: {}, query: '', kind: 'All', selectedId: null, hoverDomain: null
+    enabled: {}, query: '', kind: 'All', selectedId: null, hoverDomain: null, origin: null
   };
 
   function colourForDomain(name, index) {
@@ -200,10 +203,11 @@
   // Where to write a domain's name: the point inside the border that is
   // farthest from the border and from every merit pin, so a label is not
   // written across a cluster of pins. Grid search; the polygons are small.
-  function labelPoint(ring, pins) {
+  function labelPoint(ring, pins, otherLabels) {
     var k = Math.cos(HOME[1] * Math.PI / 180);
     var P = ring.map(function (c) { return [c[0] * k, c[1]]; });
     var Q = pins.map(function (c) { return [c[0] * k, c[1]]; });
+    var L = (otherLabels || []).map(function (c) { return [c[0] * k, c[1]]; });
     var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     P.forEach(function (c) {
       minX = Math.min(minX, c[0]); maxX = Math.max(maxX, c[0]);
@@ -235,6 +239,10 @@
         for (var q = 0; q < Q.length && score > bestScore; q++) {
           score = Math.min(score, Math.hypot(x - Q[q][0], y - Q[q][1]));
         }
+        // A name is wide, so count another name as closer than it is.
+        for (var l = 0; l < L.length && score > bestScore; l++) {
+          score = Math.min(score, Math.hypot(x - L[l][0], y - L[l][1]) * 0.3);
+        }
         if (score > bestScore) { bestScore = score; best = [x / k, y]; }
       }
     }
@@ -246,6 +254,13 @@
   function mapSources() {
     var pins = recordsOf('merits').map(function (r) { return r.feature.geometry.coordinates; });
     var domains = recordsOf('domains');
+    // Two passes: place each name away from the pins, then again away from the
+    // other names' first positions so neighbours' names do not touch.
+    var rings = domains.map(function (r) { return outerRing(r.feature); });
+    var first = rings.map(function (ring) { return labelPoint(ring, pins, []); });
+    var labelAt = rings.map(function (ring, i) {
+      return labelPoint(ring, pins, first.filter(function (_, j) { return j !== i; }));
+    });
     var sewerLines = [], outfalls = [];
     recordsOf('sewers').forEach(function (r) {
       var f = { type: 'Feature', properties: { id: r.id, name: r.name }, geometry: r.feature.geometry };
@@ -255,9 +270,9 @@
       domains: featureCollection(domains.map(function (r) {
         return { type: 'Feature', properties: { id: r.id, name: r.name, colour: r.colour }, geometry: r.feature.geometry };
       })),
-      labels: featureCollection(domains.map(function (r) {
+      labels: featureCollection(domains.map(function (r, i) {
         return { type: 'Feature', properties: { name: r.name },
-          geometry: { type: 'Point', coordinates: labelPoint(outerRing(r.feature), pins) } };
+          geometry: { type: 'Point', coordinates: labelAt[i] } };
       })),
       lines: featureCollection(sewerLines),
       outfalls: featureCollection(outfalls),
@@ -270,7 +285,7 @@
 
   // ---- The map ----------------------------------------------------------------
 
-  var map = null, mapReady = false, popup = null, tileErrors = 0;
+  var map = null, mapReady = false, popup = null, tileErrors = 0, attribution = null;
   var LAYER_GROUPS = {
     domains: ['dom-fill', 'dom-fill-hover', 'dom-fill-sel', 'dom-casing', 'dom-line',
               'dom-sel-casing', 'dom-sel', 'dom-label'],
@@ -391,6 +406,8 @@
     els.map.hidden = true;
     if (reasonShown !== false) els.nomapWarning.classList.remove('d-none');
     if (map) { try { map.remove(); } catch (e) { /* already gone */ } }
+    if (attribution && attribution.parentNode) attribution.parentNode.removeChild(attribution);
+    attribution = null;
     map = null; mapReady = false;
   }
 
@@ -443,7 +460,12 @@
     } catch (e) { noMap(); return; }
     map.touchZoomRotate.disableRotation();
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-    map.addControl(new maplibregl.AttributionControl({ compact: false, customAttribution: ATTRIBUTION }), 'bottom-right');
+    attribution = el('div', { class: 'atlas-attrib' });
+    ATTRIBUTION.forEach(function (part) {
+      if (typeof part === 'string') attribution.appendChild(document.createTextNode(part));
+      else attribution.appendChild(el('a', { text: part.text, href: part.href, target: '_blank', rel: 'noopener noreferrer' }));
+    });
+    els.stage.appendChild(attribution);
     root.classList.add('has-map');
     popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 14, className: 'atlas-tip' });
 
@@ -457,7 +479,11 @@
     // Tiles are the only thing the map fetches from outside this site.
     map.on('error', function (e) {
       if (!e || e.sourceId !== 'o') return;
-      if (e.error && e.error.status === 404) return;   // an empty tile
+      // A missing individual tile (404/204 on a tile request, which carries e.tile)
+      // is just empty ground. The same 404 on the source's TileJSON (no e.tile) is
+      // the street map being gone, and so is any network failure or 5xx.
+      var status = e.error && e.error.status;
+      if (e.tile && (status === 404 || status === 204)) return;
       tileErrors += 1;
       showTilesWarning(true);
     });
@@ -474,7 +500,7 @@
     }
     map.on('click', function (e) {
       var h = hit(e.point);
-      if (h) select(h.properties.id, h.layer.id === 'dom-fill' ? 'fit' : 'none');
+      if (h) select(h.properties.id, h.layer.id === 'dom-fill' ? 'fit' : 'none', { kind: 'map' });
     });
     map.on('mousemove', function (e) {
       var h = hit(e.point);
@@ -514,8 +540,9 @@
     map.setFilter('dom-fill-sel', equalsId(kind === 'domains' ? sel.id : ''));
     map.setFilter('dom-sel', equalsId(kind === 'domains' ? sel.id : ''));
     map.setFilter('dom-sel-casing', equalsId(kind === 'domains' ? sel.id : ''));
-    map.setFilter('sewer-sel', equalsId(kind === 'sewers' ? sel.id : ''));
-    map.setFilter('merit-sel', equalsId(kind === 'merits' ? sel.id : ''));
+    // The selection ring only draws on a pin or line that is itself showing.
+    map.setFilter('sewer-sel', ['all', equalsId(kind === 'sewers' ? sel.id : ''), idFilter(sewers)]);
+    map.setFilter('merit-sel', ['all', equalsId(kind === 'merits' ? sel.id : ''), idFilter(pins)]);
   }
 
   function mapPadding() {
@@ -584,12 +611,16 @@
     ['All'].concat(kinds).forEach(function (k) {
       var b = el('button', { type: 'button', text: k === 'All' ? 'All merits ' + total : k + ' ' + counts[k] });
       b.setAttribute('aria-pressed', k === state.kind ? 'true' : 'false');
-      b.addEventListener('click', function () {
-        state.kind = k;
-        Array.prototype.forEach.call(els.chips.children, function (c) { c.setAttribute('aria-pressed', c === b ? 'true' : 'false'); });
-        refresh();
-      });
+      b.setAttribute('data-kind', k);
+      b.addEventListener('click', function () { setKind(k); refresh(); });
       els.chips.appendChild(b);
+    });
+  }
+
+  function setKind(k) {
+    state.kind = k;
+    Array.prototype.forEach.call(els.chips.children, function (c) {
+      c.setAttribute('aria-pressed', c.getAttribute('data-kind') === k ? 'true' : 'false');
     });
   }
 
@@ -621,7 +652,7 @@
     state.query = '';
     els.results.hidden = true;
     refresh();
-    select(r.id, 'focus');
+    select(r.id, 'focus', { kind: 'search' });
   }
 
   function renderList() {
@@ -644,10 +675,10 @@
       } else {
         recordsOf(layer.id).forEach(function (r) {
           if (!listShown(r)) return;
-          var btn = el('button', { type: 'button' }, [el('span', { text: r.name })]);
+          var btn = el('button', { type: 'button', 'data-id': r.id }, [el('span', { text: r.name })]);
           if (layer.id !== 'domains') btn.appendChild(el('span', { class: 'atlas-sub', text: subtitle(r) }));
           if (r.id === state.selectedId) btn.setAttribute('aria-current', 'true');
-          btn.addEventListener('click', function () { select(r.id, 'focus'); });
+          btn.addEventListener('click', function () { select(r.id, 'focus', { kind: 'list', id: r.id }); });
           items.push(el('li', {}, [btn]));
         });
       }
@@ -667,31 +698,67 @@
     var close = el('button', { type: 'button', class: 'atlas-card-close', 'aria-label': 'Close details', text: '\u00d7' });
     close.addEventListener('click', function () { select(null); });
     card.appendChild(close);
-    card.appendChild(el('h3', { text: r.name }));
+    card.appendChild(el('h3', { id: 'atlas-detail-title', text: r.name }));
     card.appendChild(el('div', { class: 'atlas-card-sub' }, [swatch(r.colour, 'is-square'), el('span', { text: subtitle(r) })]));
     card.appendChild(el('p', { class: 'atlas-desc', text: r.body || 'No description.' }));
     card.hidden = false;
     card.scrollTop = 0;
   }
 
-  // how: 'focus' moves the map (and focus) to it, 'fit' only frames a domain
-  // the viewer clicked, 'none' leaves the camera alone.
-  function select(id, how) {
+  // A pick must never land on something the filters are hiding: a search result
+  // outside the active merit chip (or search text, or layer toggle) widens the
+  // filters just enough to show it, so the pin, the list entry and the
+  // selection ring all appear together.
+  function revealInFilters(r) {
+    if (!state.enabled[r.layer]) {
+      state.enabled[r.layer] = true;
+      var cb = document.getElementById('atlas-layer-' + r.layer);
+      if (cb) cb.checked = true;
+    }
+    if (!matchesKind(r)) setKind('All');
+    if (state.query && !shown(r)) { els.search.value = ''; state.query = ''; els.results.hidden = true; }
+  }
+
+  function restoreFocus(origin) {
+    var target = null;
+    if (origin && origin.kind === 'list') {
+      Array.prototype.forEach.call(els.list.querySelectorAll('button[data-id]'), function (b) {
+        if (b.getAttribute('data-id') === origin.id) target = b;
+      });
+    } else if (origin && origin.kind === 'map' && map) {
+      target = map.getCanvasContainer();
+    }
+    (target || els.search).focus({ preventScroll: true });
+  }
+
+  // how: 'focus' moves the map to it and focus to the card (keyboard and list
+  // picks); 'fit' only frames a domain the viewer clicked; 'none' leaves the
+  // camera alone. origin says where focus goes back to when the card closes.
+  function select(id, how, origin) {
     var r = id && state.byId[id];
+    var cardHeld = els.detail === document.activeElement || els.detail.contains(document.activeElement);
+    if (r) revealInFilters(r);
     state.selectedId = r ? r.id : null;
-    if (r) renderDetail(r); else { els.detail.hidden = true; els.detail.textContent = ''; }
+    if (r) { state.origin = origin || state.origin; renderDetail(r); }
+    else { els.detail.hidden = true; els.detail.textContent = ''; }
     applyToMap();
     renderList();
     if (r && (how === 'focus' || how === 'fit')) focusOn(r);
     if (r && how === 'focus') {
+      // The list or search button that was activated is rebuilt, so focus would
+      // fall to <body>: move it to the card, which is labelled by its heading.
+      els.detail.focus({ preventScroll: true });
       if (root.classList.contains('has-map')) {
         // Chosen from the list under the map (phones): bring the map and card into view.
         var top = els.wrap.getBoundingClientRect().top;
         if (top < 0 || top > window.innerHeight * 0.5) els.wrap.scrollIntoView({ block: 'start', behavior: REDUCED_MOTION ? 'auto' : 'smooth' });
       } else {
-        els.detail.focus();
+        els.detail.scrollIntoView({ block: 'nearest' });
       }
     }
+    // Closing: the focused close button (or the rebuilt list button) is gone, so
+    // put focus back where the viewer came from.
+    if (!r && (cardHeld || document.activeElement === document.body)) restoreFocus(state.origin);
   }
 
   function refresh() {

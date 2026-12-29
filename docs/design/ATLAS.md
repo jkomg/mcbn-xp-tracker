@@ -14,7 +14,8 @@ Issue: [#497](https://github.com/jkomg/mcbn-xp-tracker/issues/497).
   CARTO raster tiles (owner decision on #627, 29 Dec 2026: "yes, build the new
   Atlas with OpenFreeMap, keep today's borders"). The attribution
   "OpenFreeMap © OpenMapTiles Data from OpenStreetMap" is always shown, not
-  collapsed. The tile URL is a `data-tiles-url` attribute on the page, so the
+  collapsed, and built from DOM nodes (links carry `rel="noopener noreferrer"`)
+  rather than MapLibre's own attribution control. The tile URL is a `data-tiles-url` attribute on the page, so the
   script holds no host. Domains, sewers and merits are GeoJSON layers drawn
   over the tiles, so if the tile host is down or blocked they still draw on a
   plain dark background with a short notice, and their labels still render
@@ -70,14 +71,27 @@ Issue: [#497](https://github.com/jkomg/mcbn-xp-tracker/issues/497).
   rectangles do not intersect.
 - **Notices sit above the map**, not in the panel under it, because on a phone
   the panel is below the map and a notice there would never be seen.
+- **Focus and filters.** Picking a place from the list or from search moves
+  focus to the detail card (a labelled region, since the list button that was
+  pressed is rebuilt); closing it (button or Escape) puts focus back on that
+  list item, the search box, or the map. A pick that the active merit chip,
+  search text or layer toggle would hide widens the filter first, and the
+  selection ring only draws on a pin that is itself showing. Behaviour like this
+  is covered by `tests/atlas_dom/harness.mjs` (jsdom, MapLibre faked), run from
+  `tests/test_atlas.py`; it needs `npm ci` in `apps/character-app` for jsdom, and
+  fails (rather than skips) when `REQUIRE_LORESHEET_CATALOG=1` and it is missing.
+- **Tile outage versus an empty tile.** A 404/204 on one tile request is empty
+  ground and is ignored. The same 404 on the source's TileJSON document, any
+  other status, or a network failure raises the notice; the next tile that loads
+  clears it.
 - **Screenshots** (local run, real tiles, 29 Dec 2026):
-  [desktop](images/atlas-maplibre-desktop.png),
-  [zoomed to a merit](images/atlas-maplibre-desktop-zoomed-merit.png),
-  [selected domain](images/atlas-maplibre-desktop-selected-domain.png),
-  [phone with the card open](images/atlas-maplibre-phone-card.png),
-  tiles blocked ([desktop](images/atlas-maplibre-desktop-tiles-failed.png),
-  [phone](images/atlas-maplibre-phone-tiles-failed.png)) and
-  [no WebGL](images/atlas-maplibre-desktop-no-webgl.png).
+  [desktop](../images/atlas-maplibre-desktop.png),
+  [zoomed to a merit](../images/atlas-maplibre-desktop-zoomed-merit.png),
+  [selected domain](../images/atlas-maplibre-desktop-selected-domain.png),
+  [phone with the card open](../images/atlas-maplibre-phone-card.png),
+  tiles blocked ([desktop](../images/atlas-maplibre-desktop-tiles-failed.png),
+  [phone](../images/atlas-maplibre-phone-tiles-failed.png)) and
+  [no WebGL](../images/atlas-maplibre-desktop-no-webgl.png).
 - **Failure states.** Tiles down: notice, map still has domains, sewers, merits
   and labels. No WebGL (or the library did not load): the map is not created, a
   notice says so, and search, chips, layer toggles, list and the detail card all

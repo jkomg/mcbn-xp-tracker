@@ -2,7 +2,9 @@
 
 One command starts the real Flask app on a throwaway SQLite database, signs a
 made-up staff user in, and drives the real character creator and staff pages
-with Playwright. Nothing is stubbed and nothing leaves your machine.
+with Playwright. Nothing is stubbed and nothing leaves your machine, except
+that the browser fetches OpenFreeMap map tiles (keyless, third-party) when a spec
+opens the atlas page; the server itself calls nothing.
 
 ```bash
 cd apps/character-app
