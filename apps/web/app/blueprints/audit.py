@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from flask import Blueprint, render_template, request, jsonify, current_app
 from app import db_service
+from app.db import DbCharacter, db
 from app.sheets_sync import get_recent_sync_errors as _get_recent_sync_errors
 from app.auth import require_staff
 
@@ -36,11 +37,21 @@ def log():
     action_types = sorted(set(e.action_type for e in entries if e.action_type))
     staff_users = sorted(set(e.staff_user for e in entries if e.staff_user))
 
+    # Only a target that is an existing character links to its roster page. Other
+    # entries name a coterie, a wiki page or a roster, and /roster/<that name> is a
+    # 404 for them.
+    targets = {e.target_character for e in entries if e.target_character}
+    character_names = {
+        name for (name,) in db.session.query(DbCharacter.character_name)
+        .filter(DbCharacter.character_name.in_(targets))
+    } if targets else set()
+
     return render_template(
         'audit/log.html',
         entries=entries,
         action_types=action_types,
         staff_users=staff_users,
+        character_names=character_names,
     )
 
 

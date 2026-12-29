@@ -17,6 +17,89 @@
   catalogue is missing, rather than as "not an Oblivion power", and counts as known
   for no Ceremony; a merit that names no power is unaffected. The creator's parity
   test now compares the catalogue's Oblivion entries to `Disciplines.ts`.
+- **Coterie formation sign-off and the rest of its lifecycle now write audit
+  entries, and two staff acting at once can no longer both win (#395, refs
+  only).** Local testing found that staff **Approve Formation** committed with no
+  audit row, although activation (#549) already wrote `coterie_activated`.
+  Approving, sending back, deleting and creating a coterie, a player proposing
+  one or submitting it for sign-off, and staff approving or denying a background
+  donation now each write one, in the same commit as the change. New actions:
+  `coterie_formation_approved`, `coterie_formation_sent_back`,
+  `coterie_formation_submitted`, `coterie_proposed`, `coterie_created`,
+  `coterie_deleted`, `coterie_donation_approved`, `coterie_donation_denied`.
+  Rows carry names and the outcome only, never the text of a note, flaw or
+  description (a send-back says notes were given, not what they said). The two
+  donation actions name the character and follow a character rename; the others
+  name the coterie and do not. If the audit write fails the route changes
+  nothing and says so; if Turso may have applied the commit but the answer was
+  lost, it says it could not confirm and to check the audit log before
+  retrying (it no longer claims "nothing was changed").
+  **Races fixed (also present before this change):** each state check ran on an
+  unlocked read, so a simultaneous Approve Formation and Send Back both
+  returned success and could leave a signed-off coterie `forming` and active
+  (players could edit it again), and two approvals wrote two rows. Each route's
+  first write is now a conditional `UPDATE ... WHERE` the state is still the one
+  it checked (the pattern spend approval uses); the loser is refused ("no longer
+  awaiting sign-off", "no longer pending", "not in the formation phase") and
+  writes nothing, including no audit row. This covers approve, send back,
+  submit, delete, and donation approve and deny.
+  **The creation edits are serialised against submission and sign-off too.**
+  Submission used to validate the pool (every dot spent, no invitation pending)
+  and only then flip the state, and the routes that change the pool checked
+  "forming" on an unlocked read, so a paused allocation, flaw, removal,
+  invitation answer or member pool advantage could land after sign-off (an
+  unreviewed background on a spent pool, a flaw's bonus dot on an approved
+  coterie), and a removal between validation and submission produced an approved
+  coterie with no allocations and two unspent dots. Now `creation_allocate`,
+  `creation_flaw`, `creation_remove` and `accept_invitation` take the write lock
+  first with a conditional `UPDATE ... WHERE creation_state = 'forming'` and
+  re-read the pool under it; `add_advantage` (a member spending the pool) takes
+  the lock before it reads the pool; and `submit_for_review` takes the lock and
+  flips the state before it validates, rolling the flip back if validation fails.
+  The loser is refused with a plain message for its route ("not in the formation
+  phase", "Cannot edit allocations after sign-off", "no longer in the formation
+  phase", or the empty-pool message for a spend) and changes nothing.
+  **Round 3:** accepting an invitation now re-checks eligibility (character
+  already in a coterie, player already acting here, character inactive,
+  invitation still pending) after the lock, so two of one player's characters, or
+  one character invited to two coteries, can no longer both join by answering at
+  the same moment (the second answer is refused; before, the pool could hold six
+  dots instead of four, or a character sat in two coteries). Declining or
+  withdrawing an invitation is a conditional update, so it can no longer relabel an
+  invitation that was just accepted. The acting member is re-read under the lock,
+  so a member removed by staff mid-request is refused, not an error. The internal
+  creation marker (`__creation__`) is reserved: it is refused in the name or notes
+  of a pool advantage and in a donation's flaw notes, so a five-dot "creation
+  flaw" can no longer be forged through `/advantages` (before, with that note it
+  passed the four-dot formation limit, and could be added after approval). Rows
+  already stored with a forged marker are not repaired by this.
+  Staff-only corrections (adding or removing a member, domain and advantage
+  edits) are deliberately not locked: a staff edit is itself the review.
+  Sheets: these routes make no
+  immediate Sheets mirror call, but the nightly reconcile (`_reconcile_audit`)
+  copies audit rows to the sheet like any other action. The audit page now links
+  a target to the roster only when it is an existing character (a coterie name
+  linked to a 404). No schema change.
+  Proposing re-checks the proposer's character after its first write, so one
+  character cannot end up in two coteries, and every route that takes the write
+  lock (propose, accepting or declining an invitation, withdrawing one, allocating,
+  flaws, removals, submitting, a pool advantage) re-checks under it that the acting
+  character is still active and still the player's, refusing plainly otherwise; creation allocations, flaws and pool
+  advantages refuse zero, negative, fractional and huge dots (a number of more than 4300
+  digits used to raise an unhandled error); two refusals that
+  raised (accepting an invitation to a coterie staff just deleted, spending after
+  staff removed you) are plain messages. **Owner check:** a coterie still forming
+  (or sent back to forming) with creation flaws summing above 4 dots, or marker
+  rows a player added, has an inflated creation budget from before the marker was
+  reserved. The owner can run, read-only (agents must not): `SELECT c.slug, c.creation_state, a.id, a.advantage_type, a.dots, a.added_by, a.created_at FROM coterie_advantages AS a JOIN coteries AS c ON c.id = a.coterie_id WHERE a.notes = '__creation__' ORDER BY c.id, a.id;` (legitimate
+  rows are included, so provenance needs a manual look) and `SELECT c.slug, c.creation_state, SUM(a.dots) AS flaw_dots FROM coterie_advantages AS a JOIN coteries AS c ON c.id = a.coterie_id WHERE a.notes = '__creation__' AND a.advantage_type = 'flaw' GROUP BY c.id HAVING SUM(a.dots) > 4;`
+  Still unaudited (listed in the release
+  note): staff adding a member, invitations (`accept_invitation`, decline,
+  revoke), donation requests and cancellations, creation allocation, flaw and
+  removal (`creation_allocate`, `creation_flaw`, `creation_remove`: guarded
+  against races as above, but they write no audit row), and the manage page's
+  description, channel, domain and pool-advantage edits. The coterie work on
+  #395 is not finished by this.
 - **The web test suite runs in parallel and fits CI's time limit again.** The
   serial run of 4,528 tests had grown to 14 minutes and more on the runner, past
   the job's 15-minute limit, so every pull request that touched the web app was

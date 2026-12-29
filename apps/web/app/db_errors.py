@@ -42,3 +42,19 @@ def db_unavailable_response(exc: BaseException) -> Optional[Response]:
         )
     resp.headers['Retry-After'] = str(RETRY_AFTER_SECONDS)
     return resp
+
+
+def commit_may_have_applied(exc: BaseException) -> bool:
+    """Whether a commit error says the commit may have reached the database (Turso).
+
+    True when the adapter reports `may_have_applied` anywhere along the exception's
+    chain: COMMIT was sent and the answer was lost, so the change may be saved. A
+    caller must not report that as "nothing was changed" or invite a blind retry.
+    """
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if getattr(exc, 'may_have_applied', False):
+            return True
+        exc = getattr(exc, 'orig', None) or exc.__cause__
+    return False
