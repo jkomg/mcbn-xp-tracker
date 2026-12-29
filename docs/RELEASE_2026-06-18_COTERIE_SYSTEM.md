@@ -206,12 +206,25 @@ Approve Formation and Send Back exactly one wins; the other is refused ("no long
 awaiting sign-off") and writes neither a change nor an audit row. Before, both
 could succeed and leave a signed-off coterie `forming` and open to player edits.
 
-Still unaudited, and still checking state before writing without a lock: members
-added by staff, invitations (`accept_invitation`, decline, revoke), donation
-requests and cancellations, allocation of creation dots, the creation flaw and its
-removal (`creation_flaw`, `creation_remove`), the manage page's description,
-channel and domain edits, and pool advantages. A creation-dot allocation racing a
-submit is therefore not guarded.
+The creation edits are serialised against submission and sign-off the same way.
+Submission takes the write lock and flips `creation_state` to `submitted` before it
+validates (no invitation pending, every dot spent), re-reading the pool under the
+lock, and rolls the flip back if validation fails. `creation_allocate`,
+`creation_flaw`, `creation_remove` and `accept_invitation` start with a conditional
+`UPDATE ... WHERE creation_state = 'forming'` and read the pool only after it;
+`add_advantage` takes the lock before a member's spend reads the pool. A request
+that checked "forming" and then lost the race to a submission or an approval is
+refused ("not in the formation phase") and changes nothing, so a sign-off can no
+longer be followed by an unreviewed allocation or flaw, and a submission can no
+longer be followed by a removal that leaves unspent dots. Staff-only corrections
+(adding or removing a member, domain and advantage edits) are deliberately not
+locked: a staff edit is itself the review.
+
+Still unaudited: members added by staff, invitations (`accept_invitation`, decline,
+revoke), donation requests and cancellations, allocation of creation dots, the
+creation flaw and its removal (`creation_allocate`, `creation_flaw`,
+`creation_remove`; guarded against races as above, but they write no audit row),
+the manage page's description, channel and domain edits, and pool advantages.
 
 The coterie page also links to the Atlas (`/atlas/`). Placing a coterie on the
 map waits on #546.

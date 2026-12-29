@@ -27,18 +27,34 @@
   it checked (the pattern spend approval uses); the loser is refused ("no longer
   awaiting sign-off", "no longer pending", "not in the formation phase") and
   writes nothing, including no audit row. This covers approve, send back,
-  submit, delete, and donation approve and deny. Sheets: these routes make no
+  submit, delete, and donation approve and deny.
+  **The creation edits are serialised against submission and sign-off too.**
+  Submission used to validate the pool (every dot spent, no invitation pending)
+  and only then flip the state, and the routes that change the pool checked
+  "forming" on an unlocked read, so a paused allocation, flaw, removal,
+  invitation answer or member pool advantage could land after sign-off (an
+  unreviewed background on a spent pool, a flaw's bonus dot on an approved
+  coterie), and a removal between validation and submission produced an approved
+  coterie with no allocations and two unspent dots. Now `creation_allocate`,
+  `creation_flaw`, `creation_remove` and `accept_invitation` take the write lock
+  first with a conditional `UPDATE ... WHERE creation_state = 'forming'` and
+  re-read the pool under it; `add_advantage` (a member spending the pool) takes
+  the lock before it reads the pool; and `submit_for_review` takes the lock and
+  flips the state before it validates, rolling the flip back if validation fails.
+  The loser is refused as "not in the formation phase" and changes nothing.
+  Staff-only corrections (adding or removing a member, domain and advantage
+  edits) are deliberately not locked: a staff edit is itself the review.
+  Sheets: these routes make no
   immediate Sheets mirror call, but the nightly reconcile (`_reconcile_audit`)
   copies audit rows to the sheet like any other action. The audit page now links
   a target to the roster only when it is an existing character (a coterie name
   linked to a 404). No schema change. Still unaudited (listed in the release
   note): staff adding a member, invitations (`accept_invitation`, decline,
-  revoke), donation requests and cancellations, creation-dot allocation, the
-  creation flaw and its removal (`creation_flaw`, `creation_remove`), and the
-  manage page's description, channel, domain and pool-advantage edits. Those
-  routes also still check state before writing, so a creation-dot allocation
-  racing a submit is not guarded. The coterie work on #395 is not finished by
-  this.
+  revoke), donation requests and cancellations, creation allocation, flaw and
+  removal (`creation_allocate`, `creation_flaw`, `creation_remove`: guarded
+  against races as above, but they write no audit row), and the manage page's
+  description, channel, domain and pool-advantage edits. The coterie work on
+  #395 is not finished by this.
 
 - **The sheet's dice roller names messy criticals and bestial failures, and
   takes an optional difficulty (#430, slice 1).** From the owner's answers on

@@ -12,6 +12,8 @@ write fail and show the route changed nothing; one case runs on the fake Turso
 transport (tests/fake_turso.py) because that adapter is where a half-committed write
 would show.
 """
+import threading
+
 import pytest
 from flask import Flask
 from flask_wtf.csrf import CSRFProtect
@@ -485,11 +487,31 @@ def test_on_turso_an_audit_failure_saves_nothing(tmp_path, monkeypatch):
 from sqlalchemy import event  # noqa: E402
 
 
-@pytest.fixture(params=['sqlite', 'turso'])
+def _file_app(path):
+    """The coterie app on a SQLite FILE: every request gets its own connection, so a
+    second request really is a second writer (the in-memory app shares one)."""
+    app = Flask(__name__, template_folder=_TEMPLATES_DIR, static_folder=_STATIC_DIR)
+    app.config.update(
+        TESTING=True, SQLALCHEMY_DATABASE_URI=f'sqlite:///{path}',
+        SQLALCHEMY_TRACK_MODIFICATIONS=False, SECRET_KEY='test',
+        WTF_CSRF_ENABLED=False, ALLOWED_DISCORD_IDS={STAFF_ID},
+        WEB_APP_API_WRITE_TOKEN=BOT_TOKEN)
+    db.init_app(app)
+    CSRFProtect().init_app(app)
+    app.register_blueprint(coteries_module.bp, url_prefix='/coteries')
+    app.register_blueprint(api_module.bp, url_prefix='/api')
+    for bp in _STUBS:
+        app.register_blueprint(bp)
+    with app.app_context():
+        db.create_all()
+    return app
+
+
+@pytest.fixture(params=['sqlite-file', 'turso'])
 def make_app(request, tmp_path, monkeypatch):
     def build():
-        if request.param == 'sqlite':
-            return _app()
+        if request.param == 'sqlite-file':
+            return _file_app(tmp_path / 'race-file.sqlite')
         server = FakeTurso(tmp_path / 'race.sqlite')
         server.install(monkeypatch)
         return _turso_app(server)
@@ -507,7 +529,22 @@ def _before_the_first_write(app, action):
         if ran or not statement.lstrip().upper().startswith(('UPDATE', 'INSERT', 'DELETE')):
             return
         ran.append(True)       # set first: the other request's own writes must not re-enter
-        action()
+        # On a thread of its own: Flask scopes the session to the app context, and a
+        # nested test-client call on this thread would reuse the paused request's
+        # session. A second thread is a genuinely independent session and connection,
+        # as a second gunicorn request is.
+        errors = []
+
+        def run():
+            try:
+                action()
+            except BaseException as exc:      # surfaced below, not lost with the thread
+                errors.append(exc)
+        worker = threading.Thread(target=run)
+        worker.start()
+        worker.join()
+        if errors:
+            raise errors[0]
 
     with app.app_context():
         engine = db.engine
@@ -773,3 +810,187 @@ def test_the_audit_page_links_a_character_target_but_not_a_coterie_target(monkey
     assert '/roster/Fiora%20Vance' in body or '/roster/Fiora Vance' in body
     assert f'/roster/{NAME}' not in body and '/roster/The%20Midnight%20Accord' not in body
     assert NAME in body, 'the coterie name is still shown, as plain text'
+
+
+# ---------------------------------------------------------------------------
+# Repair round 2: creation edits against submission and sign-off (P1)
+# ---------------------------------------------------------------------------
+#
+# Submission validates the pool (every dot spent, nothing pending) and sign-off
+# freezes it, but the routes that edit the pool (allocate, flaw, remove, an
+# invitation answer, a member's pool advantage) checked 'forming' on an unlocked
+# read and wrote later. Each case pauses one such request just before its first
+# write, runs the other requests to completion, then lets it resume. The final
+# state must be coherent: never an approved or submitted coterie with unspent dots,
+# an allocation added after sign-off, or an allocation gone after sign-off.
+
+from app.db import CoterieAdvantage, CoterieInvitation  # noqa: E402
+from tests.test_coteries import _pool  # noqa: E402
+
+
+def _advantages(app, coterie_id):
+    with app.app_context():
+        return sorted((a.name, a.dots, a.advantage_type)
+                      for a in CoterieAdvantage.query.filter_by(coterie_id=coterie_id))
+
+
+def _domain(app, coterie_id):
+    with app.app_context():
+        return db.session.get(Coterie, coterie_id).chasse
+
+
+def _spend_and_submit(app):
+    """What another member does while the paused request waits: spend the pool, submit."""
+    leader = _client(app, '111')
+    leader.post(f'/coteries/{SLUG}/creation/allocate',
+                data={'target_kind': 'chasse', 'dots': 2})
+    leader.post(f'/coteries/{SLUG}/submit-for-review')
+
+
+def _approve(app):
+    _client(app, STAFF_ID).post(f'/coteries/{SLUG}/approve-formation')
+
+
+def test_an_allocation_cannot_land_after_sign_off(make_app):
+    app = make_app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    late = _client(app, '111')
+    stop = _before_the_first_write(app, lambda: (_spend_and_submit(app), _approve(app)))
+
+    late.post(f'/coteries/{SLUG}/creation/allocate',
+              data={'target_kind': 'background', 'target_name': 'Haven', 'dots': 2})
+    stop()
+
+    assert _state(app, coterie_id) == ('active', 'active', None)
+    assert _advantages(app, coterie_id) == [], 'no unreviewed background after approval'
+    assert _domain(app, coterie_id) == 2
+    assert _pool(app, coterie_id) == 0
+    assert any('not in the formation phase' in m for m in _flashes(late))
+
+
+def test_an_allocation_cannot_overspend_a_pool_a_submission_just_counted(make_app):
+    app = make_app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    late = _client(app, '111')
+    stop = _before_the_first_write(app, lambda: _spend_and_submit(app))
+
+    late.post(f'/coteries/{SLUG}/creation/allocate',
+              data={'target_kind': 'background', 'target_name': 'Haven', 'dots': 2})
+    stop()
+
+    assert _state(app, coterie_id)[0] == 'submitted'
+    assert _advantages(app, coterie_id) == []
+    assert _domain(app, coterie_id) == 2
+    assert _pool(app, coterie_id) == 0
+
+
+def test_a_removal_cannot_slip_between_submission_validating_and_submitting(make_app):
+    app = make_app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    fiora = _client(app, '111')
+    fiora.post(f'/coteries/{SLUG}/creation/allocate',
+               data={'target_kind': 'background', 'target_name': 'Haven', 'dots': 2})
+    with app.app_context():
+        haven_id = CoterieAdvantage.query.filter_by(coterie_id=coterie_id).one().id
+    remover = _client(app, '111')
+    stop = _before_the_first_write(
+        app, lambda: remover.post(f'/coteries/{SLUG}/creation/remove/{haven_id}'))
+
+    fiora.post(f'/coteries/{SLUG}/submit-for-review')
+    stop()
+
+    # The removal returned the two dots, so the submission must be refused: it may
+    # never leave a submitted coterie with zero allocations and two unspent dots.
+    assert _state(app, coterie_id)[0] == 'forming'
+    assert _advantages(app, coterie_id) == []
+    assert _pool(app, coterie_id) == 2
+    assert any('Allocate your creation dots' in m for m in _flashes(fiora))
+    assert _rows(app, 'coterie_formation_submitted') == []
+
+
+def test_a_flaw_cannot_land_after_sign_off(make_app):
+    app = make_app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    late = _client(app, '111')
+    stop = _before_the_first_write(app, lambda: (_spend_and_submit(app), _approve(app)))
+
+    late.post(f'/coteries/{SLUG}/creation/flaw', data={'flaw_name': 'Adversary', 'dots': 1})
+    stop()
+
+    assert _state(app, coterie_id) == ('active', 'active', None)
+    assert _advantages(app, coterie_id) == [], 'no flaw added after approval'
+    assert _pool(app, coterie_id) == 0, 'and no bonus dot credited to the signed-off pool'
+    assert any('not in the formation phase' in m for m in _flashes(late))
+
+
+def test_a_removal_cannot_land_after_sign_off(make_app):
+    app = make_app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    fiora = _client(app, '111')
+    fiora.post(f'/coteries/{SLUG}/creation/allocate',
+               data={'target_kind': 'background', 'target_name': 'Haven', 'dots': 2})
+    with app.app_context():
+        haven_id = CoterieAdvantage.query.filter_by(coterie_id=coterie_id).one().id
+    remover = _client(app, '111')
+
+    def submit_and_approve():
+        _client(app, '111').post(f'/coteries/{SLUG}/submit-for-review')
+        _approve(app)
+    stop = _before_the_first_write(app, submit_and_approve)
+
+    remover.post(f'/coteries/{SLUG}/creation/remove/{haven_id}')
+    stop()
+
+    assert _state(app, coterie_id) == ('active', 'active', None)
+    assert _advantages(app, coterie_id) == [('Haven', 2, 'background')], \
+        'the approved allocation is still there'
+    assert _pool(app, coterie_id) == 0, 'not an approved coterie with two unspent dots'
+    assert any('after sign-off' in m for m in _flashes(remover))
+
+
+def test_an_invitation_answered_after_submission_adds_no_dots(make_app):
+    app = make_app()
+    with app.app_context():
+        db.session.add(DbCharacter(character_name='Kira', player_discord='222',
+                                   active=True, status='active'))
+        db.session.add(DbCharacter(character_name='Fiora', player_discord='111',
+                                   active=True, status='active'))
+        db.session.commit()
+        kira_id = DbCharacter.query.filter_by(character_name='Kira').one().id
+    fiora, kira = _client(app, '111'), _client(app, '222')
+    fiora.post('/coteries/propose', data={'name': 'Lamplighters', 'invite_ids': [kira_id]})
+    with app.app_context():
+        invite_id = CoterieInvitation.query.one().id
+        coterie_id = Coterie.query.one().id
+    fiora.post('/coteries/lamplighters/creation/allocate',
+               data={'target_kind': 'chasse', 'dots': 2})
+
+    def withdraw_and_submit():
+        fiora.post(f'/coteries/lamplighters/invite/{invite_id}/revoke')
+        fiora.post('/coteries/lamplighters/submit-for-review')
+    stop = _before_the_first_write(app, withdraw_and_submit)
+
+    kira.post(f'/coteries/lamplighters/invite/{invite_id}/accept')
+    stop()
+
+    assert _state(app, coterie_id)[0] == 'submitted'
+    with app.app_context():
+        assert [m.character.character_name for m in Coterie.query.one().members] == ['Fiora']
+        assert CoterieInvitation.query.one().status == 'revoked'
+    assert _pool(app, coterie_id) == 0, 'no two unspent dots added to a counted pool'
+
+
+def test_a_members_pool_advantage_cannot_spend_dots_a_submission_counted(make_app):
+    app = make_app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    late = _client(app, '111')
+    stop = _before_the_first_write(app, lambda: _spend_and_submit(app))
+
+    late.post(f'/coteries/{SLUG}/advantages',
+              data={'name': 'Contacts', 'dots': 2, 'advantage_type': 'background'})
+    stop()
+
+    assert _state(app, coterie_id)[0] == 'submitted'
+    assert _advantages(app, coterie_id) == [], 'the pool was already empty'
+    assert _pool(app, coterie_id) == 0
+    assert any('free dot(s) remaining' in m for m in _flashes(late))

@@ -82,6 +82,47 @@ def _claim(model, row_id: int, expected: dict, **values) -> bool:
     return True
 
 
+def _lock_forming(coterie: Coterie) -> bool:
+    """Take the write lock and confirm the coterie is still in formation.
+
+    Every route that changes what sign-off reviews (the creation dots, flaws and
+    allocations, the member list that sizes the pool, the free-dot pool itself)
+    calls this BEFORE it reads the pool or validates anything, and submission
+    does the same before it validates. The conditional UPDATE is the first write,
+    so it holds the write lock until the route commits or rolls back; a request
+    that checked 'forming' on an unlocked read and then lost the race to a
+    submission or an approval matches no row and is refused, changing nothing.
+    Everything the session loaded before the lock is stale (another request may
+    have changed the pool in between), so it is expired and re-read under the lock.
+    A caller that then refuses must roll back (`_refuse`) to release the lock.
+    """
+    if not _claim(Coterie, coterie.id, {'creation_state': 'forming'},
+                  updated_at=datetime.now(timezone.utc)):
+        return False
+    db.session.expire_all()
+    return True
+
+
+def _lock_pool(coterie: Coterie) -> bool:
+    """Take the write lock on a coterie of any state and re-read it.
+
+    For a route that spends or edits the free-dot pool but is also legitimate
+    after formation (a member adding a pool advantage): it only has to be
+    serialised against submission, which holds the same lock while it validates.
+    """
+    if not _claim(Coterie, coterie.id, {}, status=Coterie.__table__.c.status):
+        return False          # the coterie was deleted in the meantime
+    db.session.expire_all()
+    return True
+
+
+def _refuse(slug: str, message: str, category: str = 'danger'):
+    """Refuse after the write lock was taken: release it, then explain."""
+    db.session.rollback()
+    flash(message, category)
+    return redirect(url_for('coteries.view', slug=slug))
+
+
 def _commit_audited(actor: str, action_type: str, target: str,
                     details: str, what: str) -> bool:
     """Commit the pending change and its audit row as one transaction.
@@ -669,14 +710,17 @@ def add_advantage(slug: str):
     if advantage_type not in ('background', 'merit', 'flaw'):
         advantage_type = 'background'
 
-    # Spending from the shared free dot pool (flaws add dots, don't spend them)
+    # Spending from the shared free dot pool (flaws add dots, don't spend them).
+    # The pool is read under the write lock, so this cannot spend dots that a
+    # submission, which holds the same lock while it validates, has just counted.
     if advantage_type != 'flaw' and is_member_flag and not is_staff():
+        if not _lock_pool(coterie):
+            abort(404)
         if not _drain_pool(coterie, dots, prefer=member):
-            flash(
+            return _refuse(
+                slug,
                 f'Only {_pool_available(coterie)} free dot(s) remaining in the pool.',
-                'danger',
             )
-            return redirect(url_for('coteries.view', slug=slug))
 
     adv = CoterieAdvantage(
         coterie_id=coterie.id,
@@ -1185,6 +1229,18 @@ def accept_invitation(slug: str, invite_id: int):
         )
         return redirect(url_for('coteries.index'))
 
+    # Joining adds creation dots to the pool, so it is serialised against
+    # submission like the other creation edits: an answer that arrives after the
+    # coterie was submitted (the leader withdrew the invitation and submitted) would
+    # add unspent dots to a pool sign-off has already counted.
+    if not _lock_forming(coterie):
+        flash(f'{coterie.name} is no longer in the formation phase.', 'warning')
+        return redirect(url_for('coteries.index'))
+    if invite.status != 'pending':
+        db.session.rollback()
+        flash('This invitation has already been answered or withdrawn.', 'warning')
+        return redirect(url_for('coteries.index'))
+
     now = datetime.now(timezone.utc)
     db.session.add(CoterieMember(
         coterie_id=coterie.id,
@@ -1287,23 +1343,27 @@ def creation_allocate(slug: str):
         flash('Must allocate at least 1 dot.', 'danger')
         return redirect(url_for('coteries.view', slug=slug))
 
+    # Lock first, then read the pool: a submission or approval that got in between
+    # the check above and this write leaves no row to claim, and the budget below is
+    # read under the lock, so two members cannot both spend the same dots.
+    if not _lock_forming(coterie):
+        flash('This coterie is not in the formation phase.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+
     # Check pool budget
     budget = _creation_budget(coterie)
     if dots > budget['left']:
-        flash(f'Only {budget["left"]} creation dot(s) remaining.', 'danger')
-        return redirect(url_for('coteries.view', slug=slug))
+        return _refuse(slug, f'Only {budget["left"]} creation dot(s) remaining.')
 
     if target_kind in ('chasse', 'lien', 'portillon'):
         current = getattr(coterie, target_kind)
         if current + dots > _CREATION_DOMAIN_MAX:
-            flash(f'{target_kind.title()} cannot exceed {_CREATION_DOMAIN_MAX} at creation.', 'danger')
-            return redirect(url_for('coteries.view', slug=slug))
+            return _refuse(slug, f'{target_kind.title()} cannot exceed {_CREATION_DOMAIN_MAX} at creation.')
         setattr(coterie, target_kind, current + dots)
 
     elif target_kind in ('background', 'merit'):
         if not target_name:
-            flash('Trait name is required.', 'danger')
-            return redirect(url_for('coteries.view', slug=slug))
+            return _refuse(slug, 'Trait name is required.')
         adv = CoterieAdvantage(
             coterie_id=coterie.id,
             name=target_name,
@@ -1316,8 +1376,7 @@ def creation_allocate(slug: str):
         db.session.add(adv)
 
     else:
-        flash('Invalid target type.', 'danger')
-        return redirect(url_for('coteries.view', slug=slug))
+        return _refuse(slug, 'Invalid target type.')
 
     # Creation dots are spent from the shared pool, drawing on the allocating
     # member's own dots first.
@@ -1354,10 +1413,15 @@ def creation_flaw(slug: str):
         flash('Flaw name is required.', 'danger')
         return redirect(url_for('coteries.view', slug=slug))
 
+    # Lock first: a flaw credits the pool, so it must not land after a submission
+    # or approval has frozen the pool (see _lock_forming).
+    if not _lock_forming(coterie):
+        flash('This coterie is not in the formation phase.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+
     current_flaw_dots = _creation_flaw_dots(coterie)
     if current_flaw_dots + dots > _CREATION_FLAW_MAX:
-        flash(f'Maximum {_CREATION_FLAW_MAX} flaw dots allowed at creation.', 'danger')
-        return redirect(url_for('coteries.view', slug=slug))
+        return _refuse(slug, f'Maximum {_CREATION_FLAW_MAX} flaw dots allowed at creation.')
 
     # Create flaw entry (tagged __creation__ so we know it's from formation)
     flaw = CoterieAdvantage(
@@ -1395,9 +1459,18 @@ def creation_remove(slug: str, adv_id: int):
     if member is None:
         abort(403)
 
+    # Lock first, then find the allocation: removing one returns dots to the pool,
+    # so it must not land after a submission validated a spent pool, or after sign-off.
+    if not _lock_forming(coterie):
+        flash('Cannot edit allocations after sign-off.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+
     adv = CoterieAdvantage.query.filter_by(
         id=adv_id, coterie_id=coterie.id, notes='__creation__'
-    ).first_or_404()
+    ).first()
+    if adv is None:
+        db.session.rollback()
+        abort(404)
 
     dots = adv.dots
     is_flaw = adv.advantage_type == 'flaw'
@@ -1412,20 +1485,20 @@ def creation_remove(slug: str, adv_id: int):
         # can remove a flaw whose bonus dots the coterie has already spent and
         # leave the sheet over-allocated.
         if not _drain_pool(coterie, dots, prefer=owner):
-            flash(
+            return _refuse(
+                slug,
                 f'Cannot remove "{adv.name}" — its bonus dot(s) have already been spent. '
                 'Remove an allocation first.',
-                'danger',
             )
-            return redirect(url_for('coteries.view', slug=slug))
         db.session.delete(adv)
     else:
         db.session.delete(adv)
         _credit_pool(coterie, dots, prefer=owner)
 
     coterie.updated_at = datetime.now(timezone.utc)
+    adv_name = adv.name
     db.session.commit()
-    flash(f'Removed "{adv.name}" — {dots} creation dot(s) {"returned" if not is_flaw else "forfeited"}.', 'info')
+    flash(f'Removed "{adv_name}" — {dots} creation dot(s) {"returned" if not is_flaw else "forfeited"}.', 'info')
     return redirect(url_for('coteries.view', slug=slug))
 
 
@@ -1447,37 +1520,40 @@ def submit_for_review(slug: str):
     if member is None:
         abort(403)
 
+    # Take the write lock and flip the state BEFORE validating, then validate on a
+    # re-read under the lock. The conditional UPDATE matches only while the coterie
+    # is still 'forming', so of two simultaneous submits only the first proceeds
+    # (the other is refused and writes no second audit row), and every allocation,
+    # flaw, removal and invitation answer is serialised against it: none can slip
+    # between the validation below and the state change. A failed validation rolls
+    # the flip back.
+    if not _claim(Coterie, coterie.id, {'creation_state': 'forming'},
+                  creation_state='submitted', updated_at=datetime.now(timezone.utc)):
+        flash('This coterie is not in the formation phase.', 'warning')
+        return redirect(url_for('coteries.view', slug=slug))
+    db.session.expire_all()
+
     pending = _pending_invites(coterie)
     if pending:
         names = ', '.join(i.character.character_name for i in pending)
-        flash(
+        return _refuse(
+            slug,
             f'Still waiting on {names} to answer their invitation. Their creation '
             'dots join the pool on accept, so settle invitations before sign-off.',
-            'danger',
         )
-        return redirect(url_for('coteries.view', slug=slug))
 
     # Allocation routes are gated on 'forming', so any dots left unspent at
     # sign-off are lost for good. Block rather than silently burn them.
     budget = _creation_budget(coterie)
     if budget['used'] == 0:
-        flash('Allocate your creation dots before submitting for sign-off.', 'danger')
-        return redirect(url_for('coteries.view', slug=slug))
+        return _refuse(slug, 'Allocate your creation dots before submitting for sign-off.')
     if budget['left'] > 0:
-        flash(
+        return _refuse(
+            slug,
             f'{budget["left"]} creation dot(s) still unspent — allocate them before '
             'submitting, as they cannot be spent after sign-off.',
-            'danger',
         )
-        return redirect(url_for('coteries.view', slug=slug))
 
-    # Claimed under the write lock: of two simultaneous submits (two members, or a
-    # double click) only the first matches 'forming'; the other is refused as
-    # "not in the formation phase" and writes no second audit row.
-    if not _claim(Coterie, coterie.id, {'creation_state': 'forming'},
-                  creation_state='submitted', updated_at=datetime.now(timezone.utc)):
-        flash('This coterie is not in the formation phase.', 'warning')
-        return redirect(url_for('coteries.view', slug=slug))
     if not _commit_audited(
             f'player:{member.character.character_name}',
             'coterie_formation_submitted', coterie.name,
