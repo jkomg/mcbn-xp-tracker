@@ -1,14 +1,18 @@
 """Pins which processes server.py will kill on the way out, and what scratch it accepts (#432).
 
-Standard library only; no Flask app is built. The one test that really kills a
-processes start their own throwaway children and signal only those.
+Standard library only; no Flask app is built. The tests that really kill start
+their own throwaway processes and signal only those, and each test process draws
+its own random tokens, so two copies of this file (two `e2e:local` runs, each of
+which runs it first) can run at once without touching each other's processes.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import os
+import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -18,8 +22,10 @@ from pathlib import Path
 
 SERVER_PATH = Path(__file__).resolve().parent / 'server.py'
 
-TOKEN = 'a1b2c3d4' * 4  # 32 hex characters
-OTHER_TOKEN = 'f0e1d2c3' * 4
+# Random per test process (32 lower-case hex characters). kill_tagged_processes
+# scans the whole machine, so fixed tokens would let a concurrent run kill these.
+TOKEN = secrets.token_hex(16)
+OTHER_TOKEN = secrets.token_hex(16)
 
 
 def _load_server():
@@ -61,34 +67,68 @@ class KillTaggedTest(unittest.TestCase):
     def tearDown(self):
         for proc in self.procs:
             if proc.poll() is None:
-                proc.kill()
+                try:  # a bystander leads its own session; take its `sleep` with it
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    proc.kill()
             proc.wait(timeout=10)
-            proc.stdout.close()
+            if proc.stdout:
+                proc.stdout.close()
 
     # -- helpers ---------------------------------------------------------
 
     def _spawn(self, token=None, grandchild=False, new_group=False):
-        """A throwaway python process, optionally tagged the way run.mjs tags Playwright.
+        """A throwaway process, tagged the way run.mjs tags Playwright when given a token.
 
-        With grandchild=True it starts a child of its own (a stand-in for Chromium) and
-        prints that child's pid, so the test can check it too.
+        Tagged means `node --title=e2e-local-<token> -e <script>`, the real shape.
+        With grandchild=True it starts a child of its own in a process group of its
+        own (a stand-in for Chromium) and prints that child's pid.
         """
-        code = 'import subprocess, sys, time\n'
+        script = "setInterval(()=>{},1000);"
         if grandchild:
-            code += ("c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], start_new_session=True)\n"
-                     "print(c.pid, flush=True)\n")
-        code += 'time.sleep(120)'
-        argv = [sys.executable, '-c', code]
+            script = ("const c=require('node:child_process').spawn('sleep',['120'],{detached:true,stdio:'ignore'});"
+                      "console.log(c.pid);") + script
+        else:
+            script = "console.log(0);" + script
+        argv = ['node', '-e', script]
         if token:
-            argv.append(f'--title=e2e-local-{token}')
+            argv.insert(1, f'--title=e2e-local-{token}')
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True, start_new_session=new_group)
         self.procs.append(proc)
         child_pid = int(proc.stdout.readline()) if grandchild else None
+        self._wait_listed(proc)
+        return proc, child_pid
+
+    def _wait_listed(self, proc):
         for _ in range(50):  # until ps can see the command line
             if any(p == proc.pid for p, _, _ in self.server.list_processes()):
-                break
+                return
             time.sleep(0.1)
-        return proc, child_pid
+
+    def _bystanders(self, token):
+        """Long-lived processes that mention the token in every way but the real one."""
+        sleep_py = 'import time; time.sleep(120)'
+        title = f'e2e-local-{token}'
+        argvs = {
+            'prefix': ['python3', '-c', sleep_py, f'x{title}'],
+            'suffix': ['python3', '-c', sleep_py, f'{title}x'],
+            'path': ['python3', '-c', sleep_py, f'/tmp/{title}'],
+            'bare argument': ['python3', '-c', sleep_py, title],
+            'title option after python code': ['python3', '-c', sleep_py, f'--title={title}'],
+            'sh -c body': ['sh', '-c', f'sleep 120; : {title}'],
+            'sh -c argument': ['sh', '-c', 'sleep 120', title],
+            'python -c argument': ['python3', '-c', f'import time; time.sleep(120)  # {title}'],
+            'node -e argument': ['node', '-e', 'setInterval(()=>{},1000)', title],
+            'node -e body': ['node', '-e', f'setInterval(()=>{{}},1000);/*{title}*/'],
+            'node, title not first': ['node', '-e', 'setInterval(()=>{},1000)', f'--title={title}x'],
+        }
+        out = {}
+        for name, argv in argvs.items():
+            proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, start_new_session=True)
+            self.procs.append(proc)
+            out[name] = proc
+            self._wait_listed(proc)
+        return out
 
     def _run(self, token=TOKEN, **kwargs):
         return self.server.kill_tagged_processes(token, sleep=lambda _s: None, **kwargs)
@@ -105,6 +145,16 @@ class KillTaggedTest(unittest.TestCase):
         self.assertTrue(_wait_gone(grandchild), 'its child, in a group of its own, must die too')
         self.assertIsNone(other_run.poll(), 'a different run token must be left alone')
         self.assertIsNone(untagged.poll(), 'an untagged process must be left alone')
+
+    def test_bystanders_that_only_mention_the_token_survive(self):
+        bystanders = self._bystanders(TOKEN)
+        tagged, grandchild = self._spawn(TOKEN, grandchild=True, new_group=True)
+        self.assertIn('killed', self._run())
+        self.assertTrue(_wait_gone(tagged.pid))
+        self.assertTrue(_wait_gone(grandchild))
+        time.sleep(0.5)
+        for name, proc in bystanders.items():
+            self.assertIsNone(proc.poll(), f'bystander ({name}) must survive')
 
     @unittest.skipUnless(shutil.which('node'), 'node is needed to start a process the way run.mjs does')
     def test_a_node_process_started_the_way_run_mjs_does_it_is_found_after_node_renames_it(self):
@@ -160,25 +210,31 @@ class KillTaggedTest(unittest.TestCase):
     def test_it_never_signals_the_launcher_itself(self):
         recorded = []
         me = os.getpid()
-        fake = [(me, 1, f'python server.py {f'--title=e2e-local-{TOKEN}'}'), (999991, me, 'child')]
+        fake = [(me, 1, f'/usr/bin/node --title=e2e-local-{TOKEN} cli.js'), (999991, me, 'child')]
         self.server.kill_tagged_processes(
             TOKEN, processes=lambda: fake, kill=lambda pid, sig: recorded.append(pid), sleep=lambda _s: None)
         self.assertNotIn(me, recorded)
 
-    def test_the_token_must_be_an_exact_argument_not_a_substring(self):
-        recorded = []
-        marker = f'--title=e2e-local-{TOKEN}'
-        fake = [(500001, 1, f'node notes about {marker}x'), (500002, 1, f'node --note={marker}'),
-                (500003, 1, f'node {marker.upper()}')]
-        self.server.kill_tagged_processes(
-            TOKEN, processes=lambda: fake, kill=lambda pid, sig: recorded.append(pid), sleep=lambda _s: None)
-        self.assertEqual(recorded, [])
+    def test_only_the_anchored_shapes_match(self):
+        title = f'e2e-local-{TOKEN}'
+        yes = [title, f'  {title}  ', f'node --title={title} cli.js test', f'/opt/homebrew/bin/node --title={title}',
+               f'/usr/local/bin/node --title={title} /x/worker.js']
+        no = [f'node notes about --title={title}x', f'node --note=--title={title}', f'node --TITLE={title.upper()}',
+              f'sh -c sleep 1; : {title}', f'python3 -c x {title}', f'node -e x {title}', f'node -e x --title={title}',
+              f'node --stack-size=1 --title={title} x', f'xnode --title={title}', f'/bin/nodejs --title={title}',
+              f'{title}x', f'x{title}', f'/tmp/{title}', f'{title} extra', f'tail -f /var/log/{title}.log']
+        for command in yes:
+            with self.subTest(yes=command):
+                self.assertTrue(self.server.is_tagged(command, TOKEN))
+        for command in no:
+            with self.subTest(no=command):
+                self.assertFalse(self.server.is_tagged(command, TOKEN))
 
     # -- what it refuses -----------------------------------------------------
 
     def test_a_malformed_token_kills_nothing(self):
         recorded = []
-        fake = [(500001, 1, 'node --title=e2e-local- x'), (500002, 1, 'node --title=e2e-local-')]
+        fake = [(500001, 1, f'node --title=e2e-local-{TOKEN}'), (500002, 1, 'e2e-local-')]
         for token in ('', 'abc', 'g' * 32, TOKEN[:-1], TOKEN + '0', TOKEN.upper(), None, 12345, ' ' + TOKEN):
             with self.subTest(token=token):
                 result = self.server.kill_tagged_processes(
@@ -197,7 +253,7 @@ class KillTaggedTest(unittest.TestCase):
         def boom(pid, sig):
             raise OverflowError('too big')
 
-        fake = [(500001, 1, f'node {f'--title=e2e-local-{TOKEN}'}')]
+        fake = [(500001, 1, f'node --title=e2e-local-{TOKEN}')]
         self.server.kill_tagged_processes(TOKEN, processes=lambda: fake, kill=boom, sleep=lambda _s: None)
 
 

@@ -240,15 +240,27 @@ def prepare_scratch(raw: str) -> Path:
 TOKEN_RE = re.compile(r'[0-9a-f]{32}')
 
 
-def title_markers(token: str) -> frozenset[str]:
-    """How the run's processes show in `ps`: the Node option run.mjs gives Playwright.
+def is_tagged(command: str, token: str) -> bool:
+    """Is this `ps` command line one of the run's Node processes? Position-anchored.
 
-    Node's child_process.fork hands its options on, so the worker carries it too.
-    At exec the argument reads --title=e2e-local-<token>; once Node has started it
-    sets the process title, and `ps` then shows only e2e-local-<token>. Both are
-    matched, as a whole argument and nothing looser.
+    run.mjs starts Playwright as `node --title=e2e-local-<token> cli.js ...` (the
+    option comes first) and Node hands it to the workers. Two shapes are real:
+    at exec the line is `<path>/node --title=e2e-local-<token> ...`; once Node has
+    set its process title, `ps` shows only `e2e-local-<token>`. Anything else that
+    merely contains the token (an argument to sh, python or `node -e`, a prefix,
+    suffix or path) is not the run's process and is left alone.
+
+    `ps` flattens argv into one string, so it cannot tell a real
+    `node --title=...` from someone typing the same words; the 128-bit token is
+    what makes that a non-event. Residual risk: a person pastes the run's token
+    into their own `node --title=e2e-local-<token>` command while the run is
+    being cleaned up. A node under a path containing whitespace is not matched
+    (run.mjs refuses to start with one).
     """
-    return frozenset({f'--title=e2e-local-{token}', f'e2e-local-{token}'})
+    title = f'e2e-local-{token}'
+    command = command.strip()
+    return command == title or re.fullmatch(
+        rf'(?:\S*/)?node\s+--title={title}(?:\s.*)?', command, re.DOTALL) is not None
 
 
 def list_processes() -> list[tuple[int, int, str]]:
@@ -267,13 +279,11 @@ def list_processes() -> list[tuple[int, int, str]]:
 def find_tagged(processes, token: str, never: frozenset[int]) -> set[int]:
     """The tagged processes plus everything descended from them, minus `never`.
 
-    A process is tagged if its command line has the exact argument
-    --title=e2e-local-<token> or e2e-local-<token> (see title_markers). Descendants are followed through the parent pids
-    in this one listing, which is how Chromium and ffmpeg (children of the
+    A process is tagged if `is_tagged` says so. Descendants are followed through
+    the parent pids in this one listing, which is how Chromium and ffmpeg (children of the
     worker, in process groups of their own) are reached.
     """
-    markers = title_markers(token)
-    found = {pid for pid, _ppid, command in processes if markers & set(command.split())}
+    found = {pid for pid, _ppid, command in processes if is_tagged(command, token)}
     children: dict[int, list[int]] = {}
     for pid, ppid, _command in processes:
         children.setdefault(ppid, []).append(pid)

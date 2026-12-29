@@ -225,6 +225,9 @@ for (const [label, command, args, cwd] of selfChecks) {
 // is started with `--title=e2e-local-<token>`, which shows in its command line and is
 // handed on to its worker, so if this process is killed outright the launcher can find
 // and kill both, and the browsers under them, by that token alone.
+// The launcher recognises Node by `<path>/node --title=...` in `ps`, which cannot be
+// split reliably if the path has whitespace in it.
+if (/\s/.test(process.execPath)) await fail(`Node's path contains whitespace (${process.execPath}); use a Node installed elsewhere.`, 2)
 const runToken = randomBytes(16).toString("hex")
 
 scratch = mkdtempSync(join(tmpdir(), "mcbn-e2e-local-"))

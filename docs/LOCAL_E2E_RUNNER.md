@@ -48,11 +48,13 @@ checks the login is real: with no cookie, `/api/auth/me` is 401 and
   Set 1 and the Discord round trips).
 - Google Sheets mirroring, Turso and Cloud Storage. None is configured, and the
   launcher checks at start-up that none is (see below).
-- The rest of the manual plan: the revision cycle, tampered drafts,
-  normalisation and volume (Sets 3 to 8), and the feature sets that follow:
-  save and start new (Set 9), background stories (Set 10), loresheet effects
-  (Set 11), merit and flaw details (Set 12), flaws linked to their background
-  (Set 13) and the later ones. The existing live spec covers some of Sets 3 to 8
+- The rest of the manual plan: staff review beyond the one approval, the revision
+  cycle, tampered drafts, normalisation and volume (Sets 3 to 8), and the feature
+  sets that follow: save and start new (Set 9), background stories (Set 10),
+  loresheet effects (Set 11), merit and flaw details (Set 12), flaws linked to
+  their background (Set 13), merit and flaw restrictions (Set 14), sect choice
+  (Set 15), Mystic of the Void (Set 16), the optional coterie pick (Set 17),
+  Ingrained Discipline powers (Set 18) and powers above their dots (Set 19). The existing live spec covers some of Sets 3 to 8
   against dev; moving any of them here is a later slice.
 - Anything in CI. `ci.yml` does not call this runner.
 
@@ -170,12 +172,16 @@ non-scratch database, ambient Google credentials and a `HOME` outside the
 scratch directory.
 
 `test_kill_tagged.py` pins what the launcher kills on the way out and what scratch
-it accepts. It starts real throwaway processes: one carrying the run token with
-a child of its own in a separate process group (the stand-in for Chromium), one
-with a different token, and one with none. Only the first pair dies. It also
+it accepts. It starts real throwaway processes: a Node process started the way
+`run.mjs` starts Playwright, with a child of its own in a separate process group
+(the stand-in for Chromium). Only that pair dies. Bystanders survive: one with a
+different token, one with none, and ones that carry this run's token as a prefix,
+suffix, path, bare argument, `sh -c` body, `python -c` argument or `node -e`
+argument. Every real-kill test uses a fresh random token per test process, so two
+copies of the tests (or two `e2e:local` runs) at once do not touch each other. It also
 checks that a process that appears after the first scan is still caught, that
-the launcher never signals itself, that the token must be an exact argument
-rather than a substring, that a malformed token (empty, short, non-hex, upper
+the launcher never signals itself, that the token must
+be in the anchored shape rather than a substring, that a malformed token (empty, short, non-hex, upper
 case, not a string) kills nothing, that errors from `ps` or `kill` do not escape,
 that the result does not depend on `TZ` or locale, and a symlinked, non-empty,
 foreign-owned or non-directory `--scratch` is refused. `args.test.mjs` pins the
@@ -219,6 +225,10 @@ approach stops being enough, ask the owner first.
 
 ### Cleanup
 
+`E2E_LOCAL_TEST_HOLD_AFTER_SPAWN=1` is a test-only hook: it makes the runner sleep
+120 seconds right after starting Playwright, so a test can kill the runner at that
+moment. Nothing sets it in normal use.
+
 A normal run, a failed run, `SIGINT`, `SIGTERM` and `SIGHUP` sent to the runner
 alone (not to its process group, which is what a harness or `timeout` does) all
 stop the Playwright run, stop the server, and remove the scratch directory. A
@@ -236,8 +246,18 @@ to the worker closes when the worker dies.
 so without trusting a file, a pid or a timestamp. The runner makes a random
 128-bit token and gives it to the launcher when it starts it, before Playwright
 exists. Playwright is started with `--title=e2e-local-<token>`, which shows in
-its command line (as `--title=e2e-local-<token>` at exec, and as just `e2e-local-<token>` once Node has renamed the process) and in its worker's. When the launcher's stdin closes it lists
-processes with `ps`, takes every one that has either of those as a whole argument, adds everything
+its command line and in its worker's. The match is anchored to the two shapes
+that really occur: at exec the line is `<path>/node --title=e2e-local-<token> ...`
+(the option is the first argument), and once Node has renamed the process `ps`
+shows only `e2e-local-<token>`. A process that merely has the token somewhere
+in its arguments (an argument to `sh -c`, `python -c` or `node -e`, a prefix,
+suffix or path) is not matched and is left alone. `ps` flattens argv into one
+string, so it cannot tell a real `node --title=...` from someone typing the same
+words; the residual risk is a person pasting the run's 128-bit token into their
+own `node --title=e2e-local-<token>` command during cleanup. The runner refuses
+to start under a Node whose path contains whitespace, because that path could not
+be matched. When the launcher's stdin closes it lists
+processes with `ps`, takes every one of those shapes, adds everything
 descended from them (that is how Chromium and ffmpeg are found), and sends
 `SIGKILL` to each. It scans at least twice, 0.3 s apart, and keeps scanning while
 it finds anything, so a Playwright that was only just being started when the runner
