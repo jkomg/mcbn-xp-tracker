@@ -10,6 +10,9 @@
  * Rejected on purpose, among others: -c/--config (it could select the live suite,
  * whose default target is the dev site), --project, --browser, --output, --ui,
  * --shard, --test-list, --tsconfig, -u/--update-snapshots, and `--`.
+ *
+ * It also holds checkNodePath, the one other check run.mjs makes before it starts
+ * anything, kept here so the same test file covers both.
  */
 import { isAbsolute } from "node:path"
 
@@ -106,4 +109,23 @@ function badFilter(arg) {
 
 function refuse(error) {
     return { ok: false, error }
+}
+
+/**
+ * Is this Node one the launcher's sweep can find? server.py recognises the run's
+ * Playwright in `ps` by `<path>/node --title=e2e-local-<token> ...`. `ps` flattens
+ * argv into one string, so a path with whitespace in it cannot be split reliably, and
+ * a binary not named exactly `node` (`nodejs`, `node22`, `bun`) would not match the
+ * pattern, so a runner killed outright would leave Playwright behind.
+ *
+ * @param {string} execPath process.execPath
+ * @returns {string | null} why the runner must refuse to start, or null
+ */
+export function checkNodePath(execPath) {
+    if (/\s/.test(execPath)) return `Node's path contains whitespace (${execPath}); use a Node installed elsewhere.`
+    const binary = execPath.split(/[\\/]/).pop()
+    if (binary !== "node") {
+        return `Node's binary is named ${JSON.stringify(binary)} (${execPath}), not "node"; the launcher's leftover-process sweep only matches "node". Use a Node installed as "node".`
+    }
+    return null
 }

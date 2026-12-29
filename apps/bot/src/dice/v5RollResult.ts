@@ -39,7 +39,8 @@ export interface OutcomeInfo {
 const OUTCOME_INFO: Record<V5Outcome, OutcomeInfo> = {
   [V5Outcome.TotalFailure]: { label: 'Total Failure', color: 0xffcc00 },
   [V5Outcome.BestialFailure]: { label: 'Bestial Failure', color: 0xcd0e0e },
-  [V5Outcome.Failure]: { label: 'Failed', color: 0x000000 },
+  // Not 0x000000: Discord reads 0 as "no colour" and draws the embed with no side bar.
+  [V5Outcome.Failure]: { label: 'Failed', color: 0x4f545c },
   [V5Outcome.Success]: { label: 'Success', color: 0x66ff33 },
   [V5Outcome.MessyCritical]: { label: 'Messy Critical', color: 0xff0066 },
   [V5Outcome.Critical]: { label: 'Critical', color: 0x66ffcc },

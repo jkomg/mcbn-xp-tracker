@@ -1,7 +1,9 @@
 /**
  * /rouse — a Rouse check, ported from Saulot. The reroll is the player's
- * choice here: nothing in the repo's rules text or Saulot's code ties it to
- * Blood Potency (see docs/BOT.md, owner question). Writes nothing anywhere.
+ * choice here: Saulot's reroll has no Blood Potency link, and the repo's only
+ * table (`discRouse` in the character app's BloodPotency.ts) is about Discipline
+ * power levels, which this command does not know (see docs/BOT.md, owner
+ * question 1). Writes nothing anywhere.
  *
  * Registered only when DICE_COMMANDS_ENABLED=true (see config.ts).
  */

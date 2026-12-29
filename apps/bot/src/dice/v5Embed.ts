@@ -104,9 +104,10 @@ export function buildRollEmbed(author: Author, result: V5RollResult, opts: RollE
   if (opts.specialty) embed.addFields({ name: 'Specialty', value: opts.specialty });
   if (opts.notes) embed.addFields({ name: 'Notes', value: opts.notes });
 
+  const totalText = `${result.total} ${result.total === 1 ? 'success' : 'successes'}`;
   let resultText = result.difficultyInput != null
-    ? `${result.total} successes vs difficulty ${result.difficultyInput}`
-    : `${result.total} successes`;
+    ? `${totalText} vs difficulty ${result.difficultyInput}`
+    : totalText;
   if (result.difficultyInput != null) {
     resultText += result.margin >= 0
       ? `\nMargin of ${result.margin}`

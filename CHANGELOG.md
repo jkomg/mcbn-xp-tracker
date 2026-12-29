@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- **Cleanups, batch 3: the local e2e runner and the `/roll` command (Refs
+  #601).** Hardening, wording and tests only; nothing on the web app, no
+  pricing, approval, XP, audit or database behaviour changed, and `packages/`
+  and `.github/` are untouched. *Local e2e runner (#432):* the launcher now
+  refuses to serve under python-dotenv older than 1.2, which ignores
+  `PYTHON_DOTENV_DISABLED` (the lock file pins 1.2.2); it ignores `SIGINT`, so
+  Ctrl-C no longer lets its sweep `SIGKILL` Playwright before the runner's
+  `SIGTERM` lets it save its trace; and the runner refuses a Node whose binary
+  is not named exactly `node` (the sweep matches only that) as well as one
+  whose path has whitespace, a check that now has a test. The over-long lines in
+  `docs/LOCAL_E2E_RUNNER.md` are wrapped. *Bot `/roll` (#430):* a click on the
+  reroll menu by anyone but the roller now gets a private "Only the roller can
+  reroll this." instead of "This interaction failed", and a test pins that the
+  roller check stays; if updating the message fails after a reroll, the message
+  is edited to show the current result and the menu is removed; the reply is
+  requested with `withResponse` (the `fetchReply` option is deprecated in
+  discord.js 14.25); one success reads "1 success", not "1 successes"; and
+  the Failed embed colour is no longer `0x000000`, which Discord draws as no
+  colour. `docs/BOT.md` loses the "The brief was to" wording and its rules table
+  now states two scoring choices the code already made (Hunger 10s are paired
+  first; a pair that misses its difficulty is Failed). The `rouse.ts` header and
+  the dice-commands entry below now say what `docs/BOT.md` says about Blood
+  Potency. Not done here, and still on #601: the other nits listed there.
+
 - **Staff can record a character's Trade Among Equals pick after approval
   (#582, item 1).** A character who buys Low Clan dot 4 with XP after approval
   has no pick on their sheet, so a spend of the Discipline they meant was priced
@@ -54,8 +78,9 @@
   no rules are recorded for them. Command files can now carry an `enabled` flag
   that the registry reads, which is how this is gated. `packages/` is unchanged.
   Three owner questions are listed in `docs/BOT.md`, including that the Rouse
-  reroll stays a manual choice because neither Saulot nor the repo's rules text
-  ties it to Blood Potency. Tests: 81 new in `apps/bot`, including a check of
+  reroll stays a manual choice because Saulot's reroll has no Blood Potency link
+  and the repo's only table (`discRouse`) is about Discipline power levels, which
+  `/roll` and `/rouse` do not know. Tests: 81 new in `apps/bot`, including a check of
   each rule that fails when the rule is broken.
 - **Mystic of the Void reads its Oblivion powers from the generated catalogue
   instead of a second hand-written table (Refs #545, item 4).** An internal

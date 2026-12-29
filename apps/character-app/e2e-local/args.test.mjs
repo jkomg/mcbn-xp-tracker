@@ -1,7 +1,7 @@
 // Run with: node --test e2e-local/args.test.mjs   (run.mjs does this before it starts a server)
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { checkPlaywrightArgs } from "./args.mjs"
+import { checkNodePath, checkPlaywrightArgs } from "./args.mjs"
 
 const refused = (args) => {
     const result = checkPlaywrightArgs(args)
@@ -86,4 +86,21 @@ test("the options agents need are passed through unchanged", () => {
         "--pass-with-no-tests",
     ])
     assert.deepEqual(accepted([]), [])
+})
+
+test("a Node the leftover-process sweep cannot match is refused", () => {
+    // Whitespace anywhere in the path: `ps` cannot be split reliably.
+    for (const path of ["/Users/some one/.nvm/bin/node", "/opt/my node/bin/node", "/usr/local/bin/node ", "C:\\Program Files\\nodejs\\node.exe"]) {
+        assert.match(checkNodePath(path) ?? "", /whitespace/, path)
+    }
+    // A binary not named exactly `node` is not matched by is_tagged in server.py.
+    for (const path of ["/usr/bin/nodejs", "/opt/node22/bin/node22", "/opt/node/bin/bun", "/usr/local/bin/node-24", "/usr/local/bin/mynode"]) {
+        assert.match(checkNodePath(path) ?? "", /not "node"/, path)
+    }
+})
+
+test("an ordinary Node path is accepted", () => {
+    for (const path of ["/usr/local/bin/node", "/opt/homebrew/bin/node", "/Users/me/.nvm/versions/node/v24.22.3/bin/node", "/opt/node/bin/node"]) {
+        assert.equal(checkNodePath(path), null, path)
+    }
 })

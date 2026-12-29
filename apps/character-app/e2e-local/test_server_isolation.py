@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import signal
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -146,6 +148,27 @@ class IsolationTest(unittest.TestCase):
                     self.server.check_isolation(self.app, self.scratch)
                 self.assertIn(name, str(caught.exception))
 
+    def test_the_guard_refuses_a_python_dotenv_that_may_ignore_the_disable_switch(self):
+        from unittest import mock
+
+        for version in ('1.1.1', '1.0.0', '0.21.1', 'not-a-version'):
+            with self.subTest(version), mock.patch.object(
+                    self.server, 'installed_dotenv_version', return_value=version):
+                with self.assertRaises(self.server.RefusedToStart) as caught:
+                    self.server.check_isolation(self.app, self.scratch)
+                self.assertIn('python-dotenv', str(caught.exception))
+
+    def test_the_guard_accepts_python_dotenv_1_2_and_newer_or_none_installed(self):
+        from unittest import mock
+
+        for version in ('1.2.0', '1.2.2', '1.10.0', '2.0', None):
+            with self.subTest(version), mock.patch.object(
+                    self.server, 'installed_dotenv_version', return_value=version):
+                self.server.check_isolation(self.app, self.scratch)
+
+    def test_the_installed_python_dotenv_is_new_enough(self):
+        self.assertIsNone(self.server.dotenv_problem(self.server.installed_dotenv_version()))
+
     def _assert_refused_with_config(self, key, value):
         original = self.app.config[key] if key in self.app.config else None
         had = key in self.app.config
@@ -160,6 +183,36 @@ class IsolationTest(unittest.TestCase):
                 self.app.config[key] = original
             else:
                 del self.app.config[key]
+
+
+class SignalTest(unittest.TestCase):
+    def test_the_launcher_survives_sigint_so_playwright_can_save_its_trace(self):
+        # A real process: raise SIGINT on itself after the launcher installs its
+        # handlers and report whether it is still running.
+        code = (
+            'import importlib.util, os, signal, sys\n'
+            f'spec = importlib.util.spec_from_file_location("s", {str(SERVER_PATH)!r})\n'
+            'm = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n'
+            'm.install_signal_handlers()\n'
+            'os.kill(os.getpid(), signal.SIGINT)\n'
+            'print("alive")\n'
+        )
+        result = subprocess.run([sys.executable, '-I', '-c', code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.stdout.strip(), 'alive', result.stderr)
+        self.assertEqual(result.returncode, 0)
+
+    def test_sigterm_and_sighup_still_stop_it(self):
+        server = _load_server()
+        saved = {name: signal.getsignal(getattr(signal, name)) for name in ('SIGTERM', 'SIGHUP', 'SIGINT')}
+        try:
+            server.install_signal_handlers()
+            for name in ('SIGTERM', 'SIGHUP'):
+                with self.subTest(name), self.assertRaises(SystemExit):
+                    signal.getsignal(getattr(signal, name))(getattr(signal, name), None)
+            self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
+        finally:
+            for name, handler in saved.items():
+                signal.signal(getattr(signal, name), handler)
 
 
 class _env:
