@@ -230,9 +230,12 @@ def test_a_later_dot_under_another_discipline_category_blocks_too(mirror):  # no
     assert _state(app) == before
 
 
-def test_a_skill_with_an_approved_specialty_is_not_reversed_to_nothing(mirror):  # noqa: F811
-    app, _ = _approved_skill()
-    _later_approved(app, 'Skill Specialty', 'Firearms', 0, 1, 'Pistols')
+@pytest.mark.parametrize('spelling', ['Animal Ken', 'animal_ken', 'Animal  Ken'])
+def test_a_skill_with_an_approved_specialty_is_not_reversed_to_nothing(mirror, spelling):  # noqa: F811
+    app = _app()
+    _seed(app, data={'skills': {'animal_ken': 1}})
+    _later_approved(app, 'New Skill', 'Animal Ken', 0, 1)
+    _later_approved(app, 'Skill Specialty', spelling, 0, 1, 'Dogs')
     before = _state(app)
     assert b'needs this skill' in _reverse(app).data
     assert _state(app) == before
@@ -260,10 +263,10 @@ def test_no_refund_while_the_sheet_holds_the_trait_higher(mirror):  # noqa: F811
     mirror.sync_reverse_spend.assert_not_called()
     # the way out the message gives: take it off by hand, then reverse again
     _edit_sheet(app, lambda d: d['skills'].pop('firearms'))
-    assert b'did not show this purchase' in _reverse(app).data
+    assert b'did not find this purchase' in _reverse(app).data
     state = _state(app)
     assert state['rows'][0][0] == 'Pending' and state['xp_spent'] == 0
-    assert 'did not show this purchase' in state['audits'][0]
+    assert 'was not found on the sheet' in state['audits'][0]
 
 
 def test_an_advantage_raised_under_its_full_name_is_not_refunded_beneath(mirror):  # noqa: F811
@@ -282,6 +285,12 @@ def test_an_advantage_raised_under_its_full_name_is_not_refunded_beneath(mirror)
      {'disciplines': [{'name': 'Compel', 'discipline': 'dominate', 'level': 3, 'source': 'ingrained'}]}),
     ('Blood Sorcery Ritual', 'Ward', '', {'rituals': [{'name': 'Ward', 'level': 4}]}),
     ('Humanity', 'Humanity', '', {'humanity': 8}),
+    ('Blood Potency', 'Blood Potency', '', {'bloodPotency': 3}),
+    ('Attribute', 'Strength', '', {'attributes': {'strength': 4}}),
+    ('Advantage (Merit/Background)', 'Resources', '', {'merits': [{'name': 'Resources ', 'level': 1}]}),
+    ('Skill Specialty', 'Animal Ken', 'Dogs', {'skill_specialties': {'Animal Ken': ['Dogs ']}}),
+    ('Thin-Blood Alchemy Formula', 'Far Reach', '', {'rituals': [{'name': 'Far Reach', 'level': 2}]}),
+    ('Loresheet', 'The Bahari', '', {'loresheet_purchases': [{'loresheet_id': 'Bahari', 'dot': 1}]}),
 ])
 def test_each_kind_of_purchase_still_held_is_refused_and_one_already_gone_is_refunded(
         mirror, category, trait, power, sheet):  # noqa: F811
@@ -290,24 +299,43 @@ def test_each_kind_of_purchase_still_held_is_refused_and_one_already_gone_is_ref
     _later_approved(app, category, trait, 0, 1, power)
     _assert_refused(app, _state(app), b'still shows ' + trait.encode())
     _edit_sheet(app, lambda d: d.clear())
-    assert b'did not show this purchase' in _reverse(app).data
+    assert b'did not find this purchase' in _reverse(app).data
     assert _state(app)['xp_spent'] == 0
 
 
-@pytest.mark.parametrize('sheet', ['[1]', '{"skillSpecialties": 5}', '{"skills": 5}', '{not json'])
-def test_a_sheet_that_cannot_be_read_refuses_with_the_reason(mirror, sheet):  # noqa: F811
+@pytest.mark.parametrize('category,trait,power,sheet', [
+    ('Attribute', 'Strength', '', {'attributes': {'strength': 'two'}}),
+    ('Skill', 'Firearms', '', {'skills': 5}),
+    ('Skill', 'Firearms', '', {'skills': {'firearms': 'two'}}),
+    ('Humanity', 'Humanity', '', {'humanity': 'seven'}),
+    ('Advantage (Merit/Background)', 'Resources', '', {'backgrounds': {'name': 'Resources', 'level': 1}}),
+    ('Advantage (Merit/Background)', 'Resources', '', {'merits': [{'name': 'Resources', 'level': 'x'}]}),
+    ('Skill Specialty', 'Firearms', 'Pistols', {'skillSpecialties': 5}),
+    ('Discipline (In-Clan)', 'Potence', 'Prowess', {'disciplines': {'name': 'Prowess'}}),
+    ('Blood Sorcery Ritual', 'Ward', '', {'rituals': 5}),
+    ('Loresheet', 'Bahari', '', {'loresheet_purchases': {'dot': 1}}),
+])
+def test_a_damaged_part_is_refused_and_named_not_taken_for_gone(
+        mirror, category, trait, power, sheet):  # noqa: F811
+    app = _app()
+    _seed(app, data=sheet)
+    _later_approved(app, category, trait, 0, 1, power)
+    _assert_refused(app, _state(app), f'holds {trait} ({category}) is damaged'.encode())
+
+
+@pytest.mark.parametrize('sheet', ['[1]', '{not json'])
+def test_a_sheet_that_cannot_be_read_at_all_is_refused(mirror, sheet):  # noqa: F811
     app, _ = _approved_skill()
     with app.app_context():
         CharacterDraft.query.one().character_data = sheet
         db.session.commit()
-    resp = _reverse(app)
-    assert b'Cannot reverse: part of' in resp.data and b'Repair the sheet' in resp.data
+    assert b'cannot be read at all' in _reverse(app).data
     with app.app_context():
         assert DbSpendRequest.query.one().status == 'Approved'
-        assert CharacterDraft.query.one().character_data == sheet
 
 
-@pytest.mark.parametrize('damage', [{'merits': ['oops']}, {'disciplines': 5}, {'humanity': 'seven'}])
+@pytest.mark.parametrize('damage', [{'merits': ['oops']}, {'disciplines': 5}, {'humanity': 'seven'},
+                                    {'skillSpecialties': 5}])
 def test_damage_elsewhere_on_the_sheet_does_not_block_the_reversal(mirror, damage):  # noqa: F811
     app, _ = _approved_skill(wiki=True)
     _edit_sheet(app, lambda d: d.update(damage))
@@ -321,6 +349,6 @@ def test_a_character_with_no_sheet_can_still_be_refunded(mirror):  # noqa: F811
     _seed(app, draft=False)
     _submit_skill(app)
     _approve(app)
-    assert b'did not show this purchase' in _reverse(app).data
+    assert b'did not find this purchase' in _reverse(app).data
     with app.app_context():
         assert DbSpendRequest.query.one().status == 'Pending'

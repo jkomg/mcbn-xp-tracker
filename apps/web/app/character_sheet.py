@@ -930,12 +930,14 @@ def stage_sheet_reversal(spend) -> bool:
     spend set — if something else has changed it since (e.g. a later spend
     raised the same trait further), never clobbers the newer state. Then:
 
-    - the sheet still shows the purchase in another form (a higher rating, an entry
-      spelt differently): SheetReversalRefused, or the player would keep the dots and
+    - the sheet still shows the purchase in another form (a higher rating, other
+      capitals or spaces): SheetReversalRefused, or the player would keep the dots and
       get the XP back (#600);
-    - the sheet cannot be read, so nobody can tell: SheetReversalRefused;
-    - the purchase is not on the sheet (taken off by hand, never written, or there is
-      no approved sheet): returns False, and the refund is right as it is.
+    - the part of the sheet that would hold it cannot be read: SheetReversalRefused;
+    - the purchase is not found (taken off by hand, never written, or there is no
+      approved sheet): returns False and the refund goes ahead. An entry renamed by hand
+      ("Status" made "Status (Tremere)") is not recognised and counts as not found, so
+      callers must say "not found", never "not there".
 
     Returns True if the sheet was changed. Also regenerates the wiki stats section.
     """
@@ -955,7 +957,20 @@ def stage_sheet_reversal(spend) -> bool:
         return False
     try:
         data = json.loads(draft.character_data)
-        _merge_cc_specialties(data)
+        if not isinstance(data, dict):
+            raise ValueError('the sheet is not an object')
+    except (ValueError, TypeError) as exc:
+        logger.warning('sheet reversal could not read the sheet of %s', name, exc_info=True)
+        raise SheetReversalRefused(
+            f'Cannot reverse: {name}\'s saved sheet cannot be read at all. Nothing was '
+            f'changed. Tell the developers.') from exc
+    try:
+        try:
+            _merge_cc_specialties(data)
+        except Exception:
+            # Only a specialty needs that list; damage in it is no reason to refuse others.
+            if spend.spend_category == 'Skill Specialty':
+                raise
         reverted = _apply_reverse_patch(
             data, spend.spend_category, spend.trait_name, power_name,
             spend.current_dots, spend.new_dots,
@@ -963,17 +978,19 @@ def stage_sheet_reversal(spend) -> bool:
         remains = not reverted and _purchase_still_on_sheet(data, spend, power_name)
     except Exception as exc:
         # `data` is this function's own copy, so nothing has been staged.
-        logger.warning('sheet reversal could not read the sheet of %s', name, exc_info=True)
+        logger.warning('sheet reversal could not read %s on the sheet of %s',
+                       spend.trait_name, name, exc_info=True)
         raise SheetReversalRefused(
-            f'Cannot reverse: part of {name}\'s sheet is damaged, so the site cannot take '
-            f'{spend.trait_name} off it. Nothing was changed. Repair the sheet, then reverse '
-            f'again.') from exc
+            f'Cannot reverse: the part of {name}\'s sheet that holds {spend.trait_name} '
+            f'({spend.spend_category}) is damaged. Nothing was changed. Repair it on the '
+            f'Edit Sheet page, then reverse again.') from exc
     if remains:
         raise SheetReversalRefused(
             f'Cannot reverse: {name}\'s sheet still shows {spend.trait_name}'
             f'{f" ({power_name})" if power_name else ""}, but not as this approval left it. '
             f'Nothing was changed. If a later purchase raised it, reverse that one first. '
-            f'Otherwise take this purchase off the sheet by hand, then reverse again.')
+            f'Otherwise take this purchase off the sheet by hand, reverse again, and put back '
+            f'anything the character also holds for another reason.')
     if not reverted:
         return False
 
@@ -993,17 +1010,55 @@ def stage_sheet_reversal(spend) -> bool:
 
 def _purchase_still_on_sheet(data: dict, spend, power_name: str) -> bool:
     """Whether the sheet still gives the player what this spend bought, once the exact
-    undo has found nothing to do."""
-    category = spend.spend_category
-    held = _existing_rating(data, category, spend.trait_name, power_name)
-    if held is not None:
-        return held > spend.current_dots
+    undo has found nothing to do. Raises ValueError if the part of the sheet that would
+    say so is damaged: "unreadable" must not pass for "gone"."""
+    category, trait = spend.spend_category, spend.trait_name
+
+    def part(field, kind):
+        value = data.get(field)
+        if value is not None and not isinstance(value, kind):
+            raise ValueError(f'{field} is not a {kind.__name__}')
+        return value or kind()
+
+    def higher(rating):
+        if isinstance(rating, bool):
+            raise ValueError('a rating is not a number')
+        return int(rating) > spend.current_dots      # raises for None, 'two', ...
+
+    if category == 'Attribute':
+        attrs = part('attributes', dict)
+        key = trait.strip().lower()
+        return key in attrs and higher(attrs[key])
+    if category in _SKILL_CATEGORIES:
+        skills = part('skills', dict)
+        key = _skill_key(skills, trait)
+        return key in skills and higher(skills[key])
+    if category in _VITAL_SHEET_FIELDS:
+        rating = data.get(_VITAL_SHEET_FIELDS[category])
+        return rating is not None and higher(rating)
+    if category == 'Advantage (Merit/Background)':
+        wanted = _name_key(_effective_advantage_name(trait, power_name))
+        return any(higher(item.get('level'))
+                   for item in part('backgrounds', list) + part('merits', list)
+                   if isinstance(item, dict) and _name_key(item.get('name')) == wanted)
+    if category == 'Skill Specialty':
+        skill = _normalize_skill_key(trait)
+        return any(_name_key(held) == _name_key(power_name)
+                   for key, names in part('skill_specialties', dict).items()
+                   if _normalize_skill_key(key) == skill
+                   for held in names)
     if category == INGRAINED_CATEGORY:
         return any(
             isinstance(p, dict) and p.get('source') == INGRAINED_SOURCE
             and _name_key(p.get('name')) == _name_key(power_name)
-            and _name_key(p.get('discipline')) == _name_key(spend.trait_name)
-            for p in _list(data.get('disciplines')))
+            and _name_key(p.get('discipline')) == _name_key(trait)
+            for p in part('disciplines', list))
+    if category in _DISCIPLINE_CATEGORIES:
+        part('disciplines', list)
+    elif category in _RITUAL_KINDS:
+        part('rituals', list)
+    elif category == 'Loresheet':
+        part('loresheet_purchases', list)
     return _held_purchase(data, spend) is not None
 
 

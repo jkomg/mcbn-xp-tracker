@@ -7,10 +7,12 @@
   take the dot off the sheet and leave its XP spent. Now all three are saved together or
   not at all, and the checks run under the write lock, so two staff reversing the same
   spend at once cannot both succeed.
-  - **No refund while the sheet still shows the purchase.** If the sheet holds it in
-    another form (raised further, or edited by hand), or cannot be read, the reversal is
-    refused and says what to do. Before, the XP came back and the dots stayed. If the
-    purchase is already off the sheet, the refund goes ahead as before.
+  - **No refund while the sheet still shows the purchase.** If the sheet holds it at a
+    higher rating, or the part that would hold it cannot be read, the reversal is refused
+    and says what to do. Before, the XP came back and the dots stayed. If the site does not
+    find the purchase on the sheet, the refund goes ahead as before and staff are asked to
+    check. It does not recognise an entry renamed by hand ("Status" made "Status
+    (Tremere)") or a Discipline spend that names no power.
   - **Order.** A New Skill dot can't be reversed while a later Skill dot or an approved
     specialty stands on it; the same goes for Discipline purchases filed under different
     Discipline categories. Other rules that rest on a purchase (an Ingrained power's

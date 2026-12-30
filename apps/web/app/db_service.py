@@ -246,6 +246,7 @@ _SAME_RATING_CATEGORIES = (
     ('Discipline (In-Clan)', 'Discipline (Out-of-Clan)', 'Caitiff Discipline', 'Ghoul Discipline'),
 )
 
+
 class ApprovalRefused(ValueError):
     """An approval that must not go ahead, found under the write lock (#577).
 
@@ -1117,9 +1118,9 @@ class DBService:
 
         audit_details_for(spend) words the audit entry. Returns {'spend': the
         SpendRequest as it was approved, 'sheet_reverted': bool (False: the purchase was
-        not on the sheet), 'audit_details': the text saved}.
+        not found on the sheet), 'audit_details': the text saved}.
         """
-        from app.character_sheet import stage_sheet_reversal
+        from app.character_sheet import _normalize_skill_key, stage_sheet_reversal
 
         table = DbSpendRequest.__table__
         locked = db.session.execute(
@@ -1169,12 +1170,13 @@ class DBService:
             )
 
         if row.spend_category in _SAME_RATING_CATEGORIES[0] and row.current_dots == 0:
-            specialty = DbSpendRequest.query.filter(
+            # Compared as the sheet keys a skill, so 'animal_ken' is 'Animal Ken'.
+            skill = _normalize_skill_key(row.trait_name)
+            specialty = next((s for s in DbSpendRequest.query.filter(
                 DbSpendRequest.spend_category == 'Skill Specialty',
                 name_matches(DbSpendRequest.character_name, row.character_name),
-                name_matches(DbSpendRequest.trait_name, row.trait_name, characters=False),
                 func.lower(DbSpendRequest.status) == 'approved',
-            ).first()
+            ) if _normalize_skill_key(s.trait_name) == skill), None)
             if specialty:
                 raise ValueError(
                     f'{specialty.character_name} / {specialty.trait_name} has an approved '
@@ -1185,7 +1187,7 @@ class DBService:
         sheet_reverted = stage_sheet_reversal(spend)
         details = audit_details_for(spend)
         if not sheet_reverted:
-            details = f'{details} The sheet did not show this purchase, so it was not changed.'
+            details = f'{details} This purchase was not found on the sheet, which was not changed.'
 
         row.status = 'Pending'
         row.verified_cost = 0

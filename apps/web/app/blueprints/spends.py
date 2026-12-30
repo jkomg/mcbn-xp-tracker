@@ -618,9 +618,9 @@ def reverse(row_id):
     else:
         flash(
             f'Reversed {spend.trait_name} spend for {spend.character_name} — XP restored '
-            f'and it is back in the pending queue. The character sheet did not show this '
-            f'purchase, so it was not changed. Check {spend.character_name}\'s sheet if '
-            f'you expected it there.',
+            f'and it is back in the pending queue. The site did not find this purchase on '
+            f'the character sheet, so the sheet was not changed. If it is there under '
+            f'another name, please take it off {spend.character_name}\'s sheet by hand.',
             'warning',
         )
     if spend.purchased_background_id:
