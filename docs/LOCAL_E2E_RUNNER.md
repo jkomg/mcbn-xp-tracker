@@ -16,7 +16,7 @@ npm run e2e:local
 
 It builds the SPA, starts Flask, runs the specs in `apps/character-app/e2e-local/`,
 stops Flask and deletes its scratch directory. A run takes about a minute and a half
-(81 s measured with the build): 47 tests, about 58 s of them Playwright, the SPA
+(81 s measured with the build): 48 tests, about 58 s of them Playwright, the SPA
 build about 5 s (`--skip-build` saves the build, and the rest is the isolation
 self-checks and start-up). `--repeat-each 3` takes about three minutes.
 

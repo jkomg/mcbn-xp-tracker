@@ -5,7 +5,7 @@
 - **Cleanups batch 5: local e2e runner docs and name cap (Refs #601).** Wording, docs
   and test changes only; nothing under `apps/web/app` or `apps/character-app/src`
   changed. `docs/LOCAL_E2E_RUNNER.md` now lists the long-draft-name test (#630) in
-  both its `phone-width` bullet and its coverage table. `uniqueName` in
+  both its `phone-width` bullet and its coverage table, and its test count is now 48. `uniqueName` in
   `apps/character-app/e2e-local/support.ts` no longer caps names at 32 characters
   (the cap worked around #630, now fixed); it keeps a 64-character sanity limit, and
   its comment and the one in `phone-width.spec.ts` say so. Two over-long lines
