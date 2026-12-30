@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Cleanups batch 5: local e2e runner docs and name cap (Refs #601).** Wording, docs
+  and test changes only; nothing under `apps/web/app` or `apps/character-app/src`
+  changed. `docs/LOCAL_E2E_RUNNER.md` now lists the long-draft-name test (#630) in
+  both its `phone-width` bullet and its coverage table, and its test count is now
+  48. `uniqueName` in `apps/character-app/e2e-local/support.ts` no longer caps names at 32 characters
+  (the cap worked around #630, now fixed); it keeps a 64-character sanity limit, and
+  its comment and the one in `phone-width.spec.ts` say so. Two over-long lines
+  were wrapped (the runner doc's 7.7 paragraph, one line of the e2e-local entry
+  above). The batch 4 review nits about `DotenvOrderTest` hooking the `app` import and
+  about a vendored or version-less python-dotenv were already done in slice 3 (#631).
+
 - **A Standard Ancilla now starts at Blood Potency 2 and Humanity 6, as its card
   says (Refs #626).** The Creation Path card reads "−1 Humanity … Blood Potency 2",
   but the creator recomputed both after the pick from the generation and predator
@@ -205,8 +216,8 @@
   in the web app, and nothing under `apps/web/app`, `packages/` or `.github/` changed.
   `docs/LOCAL_E2E_RUNNER.md` has a table of which plan steps each spec covers, and
   `docs/MANUAL_TEST_PLAN_CHARACTER_CREATION.md` points to it from each set it touches,
-  saying which steps stay manual (among them 2.13, the other 7.9 variants, and 3.2 on an ordinary draft; the review page's
-  budget, spent and banks figures are asserted only for the tampered sheets in 7.1 and 7.3).
+  saying which steps stay manual (among them 2.13, the other 7.9 variants, and 3.2 on an ordinary draft; the review
+  page's budget, spent and banks figures are asserted only for the tampered sheets in 7.1 and 7.3).
   The plan's 2.15 and 7.5 wording now matches what the app does: a submitted draft
   leaves a player's Pending Drafts list on purpose, and an unknown age reads Neonate but
   banks 0 creation XP.
