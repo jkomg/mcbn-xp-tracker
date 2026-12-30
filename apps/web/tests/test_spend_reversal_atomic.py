@@ -287,7 +287,7 @@ def test_an_advantage_raised_under_its_full_name_is_not_refunded_beneath(mirror)
     ('Blood Sorcery Ritual', 'Ward', '', {'rituals': [{'name': 'Ward', 'level': 4}]}),
     ('Humanity', 'Humanity', '', {'humanity': 8}),
     ('Blood Potency', 'Blood Potency', '', {'bloodPotency': 3}),
-    ('Attribute', 'Strength', '', {'attributes': {'strength': 4}}),
+    ('Attribute', 'Strength', '', {'attributes': {'Strength': 4}}),
     ('Advantage (Merit/Background)', 'Resources', '', {'merits': [{'name': 'Resources ', 'level': 1}]}),
     ('Skill Specialty', 'Animal Ken', 'Dogs', {'skill_specialties': {'Animal Ken': ['Dogs ']}}),
     ('Thin-Blood Alchemy Formula', 'Far Reach', '', {'rituals': [{'name': 'Far Reach', 'level': 2}]}),
@@ -320,7 +320,17 @@ def test_each_kind_of_purchase_still_held_is_refused_and_one_already_gone_is_ref
     ('Skill Specialty', 'Firearms', 'Pistols', {'skill_specialties': {'firearms': 'Pistols'}}),
     ('Skill Specialty', 'Firearms', 'Pistols', {'skillSpecialties': {'skill': 'Firearms', 'name': 'Pistols'}}),
     ('Skill Specialty', 'Firearms', 'Pistols', {'skillSpecialties': ['Pistols']}),
+    ('Skill Specialty', 'Firearms', 'Pistols', {'skillSpecialties': [{'name': 'Pistols'}]}),
+    ('Skill Specialty', 'Firearms', 'Pistols', {'predatorType': {'pickedSpecialties': ['Pistols']}}),
+    ('Skill Specialty', 'Firearms', 'Pistols', {'predatorType': 'Pistols'}),
+    ('Skill Specialty', 'Animal Ken', 'Dogs', {'skill_specialties': {'Animal Ken': [{'name': 'Dogs'}]}}),
     ('Ingrained Discipline power', 'Dominate', 'Compel', {'disciplines': ['Compel']}),
+    ('Ingrained Discipline power', 'Dominate', 'Compel',
+     {'disciplines': [{'name': 'Compel', 'source': 'ingrained', 'level': 1}]}),
+    ('Discipline (In-Clan)', 'Potence', 'Prowess', {'disciplines': [{'discipline': 'potence', 'level': 1}]}),
+    ('Blood Sorcery Ritual', 'Ward', '', {'rituals': [{'level': 1}]}),
+    ('Advantage (Merit/Background)', 'Resources', '', {'merits': [{'level': 1}]}),
+    ('Loresheet', 'Bahari', '', {'loresheet_purchases': [{'dot': 1}]}),
 ])
 def test_a_damaged_part_is_refused_and_named_not_taken_for_gone(
         mirror, category, trait, power, sheet):  # noqa: F811
@@ -345,10 +355,13 @@ def test_a_sheet_that_cannot_be_read_at_all_is_refused(mirror, sheet):  # noqa: 
                                     {'skillSpecialties': 5}])
 def test_damage_elsewhere_on_the_sheet_does_not_block_the_reversal(mirror, damage):  # noqa: F811
     app, _ = _approved_skill(wiki=True)
+    wiki = _state(app)['wiki']
     _edit_sheet(app, lambda d: d.update(damage))
     assert b'character sheet rolled back' in _reverse(app).data
     state = _state(app)
     assert state['xp_spent'] == 0 and state['sheet']['skills'].get('firearms', 0) == 0
+    if damage == {'merits': ['oops']}:
+        assert state['wiki'] == wiki, 'the stats block could not be rebuilt, so it is left as it was'
 
 
 def test_a_character_with_no_sheet_can_still_be_refunded(mirror):  # noqa: F811

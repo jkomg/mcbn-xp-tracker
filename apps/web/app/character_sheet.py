@@ -933,7 +933,8 @@ def stage_sheet_reversal(spend) -> bool:
     - the sheet still shows the purchase in another form (a higher rating, other
       capitals or spaces): SheetReversalRefused, or the player would keep the dots and
       get the XP back (#600);
-    - the part of the sheet that would hold it cannot be read: SheetReversalRefused;
+    - the part of the sheet that would hold it is misshapen (see
+      _purchase_still_on_sheet): SheetReversalRefused;
     - the purchase is not found (taken off by hand, never written, or there is no
       approved sheet): returns False and the refund goes ahead. An entry renamed by hand
       ("Status" made "Status (Tremere)"), or an Ingrained power that lost its mark, is
@@ -1011,70 +1012,79 @@ def stage_sheet_reversal(spend) -> bool:
 
 def _purchase_still_on_sheet(data: dict, spend, power_name: str) -> bool:
     """Whether the sheet still gives the player what this spend bought, once the exact
-    undo has found nothing to do. Raises ValueError if the part of the sheet that would
-    say so is damaged: "unreadable" must not pass for "gone"."""
+    undo has found nothing to do.
+
+    Raises ValueError if the part it looks in is misshapen, so a damaged entry does not
+    pass for a missing one. For the lists that means: every entry is an object with the
+    text fields named below.
+    """
     category, trait = spend.spend_category, spend.trait_name
 
-    def part(field, kind):
-        value = data.get(field)
+    def part(holder, field, kind):
+        value = holder.get(field)
         if value is not None and not isinstance(value, kind):
             raise ValueError(f'{field} is not a {kind.__name__}')
         return value or kind()
 
-    def entries(field):
-        value = part(field, list)
-        if not all(isinstance(entry, dict) for entry in value):
-            raise ValueError(f'{field} holds something that is not an entry')
+    def entries(holder, field, *texts):
+        value = part(holder, field, list)
+        for entry in value:
+            if not isinstance(entry, dict) or not all(_is_text(entry.get(t)) for t in texts):
+                raise ValueError(f'{field} holds a damaged entry')
         return value
 
     def higher(rating):
         if isinstance(rating, bool):
             raise ValueError('a rating is not a number')
-        return int(rating) > spend.current_dots      # raises for None, 'two', ...
+        return float(rating) > spend.current_dots      # raises for None, 'two', ...
 
     if category == 'Attribute':
-        attrs = part('attributes', dict)
-        key = trait.strip().lower()
-        return key in attrs and higher(attrs[key])
+        return any(higher(rating) for key, rating in part(data, 'attributes', dict).items()
+                   if _name_key(key) == _name_key(trait))
     if category in _SKILL_CATEGORIES:
-        skills = part('skills', dict)
-        key = _skill_key(skills, trait)
-        return key in skills and higher(skills[key])
+        return any(higher(rating) for key, rating in part(data, 'skills', dict).items()
+                   if _normalize_skill_key(key) == _normalize_skill_key(trait))
     if category in _VITAL_SHEET_FIELDS:
         rating = data.get(_VITAL_SHEET_FIELDS[category])
         return rating is not None and higher(rating)
     if category == 'Advantage (Merit/Background)':
         wanted = _name_key(_effective_advantage_name(trait, power_name))
         return any(higher(item.get('level'))
-                   for item in entries('backgrounds') + entries('merits')
-                   if _name_key(item.get('name')) == wanted)
+                   for item in entries(data, 'backgrounds', 'name') + entries(data, 'merits', 'name')
+                   if _name_key(item['name']) == wanted)
     if category == 'Skill Specialty':
-        entries('skillSpecialties')     # the creator's list, merged in where it could be
-        skill = _normalize_skill_key(trait)
-        for key, names in part('skill_specialties', dict).items():
-            if _normalize_skill_key(key) == skill:
-                if not isinstance(names, list):
-                    raise ValueError(f'the {key} specialties are not a list')
-                if any(_name_key(held) == _name_key(power_name) for held in names):
-                    return True
-        return False
+        # The creator's two lists are merged into skill_specialties where they are sound.
+        entries(data, 'skillSpecialties', 'skill', 'name')
+        entries(part(data, 'predatorType', dict), 'pickedSpecialties', 'skill', 'name')
+        held = part(data, 'skill_specialties', dict)
+        if not all(isinstance(names, list) and all(_is_text(n) for n in names)
+                   for names in held.values()):
+            raise ValueError('skill_specialties holds a damaged entry')
+        return any(_name_key(n) == _name_key(power_name) for key, names in held.items()
+                   if _normalize_skill_key(key) == _normalize_skill_key(trait) for n in names)
     if category == INGRAINED_CATEGORY:
         return any(
             p.get('source') == INGRAINED_SOURCE
-            and _name_key(p.get('name')) == _name_key(power_name)
-            and _name_key(p.get('discipline')) == _name_key(trait)
-            for p in entries('disciplines'))
+            and _name_key(p['name']) == _name_key(power_name)
+            and _name_key(p['discipline']) == _name_key(trait)
+            for p in entries(data, 'disciplines', 'name', 'discipline'))
     if category in _DISCIPLINE_CATEGORIES:
-        entries('disciplines')
+        entries(data, 'disciplines', 'name')
     elif category in _RITUAL_KINDS:
-        entries('rituals')
+        entries(data, 'rituals', 'name')
     elif category == 'Loresheet':
         found = _identify_loresheet(trait)
-        for lp in entries('loresheet_purchases'):
+        for lp in entries(data, 'loresheet_purchases'):
+            if not (_is_text(lp.get('loresheet_id')) or _is_text(lp.get('name'))):
+                raise ValueError('a loresheet entry has no name')
             dot = lp.get('dot')
             if type(dot) is not int and loresheet_purchase_matches(lp, trait, dot, found):
                 raise ValueError('a loresheet dot is not a number')
     return _held_purchase(data, spend) is not None
+
+
+def _is_text(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
 
 
 def _apply_reverse_patch(data: dict, category: str, trait_name: str, power_name: str,

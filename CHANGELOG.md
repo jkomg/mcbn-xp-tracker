@@ -8,8 +8,8 @@
   not at all, and the checks run under the write lock, so two staff reversing the same
   spend at once cannot both succeed.
   - **No refund while the sheet still shows the purchase.** If the sheet holds it at a
-    higher rating, or the part that would hold it cannot be read, the reversal is refused
-    and says what to do. Before, the XP came back and the dots stayed. If the site does not
+    higher rating, or the list or rating that would hold it is damaged (wrong type, or an
+    entry with no name), the reversal is refused and says what to do. Before, the XP came back and the dots stayed. If the site does not
     find the purchase on the sheet, the refund goes ahead as before and staff are asked to
     check. It does not recognise an entry renamed by hand ("Status" made "Status
     (Tremere)"), an Ingrained power that lost its mark, or a Discipline spend that names
