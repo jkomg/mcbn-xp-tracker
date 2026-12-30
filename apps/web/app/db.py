@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import DateTime, Integer, String, Boolean, Text
+from sqlalchemy import DateTime, Float, Integer, String, Boolean, Text, event
 
 db = SQLAlchemy()
 
@@ -55,6 +55,49 @@ class DbCharacter(db.Model):
     # Background/flaw write-ups from the approved creator draft (#494): a JSON
     # list of {key, kind, picks, sphere, text}. Replaced on each approval.
     background_stories = db.Column(Text, nullable=True)
+
+
+class DbHavenPin(db.Model):
+    """A character's haven pin on the atlas (#497): one row per character.
+
+    Private: only the character's owner and staff ever see it, and nobody sees
+    it while the character is not active (the row is kept, so it returns if the
+    character is made active again). It grants no Haven dots, territory or any
+    other game effect; it is a note on a map. Keyed by the character's id, not
+    its name, so a rename has nothing to update.
+
+    The foreign key is declared but NOT relied on: production does not turn on
+    SQLite foreign keys, so nothing at the database level refuses or cascades a
+    character delete. The ``before_delete`` listener below removes the pin in the
+    same flush as the character, on every ORM delete path. A bulk delete query
+    (``Query.delete()``, or a Core delete statement on the roster table) bypasses it, so no code may
+    delete characters that way (a test scans for it). Raw-SQL scripts clear pins themselves.
+    """
+    __tablename__ = 'haven_pins'
+    __table_args__ = (
+        db.UniqueConstraint('character_id', name='uq_haven_pins_character_id'),
+    )
+    id = db.Column(Integer, primary_key=True)
+    character_id = db.Column(Integer, db.ForeignKey('characters.id'), nullable=False)
+    lat = db.Column(Float, nullable=False)
+    lng = db.Column(Float, nullable=False)
+    label = db.Column(String(80), nullable=False)
+    description = db.Column(String(300), nullable=False, default='', server_default='')
+    created_at = db.Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+@event.listens_for(DbCharacter, 'before_delete')
+def _delete_haven_pin_with_character(mapper, connection, target):
+    """Deleting a character for good deletes its pin, in the same flush (#497).
+
+    Runs for every ``db.session.delete(<DbCharacter>)``: the staff roster delete,
+    the bot's DELETE /roster/character and the cc_admin draft delete, and any path
+    added later. ``before_delete`` (not after) so the pin goes first even where a
+    database does enforce the foreign key.
+    """
+    pins = DbHavenPin.__table__
+    connection.execute(pins.delete().where(pins.c.character_id == target.id))
 
 
 class DbPlayPeriod(db.Model):

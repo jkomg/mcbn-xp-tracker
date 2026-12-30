@@ -24,7 +24,7 @@ from app.db import (
     AppLogEntry, AppSetting, CcRestriction, CharacterDraft, Coterie, CoterieAdvantage,
     CoterieInvitation, CoterieMember, DbAuditLog, DbBoon, DbCharacter, DbCharacterBackground,
     DbCharacterBackgroundBlank, DbContactMessage, DbContactParticipant, DbContactThread,
-    DbLedgerEntry, DbPlayPeriod, DbReminderPreference, DbSheetsSyncError, DbSpendRequest,
+    DbHavenPin, DbLedgerEntry, DbPlayPeriod, DbReminderPreference, DbSheetsSyncError, DbSpendRequest,
     DbWishListItem, DbXPClaim, DiscordDisplayName, DiscordMemberEvent, DiscordPostCount, Plot,
     PlotScene, PlotScenePlot, PlotSceneParticipant, RetirementAutomationJob, Rumor, SceneRequest,
     WikiPage, WikiSyncBlock, WikiSyncEvent, db,
@@ -55,6 +55,13 @@ def _seed():
     newbie = DbCharacter(character_name='Newbie', status='active', active=True, player_discord='444',
                          date_added=today)
     db.session.add_all([alpha, beta, gamma, eva, newbie])
+    db.session.commit()
+    # Private atlas pins (#497): one on an active character, one kept on a retired one. Rows
+    # are inserted straight in because only the clearing is under test here.
+    db.session.add_all([
+        DbHavenPin(character_id=alpha.id, lat=36.16, lng=-86.78, label='Alpha haven'),
+        DbHavenPin(character_id=beta.id, lat=36.17, lng=-86.77, label='Beta haven'),
+    ])
     db.session.commit()
 
     cot = Coterie(name='The Accord', slug='the-accord')
@@ -238,7 +245,7 @@ def _stamp_head(script):
 
 
 CLEARED = [
-    'character_background_blanks', 'spend_requests', 'character_backgrounds', 'wish_list_items',
+    'haven_pins', 'character_background_blanks', 'spend_requests', 'character_backgrounds', 'wish_list_items',
     'ledger_entries', 'xp_claims', 'coterie_members', 'coterie_invitations', 'coterie_advantages',
     'coteries', 'boons', 'scene_requests', 'contact_messages', 'contact_participants',
     'contact_threads', 'characters',

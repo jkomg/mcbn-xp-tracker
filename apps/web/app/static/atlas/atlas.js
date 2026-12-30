@@ -1,8 +1,10 @@
-/* MCbN atlas (read-only): MapLibre GL over OpenFreeMap vector tiles (#627).
+/* MCbN atlas: MapLibre GL over OpenFreeMap vector tiles (#627), plus haven pins (#497).
  *
  * Everything from the server is data. Names and descriptions only ever reach
  * the page through textContent (and Popup.setText), never as markup. The one
  * HTML string in this file is the attribution line, a constant of this file.
+ * A haven pin's label and description are typed by a player: they are set with
+ * textContent (or the value property of a form field) and nothing else.
  *
  * Failure states are deliberate:
  *  - tiles fail to load: the domains, sewers and merits are GeoJSON layers on a
@@ -30,6 +32,22 @@
     results: document.getElementById('atlas-results'),
     chips: document.getElementById('atlas-chips'),
     toolbar: document.getElementById('atlas-toolbar'),
+    haven: document.getElementById('atlas-haven'),
+    havenForm: document.getElementById('atlas-haven-form'),
+    havenChar: document.getElementById('atlas-haven-char'),
+    havenLabel: document.getElementById('atlas-haven-label'),
+    havenDesc: document.getElementById('atlas-haven-desc'),
+    havenPos: document.getElementById('atlas-haven-pos'),
+    havenLat: document.getElementById('atlas-haven-lat'),
+    havenLng: document.getElementById('atlas-haven-lng'),
+    havenPick: document.getElementById('atlas-haven-pick'),
+    havenCentre: document.getElementById('atlas-haven-centre'),
+    havenSave: document.getElementById('atlas-haven-save'),
+    havenRemove: document.getElementById('atlas-haven-remove'),
+    havenNote: document.getElementById('atlas-haven-note'),
+    havenReadonly: document.getElementById('atlas-haven-readonly'),
+    havenNone: document.getElementById('atlas-haven-none'),
+    havenArm: document.getElementById('atlas-haven-arm'),
     wrap: document.getElementById('atlas-wrap'),
     stage: document.getElementById('atlas-stage'),
     map: document.getElementById('atlas-map'),
@@ -39,7 +57,8 @@
     dataUrl: root.getAttribute('data-data-url'),
     tilesUrl: root.getAttribute('data-tiles-url'),
     glyphsUrl: root.getAttribute('data-glyphs-url'),
-    iconsUrl: root.getAttribute('data-icons-url')
+    iconsUrl: root.getAttribute('data-icons-url'),
+    havenUrl: root.getAttribute('data-haven-url')
   };
 
   // ---- Look ---------------------------------------------------------------
@@ -52,6 +71,7 @@
   var SPARE_COLOURS = ['#e0e0e0', '#ffadad', '#caffbf', '#9bf6ff', '#bdb2ff'];
   var NEUTRAL = '#cfd2da';
   var SEWER_COLOUR = '#d9a441';
+  var HAVEN_COLOUR = '#ffe27a';
   var INK = '#12141a';
 
   // Merit type -> Bootstrap Icons file (vendored, MIT). Unknown types get the pin.
@@ -111,7 +131,11 @@
 
   var state = {
     records: [], byId: {}, layers: [], coteries: [],
-    enabled: {}, query: '', kind: 'All', selectedId: null, hoverDomain: null, origin: null
+    enabled: {}, query: '', kind: 'All', selectedId: null, hoverDomain: null, origin: null,
+    // Haven pins: what this viewer may see and do (from the data endpoint), the
+    // street map's state (a spot can only be chosen when it has loaded) and the
+    // form's draft position.
+    havens: null, street: 'unknown', placing: false, draft: null, confirmRemove: null
   };
 
   function colourForDomain(name, index) {
@@ -157,7 +181,7 @@
   }
 
   function haystack(r) {
-    return (r.name + ' ' + r.merit + ' ' + r.domain + ' ' + r.body).toLowerCase();
+    return (r.name + ' ' + r.merit + ' ' + r.domain + ' ' + r.body + ' ' + (r.character || '')).toLowerCase();
   }
   function matchesQuery(r) { return !state.query || haystack(r).indexOf(state.query) !== -1; }
   function matchesKind(r) { return r.layer !== 'merits' || state.kind === 'All' || (r.merit || 'Other') === state.kind; }
@@ -180,6 +204,7 @@
   function subtitle(r) {
     if (r.layer === 'domains') return 'Domain, ' + r.meritCount + (r.meritCount === 1 ? ' merit' : ' merits');
     if (r.layer === 'merits') return (r.merit ? r.merit + ' ' + r.dots : 'Merit') + (r.domain ? ', ' + r.domain : '');
+    if (r.layer === 'havens') return 'Haven, ' + r.character;
     return layerLabel('sewers');
   }
 
@@ -279,8 +304,28 @@
       merits: featureCollection(recordsOf('merits').map(function (r) {
         return { type: 'Feature', properties: { id: r.id, name: r.name, colour: r.colour, icon: r.icon },
           geometry: r.feature.geometry };
-      }))
+      })),
+      havens: havenCollection(),
+      draft: draftCollection()
     };
+  }
+
+  // Haven pins and the unsaved spot being chosen. Both are built from records and
+  // state the page holds; neither carries a label or description to the map.
+  function havenCollection() {
+    return featureCollection(recordsOf('havens').map(function (r) {
+      return { type: 'Feature', properties: { id: r.id, name: r.name }, geometry: r.feature.geometry };
+    }));
+  }
+  function draftCollection() {
+    return featureCollection(state.draft ? [{ type: 'Feature', properties: {},
+      geometry: { type: 'Point', coordinates: [state.draft.lng, state.draft.lat] } }] : []);
+  }
+  function pushHavenSources() {
+    if (!map || !mapReady) return;
+    var h = map.getSource && map.getSource('havens'), d = map.getSource && map.getSource('haven-draft');
+    if (h) h.setData(havenCollection());
+    if (d) d.setData(draftCollection());
   }
 
   // ---- The map ----------------------------------------------------------------
@@ -290,7 +335,8 @@
     domains: ['dom-fill', 'dom-fill-hover', 'dom-fill-sel', 'dom-casing', 'dom-line',
               'dom-sel-casing', 'dom-sel', 'dom-label'],
     sewers: ['sewer-line', 'sewer-sel', 'outfall'],
-    merits: ['merit-dot', 'merit-sel', 'merit-icon']
+    merits: ['merit-dot', 'merit-sel', 'merit-icon'],
+    havens: ['haven-dot', 'haven-sel']
   };
 
   function road(id, classes, colour, width, minzoom) {
@@ -316,7 +362,9 @@
         labels: { type: 'geojson', data: src.labels },
         lines: { type: 'geojson', data: src.lines },
         outfalls: { type: 'geojson', data: src.outfalls },
-        merits: { type: 'geojson', data: src.merits }
+        merits: { type: 'geojson', data: src.merits },
+        havens: { type: 'geojson', data: src.havens },
+        'haven-draft': { type: 'geojson', data: src.draft }
       },
       layers: [
         { id: 'bg', type: 'background', paint: { 'background-color': '#171a21' } },
@@ -377,6 +425,23 @@
             'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5,
             'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 7, 11.6, 8, 12.2, 15, 14, 18, 16, 19]
           } },
+        // Haven pins sit above the merits: larger, pale yellow, with a dark outline.
+        { id: 'haven-dot', type: 'circle', source: 'havens',
+          paint: {
+            'circle-color': HAVEN_COLOUR, 'circle-stroke-color': INK, 'circle-stroke-width': 3,
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 6, 11, 7.5, 12.2, 11, 14, 15, 16, 18]
+          } },
+        { id: 'haven-sel', type: 'circle', source: 'havens', filter: none,
+          paint: {
+            'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3,
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 10, 12.2, 16, 14, 20, 16, 23]
+          } },
+        // The spot being chosen, before it is saved: a ring, not a pin.
+        { id: 'haven-draft', type: 'circle', source: 'haven-draft',
+          paint: {
+            'circle-color': 'rgba(255,226,122,0.35)', 'circle-stroke-color': HAVEN_COLOUR,
+            'circle-stroke-width': 3, 'circle-radius': 13
+          } },
         // Domain names go on top of the pins, at the spot farthest from them.
         { id: 'dom-label', type: 'symbol', source: 'labels', maxzoom: 13.5,
           layout: {
@@ -409,6 +474,8 @@
     if (attribution && attribution.parentNode) attribution.parentNode.removeChild(attribution);
     attribution = null;
     map = null; mapReady = false;
+    state.street = 'none'; state.placing = false;
+    updateHaven();
   }
 
   function showTilesWarning(on) { els.tilesWarning.classList.toggle('d-none', !on); }
@@ -474,6 +541,7 @@
       applyToMap();
       loadIcons();
       fitAll();
+      updateHaven();
     });
 
     // Tiles are the only thing the map fetches from outside this site.
@@ -486,19 +554,26 @@
       if (e.tile && (status === 404 || status === 204)) return;
       tileErrors += 1;
       showTilesWarning(true);
+      state.street = 'failed';
+      updateHaven();
     });
     map.on('sourcedata', function (e) {
-      if (e.sourceId === 'o' && e.tile) { tileErrors = 0; showTilesWarning(false); }
+      if (e.sourceId === 'o' && e.tile) {
+        tileErrors = 0; showTilesWarning(false);
+        if (state.street !== 'ok') { state.street = 'ok'; updateHaven(); }
+      }
     });
     map.on('webglcontextlost', function () { noMap(); });
 
     function hit(point) {
       var box = [[point.x - 9, point.y - 9], [point.x + 9, point.y + 9]];
-      var pin = map.queryRenderedFeatures(box, { layers: ['merit-dot', 'outfall', 'sewer-line'] })[0] ||
+      var pin = map.queryRenderedFeatures(box, { layers: ['haven-dot', 'merit-dot', 'outfall', 'sewer-line'] })[0] ||
                 map.queryRenderedFeatures(point, { layers: ['dom-fill'] })[0];
       return pin && state.byId[pin.properties.id] ? pin : null;
     }
     map.on('click', function (e) {
+      // Choosing a spot for a haven pin takes the click; nothing is selected.
+      if (state.placing) { chooseSpot(e.lngLat.lat, e.lngLat.lng, true); return; }
       var h = hit(e.point);
       if (h) select(h.properties.id, h.layer.id === 'dom-fill' ? 'fit' : 'none', { kind: 'map' });
     });
@@ -522,6 +597,8 @@
     if (mapReady) map.setFilter('dom-fill-hover', equalsId(id));
   }
 
+  function kindOf(id) { var r = id && state.byId[id]; return r ? r.layer : ''; }
+
   // Push the current layers, search, filter and selection to the map.
   function applyToMap() {
     if (!map || !mapReady) return;
@@ -532,6 +609,9 @@
     });
     var pins = recordsOf('merits').filter(shown).map(function (r) { return r.id; });
     var sewers = recordsOf('sewers').filter(shown).map(function (r) { return r.id; });
+    var havens = recordsOf('havens').filter(shown).map(function (r) { return r.id; });
+    map.setFilter('haven-dot', idFilter(havens));
+    map.setFilter('haven-sel', ['all', equalsId(kindOf(state.selectedId) === 'havens' ? state.selectedId : ''), idFilter(havens)]);
     ['merit-dot', 'merit-icon'].forEach(function (id) { if (map.getLayer(id)) map.setFilter(id, idFilter(pins)); });
     map.setFilter('sewer-line', idFilter(sewers));
     map.setFilter('outfall', idFilter(sewers));
@@ -583,8 +663,8 @@
         state.enabled[layer.id] = cb.checked;
         refresh();
       });
-      var sw = swatch(layer.id === 'sewers' ? SEWER_COLOUR : layer.id === 'merits' ? NEUTRAL : 'transparent',
-                      'is-' + layer.kind);
+      var sw = swatch(layer.id === 'sewers' ? SEWER_COLOUR : layer.id === 'merits' ? NEUTRAL :
+                      layer.id === 'havens' ? HAVEN_COLOUR : 'transparent', 'is-' + layer.kind);
       if (layer.id === 'domains') {
         sw.style.background = 'linear-gradient(90deg,' +
           recordsOf('domains').map(function (r) { return r.colour; }).join(',') + ')';
@@ -686,7 +766,8 @@
       var group = el('div', { class: 'atlas-group' }, [el('h4', { text: layer.label + ' (' + items.length + ')' })]);
       if (items.length) group.appendChild(el('ul', { class: 'atlas-list' }, items));
       else group.appendChild(el('p', { class: 'small text-muted mb-0',
-        text: layer.id === 'coteries' && !state.query ? 'No coteries with a wiki page yet.' : 'Nothing matches.' }));
+        text: layer.id === 'coteries' && !state.query ? 'No coteries with a wiki page yet.' :
+              layer.id === 'havens' && !state.query ? 'No haven pins to show.' : 'Nothing matches.' }));
       els.list.appendChild(group);
     });
     els.count.textContent = state.query ? total + (total === 1 ? ' result' : ' results') : '';
@@ -701,6 +782,18 @@
     card.appendChild(el('h3', { id: 'atlas-detail-title', text: r.name }));
     card.appendChild(el('div', { class: 'atlas-card-sub' }, [swatch(r.colour, 'is-square'), el('span', { text: subtitle(r) })]));
     card.appendChild(el('p', { class: 'atlas-desc', text: r.body || 'No description.' }));
+    if (r.layer === 'havens') {
+      card.appendChild(el('p', { class: 'atlas-card-sub mt-2 mb-0',
+        text: 'Only the character\u2019s owner and staff can see this pin.' }));
+      var place = havenPlace(r.pin.character_id);
+      if (state.havens && state.havens.can_write && place) {
+        var actions = el('div', { class: 'atlas-card-actions' });
+        var edit = el('button', { type: 'button', text: 'Move or edit this pin' });
+        edit.addEventListener('click', function () { editPin(r.pin.character_id); });
+        actions.appendChild(edit);
+        card.appendChild(actions);
+      }
+    }
     card.hidden = false;
     card.scrollTop = 0;
   }
@@ -770,11 +863,300 @@
     renderResults();
   }
 
+  // ---- Haven pins: the form, placing, saving, removing (#497) -----------------------
+  //
+  // The server decides everything that matters: who owns what, what is active, the
+  // bounds, the lengths. This only gathers a position and some text and sends them;
+  // its own checks are courtesy, so the person sees a problem before the round trip.
+
+  function havenPlace(characterId) {
+    var places = (state.havens && state.havens.places) || [];
+    return places.filter(function (p) { return p.id === characterId; })[0] || null;
+  }
+
+  function havenPin(characterId) {
+    var pins = (state.havens && state.havens.pins) || [];
+    return pins.filter(function (p) { return p.character_id === characterId; })[0] || null;
+  }
+
+  // Replace the haven records (and so the map, the list and search) with these pins.
+  function setPinRecords(pins) {
+    state.records = state.records.filter(function (r) { return r.layer !== 'havens'; });
+    Object.keys(state.byId).forEach(function (id) { if (state.byId[id].layer === 'havens') delete state.byId[id]; });
+    pins.forEach(function (pin) {
+      var rec = {
+        id: 'haven-' + pin.character_id, layer: 'havens', pin: pin, character: pin.character,
+        name: pin.label, body: pin.description || '', domain: '', merit: '', dots: '',
+        colour: HAVEN_COLOUR, icon: FALLBACK_ICON,
+        feature: { type: 'Feature', properties: { id: 'haven-' + pin.character_id },
+          geometry: { type: 'Point', coordinates: [pin.lng, pin.lat] } }
+      };
+      state.records.push(rec);
+      state.byId[rec.id] = rec;
+    });
+  }
+
+  // kind names a note that the controls own ('street': why a spot cannot be chosen;
+  // 'placing': the instruction while a tap is awaited), so they can take it back
+  // down without ever erasing a result the person has not read yet.
+  var noteKind = '';
+  function say(message, bad, kind) {
+    els.havenNote.textContent = message || '';
+    els.havenNote.classList.toggle('text-danger', !!bad);
+    noteKind = message ? (kind || '') : '';
+  }
+  function unsay(kind) { if (noteKind === kind) say(''); }
+
+  function formatSpot(lat, lng) { return lat.toFixed(5) + ', ' + lng.toFixed(5); }
+
+  function parseCoordinate(text) {
+    var t = String(text).trim();
+    if (!/^-?\d+(\.\d+)?$/.test(t)) return null;
+    return parseFloat(t);
+  }
+
+  function selectedCharacter() { return parseInt(els.havenChar.value, 10); }
+
+  function inBounds(lat, lng) {
+    var b = state.havens.bounds;
+    return lat >= b.south && lat <= b.north && lng >= b.west && lng <= b.east;
+  }
+
+  // The spot the form currently holds, from its two fields; null if they do not
+  // hold a number each.
+  function typedSpot() {
+    var lat = parseCoordinate(els.havenLat.value), lng = parseCoordinate(els.havenLng.value);
+    return lat === null || lng === null ? null : { lat: lat, lng: lng };
+  }
+
+  function showDraft() {
+    var spot = state.draft;
+    els.havenPos.textContent = spot ? 'Spot: ' + formatSpot(spot.lat, spot.lng) : 'No spot chosen yet.';
+    pushHavenSources();
+  }
+
+  // Set the form's spot (from a map tap, the map centre, or the typed fields).
+  function chooseSpot(lat, lng, fromMap) {
+    if (state.havens && !inBounds(lat, lng)) {
+      say('That spot is outside the area the atlas covers.', true);
+      return;
+    }
+    state.draft = { lat: lat, lng: lng };
+    els.havenLat.value = String(Math.round(lat * 1e5) / 1e5);
+    els.havenLng.value = String(Math.round(lng * 1e5) / 1e5);
+    els.havenLat.removeAttribute('aria-invalid'); els.havenLng.removeAttribute('aria-invalid');
+    say('Spot chosen. Save the pin to keep it.');
+    setPlacing(false);
+    showDraft();
+    updateHaven();
+    if (fromMap && els.haven.getBoundingClientRect().top > window.innerHeight * 0.6) {
+      // On a phone the form is under the map: bring it into view to name and save the pin.
+      els.haven.scrollIntoView({ block: 'start', behavior: REDUCED_MOTION ? 'auto' : 'smooth' });
+    }
+  }
+
+  function setPlacing(on) {
+    on = !!on && canChooseSpot();
+    state.placing = on;
+    root.classList.toggle('is-placing', on);
+    [els.havenPick, els.havenArm].forEach(function (b) { if (b) b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    if (on) say('Tap or click the map where the haven is. Press Escape to cancel.', false, 'placing');
+    else unsay('placing');
+  }
+
+  function canChooseSpot() { return !!(state.havens && state.havens.can_write && state.street === 'ok' && map && mapReady); }
+
+  // Keep the controls in step with the street map and the selected character.
+  function updateHaven() {
+    if (!els.havenForm || !state.havens) return;
+    var write = state.havens.can_write, places = state.havens.places;
+    var choose = canChooseSpot();
+    if (!choose && state.placing) setPlacing(false);
+    [els.havenPick, els.havenCentre, els.havenLat, els.havenLng].forEach(function (c) { c.disabled = !choose; });
+    var spot = state.draft || typedSpot();
+    els.havenSave.disabled = !(choose && spot && els.havenLabel.value.trim());
+    var pinned = write && places.length && havenPin(selectedCharacter());
+    els.havenRemove.hidden = !pinned;
+    if (els.havenArm) els.havenArm.hidden = !(write && places.length && root.classList.contains('has-map'));
+    if (els.havenArm) els.havenArm.disabled = !choose;
+    if (write && places.length && !choose) {
+      if (noteKind === '' || noteKind === 'street') {
+        say(state.street === 'failed'
+          ? 'The street map could not be loaded, so a spot cannot be chosen: a pin on a blank background would be guesswork. Try again later. You can still edit the text or remove a pin.'
+          : state.street === 'none'
+            ? 'The map could not be drawn here, so a spot cannot be chosen. You can still remove a pin.'
+            : 'Waiting for the street map to load before a spot can be chosen.', false, 'street');
+      }
+    } else {
+      unsay('street');
+    }
+  }
+
+  // Load a character's existing pin (or a blank form) into the form.
+  function loadCharacter(characterId) {
+    var pin = havenPin(characterId);
+    els.havenChar.value = String(characterId);
+    els.havenLabel.value = pin ? pin.label : '';
+    els.havenDesc.value = pin ? pin.description : '';
+    state.draft = pin ? { lat: pin.lat, lng: pin.lng } : null;
+    els.havenLat.value = pin ? String(pin.lat) : '';
+    els.havenLng.value = pin ? String(pin.lng) : '';
+    state.confirmRemove = null;
+    els.havenRemove.textContent = 'Remove pin';
+    setPlacing(false);
+    showDraft();
+    updateHaven();
+  }
+
+  function renderPlaces() {
+    var places = state.havens.places;
+    els.havenChar.textContent = '';
+    places.forEach(function (p) {
+      els.havenChar.appendChild(el('option', { value: String(p.id), text: p.name + (p.has_pin ? ' (has a pin)' : '') }));
+    });
+  }
+
+  // From the card: open this pin in the form.
+  function editPin(characterId) {
+    loadCharacter(characterId);
+    els.haven.hidden = false;
+    els.havenLabel.focus({ preventScroll: false });
+  }
+
+  function csrfToken() {
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute('content') : '';
+  }
+
+  function request(method, characterId, body) {
+    var headers = { Accept: 'application/json', 'X-CSRFToken': csrfToken() };
+    if (body) headers['Content-Type'] = 'application/json';
+    return fetch(cfg.havenUrl.replace(/0$/, String(characterId)), {
+      method: method, credentials: 'same-origin', headers: headers, body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, body: j }; });
+    });
+  }
+
+  function failureText(res) {
+    if (res.status === 401) return 'Your session has ended. Sign in again to change a pin.';
+    if (res.body && typeof res.body.error === 'string' && res.status < 500) return res.body.error;
+    return 'The pin could not be saved (' + res.status + '). Try again.';
+  }
+
+  function afterWrite(characterId, pin) {
+    var places = state.havens.places;
+    places.forEach(function (p) { if (p.id === characterId) p.has_pin = !!pin; });
+    state.havens.pins = state.havens.pins.filter(function (p) { return p.character_id !== characterId; });
+    if (pin) state.havens.pins.push(pin);
+    state.havens.pins.sort(function (a, b) { return a.character < b.character ? -1 : a.character > b.character ? 1 : 0; });
+    var wasSelected = state.selectedId === 'haven-' + characterId;
+    setPinRecords(state.havens.pins);
+    renderPlaces();
+    state.draft = pin ? { lat: pin.lat, lng: pin.lng } : null;
+    loadCharacter(characterId);
+    pushHavenSources();
+    if (pin) {
+      var rec = state.byId['haven-' + characterId];
+      select(rec.id, 'none', { kind: 'list', id: rec.id });
+      focusOn(rec);
+    } else if (wasSelected) {
+      select(null);
+    } else { refresh(); }
+  }
+
+  function savePin(event) {
+    event.preventDefault();
+    var characterId = selectedCharacter();
+    var label = els.havenLabel.value.trim();
+    var spot = typedSpot() || state.draft;
+    if (!label) { els.havenLabel.setAttribute('aria-invalid', 'true'); say('Give the pin a label.', true); els.havenLabel.focus(); return; }
+    els.havenLabel.removeAttribute('aria-invalid');
+    if (!spot) { say('Choose a spot on the map first.', true); return; }
+    if (!inBounds(spot.lat, spot.lng)) { say('That spot is outside the area the atlas covers.', true); return; }
+    els.havenSave.disabled = true;
+    say('Saving\u2026');
+    request('POST', characterId, {
+      lat: spot.lat, lng: spot.lng, label: label, description: els.havenDesc.value.trim()
+    }).then(function (res) {
+      if (res.status === 200 || res.status === 201) {
+        afterWrite(characterId, res.body.pin);
+        say(res.body.action === 'placed' ? 'Haven pin placed.' : 'Haven pin moved.');
+      } else {
+        say(failureText(res), true);
+        updateHaven();
+      }
+    }, function () { say('The server could not be reached. Nothing was saved.', true); updateHaven(); });
+  }
+
+  function removePin() {
+    var characterId = selectedCharacter();
+    if (state.confirmRemove !== characterId) {
+      // Two steps, so a stray tap does not delete a pin.
+      state.confirmRemove = characterId;
+      els.havenRemove.textContent = 'Press again to remove the pin';
+      say('Press the button again to remove this pin.');
+      return;
+    }
+    state.confirmRemove = null;
+    els.havenRemove.textContent = 'Remove pin';
+    request('DELETE', characterId).then(function (res) {
+      if (res.status === 200 || res.status === 404) {          // 404: already gone
+        afterWrite(characterId, null);
+        say('Haven pin removed.');
+      } else { say(failureText(res), true); }
+    }, function () { say('The server could not be reached. Nothing was removed.', true); });
+  }
+
+  function initHaven() {
+    var h = state.havens;
+    if (!els.haven || !h) return;
+    if (!h.can_write) {
+      els.haven.hidden = false;
+      els.havenReadonly.hidden = false;
+      return;
+    }
+    if (!h.places.length) { els.haven.hidden = false; els.havenNone.hidden = false; return; }
+    els.haven.hidden = false;
+    els.havenForm.hidden = false;
+    els.havenLabel.setAttribute('maxlength', String(h.limits.label));
+    els.havenDesc.setAttribute('maxlength', String(h.limits.description));
+    renderPlaces();
+    loadCharacter(h.places[0].id);
+    els.havenChar.addEventListener('change', function () { loadCharacter(selectedCharacter()); });
+    els.havenForm.addEventListener('submit', savePin);
+    els.havenRemove.addEventListener('click', removePin);
+    els.havenLabel.addEventListener('input', updateHaven);
+    ['input', 'change'].forEach(function (type) {
+      [els.havenLat, els.havenLng].forEach(function (f) {
+        f.addEventListener(type, function () {
+          var spot = typedSpot();
+          if (spot && inBounds(spot.lat, spot.lng)) {
+            state.draft = spot; f.removeAttribute('aria-invalid');
+            els.havenLat.removeAttribute('aria-invalid'); els.havenLng.removeAttribute('aria-invalid');
+            showDraft();
+          } else if (f.value.trim()) { f.setAttribute('aria-invalid', 'true'); }
+          updateHaven();
+        });
+      });
+    });
+    els.havenPick.addEventListener('click', function () { setPlacing(!state.placing); updateHaven(); });
+    els.havenArm.addEventListener('click', function () { setPlacing(!state.placing); updateHaven(); });
+    els.havenCentre.addEventListener('click', function () {
+      if (!map) return;
+      var c = map.getCenter();
+      chooseSpot(c.lat, c.lng, false);
+    });
+    updateHaven();
+  }
+
   function init(data) {
     state.layers = data.layers;
     state.coteries = data.coteries || [];
     data.layers.forEach(function (l) { state.enabled[l.id] = true; });
     buildRecords(data);
+    state.havens = data.havens || null;
+    setPinRecords(state.havens ? state.havens.pins : []);
     renderLayerControls();
     renderChips();
     renderList();
@@ -807,9 +1189,11 @@
       } else if (e.key === 'Escape') { els.search.focus(); }
     });
     document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && state.placing) { setPlacing(false); return; }
       if (e.key === 'Escape' && state.selectedId && !els.detail.hidden && document.activeElement !== els.search) select(null);
     });
 
+    initHaven();
     createMap(mapSources());
   }
 

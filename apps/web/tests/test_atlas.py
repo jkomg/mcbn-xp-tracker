@@ -388,6 +388,32 @@ def test_atlas_responses_either_set_no_csp_or_allow_what_maplibre_needs():
 # tests/atlas_dom/harness.mjs runs the real template and the real atlas.js.
 # ---------------------------------------------------------------------------
 
+HAVEN_OWNER = '4001'
+HOSTILE_LABEL = '<img src=x onerror="window.__pwned=1">'
+
+
+def _haven_variants():
+    """Real /atlas/data.json payloads for the haven scenarios, each built by placing a pin
+    through the real route: an owner of two characters (one pinned with hostile text),
+    staff, and staff previewing as that owner."""
+    app = _app()
+    with app.app_context():
+        for name, owner in (('Aludra', HAVEN_OWNER), ('Bastet', HAVEN_OWNER), ('Cassius', '4002')):
+            db.session.add(DbCharacter(character_name=name, player_discord=owner, active=True, status='active'))
+        db.session.commit()
+        ids = {c.character_name: c.id for c in DbCharacter.query.all()}
+    owner = _client(app, HAVEN_OWNER)
+    placed = owner.post(f'/atlas/havens/{ids["Aludra"]}', json={
+        'lat': 36.1627, 'lng': -86.7816, 'label': HOSTILE_LABEL,
+        'description': '<b>bold</b> & zzmarker'})
+    assert placed.status_code == 201
+    preview = _client(app, STAFF_ID)
+    with preview.session_transaction() as sess:
+        sess['view_as'] = {'discord_id': HAVEN_OWNER, 'display_name': 'Previewed'}
+    return {name: client.get('/atlas/data.json').get_json()
+            for name, client in (('owner', owner), ('staff', _client(app, STAFF_ID)), ('preview', preview))}
+
+
 HARNESS = HERE / 'atlas_dom' / 'harness.mjs'
 JSDOM_DIR = REPO / 'apps' / 'character-app' / 'node_modules' / 'jsdom'
 
@@ -407,7 +433,9 @@ def dom_results(tmp_path_factory):
     out = tmp_path_factory.mktemp('atlas_dom')
     (out / 'page.html').write_text(client.get('/atlas/').get_data(as_text=True), encoding='utf-8')
     (out / 'data.json').write_text(client.get('/atlas/data.json').get_data(as_text=True), encoding='utf-8')
-    proc = subprocess.run([node, str(HARNESS), str(out / 'page.html'), str(ATLAS_JS), str(out / 'data.json')],
+    (out / 'variants.json').write_text(json.dumps(_haven_variants()), encoding='utf-8')
+    proc = subprocess.run([node, str(HARNESS), str(out / 'page.html'), str(ATLAS_JS), str(out / 'data.json'),
+                           str(out / 'variants.json')],
                           capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, proc.stderr
     return {r['name']: r for r in json.loads(proc.stdout)}
@@ -428,6 +456,21 @@ DOM_SCENARIOS = [
     'errors_from_other_sources_do_not_show_the_tile_notice',
     'attribution_is_visible_and_its_links_are_safe',
     'without_webgl_there_is_a_notice_no_map_and_a_working_list',
+    # Haven pins (#497)
+    'haven_section_says_so_when_there_is_no_active_character',
+    'player_preview_is_read_only_and_shows_only_that_players_pins',
+    'pins_are_listed_searched_and_shown_as_text_never_markup',
+    'a_pin_is_selectable_by_clicking_it_on_the_map',
+    'choosing_a_spot_needs_the_street_map',
+    'without_a_map_a_spot_cannot_be_chosen_but_a_pin_can_be_removed',
+    'tap_to_place_then_save_posts_the_pin_and_shows_it',
+    'a_pin_can_be_moved_without_dragging_by_the_map_centre_or_typed_coordinates',
+    'escape_cancels_choosing_a_spot',
+    'removing_a_pin_takes_two_presses_and_then_deletes_it',
+    'switching_character_cancels_a_pending_removal',
+    'a_refusal_is_shown_as_text_and_changes_nothing',
+    'a_network_failure_is_reported_and_keeps_the_form',
+    'staff_can_pick_any_active_character',
 ]
 
 
@@ -453,7 +496,7 @@ def test_payload_has_no_private_fields():
     body = resp.get_data(as_text=True)
     data = resp.get_json()
 
-    assert set(data) == {'layers', 'geojson', 'coteries', 'provenance'}
+    assert set(data) == {'layers', 'geojson', 'coteries', 'havens', 'provenance'}
     assert set(data['provenance']) == set(atlas_module.PROVENANCE_FIELDS)
     for feature in data['geojson']['features']:
         assert set(feature['properties']) <= set(atlas_module.FEATURE_FIELDS)

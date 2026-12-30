@@ -100,6 +100,29 @@ def fetch_table(base_url: str, token: str, table: str) -> tuple[list[str], list[
     return cols, rows
 
 
+def clear_local_haven_pins(conn: sqlite3.Connection) -> int:
+    """Delete every local haven pin (#497) before any character is replaced.
+
+    The import below writes characters with their production ids by INSERT OR REPLACE,
+    over a plain sqlite3 connection where foreign keys are not enforced. A local pin on
+    character id 1 would otherwise stay and attach to whichever character the import
+    puts at id 1; and characters.character_name is unique, so a replace can also remove
+    a local character that has the same name under a different id and orphan its pin.
+    Local pins are not production data, so all of them go.
+
+    Returns the number removed. A database with no haven_pins table (an older one)
+    has nothing to clear. Any other failure is raised: main() stops before replacing a
+    character.
+    """
+    exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='haven_pins'").fetchone()
+    if not exists:
+        return 0
+    count = conn.execute("DELETE FROM haven_pins").rowcount
+    conn.commit()
+    return count
+
+
 def seed_table(conn: sqlite3.Connection, table: str, cols: list[str], rows: list[list]) -> None:
     if not rows:
         print(f"  {table}: 0 rows")
@@ -146,6 +169,14 @@ def main() -> None:
     print(f"Target : {LOCAL_DB}\n")
 
     conn = sqlite3.connect(LOCAL_DB)
+    try:
+        removed = clear_local_haven_pins(conn)
+    except Exception as exc:
+        conn.close()
+        print(f"ERROR: could not clear local haven pins: {exc}\n"
+              "Stopping before any character is replaced.", file=sys.stderr)
+        sys.exit(1)
+    print(f"  haven_pins: cleared {removed} local pin(s) before the import")
     failed = []
     for table in TABLES:
         try:

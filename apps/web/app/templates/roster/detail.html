@@ -270,6 +270,23 @@
 <p style="font-size:12.5px;color:var(--text-faintest);margin-bottom:20px;">No ledger entries yet. Click "Add Entry" to start building this character's XP history.</p>
 {% endif %}
 
+{% if hidden_haven_pin %}
+<!-- ═══ Hidden haven pin (inactive characters only) ═══ -->
+<div id="hidden-haven-pin" style="background:rgba(226,165,61,.06);border:1px solid rgba(226,165,61,.25);border-radius:var(--r-card);padding:16px 18px;margin-bottom:20px;">
+  <div style="font-size:12.5px;font-weight:700;color:#e2a53d;margin-bottom:6px;">📍 Haven pin (hidden)</div>
+  <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
+    This character is not active, so its atlas haven pin
+    (<strong>{{ hidden_haven_pin.label }}</strong>) is hidden from everyone, staff included.
+    It is kept and comes back if the character is made active again. Staff can remove it for good here;
+    they cannot place or move a pin for an inactive character.
+  </div>
+  <form method="POST" action="{{ url_for('atlas.haven_remove_from_staff_page', character_id=hidden_haven_pin.character_id) }}">
+    <button type="submit" class="dp-btn" style="color:#ff8a96;border-color:rgba(216,58,74,.4);"
+            data-confirm="Remove the haven pin of {{ char.character_name }}? This cannot be undone.">Remove haven pin</button>
+  </form>
+</div>
+{% endif %}
+
 <!-- ═══ Rename Character ═══ -->
 <div style="background:rgba(226,165,61,.06);border:1px solid rgba(226,165,61,.25);border-radius:var(--r-card);padding:16px 18px;margin-bottom:20px;">
   <div style="font-size:12.5px;font-weight:700;color:#e2a53d;margin-bottom:6px;">✎ Rename Character</div>

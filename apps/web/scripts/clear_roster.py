@@ -13,7 +13,7 @@ What it deletes (in this order, children first, so foreign keys hold):
     character_background_blanks, spend_requests, character_backgrounds,
     wish_list_items, ledger_entries, xp_claims, coterie_members,
     coterie_invitations, coterie_advantages, coteries, boons, scene_requests,
-    contact_messages, contact_participants, contact_threads, character_drafts
+    contact_messages, contact_participants, contact_threads, haven_pins, character_drafts
     (only those approved, or linked to a roster character), characters.
 The name-keyed tables are emptied whole. Every character goes, so every row in
 them is either a roster character's or an ORPHAN: its name matches no character
@@ -99,7 +99,7 @@ from app.date_utils import parse_date_added  # noqa: E402
 from app.db import (  # noqa: E402
     Coterie, CoterieAdvantage, CoterieInvitation, CoterieMember, CharacterDraft, DbBoon,
     DbCharacter, DbCharacterBackground, DbCharacterBackgroundBlank, DbContactMessage,
-    DbContactParticipant, DbContactThread, DbLedgerEntry, DbSpendRequest, DbWishListItem,
+    DbContactParticipant, DbContactThread, DbHavenPin, DbLedgerEntry, DbSpendRequest, DbWishListItem,
     DbXPClaim, SceneRequest, db,
 )
 from app.name_match import assign_names, name_key  # noqa: E402
@@ -109,7 +109,9 @@ from app.name_match import assign_names, name_key  # noqa: E402
 #   character_backgrounds -> coteries; blanks -> character_backgrounds
 #   coterie_* -> coteries and characters; boons, scene_requests, contact_* -> characters
 #   character_drafts -> characters
+#   haven_pins -> characters (private atlas pins, #497; they go with the characters)
 DELETE_ORDER = [
+    DbHavenPin,
     DbCharacterBackgroundBlank,
     DbSpendRequest,
     DbCharacterBackground,

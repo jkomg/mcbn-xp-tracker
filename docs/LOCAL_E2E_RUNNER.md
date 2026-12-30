@@ -16,7 +16,7 @@ npm run e2e:local
 
 It builds the SPA, starts Flask, runs the specs in `apps/character-app/e2e-local/`,
 stops Flask and deletes its scratch directory. A run takes about a minute and a half
-(81 s measured with the build): 52 tests, about 58 s of them Playwright, the SPA
+(81 s measured with the build, before the atlas spec was added): 53 tests, about 58 s of them Playwright, the SPA
 build about 5 s (`--skip-build` saves the build, and the rest is the isolation
 self-checks and start-up). `--repeat-each 3` takes about three minutes.
 
@@ -28,7 +28,7 @@ No spec asserts the limit, and a unit test shows the app does refuse without the
 
 This is part of #432. Slice 1 added the runner and a smoke scenario. Slice 2 added the revision, refusal, tampering,
 normalisation and phone-width specs. Slice 3 added the review-page, damaged-sheet, XP-figures, unencodable-text and
-roster-name-match specs. What each covers is under [Coverage](#coverage-by-manual-plan-step).
+roster-name-match specs. The haven-pins slice (#497) added the atlas spec. What each covers is under [Coverage](#coverage-by-manual-plan-step).
 
 ## What it is for
 
@@ -48,7 +48,7 @@ at.
 
 ## What it runs, and what it does not
 
-**Runs.** Twelve spec files in `apps/character-app/e2e-local/`, each hermetic (one
+**Runs.** Thirteen spec files in `apps/character-app/e2e-local/`, each hermetic (one
 server, one scratch database per run, made-up sessions; see
 [Sessions](#sessions-staff-and-three-players)):
 
@@ -130,6 +130,12 @@ server, one scratch database per run, made-up sessions; see
   although the new draft would bank 3, same owner. The same name from another player, and from a player when staff
   made the roster character with no player on it, is refused with the exact message and the draft stays `submitted`
   and shows no roster link, the roster character untouched.
+- `atlas-haven-pins.spec.ts` (#497, haven pins) is the atlas at 390 px against the real app, with the tile host
+  answered by the spec itself (a TileJSON document and empty tiles, so it runs offline). A player's approved
+  character is pinned with "Use the map centre", moved by typing a position, and removed with two presses; the
+  server's data holds one pin, a second player's copy of the data never contains the label, staff's does, and the page
+  does not scroll sideways, with the form's buttons at least 40 px tall and on the screen. The rest of the pin rules
+  (ownership, retired characters, bad values) are in the web unit tests and the DOM harness.
 
 The shared pieces are in `e2e-local/support.ts`: the `player`, `otherPlayer` and `unlistedPlayer` fixtures (each
 closed after its test), the `template` fixture (one finished sheet built through the wizard once per run and copied

@@ -1,15 +1,17 @@
-"""The MCbN atlas: a read-only, layered map of domains and coteries (#497).
+"""The MCbN atlas: a layered map of domains, coteries and haven pins (#497).
 
-First slice: logged-in players only. The page draws it with MapLibre GL over
-OpenFreeMap tiles (#627); this module only serves the page and the data.
-Geometry and descriptions come from the checked-in GeoJSON (regenerated from the reference KML by
+Logged-in players only. The page draws it with MapLibre GL over OpenFreeMap tiles
+(#627); this module serves the page and the data. Geometry and descriptions come
+from the checked-in GeoJSON (regenerated from the reference KML by
 scripts/build_atlas_geojson.py). Coteries come from the existing coterie
 records, are shown only when they already have a public Chronicle Wiki page,
 and carry no geometry, because no record ties a coterie to a place.
 
-Nothing here writes to the database, and the JSON is built from explicit field
-allowlists so a field added to a model or to the GeoJSON later cannot reach the
-browser by accident.
+The one thing that writes is the haven pin: a character's private note on the map
+(app/atlas_havens.py holds its rules). Everything else is read-only, and the JSON is
+built from explicit field allowlists so a field added to a model or to the GeoJSON
+later cannot reach the browser by accident. Pins are the one per-viewer part of the
+payload: a viewer is sent only the pins they may see.
 """
 
 from __future__ import annotations
@@ -18,8 +20,10 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from flask import Blueprint, jsonify, render_template, url_for
+from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 
+from app import atlas_havens
+from app.atlas_havens import PinError
 from app.auth import is_logged_in, require_login
 from app.blueprints.wiki import WIKI_PUBLIC_STATUSES
 from app.db import Coterie, WikiPage
@@ -39,6 +43,9 @@ LAYERS = [
      'blurb': 'Storm and combined-sewer tunnels, and their outfalls.'},
     {'id': 'merits', 'label': 'Domain Merits', 'kind': 'point',
      'blurb': 'Places that carry a Domain merit.'},
+    {'id': 'havens', 'label': 'Havens', 'kind': 'point',
+     'blurb': 'Haven pins you may see: your own characters\u2019 (staff see every active '
+              'character\u2019s). A pin is a note on a map and grants nothing in play.'},
     {'id': 'coteries', 'label': 'Coteries', 'kind': 'list',
      'blurb': 'Active coteries with a Chronicle Wiki page. '
               'No coterie has a mapped location yet, so they appear in the list only.'},
@@ -48,6 +55,11 @@ LAYERS = [
 @lru_cache(maxsize=1)
 def _source() -> dict:
     return json.loads(GEOJSON_PATH.read_text(encoding='utf-8'))
+
+
+@lru_cache(maxsize=1)
+def _bounds() -> dict:
+    return atlas_havens.bounds_from_geojson(_source())
 
 
 def _public_features() -> list[dict]:
@@ -116,6 +128,8 @@ def index():
     return render_template('atlas/index.html',
                            tiles_url=TILES_URL,
                            data_url=url_for('atlas.data'),
+                           # The write endpoints, with 0 standing for a character id.
+                           haven_url=url_for('atlas.haven_save', character_id=0),
                            maplibre_base=url_for('static', filename='vendor/maplibre-gl'),
                            glyphs_base=static_dir('vendor/noto-sans-glyphs'),
                            icons_base=static_dir('vendor/bootstrap-icons'))
@@ -131,5 +145,79 @@ def data():
         'layers': LAYERS,
         'geojson': {'type': 'FeatureCollection', 'features': _public_features()},
         'coteries': _visible_coteries(),
+        # Per viewer: only the pins this viewer may see (never anyone else's).
+        'havens': atlas_havens.havens_payload(atlas_havens.current_viewer(), _bounds()),
         'provenance': {k: source['provenance'][k] for k in PROVENANCE_FIELDS},
     })
+
+
+# ── Haven pins: place or move, and remove (#497) ─────────────────────────────
+#
+# POST and DELETE only, under the same CSRF protection as every other form (the
+# page sends the token in X-CSRFToken). The character is named by the id in the
+# URL and is checked against the session on every call (atlas_havens.target_character):
+# nothing in the body says who owns anything, and a refusal carries no pin data.
+
+def _error(err: PinError):
+    return jsonify({'error': err.message}), err.status
+
+
+def _writer():
+    """The viewer, or a JSON 401: these are called by a script, not a browser page."""
+    if not is_logged_in():
+        return None
+    return atlas_havens.current_viewer()
+
+
+@bp.route('/atlas/havens/<int:character_id>', methods=['POST'])
+def haven_save(character_id):
+    """Place the character's haven pin, or move the one it has. One pin per character."""
+    viewer = _writer()
+    if viewer is None:
+        return jsonify({'error': 'login required'}), 401
+    try:
+        row = atlas_havens.target_character(character_id, viewer)
+        if (request.content_length or 0) > atlas_havens.MAX_BODY_BYTES:
+            raise PinError('That request is too large.', 413)
+        fields = atlas_havens.clean_fields(request.get_json(silent=True), _bounds())
+        action, pin = atlas_havens.place_pin(row, fields, viewer)
+    except PinError as err:
+        return _error(err)
+    return jsonify({'ok': True, 'action': action,
+                    'pin': atlas_havens.pin_json(pin, row, viewer)}), (201 if action == 'placed' else 200)
+
+
+@bp.route('/atlas/havens/<int:character_id>', methods=['DELETE'])
+def haven_remove(character_id):
+    """Remove the character's pin. Staff may also remove an inactive character's."""
+    viewer = _writer()
+    if viewer is None:
+        return jsonify({'error': 'login required'}), 401
+    try:
+        row = atlas_havens.target_character(character_id, viewer, removing=True)
+        atlas_havens.remove_pin(row, viewer)
+    except PinError as err:
+        return _error(err)
+    return jsonify({'ok': True, 'action': 'removed', 'character_id': row.id})
+
+
+@bp.route('/atlas/havens/<int:character_id>/remove', methods=['POST'])
+def haven_remove_from_staff_page(character_id):
+    """The same removal for the staff character page's button (a form cannot send
+    DELETE). Staff only: a player, or staff previewing as one, is told nothing."""
+    viewer = _writer()
+    if viewer is None:
+        return jsonify({'error': 'login required'}), 401
+    if not viewer.staff:
+        return jsonify({'error': 'Character not found.'}), 404
+    try:
+        row = atlas_havens.target_character(character_id, viewer, removing=True)
+        atlas_havens.remove_pin(row, viewer)
+    except PinError as err:
+        flash(err.message, 'warning')
+        row = None
+    else:
+        flash(f'Removed the haven pin of {row.character_name}.', 'success')
+    if row is None:
+        return redirect(url_for('roster.list_characters'))
+    return redirect(url_for('roster.detail', name=row.character_name))

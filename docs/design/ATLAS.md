@@ -1,13 +1,17 @@
 # Atlas design record (#497)
 
-Status: first slice, read-only. Haven pins are a **proposal**, not
-built or approved: see [Addendum: haven pins](#addendum-haven-pins-proposal).
+Status: first slice read-only; haven pins **built on branch
+`feat/atlas-haven-pins-497`, not yet merged**. The owner approved the design
+(all eight questions answered with the recommended option, 30 December 2026, on
+the issue) and the new table; the code change waits for the owner's decision
+before it merges. See [Addendum: haven pins](#addendum-haven-pins-built).
 Issue: [#497](https://github.com/jkomg/mcbn-xp-tracker/issues/497).
 
 ## Decisions (owner, binding for this slice)
 
 - **Scope.** A read-only, layered map of domains and coteries, linked to the
-  wiki. No haven placement, no editing, no staff boundary management.
+  wiki. No editing, no staff boundary management. (Haven placement was added
+  afterwards as a separate slice: see the addendum at the end.)
 - **Basemap.** OpenFreeMap vector tiles
   (`https://tiles.openfreemap.org/planet`, no key, no account) drawn by
   MapLibre GL in a dark style built in `atlas.js`, replacing Leaflet and the
@@ -142,9 +146,8 @@ slice**. The owner made it a follow-up: issue #546.
 1. The coterie-to-domain link (#546); show coteries on their domain.
 2. Haven pins: a player places, moves and removes a pin for a character they
    own. Visibility by default: the owner and staff only. Placing a pin grants
-   no Haven dots or territory. Needs a table, an audit entry, and an explicit
-   Sheets-mirror decision. The proposed answers are in the
-   [addendum](#addendum-haven-pins-proposal).
+   no Haven dots or territory. Built; see the
+   [addendum](#addendum-haven-pins-built).
 3. Staff management of boundaries and layers, and publication controls.
 4. Shared/coterie havens, once ownership and edit rights are defined.
 
@@ -155,24 +158,81 @@ slice**. The owner made it a follow-up: issue #546.
 | Reviewed design records decisions and initial scope | Met: this file |
 | KML seed features render in their layers, provenance kept | Met |
 | Coterie wiki updates reach the map; no orphans | Met: read per request |
-| Player places/moves/removes an owned haven | Deferred: next slice |
+| Player places/moves/removes an owned haven | Built in the haven-pins slice (addendum) |
 | Visibility holds at the payload level | Met: logged-in only |
-| Staff controls, shared havens | Deferred |
-| Audit entries, Sheets-mirror decision | Deferred: no writes yet |
-| Entry-point tests; phone-width check | Tests met; phone width is a manual check on dev |
+| Staff controls, shared havens | Staff may place, move and remove pins (haven-pins slice); boundary management and shared havens deferred |
+| Audit entries, Sheets-mirror decision | Haven-pins slice: audited, pins not mirrored (addendum) |
+| Entry-point tests; phone-width check | Tests met; phone width checked in the haven-pins slice (DOM test at 390 px, local e2e spec) |
 | User/admin docs | Met: `docs/ATLAS.md` |
 
 Issue #497 stays open after this slice.
 
-## Addendum: haven pins (proposal)
+## Addendum: haven pins (built)
 
-Status: **proposed, docs only.** No code, table or migration exists, and nothing
-here is approved. It exists so the owner can answer the open questions on
-[#497](https://github.com/jkomg/mcbn-xp-tracker/issues/497) in one pass. Each
-answer below is a recommended default, not a decision. Where this file and
-`docs/ATLAS.md` describe what the atlas does today, they win: haven pins do not
-exist yet. Nothing here ships before the Server Time go-live on 4 January 2027
-([release notes](../RELEASE_2027-01-04_SERVER_TIME.md)).
+Status: **approved and built, awaiting merge.** The owner answered all eight
+questions below with the recommended option A on 30 December 2026
+([#497](https://github.com/jkomg/mcbn-xp-tracker/issues/497)) and approved the
+new `haven_pins` table. The text below is the proposal as it was reviewed; the
+"As built" section after it records where the build differs. Where this file and
+`docs/ATLAS.md` differ about what the atlas does, `docs/ATLAS.md` wins. Nothing
+here ships before the Server Time go-live on 4 January 2027
+([release notes](../RELEASE_2027-01-04_SERVER_TIME.md)) without the owner's say.
+
+### As built
+
+Differences and choices made while building, against the proposal below:
+
+- **Cleanup on character delete is a model event, not a helper (option A
+  became a listener).** `db.py` registers a SQLAlchemy `before_delete`
+  listener on `DbCharacter` that deletes the character's pin in the same
+  transaction, before the character row's DELETE. It covers all three app
+  paths and any later ORM delete without each having to remember. A bulk
+  `Query.delete()` or a Core delete statement on the roster table bypasses
+  it, so a test scans `app/` for those. Raw SQL has no ORM events, so the three
+  scripts clear pins themselves.
+- **A fourth script was covered:** `apps/web/scripts/clear_roster.py` (it
+  empties the roster) now deletes pins first in its `DELETE_ORDER`.
+- **Scripts.** `generate-test-data.py --cleanup` deletes pins through their
+  parent characters per prefix, before the `characters` delete. `seed-dev-turso.py`
+  clears pins (clear-only; production pins are never copied) and stops the run
+  if that clear fails for any reason other than the table not existing yet.
+  `seed-local-db.py` clears local pins before replacing any character and stops
+  the run if that fails.
+- **Routes.** `POST /atlas/havens/<character_id>` places or moves (an upsert, so
+  one pin per character), `DELETE /atlas/havens/<character_id>` removes, and
+  `POST /atlas/havens/<character_id>/remove` is the form on the staff character
+  page. CSRF is the `X-CSRFToken` header (JSON) or the form token. A player who
+  does not own the character gets the same 404 as for a character that does not
+  exist; an inactive character is 409 except that staff may remove its pin; a
+  body over 4096 bytes is 413; a caller who is not signed in gets a JSON 401.
+- **Staff preview is read-only.** While staff preview as a player (`view_as`,
+  where `is_staff()` is false), writes are refused with 403. The proposal said
+  staff cannot place, move or remove "as staff" in preview; refusing outright
+  is the simpler reading and avoids a staff user editing a player's pin as that
+  player.
+- **Payload.** `/atlas/data.json` gains `havens`: `pins`, `places` (the
+  viewer's own placeable characters), `bounds`, `can_write`, `staff` and
+  `limits`. A viewer gets only their own active characters' pins; staff get all
+  active characters' pins; nobody gets an inactive character's pin.
+- **Validation.** `lat`/`lng` must be finite numbers (booleans, strings, `NaN`
+  and infinity are refused) inside the GeoJSON extent plus 0.1 degrees. The
+  label is required, at most 80 characters, with no control characters. The
+  description is at most 300 characters; only a newline is allowed as a control
+  character.
+- **Audit.** `haven_placed`, `haven_moved`, `haven_removed`, with `details` the
+  fixed word `placed`, `moved` or `removed`, actor the staff user or
+  `player:<discord name>`, written with `stage_audit_row` in the same commit as
+  the pin. All three are in `_character_action_types`, so a rename carries them.
+- **Client.** A "Havens" layer (gold dots), a form in the side panel, and a
+  toolbar button "Place a haven pin". Placement works only when the street map
+  has loaded. The keyboard and phone alternative is "Use the map centre" plus
+  typed latitude and longitude fields; removal is a two-press button; Escape
+  cancels placing. Every server string is drawn with `textContent` or `.value`.
+- **Staff character page.** `roster/detail.html` shows a "Remove haven pin"
+  form only for an inactive character that has a pin, naming its label but not
+  its coordinates or description.
+- **Migration.** `c4e8a1d7b3f5_add_haven_pins_table.py`, down revision
+  `b7d3f9a2c5e1`, guarded by a `sqlite_master` check, additive.
 
 ### What is already settled
 
@@ -249,9 +309,10 @@ Why: a stale private pin would otherwise be stuck on the map data for good.
 Under A the pin is still hidden from everyone, staff included, on the atlas; the
 only way to reach it is the removal control on the character page.
 
-### Sketch of the change, to be reviewed with question 6
+### Sketch of the change, as reviewed with question 6
 
-This is a sketch for the owner to approve or reject, not a specification.
+This is the sketch the owner approved; "As built" above lists where the build
+differs.
 
 **Table `haven_pins`** (one row per pin):
 
@@ -521,7 +582,7 @@ Through the real routes, not helpers (`AGENTS.md`, "Verify, don't assert"):
 
 ### Acceptance criteria this would close
 
-From #497, only if the proposal is approved and built:
+From #497, as the approved proposal is built:
 
 | Criterion | Closed by |
 |---|---|

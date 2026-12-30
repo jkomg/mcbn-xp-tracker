@@ -23,7 +23,7 @@
 }
 .atlas-search::placeholder { color: #a3a7b3; }
 .atlas-search:focus-visible, .atlas-chips button:focus-visible, .atlas-results button:focus-visible,
-.atlas-card-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.atlas-arm:focus-visible, .atlas-card-close:focus-visible, .atlas-card-actions button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .atlas-results {
   list-style: none; margin: 0; padding: 0; width: min(320px, 100%); max-height: 240px; overflow: auto;
   background: #1a1d25; border: 1px solid #3a3f4c; border-radius: 8px; color: #ece9e4;
@@ -44,6 +44,20 @@
   background: #1a1d25; color: #cfd2da; font: inherit; font-size: 13px; cursor: pointer;
 }
 .atlas-chips button[aria-pressed="true"] { background: #ece9e4; color: #14161c; border-color: #ece9e4; }
+
+/* Place-a-pin button over the map, and the card's actions. Touch targets are 44px. */
+.atlas-arm {
+  align-self: flex-start; min-height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid #3a3f4c;
+  background: #1a1d25; color: #ece9e4; font: inherit; font-size: 14px; cursor: pointer;
+}
+.atlas-arm[hidden] { display: none; }
+.atlas-arm[aria-pressed="true"] { background: #ffe27a; color: #14161c; border-color: #ffe27a; }
+.atlas-card-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.atlas-card-actions button {
+  min-height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid #3a3f4c;
+  background: #242834; color: #ece9e4; font: inherit; font-size: 14px; cursor: pointer;
+}
+.atlas.is-placing #atlas-map canvas { cursor: crosshair; }
 
 .atlas.has-map .atlas-toolbar {
   position: absolute; z-index: 3; top: 10px; left: 10px; right: 54px; margin: 0; pointer-events: none;
@@ -113,6 +127,10 @@
 }
 .atlas-list .atlas-sub { display: block; font-size: .8rem; color: var(--text-muted, #999); }
 .atlas-list li.coterie-item { padding: .35rem .25rem; }
+.atlas-haven { margin-bottom: 1rem; }
+.atlas-haven .btn { min-height: 44px; }
+.atlas-haven .form-control, .atlas-haven .form-select { min-height: 44px; font-size: 16px; }
+.atlas-haven .form-control[aria-invalid="true"] { border-color: #dc3545; }
 
 @media (min-width: 992px) {
   .atlas { flex-direction: row; align-items: flex-start; }
