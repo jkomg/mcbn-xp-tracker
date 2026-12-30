@@ -98,12 +98,14 @@ async function signedInPage(
 }
 
 const RUN_STAMP = Date.now().toString(36).slice(-6)
+const MAX_NAME_LENGTH = 64
 
 /**
  * A character name that no other spec, no earlier run on this database and no earlier repeat of
- * the same test (`--repeat-each`) used. At most 32 characters: the player's My Characters page
- * (read by `phone-width`) lets a draft named with one unbroken word of about 35 or more push its
- * Delete button off a 390 px screen, so a long tag in one spec would fail another.
+ * the same test (`--repeat-each`) used. Keep the tag short: the name is only a label, and the
+ * 64-character cap stops a runaway tag. (It was 32 while My Characters let one unbroken word of
+ * about 35 characters push a draft's Delete button off a 390 px screen, #630; that is fixed and
+ * `phone-width` now saves a 77-character name on purpose.)
  */
 export function uniqueName(tag: string): string {
     let repeat = ""
@@ -114,7 +116,9 @@ export function uniqueName(tag: string): string {
         // Not inside a running test: nothing is repeating.
     }
     const name = `ZZLocal_${tag}_${RUN_STAMP}${repeat}`
-    if (name.length > 32) throw new Error(`uniqueName("${tag}") is ${name.length} characters; keep it to 32 or fewer.`)
+    if (name.length > MAX_NAME_LENGTH) {
+        throw new Error(`uniqueName("${tag}") is ${name.length} characters; keep it to ${MAX_NAME_LENGTH} or fewer.`)
+    }
     return name
 }
 

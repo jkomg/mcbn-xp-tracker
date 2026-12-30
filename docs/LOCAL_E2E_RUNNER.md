@@ -86,7 +86,9 @@ server, one scratch database per run, made-up sessions; see
 - `phone-width.spec.ts` is a phone layout check at 390 px wide. My Characters with a draft, a long staff note and
   its Edit and Delete buttons: nothing sticks out sideways, the controls are fully on screen and wide enough to
   press. The whole creator is walked on the phone from the first step to Review & Submit, and submitted, with no
-  sideways scroll at the age step, Starting XP, Background Stories and Review.
+  sideways scroll at the age step, Starting XP, Background Stories and Review. A third test (#630) saves a draft named
+  with one unbroken 77-character word and checks that My Characters wraps it: no sideways scroll, and Edit and
+  Delete stay across the screen.
 - `review-xp-figures.spec.ts` (slice 3) is manual plan 3.2, 3.3, 3.4 and 3.7. Five honest neonates, each given a
   hand-edited spend after submit, leave 15, 6, 5, 3 and (overspent by 3) minus 3 XP. The review page's Creation XP
   card is read as text: budget, spent and banks into play are 15/0/5, 15/9/5, 15/10/5, 15/12/3 and 15/18/0; the
@@ -104,8 +106,8 @@ server, one scratch database per run, made-up sessions; see
 - `review-page.spec.ts` (slice 3) is what the staff review page says and approval then files. 7.7: a draft at the
   current schema version has no old-format warning; one at version 3, one at version 8 and one with no version each
   show *Older character-creator format* with the version and exactly the `v<n>:` lines the contract lists for what it
-  missed (version 8: every line after 8, today v9, v10 and v11), and still approve. 7.8 and 3.10: two Descendant of Helena dots (a Freebies
-  merit and a Starting XP purchase) on a Brujah are listed with where each came from and *Descendant of Helena is
+  missed (version 8: every line after 8, today v9, v10 and v11), and still approve. 7.8 and 3.10: two Descendant of
+  Helena dots (a Freebies merit and a Starting XP purchase) on a Brujah are listed with where each came from and *Descendant of Helena is
   Toreador only*, both rows are badged *Not open to clan*, and approval works; the same dots on a Toreador draw no
   warning. An unknown loresheet id is listed as *could not be checked* and its approval is refused (since #479; the
   plan's 7.8 says so). 3.6: a Brujah who chose Camarilla, and one who chose Hecata, is filed under that sect and not
@@ -195,8 +197,9 @@ is the pointer in [MANUAL_TEST_PLAN_CHARACTER_CREATION.md](MANUAL_TEST_PLAN_CHAR
   and the happy path; not the sphere picker for Allies, Contacts and Influence.
 - **12** (merit and flaw details): `submit-refusals`. The server's `missing_merit_detail` refusal only.
   **Manual:** the detail boxes, lists and display (12.1 to 12.23).
-- **Player pages on a phone** (not a numbered step: a phone layout check only): `phone-width`. My Characters and
-  the creator walk at 390 px: no sideways scroll, controls on screen. It does not run Set 1's steps (1.1 to 1.6) or
+- **Player pages on a phone** (not a numbered step: a phone layout check only): `phone-width`. My Characters (with a
+  staff note, and with a very long unbroken draft name) and the creator walk at 390 px: no sideways scroll, controls
+  on screen. It does not run Set 1's steps (1.1 to 1.6) or
   2.3b. **Manual:** those, how it feels, and a real phone.
 - **Access and ownership** (not a numbered step; TESTING_CHARACTER_CREATION.md "Tampering checks"): `tampering`.
   Another (creation-enabled) player's draft: the ownership refusal on every verb; the rollout gate for an unlisted

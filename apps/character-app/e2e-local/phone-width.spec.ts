@@ -62,7 +62,7 @@ test("My Characters on a phone: the draft, its staff note and its buttons fit th
 })
 
 test("My Characters on a phone: a draft named with one very long unbroken word wraps instead of pushing Delete off the screen (#630)", async ({ player, template }) => {
-    // uniqueName caps names at 32 characters because of this; 60 unbroken ones overflowed by about 210 px.
+    // Before the #630 fix, 60 unbroken characters overflowed this page by about 210 px.
     const name = `ZZLocal_LongName_${"W".repeat(60)}`
     const id = await saveDraftCopy(player, template, name)
     await player.goto("/player/")
