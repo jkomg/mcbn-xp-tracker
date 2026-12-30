@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto"
 import { expect, test as base, type APIResponse, type Browser, type Page } from "@playwright/test"
 import { walkNeonateToStartingXp } from "../e2e/wizard"
 
 /**
- * Shared pieces for the local full-stack specs (#432, slices S1 and S2).
+ * Shared pieces for the local full-stack specs (#432, slices S1 to S3).
  *
  * Four made-up people, each a session cookie the launcher signed for this run
  * (see e2e-local/server.py and docs/LOCAL_E2E_RUNNER.md):
@@ -96,11 +97,25 @@ async function signedInPage(
     return page
 }
 
-const RUN_STAMP = Date.now().toString(36)
+const RUN_STAMP = Date.now().toString(36).slice(-6)
 
-/** A character name that no other spec, and no earlier run on this database, used. */
+/**
+ * A character name that no other spec, no earlier run on this database and no earlier repeat of
+ * the same test (`--repeat-each`) used. At most 32 characters: the player's My Characters page
+ * (read by `phone-width`) lets a draft named with one unbroken word of about 35 or more push its
+ * Delete button off a 390 px screen, so a long tag in one spec would fail another.
+ */
 export function uniqueName(tag: string): string {
-    return `ZZLocal_${tag}_${RUN_STAMP}`
+    let repeat = ""
+    try {
+        const index = base.info().repeatEachIndex
+        if (index > 0) repeat = `r${index}`
+    } catch {
+        // Not inside a running test: nothing is repeating.
+    }
+    const name = `ZZLocal_${tag}_${RUN_STAMP}${repeat}`
+    if (name.length > 32) throw new Error(`uniqueName("${tag}") is ${name.length} characters; keep it to 32 or fewer.`)
+    return name
 }
 
 export async function expectSession(page: Page, who: { isStaff: boolean }) {
@@ -261,4 +276,91 @@ export async function auditCount(staff: Page, actionType: string, target: string
     const rows = [...html.matchAll(/data-character="([^"]*)" data-action="([^"]*)"/g)]
     expect(rows.length, "The audit page listed no rows at all.").toBeGreaterThan(0)
     return rows.filter(([, character, action]) => action === actionType && character === target.toLowerCase()).length
+}
+
+/**
+ * The review page's "Creation XP" card, read as text: the three figures staff are shown and, if
+ * there is one, the note under them (the forfeit warning, or the over-budget one). Also asserts
+ * that what loaded is the real review page of a draft staff can decide on (it has an Approve
+ * button), so a blank card, an error page or a login redirect cannot read as "no warning".
+ */
+export async function reviewXpFigures(staff: Page, id: string) {
+    const response = await staff.goto(`/cc-admin/drafts/${id}`)
+    expect(response?.status(), `The review page of draft ${id} did not load.`).toBe(200)
+    await expect(staff.getByRole("button", { name: "Approve Character" })).toBeVisible()
+    const text = (await staff.locator(".card-body", { hasText: "Creation XP budget:" }).last().innerText())
+        .replace(/\s+/g, " ")
+        .trim()
+    const match = /^Creation XP budget: (\d+) Spent: (\d+) Banks into play: (\d+)(?: (.+))?$/.exec(text)
+    expect(match, `The Creation XP card did not read as budget, spent, banks and an optional note: "${text}"`).toBeTruthy()
+    const [, budget, spent, banks, note] = match as RegExpExecArray
+    return { budget: Number(budget), spent: Number(spent), banks: Number(banks), note: note ?? "" }
+}
+
+/**
+ * Python's `json.dumps(value)` for the values these specs store (strings, integers, booleans,
+ * null, arrays and objects of those): `, ` and `: ` separators, and every character outside
+ * printable ASCII written as a `\uXXXX` escape. Floats are not handled (Python prints `1.0`).
+ */
+export function pythonJsonDumps(value: unknown): string {
+    if (value === null) return "null"
+    if (typeof value === "string") {
+        return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)
+    }
+    if (typeof value === "number") {
+        expect(Number.isInteger(value), `pythonJsonDumps handles integers only, got ${value}`).toBe(true)
+        return String(value)
+    }
+    if (typeof value === "boolean") return String(value)
+    if (Array.isArray(value)) return `[${value.map(pythonJsonDumps).join(", ")}]`
+    return `{${Object.entries(value as object)
+        .map(([key, item]) => `${pythonJsonDumps(key)}: ${pythonJsonDumps(item)}`)
+        .join(", ")}}`
+}
+
+/**
+ * The `reviewed_fingerprint` the Approve form posts back (`review_fingerprint` in cc_admin.py):
+ * SHA-256 of the draft's name, a NUL, and its stored sheet text. A hand-built approval needs
+ * the right one, or the app's first check (the draft changed since it was opened) turns it away
+ * before any later check is reached. The stored text is what the app wrote with `json.dumps`
+ * for the sheet that was saved, so this fits only a sheet the spec saved itself, key order and
+ * all (`pythonJsonDumps`).
+ */
+export function reviewFingerprint(name: string, storedSheet: unknown): string {
+    return createHash("sha256").update(`${name}\x00${pythonJsonDumps(storedSheet)}`).digest("hex")
+}
+
+/** A hand-built `POST /cc-admin/drafts/<id>/approve` as staff, with a real CSRF token. Not followed. */
+export async function postApprove(staff: Page, id: string, fingerprint: string): Promise<APIResponse> {
+    await staff.goto("/cc-admin/drafts")
+    const token = await staff.locator('meta[name="csrf-token"]').getAttribute("content")
+    expect(token, "No CSRF token on the staff page.").toBeTruthy()
+    return staff.request.post(`/cc-admin/drafts/${id}/approve`, {
+        form: { csrf_token: token as string, reviewed_fingerprint: fingerprint },
+        maxRedirects: 0,
+    })
+}
+
+/** How many rows of the staff roster list carry exactly this character name (any case, one per character). */
+export async function rosterListCount(staff: Page, name: string): Promise<number> {
+    const response = await staff.request.get("/roster/")
+    expect(response.ok(), "GET /roster/ failed").toBe(true)
+    const html = await response.text()
+    expect(html, "The roster list drew no character rows at all.").toContain("roster-row")
+    return [...html.matchAll(/data-name="([^"]*)"/g)].filter(([, row]) => row === name.toLowerCase()).length
+}
+
+/**
+ * Staff delete a draft whatever its status (a player may only delete `draft` and `revision_requested`
+ * ones). For a spec that made a draft for a player another spec reads the list of, so it leaves none.
+ */
+export async function deleteDraftAsStaff(staff: Page, id: string) {
+    await staff.goto("/cc-admin/drafts")
+    const token = await staff.locator('meta[name="csrf-token"]').getAttribute("content")
+    expect(token, "No CSRF token on the staff page.").toBeTruthy()
+    const response = await staff.request.post(`/cc-admin/drafts/${id}/delete`, {
+        form: { csrf_token: token as string },
+        maxRedirects: 0,
+    })
+    expect(response.status(), `Deleting draft ${id} answered ${response.status()}`).toBe(302)
 }

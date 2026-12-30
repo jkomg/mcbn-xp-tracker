@@ -36,7 +36,10 @@ Isolation, in the order it matters:
      everything they started, such as Chromium. The token is random, given to this launcher before Playwright
      is started, and is the only thing matched: no file, pid or timestamp is
      trusted (see kill_tagged_processes).
-  7. --scratch must be empty, owned by the current user and not a symlink (or
+  7. The app's global 120-requests-a-minute per-address limit is switched off
+     (lift_request_rate_limit): every test reaches Flask from 127.0.0.1, so a long
+     or repeated run would otherwise be refused with 429.
+  8. --scratch must be empty, owned by the current user and not a symlink (or
      not exist yet); a database path that already exists is refused.
 
 test_server_isolation.py and test_kill_tagged.py pin these; run.mjs runs
@@ -58,6 +61,7 @@ import sys
 import threading
 import time
 from importlib import metadata
+from importlib.util import find_spec
 from pathlib import Path
 
 WEB_DIR = Path(__file__).resolve().parents[2] / 'web'
@@ -132,28 +136,52 @@ class RefusedToStart(RuntimeError):
 MIN_DOTENV_VERSION = (1, 2)
 
 
+# What `installed_dotenv_version` returns for a python-dotenv that can be imported but whose
+# version cannot be read: a vendored copy with no package metadata, or metadata with no Version.
+UNREADABLE_DOTENV = ''
+
+
 def dotenv_problem(version: str | None) -> str | None:
     """Why this python-dotenv version would still read a .env file, or None.
 
     `version` is None when python-dotenv is not installed, which is fine: config.py
-    then has nothing to load a .env with. A version string this cannot read is
-    refused rather than guessed at.
+    then has nothing to load a .env with. A version string this cannot read, and a
+    copy whose version cannot be read at all (`UNREADABLE_DOTENV`), are refused
+    rather than guessed at.
     """
     if version is None:
         return None
+    needed = '.'.join(str(part) for part in MIN_DOTENV_VERSION)
+    if version == UNREADABLE_DOTENV:
+        return ('python-dotenv can be imported but its version cannot be read, so it may ignore '
+                f'PYTHON_DOTENV_DISABLED and read a .env file (needs {needed} or newer)')
     match = re.match(r'(\d+)\.(\d+)', version)
     if match is None or tuple(int(part) for part in match.groups()) < MIN_DOTENV_VERSION:
-        needed = '.'.join(str(part) for part in MIN_DOTENV_VERSION)
         return (f'python-dotenv {version} may ignore PYTHON_DOTENV_DISABLED and read a .env '
                 f'file (needs {needed} or newer)')
     return None
 
 
 def installed_dotenv_version() -> str | None:
+    """The python-dotenv version; None if it is absent; `UNREADABLE_DOTENV` if it is there unread.
+
+    Absent means nothing called `dotenv` can be imported either. Package metadata
+    alone does not prove that: a vendored copy with no dist-info, or a dist-info
+    with no Version line, would still read a .env file and look missing.
+    """
     try:
-        return metadata.version('python-dotenv')
+        version = metadata.version('python-dotenv')
     except metadata.PackageNotFoundError:
-        return None
+        version = None
+    except KeyError:  # Python 3.12: a dist-info with no Version header
+        version = UNREADABLE_DOTENV
+    if version:
+        return version
+    try:
+        importable = find_spec('dotenv') is not None
+    except (ImportError, ValueError):  # an unusable entry in sys.modules is still a module that is there
+        importable = True
+    return UNREADABLE_DOTENV if importable or version == UNREADABLE_DOTENV else None
 
 
 def refuse_unsafe_dotenv() -> None:
@@ -199,6 +227,21 @@ def configure_environment(scratch: Path) -> None:
     # is whatever the OS gives us below.
     os.environ['DISCORD_REDIRECT_URI'] = 'http://127.0.0.1:5001/auth/callback'
     os.environ['MONOREPO_ROOT'] = str(WEB_DIR.parents[1])
+
+
+def lift_request_rate_limit() -> None:
+    """Turn off the app's global per-IP request limit for this local run.
+
+    The app allows 120 requests a minute per remote address. Every Playwright
+    worker and every forged player reaches the launcher from 127.0.0.1, so the
+    whole suite shares one allowance and a long run (or --repeat-each) is refused
+    with HTTP 429 part-way through. The limit is not what any spec asserts. This
+    only switches the extension off on the already-built scratch app; nothing in
+    apps/web changes.
+    """
+    import app as app_pkg  # noqa: PLC0415
+
+    app_pkg.limiter.enabled = False
 
 
 def check_isolation(app, scratch: Path) -> None:
@@ -441,6 +484,41 @@ def kill_tagged_processes(
     return f'killed {len(killed)} leftover process(es)' if killed else 'no leftover processes'
 
 
+def ignore_stop_signals() -> None:
+    """Once the launcher is cleaning up, SIGTERM and SIGHUP no longer cut the cleanup short.
+
+    Raising SystemExit in the middle of `shut_down` would skip whatever step was left (the
+    server's shutdown, the scratch directory's removal). The runner's own escalation still ends a
+    launcher that is stuck: it sends SIGKILL a few seconds after SIGTERM.
+    """
+    for name in ('SIGTERM', 'SIGHUP'):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), signal.SIG_IGN)
+
+
+def shut_down(server, thread, scratch: Path, run_token: str, cleanup_scratch: bool) -> None:
+    """The launcher's last act: sweep what this run left, stop the server, delete the scratch.
+
+    Nothing in here may stop the scratch directory being removed: our stdout and
+    stderr are pipes to a runner that may already be dead, so even logging can
+    raise, and a stop signal must not interrupt it (`ignore_stop_signals`).
+    """
+    ignore_stop_signals()
+    try:
+        outcome = kill_tagged_processes(run_token)
+        if not outcome.startswith('no leftover'):
+            log_quietly(f'e2e-local server: {outcome}')
+    except Exception as exc:
+        log_quietly(f'e2e-local server: leftover-process check failed: {exc}')
+    try:
+        server.shutdown()
+        thread.join(timeout=10)
+    except Exception as exc:
+        log_quietly(f'e2e-local server: shutdown failed: {exc}')
+    if cleanup_scratch:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--scratch', required=True, help='empty directory for the database and outputs')
@@ -472,6 +550,7 @@ def main() -> int:
     from werkzeug.serving import make_server  # noqa: PLC0415
 
     app = create_app()
+    lift_request_rate_limit()
     check_isolation(app, scratch)
 
     server = make_server(args.host, 0, app, threaded=True)
@@ -507,22 +586,7 @@ def main() -> int:
         # The runner holds our stdin open; EOF means it is gone or is done.
         sys.stdin.read()
     finally:
-        # Nothing in here may stop the scratch directory being removed: our
-        # stdout and stderr are pipes to a runner that may already be dead, so
-        # even logging can raise.
-        try:
-            outcome = kill_tagged_processes(args.run_token)
-            if not outcome.startswith('no leftover'):
-                log_quietly(f'e2e-local server: {outcome}')
-        except Exception as exc:
-            log_quietly(f'e2e-local server: leftover-process check failed: {exc}')
-        try:
-            server.shutdown()
-            thread.join(timeout=10)
-        except Exception as exc:
-            log_quietly(f'e2e-local server: shutdown failed: {exc}')
-        if args.cleanup_scratch:
-            shutil.rmtree(scratch, ignore_errors=True)
+        shut_down(server, thread, scratch, args.run_token, args.cleanup_scratch)
     return 0
 
 
