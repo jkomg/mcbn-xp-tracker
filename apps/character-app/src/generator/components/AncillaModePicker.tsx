@@ -8,6 +8,7 @@ import {
 } from "./sharedGeneratorScrollableLayout"
 import { nightfallScrollAreaStyles, nightfallScrollbarSize } from "./sharedScrollAreaStyles"
 import { isAncillaModeOpen } from "../creationPaths"
+import { calculateBloodPotency, calculateHumanity } from "~/data/BloodPotency"
 
 type AncillaModePickerProps = {
     character: Character
@@ -73,7 +74,7 @@ export default function AncillaModePicker({
         const updated: Character = {
             ...character,
             cc_xp_budget: isStandard ? 35 : 0,
-            bloodPotency: isStandard ? 2 : 0,
+            bloodPotency: 0,
             im_generation: isStandard ? "" : character.im_generation,
             im_discipline_spread: isStandard ? "" : character.im_discipline_spread,
             in_memoriam: {
@@ -86,6 +87,13 @@ export default function AncillaModePicker({
                 starting_touchstones: [],
                 era_xp_spends: [],
             },
+        }
+        if (isStandard) {
+            // The card promises Blood Potency 2 and -1 Humanity; derive both the same
+            // way the rest of the generator does so a predator type already picked
+            // stacks on top instead of being lost (#626).
+            updated.bloodPotency = calculateBloodPotency(updated)
+            updated.humanity = calculateHumanity(updated)
         }
         setCharacter(updated)
         nextStep(updated)

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **A Standard Ancilla now starts at Blood Potency 2 and Humanity 6, as its card
+  says (Refs #626).** The Creation Path card reads "−1 Humanity … Blood Potency 2",
+  but the creator recomputed both after the pick from the generation and predator
+  type alone, so a Standard Ancilla was saved (draft and roster living sheet) with
+  Blood Potency 1 and Humanity 7. Both are now derived with the Ancilla base: Blood
+  Potency 2 and Humanity 6 (7 − 1), with the predator type's changes added on top
+  (a Blood Leech Ancilla is 3 and 5). Only the Standard path changes: other age
+  categories, mortals, ghouls and In Memoriam keep their values, and the web app
+  does not recompute either number (nothing on the server, `packages/` or the
+  database changed). A Standard Ancilla draft saved before this fix is corrected
+  the next time the creator recalculates it (any attribute, Discipline or predator
+  type change); one that is submitted without that keeps its saved 1 and 7.
+
 - **The local e2e runner covers more of the manual plan, and its launcher checks
   are tighter (Refs #432, slice 3; Refs #601).** Nothing on the web app changed:
   no pricing, approval, XP, audit or database behaviour, and `packages/` and

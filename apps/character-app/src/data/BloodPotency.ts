@@ -121,9 +121,21 @@ export const potencyEffects: Record<number, BloodPotencyEffect> = {
     }
 }
 
+/**
+ * The Standard Ancilla creation path (not In Memoriam). Its card in
+ * AncillaModePicker promises Blood Potency 2 and -1 Humanity (owner ruling, #626).
+ * In Memoriam keeps its own handling.
+ */
+export const isStandardAncilla = (character: Character): boolean =>
+    character.age_category === "ancilla" && character.in_memoriam?.use_standard === true
+
+export const STANDARD_ANCILLA_BASE_BLOOD_POTENCY = 2
+export const STANDARD_ANCILLA_HUMANITY_CHANGE = -1
+
 export const calculateBloodPotency = (character: Character): number => {
     if (character.age_category === "mortal" || character.age_category === "ghoul") return 0
     let bloodPotency = (() => {
+        if (isStandardAncilla(character)) return STANDARD_ANCILLA_BASE_BLOOD_POTENCY
         switch (character.generation) {
             case 16:
             case 15:
@@ -142,3 +154,9 @@ export const calculateBloodPotency = (character: Character): number => {
     bloodPotency += PredatorTypes[character.predatorType.name].bloodPotencyChange
     return bloodPotency
 }
+
+/** Humanity at creation: 7, the predator type's change, and -1 for a Standard Ancilla. */
+export const calculateHumanity = (character: Character): number =>
+    7 +
+    PredatorTypes[character.predatorType.name].humanityChange +
+    (isStandardAncilla(character) ? STANDARD_ANCILLA_HUMANITY_CHANGE : 0)
