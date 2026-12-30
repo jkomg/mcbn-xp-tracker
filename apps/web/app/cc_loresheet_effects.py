@@ -116,6 +116,33 @@ def held_dots(char_data: dict, entries: list[dict]) -> list[tuple[dict, dict]]:
     return held
 
 
+def purchase_label(purchase: Any) -> str:
+    """The name a sheet page shows for a ``loresheet_purchases`` entry (#625).
+
+    A Starting XP purchase from the creator is ``{loresheet_id, dot}`` with no name,
+    so it reads ``"<Loresheet>: <Dot>"`` from the catalogue, the way a Freebies merit
+    of the same dot is named. An entry that carries a ``name`` (a sheet import) keeps
+    it. When the catalogue cannot name the dot, the loresheet's name, else the stored
+    id, else ``?``.
+    """
+    if not isinstance(purchase, dict):
+        return '?'
+    name = purchase.get('name')
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    ls_id = purchase.get('loresheet_id')
+    if not isinstance(ls_id, str) or not ls_id.strip():
+        return '?'
+    # Imported here: the blueprint owns the catalogue's path and cache.
+    from .cc_background_stories import _read_catalog
+    entry = next((e for e in _read_catalog()[0] if isinstance(e, dict) and e.get('id') == ls_id), None)
+    if entry is None or not isinstance(entry.get('name'), str):
+        return ls_id
+    dot = _dot(entry, _int(purchase.get('dot')))
+    dot_name = dot.get('name') if dot else None
+    return f'{entry["name"]}: {dot_name}' if isinstance(dot_name, str) and dot_name else entry['name']
+
+
 def holds_loresheet_dots(char_data: Any) -> bool:
     """Whether the draft might hold a loresheet dot, without a catalogue to check:
     any Starting XP purchase, or any merit named like ``"<Loresheet>: <Dot>"``."""

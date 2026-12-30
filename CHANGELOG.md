@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A Starting XP loresheet dot is named on the player's sheet pages (Refs #625).**
+  The creator stores a Starting XP loresheet purchase as `{loresheet_id, dot}` with no
+  name, and the sheet page (`/player/<name>/sheet`) and the inline sheet on the
+  character page printed `ls.get('name', '?')`, so the LORESHEETS row read `?`. It now
+  reads `"<Loresheet>: <Dot>"` from the loresheet catalogue (for example "Relics of the
+  Veil: The Nails of Dismus"), as a Freebies merit of the same dot is named. An entry
+  that carries a name (a sheet import) keeps it; when the catalogue cannot name the dot
+  the row shows the loresheet's name, then the stored id, then `?`. Display only: no
+  stored data, pricing, approval or XP behaviour changed.
+
 - **The local e2e runner covers more of the manual plan, and its launcher checks
   are tighter (Refs #432, slice 3; Refs #601).** Nothing on the web app changed:
   no pricing, approval, XP, audit or database behaviour, and `packages/` and
