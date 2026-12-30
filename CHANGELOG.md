@@ -12,7 +12,8 @@
     and says what to do. Before, the XP came back and the dots stayed. If the site does not
     find the purchase on the sheet, the refund goes ahead as before and staff are asked to
     check. It does not recognise an entry renamed by hand ("Status" made "Status
-    (Tremere)") or a Discipline spend that names no power.
+    (Tremere)"), an Ingrained power that lost its mark, or a Discipline spend that names
+    no power.
   - **Order.** A New Skill dot can't be reversed while a later Skill dot or an approved
     specialty stands on it; the same goes for Discipline purchases filed under different
     Discipline categories. Other rules that rest on a purchase (an Ingrained power's

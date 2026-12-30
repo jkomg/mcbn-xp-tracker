@@ -936,8 +936,9 @@ def stage_sheet_reversal(spend) -> bool:
     - the part of the sheet that would hold it cannot be read: SheetReversalRefused;
     - the purchase is not found (taken off by hand, never written, or there is no
       approved sheet): returns False and the refund goes ahead. An entry renamed by hand
-      ("Status" made "Status (Tremere)") is not recognised and counts as not found, so
-      callers must say "not found", never "not there".
+      ("Status" made "Status (Tremere)"), or an Ingrained power that lost its mark, is
+      not recognised and counts as not found, so callers must say "not found", never
+      "not there".
 
     Returns True if the sheet was changed. Also regenerates the wiki stats section.
     """
@@ -1020,6 +1021,12 @@ def _purchase_still_on_sheet(data: dict, spend, power_name: str) -> bool:
             raise ValueError(f'{field} is not a {kind.__name__}')
         return value or kind()
 
+    def entries(field):
+        value = part(field, list)
+        if not all(isinstance(entry, dict) for entry in value):
+            raise ValueError(f'{field} holds something that is not an entry')
+        return value
+
     def higher(rating):
         if isinstance(rating, bool):
             raise ValueError('a rating is not a number')
@@ -1039,26 +1046,34 @@ def _purchase_still_on_sheet(data: dict, spend, power_name: str) -> bool:
     if category == 'Advantage (Merit/Background)':
         wanted = _name_key(_effective_advantage_name(trait, power_name))
         return any(higher(item.get('level'))
-                   for item in part('backgrounds', list) + part('merits', list)
-                   if isinstance(item, dict) and _name_key(item.get('name')) == wanted)
+                   for item in entries('backgrounds') + entries('merits')
+                   if _name_key(item.get('name')) == wanted)
     if category == 'Skill Specialty':
+        entries('skillSpecialties')     # the creator's list, merged in where it could be
         skill = _normalize_skill_key(trait)
-        return any(_name_key(held) == _name_key(power_name)
-                   for key, names in part('skill_specialties', dict).items()
-                   if _normalize_skill_key(key) == skill
-                   for held in names)
+        for key, names in part('skill_specialties', dict).items():
+            if _normalize_skill_key(key) == skill:
+                if not isinstance(names, list):
+                    raise ValueError(f'the {key} specialties are not a list')
+                if any(_name_key(held) == _name_key(power_name) for held in names):
+                    return True
+        return False
     if category == INGRAINED_CATEGORY:
         return any(
-            isinstance(p, dict) and p.get('source') == INGRAINED_SOURCE
+            p.get('source') == INGRAINED_SOURCE
             and _name_key(p.get('name')) == _name_key(power_name)
             and _name_key(p.get('discipline')) == _name_key(trait)
-            for p in part('disciplines', list))
+            for p in entries('disciplines'))
     if category in _DISCIPLINE_CATEGORIES:
-        part('disciplines', list)
+        entries('disciplines')
     elif category in _RITUAL_KINDS:
-        part('rituals', list)
+        entries('rituals')
     elif category == 'Loresheet':
-        part('loresheet_purchases', list)
+        found = _identify_loresheet(trait)
+        for lp in entries('loresheet_purchases'):
+            dot = lp.get('dot')
+            if type(dot) is not int and loresheet_purchase_matches(lp, trait, dot, found):
+                raise ValueError('a loresheet dot is not a number')
     return _held_purchase(data, spend) is not None
 
 

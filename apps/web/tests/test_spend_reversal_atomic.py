@@ -2,8 +2,9 @@
 
 Before, the sheet undo was committed first, the refund (XP is derived from approved
 spend rows) second and the audit entry third, so a crash in between could take the dot
-off the sheet and leave its XP spent. And when the sheet entry could not be found, the
-refund stood while the player kept the dots (#600): now that is refused.
+off the sheet and leave its XP spent. And a refund went ahead while the sheet still
+showed the purchase (#600): now that is refused. A purchase not found on the sheet is
+still refunded.
 
 Driven through the real routes; failures are injected with monkeypatch.
 """
@@ -314,6 +315,12 @@ def test_each_kind_of_purchase_still_held_is_refused_and_one_already_gone_is_ref
     ('Discipline (In-Clan)', 'Potence', 'Prowess', {'disciplines': {'name': 'Prowess'}}),
     ('Blood Sorcery Ritual', 'Ward', '', {'rituals': 5}),
     ('Loresheet', 'Bahari', '', {'loresheet_purchases': {'dot': 1}}),
+    ('Loresheet', 'Bahari', '', {'loresheet_purchases': [{'loresheet_id': 'bahari', 'dot': '1'}]}),
+    ('Loresheet', 'Bahari', '', {'loresheet_purchases': [{'loresheet_id': 'bahari'}]}),
+    ('Skill Specialty', 'Firearms', 'Pistols', {'skill_specialties': {'firearms': 'Pistols'}}),
+    ('Skill Specialty', 'Firearms', 'Pistols', {'skillSpecialties': {'skill': 'Firearms', 'name': 'Pistols'}}),
+    ('Skill Specialty', 'Firearms', 'Pistols', {'skillSpecialties': ['Pistols']}),
+    ('Ingrained Discipline power', 'Dominate', 'Compel', {'disciplines': ['Compel']}),
 ])
 def test_a_damaged_part_is_refused_and_named_not_taken_for_gone(
         mirror, category, trait, power, sheet):  # noqa: F811
@@ -352,3 +359,11 @@ def test_a_character_with_no_sheet_can_still_be_refunded(mirror):  # noqa: F811
     assert b'did not find this purchase' in _reverse(app).data
     with app.app_context():
         assert DbSpendRequest.query.one().status == 'Pending'
+
+
+def test_another_dot_of_the_same_loresheet_does_not_block_a_refund(mirror):  # noqa: F811
+    app = _app()
+    _seed(app, data={'loresheet_purchases': [{'loresheet_id': 'Bahari', 'dot': 1},
+                                             {'name': 'Something imported'}]})
+    _later_approved(app, 'Loresheet', 'Bahari', 0, 2)
+    assert b'did not find this purchase' in _reverse(app).data
