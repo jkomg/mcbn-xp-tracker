@@ -30,6 +30,9 @@
                 · {{ char.age_category }}
                 {%- endif -%}
             </p>
+            {% if wiki_url %}
+            <p class="small mb-2"><a href="{{ wiki_url }}" class="text-decoration-none" data-testid="wiki-page-link"><i class="bi bi-book"></i> Wiki page</a></p>
+            {% endif %}
             <div class="d-flex gap-4 flex-wrap mb-2">
                 <div>
                     <div class="char-stat-val">{{ total_xp }}</div>

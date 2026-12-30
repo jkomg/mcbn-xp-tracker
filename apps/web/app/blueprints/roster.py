@@ -22,6 +22,7 @@ from app.db import CharacterDraft, db
 from app.db_errors import commit_may_have_applied
 from app.name_match import find_character, name_is_taken, name_key
 from app.retirement_automation import enqueue_retirement_job
+from app.wiki_links import CharacterWikiPages
 
 logger = logging.getLogger(__name__)
 
@@ -51,23 +52,18 @@ def _filtered_roster(show: str, clan_filter: str, sect_filter: str, portrait_fil
     exporting always matches exactly what staff currently see on-screen.
 
     Returns dicts with keys: char, dashboard (full get_dashboard_data() row),
-    portrait ('yes' | 'no' | 'none').
+    portrait ('yes' | 'no' | 'none'), wiki_url (the character's Chronicle Wiki page, or None).
     """
-    from app.db import WikiPage
-
     characters = db_service.get_all_characters()
     dashboard_by_name = {
         row['character_name'].lower(): row
         for row in db_service.get_dashboard_data()
     }
 
-    # Build portrait status map: name.lower() → 'yes' | 'no' | 'none'
-    wiki_pages = {p.title.lower(): p for p in WikiPage.query.all()}
-    def _portrait_status(name: str) -> str:
-        page = wiki_pages.get(name.lower())
-        if page is None:
-            return 'none'
-        return 'yes' if page.cover_image_url else 'no'
+    # One read of the characters wiki category for the whole page. Staff, so every
+    # status counts: a draft page still means the character has a page.
+    wiki = CharacterWikiPages(is_staff=True, roster=[c.character_name for c in characters])
+    _portrait_status = wiki.portrait_status
 
     if show == 'active':
         characters = [c for c in characters if c.active]
@@ -89,6 +85,7 @@ def _filtered_roster(show: str, clan_filter: str, sect_filter: str, portrait_fil
             'char': c,
             'dashboard': dashboard_by_name.get(c.character_name.lower(), {}),
             'portrait': _portrait_status(c.character_name),
+            'wiki_url': wiki.url_for(c.character_name),
         }
         for c in characters
     ]
@@ -109,6 +106,7 @@ def list_characters():
             'char': row['char'],
             'available_xp': row['dashboard'].get('available_xp', 0),
             'portrait': row['portrait'],
+            'wiki_url': row['wiki_url'],
         }
         for row in rows
     ]
@@ -439,6 +437,7 @@ def detail(name):
     return render_template(
         'roster/detail.html',
         char=char,
+        wiki_url=CharacterWikiPages(is_staff=True).url_for(char.character_name),
         spends=spends,
         pending_claims_count=pending_claims_count,
         pending_spends_count=pending_spends_count,
