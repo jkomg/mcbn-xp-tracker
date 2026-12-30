@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **My Characters no longer scrolls sideways for a very long unbroken name (Refs #630).**
+  A draft or character named with one unbroken word of about 35 or more characters made
+  the row's name column as wide as the word, pushing the Edit and Delete buttons off a
+  390 px screen (60 characters overflowed by about 210 px). The name columns on the
+  My Characters page now carry a `list-row-name` class (`min-width: 0`,
+  `overflow-wrap: anywhere`) so a long name wraps, and the button groups keep their
+  size. Rows with ordinary names look the same. CSS and template only: no stored data,
+  route or behaviour changed. Held by a markup and stylesheet test in the web suite and
+  a new `phone-width` spec in the local e2e runner (a 60-character draft name at 390 px:
+  no sideways scroll, Edit and Delete on screen).
+
 - **A Starting XP loresheet dot is named on the player's sheet pages (Refs #625).**
   The creator stores a Starting XP loresheet purchase as `{loresheet_id, dot}` with no
   name, and the sheet page (`/player/<name>/sheet`) and the inline sheet on the
