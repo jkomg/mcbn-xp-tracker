@@ -910,26 +910,18 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
     return False
 
 
-def reverse_character_sheet_patch(spend) -> bool:
-    """Undo an already-applied patch_character_draft() for this spend.
+def stage_sheet_reversal(spend) -> bool:
+    """Stage the undo of an approved spend's patch on the session: no commit (#589).
+
+    For DBService.reverse_spend, which commits it together with the refund and the
+    audit row, or rolls all of it back if this raises. Returns True if the sheet was
+    changed, False if there was nothing to safely undo.
 
     Only rolls back a field/entry if it still holds exactly the value this
     spend set — if something else has changed it since (e.g. a later spend
     raised the same trait further), skips rather than clobbering newer state.
-    Also regenerates the wiki stats section on success. Returns True if the
-    sheet was rolled back, False if there was nothing to safely undo.
-    Errors are logged but never raised — a reversal must not be blocked by this.
+    Also regenerates the wiki stats section on success.
     """
-    try:
-        return _do_reverse_patch(spend)
-    except Exception as exc:
-        logger.warning('character_sheet reverse-patch failed for %s: %s', spend.character_name, exc)
-        return False
-
-
-def _do_reverse_patch(spend) -> bool:
-    from app.db import db
-
     draft = _find_approved_draft(spend.character_name)
     if not draft or not draft.character_data:
         return False
@@ -943,10 +935,17 @@ def _do_reverse_patch(spend) -> bool:
     power_name = (getattr(spend, 'power_name', '') or '').strip()
     if _spend_text_unencodable(spend, power_name):
         return False
-    reverted = _apply_reverse_patch(
-        data, spend.spend_category, spend.trait_name, power_name,
-        spend.current_dots, spend.new_dots,
-    )
+    try:
+        reverted = _apply_reverse_patch(
+            data, spend.spend_category, spend.trait_name, power_name,
+            spend.current_dots, spend.new_dots,
+        )
+    except Exception:
+        # A malformed sheet (an entry that is not an object, say) must not block the
+        # refund for good. `data` is this function's own copy, so nothing is staged.
+        logger.warning('sheet reversal could not read the sheet of %s',
+                       spend.character_name, exc_info=True)
+        return False
     if not reverted:
         return False
 
@@ -957,7 +956,6 @@ def _do_reverse_patch(spend) -> bool:
     if wiki_page:
         _update_wiki_stats_section(wiki_page, data)
 
-    db.session.commit()
     return True
 
 

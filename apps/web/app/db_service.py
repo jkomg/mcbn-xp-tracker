@@ -240,6 +240,19 @@ def _row_to_ledger(row: DbLedgerEntry) -> LedgerEntry:
     )
 
 
+# Spend categories that raise one and the same rating on the sheet.
+_SAME_RATING_CATEGORIES = (
+    ('Skill', 'New Skill'),
+    ('Discipline (In-Clan)', 'Discipline (Out-of-Clan)', 'Caitiff Discipline', 'Ghoul Discipline'),
+)
+
+# Saved on a reversed request whose sheet entry could not be undone (#600). The player
+# can see the note (API, CSV export), so it is worded for them too.
+SHEET_NOT_UNDONE_NOTE = (
+    '[Sheet not updated by this reversal: check it by hand before approving again.]'
+)
+
+
 class ApprovalRefused(ValueError):
     """An approval that must not go ahead, found under the write lock (#577).
 
@@ -1095,20 +1108,37 @@ class DBService:
         row.st_notes = notes
         db.session.commit()
 
-    def reverse_spend(self, row_index: int, staff: str, notes: str = '') -> dict:
-        """Reverse an approved spend request back to Pending, restoring its XP.
+    def reverse_spend(self, row_index: int, staff: str, audit_details_for,
+                      notes: str = '') -> dict:
+        """Stage the reversal of an approved spend: back to Pending, sheet undone, audited.
 
-        Also attempts to roll back the character sheet patch that approval
-        applied. Raises ValueError if the spend isn't found, isn't currently
-        Approved, or has an already-approved dependent that must be reversed
-        first. Returns {'spend': SpendRequest, 'sheet_reverted': bool}.
+        Everything is staged on the session and NOTHING is committed (#589): the
+        caller commits once, or rolls back, so the refund (XP is derived from approved
+        rows), the sheet undo and the audit row land together or not at all.
+
+        The first write takes the write lock and every check reads under it, as in
+        _approve_ingrained_spend. Raises ValueError, with a message for staff, if the
+        spend isn't found, isn't Approved any more, or has an approved dependent that
+        must be reversed first; the caller rolls back.
+
+        audit_details_for(spend) words the audit entry. Returns {'spend': the
+        SpendRequest as it was approved, 'sheet_reverted': bool, 'notes' and
+        'audit_details': the texts saved}. If the sheet entry could not be undone the reversal
+        stands, and that note and the audit entry say so (#600).
         """
-        from app.character_sheet import reverse_character_sheet_patch
+        from app.character_sheet import stage_sheet_reversal
 
+        table = DbSpendRequest.__table__
+        locked = db.session.execute(
+            table.update()
+            .where(table.c.id == row_index, func.lower(table.c.status) == 'approved')
+            .values(status=table.c.status))
+        # What the session read before the lock may be stale (a rename, another reversal).
+        db.session.expire_all()
         row = db.session.get(DbSpendRequest, row_index)
         if not row:
             raise ValueError(f'Spend request not found: {row_index}')
-        if row.status.lower() != 'approved':
+        if locked.rowcount != 1:
             raise ValueError('Only an approved spend request can be reversed.')
 
         dependent = DbSpendRequest.query.filter(
@@ -1126,11 +1156,14 @@ class DBService:
         # a 1→2 and a later 2→3 both approved with no declared link between
         # them. Without this, reversing the 1→2 spend would restore its XP
         # and leave the 2→3 spend approved on top of a purchase that's now
-        # nominally un-approved.
+        # nominally un-approved. 'New Skill' and 'Skill' raise one rating, so a
+        # 0→1 and a 1→2 are in sequence although their categories differ.
+        same_rating = next((group for group in _SAME_RATING_CATEGORIES
+                            if row.spend_category in group), (row.spend_category,))
         implicit_dependent = DbSpendRequest.query.filter(
             DbSpendRequest.id != row_index,
             name_matches(DbSpendRequest.character_name, row.character_name),
-            DbSpendRequest.spend_category == row.spend_category,
+            DbSpendRequest.spend_category.in_(same_rating),
             name_matches(DbSpendRequest.trait_name, row.trait_name, characters=False),
             DbSpendRequest.current_dots == row.new_dots,
             func.lower(DbSpendRequest.status) == 'approved',
@@ -1143,16 +1176,22 @@ class DBService:
             )
 
         spend = _row_to_spend(row)
-        sheet_reverted = reverse_character_sheet_patch(spend)
+        sheet_reverted = stage_sheet_reversal(spend)
+        details = audit_details_for(spend)
+        if not sheet_reverted:
+            notes = f'{notes} {SHEET_NOT_UNDONE_NOTE}'.strip()
+            details = f'{details} {SHEET_NOT_UNDONE_NOTE}'
 
         row.status = 'Pending'
         row.verified_cost = 0
         row.reviewed_by = ''
         row.review_date = ''
         row.st_notes = notes
-        db.session.commit()
+        self.stage_audit_row(staff_user=staff, action_type='reverse_spend',
+                             target=spend.character_name, details=details)
 
-        return {'spend': spend, 'sheet_reverted': sheet_reverted}
+        return {'spend': spend, 'sheet_reverted': sheet_reverted, 'notes': notes,
+                'audit_details': details}
 
     def get_spend_dependents(self, row_index: int) -> list[SpendRequest]:
         """Return pending spends that declare they depend on row_index."""

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Reversing an approved spend is one commit (Refs #589, #600).** The sheet undo was
+  saved first, the refund second and the audit entry third, so a failure in between could
+  take the dot off the sheet and leave its XP spent. Now all three are saved together or
+  not at all, and the checks run again under the write lock, so two staff reversing the
+  same spend at once cannot both succeed.
+  - **When the sheet entry can't be undone** (it was edited by hand, say) the XP is still
+    refunded, as before. The warning now says what to check, and a note is kept on the
+    request (shown on its review page) and in the audit log.
+  - **A New Skill dot with a later Skill dot on top** can no longer be reversed first; the
+    same goes for Discipline purchases filed under different Discipline categories.
+  - No schema change. Tested on SQLite and `tests/fake_turso.py`, not on real Turso.
+
 - **Cleanups batch 5: local e2e runner docs and name cap (Refs #601).** Wording, docs
   and test changes only; nothing under `apps/web/app` or `apps/character-app/src`
   changed. `docs/LOCAL_E2E_RUNNER.md` now lists the long-draft-name test (#630) in
