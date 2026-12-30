@@ -104,7 +104,7 @@ server, one scratch database per run, made-up sessions; see
 - `review-page.spec.ts` (slice 3) is what the staff review page says and approval then files. 7.7: a draft at the
   current schema version has no old-format warning; one at version 3, one at version 8 and one with no version each
   show *Older character-creator format* with the version and exactly the `v<n>:` lines the contract lists for what it
-  missed (version 8: only v9 and v10), and still approve. 7.8 and 3.10: two Descendant of Helena dots (a Freebies
+  missed (version 8: every line after 8, today v9, v10 and v11), and still approve. 7.8 and 3.10: two Descendant of Helena dots (a Freebies
   merit and a Starting XP purchase) on a Brujah are listed with where each came from and *Descendant of Helena is
   Toreador only*, both rows are badged *Not open to clan*, and approval works; the same dots on a Toreador draw no
   warning. An unknown loresheet id is listed as *could not be checked* and its approval is refused (since #479; the

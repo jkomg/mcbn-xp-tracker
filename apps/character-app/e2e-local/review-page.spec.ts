@@ -95,7 +95,12 @@ test("Set 7.7 a current draft has no old-format warning; an older or unversioned
         const listed = (await warning.locator("li").allInnerTexts()).map((line) => line.trim())
         expect(missedChanges(version), "The contract lists nothing this draft missed, so the check proves nothing.").not.toHaveLength(0)
         expect(listed).toEqual(missedChanges(version))
-        if (version === 8) expect(listed.map((line) => line.split(":")[0])).toEqual(["v9", "v10"])
+        // A version 8 draft missed every change after 8, whatever the current version is.
+        if (version === 8) {
+            const after8 = Object.keys(schema.history).map(Number).filter((n) => n > 8).sort((a, b) => a - b)
+            expect(after8.length).toBeGreaterThanOrEqual(2)
+            expect(listed.map((line) => line.split(":")[0])).toEqual(after8.map((n) => `v${n}`))
+        }
         // A warning only: approval still works.
         await approveInReview(staff, id)
         expect(await rosterCharacterExists(staff, name)).toBe(true)
