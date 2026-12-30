@@ -246,13 +246,6 @@ _SAME_RATING_CATEGORIES = (
     ('Discipline (In-Clan)', 'Discipline (Out-of-Clan)', 'Caitiff Discipline', 'Ghoul Discipline'),
 )
 
-# Saved on a reversed request whose sheet entry could not be undone (#600). The player
-# can see the note (API, CSV export), so it is worded for them too.
-SHEET_NOT_UNDONE_NOTE = (
-    '[Sheet not updated by this reversal: check it by hand before approving again.]'
-)
-
-
 class ApprovalRefused(ValueError):
     """An approval that must not go ahead, found under the write lock (#577).
 
@@ -1118,13 +1111,13 @@ class DBService:
 
         The first write takes the write lock and every check reads under it, as in
         _approve_ingrained_spend. Raises ValueError, with a message for staff, if the
-        spend isn't found, isn't Approved any more, or has an approved dependent that
-        must be reversed first; the caller rolls back.
+        spend isn't found, isn't Approved any more, has an approved dependent that must
+        be reversed first, or is still on the sheet in a form this cannot undo (#600);
+        the caller rolls back.
 
         audit_details_for(spend) words the audit entry. Returns {'spend': the
-        SpendRequest as it was approved, 'sheet_reverted': bool, 'notes' and
-        'audit_details': the texts saved}. If the sheet entry could not be undone the reversal
-        stands, and that note and the audit entry say so (#600).
+        SpendRequest as it was approved, 'sheet_reverted': bool (False: the purchase was
+        not on the sheet), 'audit_details': the text saved}.
         """
         from app.character_sheet import stage_sheet_reversal
 
@@ -1175,12 +1168,24 @@ class DBService:
                 'assuming this spend already applied — reverse it first.'
             )
 
+        if row.spend_category in _SAME_RATING_CATEGORIES[0] and row.current_dots == 0:
+            specialty = DbSpendRequest.query.filter(
+                DbSpendRequest.spend_category == 'Skill Specialty',
+                name_matches(DbSpendRequest.character_name, row.character_name),
+                name_matches(DbSpendRequest.trait_name, row.trait_name, characters=False),
+                func.lower(DbSpendRequest.status) == 'approved',
+            ).first()
+            if specialty:
+                raise ValueError(
+                    f'{specialty.character_name} / {specialty.trait_name} has an approved '
+                    f'"{specialty.power_name}" specialty, which needs this skill — reverse it first.'
+                )
+
         spend = _row_to_spend(row)
         sheet_reverted = stage_sheet_reversal(spend)
         details = audit_details_for(spend)
         if not sheet_reverted:
-            notes = f'{notes} {SHEET_NOT_UNDONE_NOTE}'.strip()
-            details = f'{details} {SHEET_NOT_UNDONE_NOTE}'
+            details = f'{details} The sheet did not show this purchase, so it was not changed.'
 
         row.status = 'Pending'
         row.verified_cost = 0
@@ -1190,8 +1195,7 @@ class DBService:
         self.stage_audit_row(staff_user=staff, action_type='reverse_spend',
                              target=spend.character_name, details=details)
 
-        return {'spend': spend, 'sheet_reverted': sheet_reverted, 'notes': notes,
-                'audit_details': details}
+        return {'spend': spend, 'sheet_reverted': sheet_reverted, 'audit_details': details}
 
     def get_spend_dependents(self, row_index: int) -> list[SpendRequest]:
         """Return pending spends that declare they depend on row_index."""

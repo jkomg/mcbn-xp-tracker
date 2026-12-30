@@ -5,13 +5,16 @@
 - **Reversing an approved spend is one commit (Refs #589, #600).** The sheet undo was
   saved first, the refund second and the audit entry third, so a failure in between could
   take the dot off the sheet and leave its XP spent. Now all three are saved together or
-  not at all, and the checks run again under the write lock, so two staff reversing the
-  same spend at once cannot both succeed.
-  - **When the sheet entry can't be undone** (it was edited by hand, say) the XP is still
-    refunded, as before. The warning now says what to check, and a note is kept on the
-    request (shown on its review page) and in the audit log.
-  - **A New Skill dot with a later Skill dot on top** can no longer be reversed first; the
-    same goes for Discipline purchases filed under different Discipline categories.
+  not at all, and the checks run under the write lock, so two staff reversing the same
+  spend at once cannot both succeed.
+  - **No refund while the sheet still shows the purchase.** If the sheet holds it in
+    another form (raised further, or edited by hand), or cannot be read, the reversal is
+    refused and says what to do. Before, the XP came back and the dots stayed. If the
+    purchase is already off the sheet, the refund goes ahead as before.
+  - **Order.** A New Skill dot can't be reversed while a later Skill dot or an approved
+    specialty stands on it; the same goes for Discipline purchases filed under different
+    Discipline categories. Other rules that rest on a purchase (an Ingrained power's
+    prerequisites, for example) are still not checked: staff judge those.
   - No schema change. Tested on SQLite and `tests/fake_turso.py`, not on real Turso.
 
 - **Cleanups batch 5: local e2e runner docs and name cap (Refs #601).** Wording, docs

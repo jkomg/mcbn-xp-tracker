@@ -465,6 +465,11 @@ def already_held_purchase(spend) -> str | None:
     data = _load_approved_sheet_data(spend.character_name)
     if data is None:
         return None
+    return _held_purchase(data, spend)
+
+
+def _held_purchase(data: dict, spend) -> str | None:
+    """already_held_purchase on a sheet already read."""
     category = spend.spend_category
     trait = (spend.trait_name or '').strip()
     power = (getattr(spend, 'power_name', '') or '').strip()
@@ -910,53 +915,96 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
     return False
 
 
+class SheetReversalRefused(ValueError):
+    """The purchase cannot be taken off the sheet, so its XP must not be refunded.
+    The message is for staff."""
+
+
 def stage_sheet_reversal(spend) -> bool:
     """Stage the undo of an approved spend's patch on the session: no commit (#589).
 
     For DBService.reverse_spend, which commits it together with the refund and the
-    audit row, or rolls all of it back if this raises. Returns True if the sheet was
-    changed, False if there was nothing to safely undo.
+    audit row, or rolls all of it back if this raises.
 
     Only rolls back a field/entry if it still holds exactly the value this
     spend set — if something else has changed it since (e.g. a later spend
-    raised the same trait further), skips rather than clobbering newer state.
-    Also regenerates the wiki stats section on success.
-    """
-    draft = _find_approved_draft(spend.character_name)
-    if not draft or not draft.character_data:
-        return False
+    raised the same trait further), never clobbers the newer state. Then:
 
-    try:
-        data = json.loads(draft.character_data)
-    except (json.JSONDecodeError, TypeError):
+    - the sheet still shows the purchase in another form (a higher rating, an entry
+      spelt differently): SheetReversalRefused, or the player would keep the dots and
+      get the XP back (#600);
+    - the sheet cannot be read, so nobody can tell: SheetReversalRefused;
+    - the purchase is not on the sheet (taken off by hand, never written, or there is
+      no approved sheet): returns False, and the refund is right as it is.
+
+    Returns True if the sheet was changed. Also regenerates the wiki stats section.
+    """
+    from app.name_match import ambiguous_character_names
+
+    name = spend.character_name
+    draft = _find_approved_draft(name)
+    if not draft or not draft.character_data:
+        if ambiguous_character_names(name):
+            raise SheetReversalRefused(
+                f'Cannot reverse: "{name}" matches more than one character, so the site cannot '
+                f'tell whose sheet to change. Nothing was changed. Tell the developers.')
         return False
-    _merge_cc_specialties(data)
 
     power_name = (getattr(spend, 'power_name', '') or '').strip()
     if _spend_text_unencodable(spend, power_name):
         return False
     try:
+        data = json.loads(draft.character_data)
+        _merge_cc_specialties(data)
         reverted = _apply_reverse_patch(
             data, spend.spend_category, spend.trait_name, power_name,
             spend.current_dots, spend.new_dots,
         )
-    except Exception:
-        # A malformed sheet (an entry that is not an object, say) must not block the
-        # refund for good. `data` is this function's own copy, so nothing is staged.
-        logger.warning('sheet reversal could not read the sheet of %s',
-                       spend.character_name, exc_info=True)
-        return False
+        remains = not reverted and _purchase_still_on_sheet(data, spend, power_name)
+    except Exception as exc:
+        # `data` is this function's own copy, so nothing has been staged.
+        logger.warning('sheet reversal could not read the sheet of %s', name, exc_info=True)
+        raise SheetReversalRefused(
+            f'Cannot reverse: part of {name}\'s sheet is damaged, so the site cannot take '
+            f'{spend.trait_name} off it. Nothing was changed. Repair the sheet, then reverse '
+            f'again.') from exc
+    if remains:
+        raise SheetReversalRefused(
+            f'Cannot reverse: {name}\'s sheet still shows {spend.trait_name}'
+            f'{f" ({power_name})" if power_name else ""}, but not as this approval left it. '
+            f'Nothing was changed. If a later purchase raised it, reverse that one first. '
+            f'Otherwise take this purchase off the sheet by hand, then reverse again.')
     if not reverted:
         return False
 
     draft.character_data = json.dumps(data)
     draft.updated_at = datetime.now(timezone.utc)
 
-    wiki_page = _find_character_wiki_page(spend.character_name)
+    wiki_page = _find_character_wiki_page(name)
     if wiki_page:
-        _update_wiki_stats_section(wiki_page, data)
-
+        try:
+            _update_wiki_stats_section(wiki_page, data)
+        except Exception:
+            # Damage elsewhere on the sheet: the page keeps its old stats block (it is
+            # assigned last), which must not block the refund. No database call in there.
+            logger.warning('wiki stats not regenerated for %s', name, exc_info=True)
     return True
+
+
+def _purchase_still_on_sheet(data: dict, spend, power_name: str) -> bool:
+    """Whether the sheet still gives the player what this spend bought, once the exact
+    undo has found nothing to do."""
+    category = spend.spend_category
+    held = _existing_rating(data, category, spend.trait_name, power_name)
+    if held is not None:
+        return held > spend.current_dots
+    if category == INGRAINED_CATEGORY:
+        return any(
+            isinstance(p, dict) and p.get('source') == INGRAINED_SOURCE
+            and _name_key(p.get('name')) == _name_key(power_name)
+            and _name_key(p.get('discipline')) == _name_key(spend.trait_name)
+            for p in _list(data.get('disciplines')))
+    return _held_purchase(data, spend) is not None
 
 
 def _apply_reverse_patch(data: dict, category: str, trait_name: str, power_name: str,

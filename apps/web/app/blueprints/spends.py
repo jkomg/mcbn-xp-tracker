@@ -600,7 +600,7 @@ def reverse(row_id):
             spend_category=spend.spend_category,
             current_dots=spend.current_dots,
             new_dots=spend.new_dots,
-            notes=result['notes'],
+            notes=notes,
         )
         sheets_sync.sync_log_action(
             staff_user=staff,
@@ -618,11 +618,9 @@ def reverse(row_id):
     else:
         flash(
             f'Reversed {spend.trait_name} spend for {spend.character_name} — XP restored '
-            f'and it is back in the pending queue, but the character sheet was NOT changed: '
-            f'it does not hold {spend.trait_name}{_power_note(spend)} as this approval left '
-            f'it (it may have been edited since). Check {spend.character_name}\'s sheet and '
-            f'remove or lower the entry by hand if it is still there; until then, approving '
-            f'this purchase again may be refused. A note is saved on the request.',
+            f'and it is back in the pending queue. The character sheet did not show this '
+            f'purchase, so it was not changed. Check {spend.character_name}\'s sheet if '
+            f'you expected it there.',
             'warning',
         )
     if spend.purchased_background_id:

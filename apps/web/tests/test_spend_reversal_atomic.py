@@ -3,7 +3,7 @@
 Before, the sheet undo was committed first, the refund (XP is derived from approved
 spend rows) second and the audit entry third, so a crash in between could take the dot
 off the sheet and leave its XP spent. And when the sheet entry could not be found, the
-refund stood with only a passing warning (#600): now the request carries a note.
+refund stood while the player kept the dots (#600): now that is refused.
 
 Driven through the real routes; failures are injected with monkeypatch.
 """
@@ -18,11 +18,9 @@ from app.blueprints import spends as spends_module
 from app.db import CharacterDraft, DbAuditLog, DbSpendRequest, WikiPage, db
 from tests.fake_turso import FakeTurso
 from tests.test_spend_approval_atomic import (  # noqa: F401  (fixtures)
-    NAME, _app, _approve, _boom, _catalogue, _player, _seed, _staff, _submit_ingrained,
+    NAME, _app, _approve, _boom, _catalogue, _seed, _staff,
     _submit_skill, _turso_app, mirror,
 )
-
-NOTE = 'Sheet not updated by this reversal'
 
 
 def _reverse(app, row_id=1, notes='Bought by mistake'):
@@ -99,7 +97,7 @@ def test_a_reversal_refunds_undoes_the_sheet_and_audits_in_one_commit(mirror, mo
 # ── Failure: nothing is saved ────────────────────────────────────────────────
 
 def _break_wiki(m):
-    m.setattr(character_sheet, '_update_wiki_stats_section', _boom)
+    m.setattr(character_sheet, '_find_character_wiki_page', _boom)   # a database read
 
 
 def _break_audit(m):
@@ -232,59 +230,97 @@ def test_a_later_dot_under_another_discipline_category_blocks_too(mirror):  # no
     assert _state(app) == before
 
 
-def test_a_later_specialty_or_ingrained_power_is_not_mistaken_for_a_later_dot(mirror):  # noqa: F811
-    """They share the trait name but are other things on the sheet, not the next dot."""
+def test_a_skill_with_an_approved_specialty_is_not_reversed_to_nothing(mirror):  # noqa: F811
     app, _ = _approved_skill()
-    _later_approved(app, 'Skill Specialty', 'Firearms', 1, 1, 'Pistols')
+    _later_approved(app, 'Skill Specialty', 'Firearms', 0, 1, 'Pistols')
+    before = _state(app)
+    assert b'needs this skill' in _reverse(app).data
+    assert _state(app) == before
+
+
+def test_an_ingrained_power_is_not_mistaken_for_a_later_dot(mirror):  # noqa: F811
+    app, _ = _approved_skill()
     _later_approved(app, 'Ingrained Discipline power', 'Firearms', 1, 2, 'Compel')
     assert b'character sheet rolled back' in _reverse(app).data
 
 
-# ── The sheet entry cannot be undone (#600) ──────────────────────────────────
+# ── The sheet no longer holds exactly what the approval wrote (#600) ─────────
 
-def _assert_refunded_with_a_note(app, resp):
-    assert b'character sheet was NOT changed' in resp.data
-    assert b'may be refused' in resp.data
-    state = _state(app)
-    status, _cost, _by, note = state['rows'][0]
-    assert status == 'Pending' and state['xp_spent'] == 0
-    assert note.startswith('Bought by mistake') and NOTE in note
-    assert NOTE in state['audits'][0]
-    assert NOTE in _staff(app).get('/spends/1').get_data(as_text=True)
-    return state
+def _assert_refused(app, before, words):
+    resp = _reverse(app)
+    assert b'Cannot reverse' in resp.data and words in resp.data
+    assert _state(app) == before
 
 
-def test_a_hand_edited_entry_is_left_alone_and_the_request_says_so(mirror):  # noqa: F811
+def test_no_refund_while_the_sheet_holds_the_trait_higher(mirror):  # noqa: F811
     app, _ = _approved_skill()
     mirror.reset_mock()
     _edit_sheet(app, lambda d: d['skills'].update(firearms=3))
-
-    state = _assert_refunded_with_a_note(app, _reverse(app))
-
-    assert state['sheet']['skills']['firearms'] == 3
-    assert NOTE in mirror.sync_reverse_spend.call_args.kwargs['notes']
-
-
-def test_a_malformed_sheet_does_not_block_the_refund(mirror):  # noqa: F811
-    app = _app()
-    _seed(app)
-    _submit_ingrained(app)
-    _approve(app, cost=3)
-    assert _state(app)['rows'][0][0] == 'Approved'
-    _edit_sheet(app, lambda d: d.update(disciplines=5))
-
-    state = _assert_refunded_with_a_note(app, _reverse(app))
-    assert state['sheet']['disciplines'] == 5
-
-
-def test_an_ordinary_reversal_leaves_no_sheet_note(mirror):  # noqa: F811
-    app, _ = _approved_skill()
-    _reverse(app)
-    assert NOTE not in _state(app)['rows'][0][3]
-
-
-def test_a_player_page_still_works_after_a_noted_reversal(mirror):  # noqa: F811
-    app, _ = _approved_skill()
+    _assert_refused(app, _state(app), b'still shows Firearms')
+    mirror.sync_reverse_spend.assert_not_called()
+    # the way out the message gives: take it off by hand, then reverse again
     _edit_sheet(app, lambda d: d['skills'].pop('firearms'))
-    _reverse(app)
-    assert _player(app).get(f'/player/{NAME}').status_code == 200
+    assert b'did not show this purchase' in _reverse(app).data
+    state = _state(app)
+    assert state['rows'][0][0] == 'Pending' and state['xp_spent'] == 0
+    assert 'did not show this purchase' in state['audits'][0]
+
+
+def test_an_advantage_raised_under_its_full_name_is_not_refunded_beneath(mirror):  # noqa: F811
+    """'Status' + Tremere 0→1, then 'Status (Tremere)' 1→2: the names differ, the entry does not."""
+    app = _app()
+    _seed(app, data={'merits': [{'name': 'Status (Tremere)', 'level': 2}], 'backgrounds': []})
+    _later_approved(app, 'Advantage (Merit/Background)', 'Status', 0, 1, 'Tremere')
+    _later_approved(app, 'Advantage (Merit/Background)', 'Status (Tremere)', 1, 2)
+    _assert_refused(app, _state(app), b'still shows Status')
+
+
+@pytest.mark.parametrize('category,trait,power,sheet', [
+    ('Discipline (In-Clan)', 'Potence', 'Prowess',
+     {'disciplines': [{'name': 'Prowess', 'discipline': 'potence', 'level': 4}]}),
+    ('Ingrained Discipline power', 'Dominate', 'Compel',
+     {'disciplines': [{'name': 'Compel', 'discipline': 'dominate', 'level': 3, 'source': 'ingrained'}]}),
+    ('Blood Sorcery Ritual', 'Ward', '', {'rituals': [{'name': 'Ward', 'level': 4}]}),
+    ('Humanity', 'Humanity', '', {'humanity': 8}),
+])
+def test_each_kind_of_purchase_still_held_is_refused_and_one_already_gone_is_refunded(
+        mirror, category, trait, power, sheet):  # noqa: F811
+    app = _app()
+    _seed(app, data=sheet)
+    _later_approved(app, category, trait, 0, 1, power)
+    _assert_refused(app, _state(app), b'still shows ' + trait.encode())
+    _edit_sheet(app, lambda d: d.clear())
+    assert b'did not show this purchase' in _reverse(app).data
+    assert _state(app)['xp_spent'] == 0
+
+
+@pytest.mark.parametrize('sheet', ['[1]', '{"skillSpecialties": 5}', '{"skills": 5}', '{not json'])
+def test_a_sheet_that_cannot_be_read_refuses_with_the_reason(mirror, sheet):  # noqa: F811
+    app, _ = _approved_skill()
+    with app.app_context():
+        CharacterDraft.query.one().character_data = sheet
+        db.session.commit()
+    resp = _reverse(app)
+    assert b'Cannot reverse: part of' in resp.data and b'Repair the sheet' in resp.data
+    with app.app_context():
+        assert DbSpendRequest.query.one().status == 'Approved'
+        assert CharacterDraft.query.one().character_data == sheet
+
+
+@pytest.mark.parametrize('damage', [{'merits': ['oops']}, {'disciplines': 5}, {'humanity': 'seven'}])
+def test_damage_elsewhere_on_the_sheet_does_not_block_the_reversal(mirror, damage):  # noqa: F811
+    app, _ = _approved_skill(wiki=True)
+    _edit_sheet(app, lambda d: d.update(damage))
+    assert b'character sheet rolled back' in _reverse(app).data
+    state = _state(app)
+    assert state['xp_spent'] == 0 and state['sheet']['skills'].get('firearms', 0) == 0
+
+
+def test_a_character_with_no_sheet_can_still_be_refunded(mirror):  # noqa: F811
+    app = _app()
+    _seed(app, draft=False)
+    _submit_skill(app)
+    _approve(app)
+    assert b'did not show this purchase' in _reverse(app).data
+    with app.app_context():
+        assert DbSpendRequest.query.one().status == 'Pending'
