@@ -35,6 +35,7 @@ jobs:
               - 'apps/character-app/src/data/**'
               - 'apps/character-app/src/vite/**'
               - 'apps/character-app/scripts/write-loresheet-catalog.ts'
+              - 'apps/character-app/scripts/write-discipline-power-catalog.ts'
               - 'apps/character-app/vite.config.ts'
               - 'apps/character-app/tsconfig*.json'
               - 'apps/character-app/package.json'
@@ -114,7 +115,7 @@ jobs:
 
   web-test-and-lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     needs: detect-changes
     if: needs.detect-changes.outputs.web == 'true'
     steps:

@@ -229,7 +229,7 @@ matches no filter is still a green check.
 
 | Job | Triggers on |
 |-----|------------|
-| `web-test-and-lint` | `apps/web/**`, `packages/**`, `apps/character-app/src/data/**`, `apps/character-app/src/vite/**`, `apps/character-app/scripts/write-loresheet-catalog.ts`, `apps/character-app/vite.config.ts`, `apps/character-app/tsconfig*.json`, `apps/character-app/package.json`, `apps/character-app/package-lock.json` |
+| `web-test-and-lint` | `apps/web/**`, `packages/**`, `apps/character-app/src/data/**`, `apps/character-app/src/vite/**`, `apps/character-app/scripts/write-loresheet-catalog.ts`, `apps/character-app/scripts/write-discipline-power-catalog.ts`, `apps/character-app/vite.config.ts`, `apps/character-app/tsconfig*.json`, `apps/character-app/package.json`, `apps/character-app/package-lock.json` |
 | `bot-test-and-lint` | `apps/bot/**`, `packages/**` |
 | `character-app-test-and-lint` | `apps/character-app/**`, `packages/**` |
 | `contract-tests` | `packages/api-contract/**`, `packages/rules/**` |
