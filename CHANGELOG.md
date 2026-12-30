@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **Characters link to their Chronicle Wiki page, and the roster's portrait flag reads
+  only character pages (Refs #497).** From the wiki-use audit. The staff roster list
+  (the portrait column's icon is now the link), the roster character page (a "Wiki
+  Page" button), My Characters (a book button beside the sheet button) and the player's
+  character page (a "Wiki page" line under the clan line) now link to the page of the
+  character, opened in the same tab. The page is the one in the `characters` wiki
+  category whose title is the character's name, matched with the app's name key
+  (Unicode-folded and case-folded, never SQL `lower()`, #602), so `Éva` finds a page
+  titled `éva` or typed with a decomposed accent. A name that matches no page, or more
+  than one page, shows no link: ambiguous means none. If two roster characters share a
+  key (`Éva` and `éva`) only a page spelt exactly like the character's name is theirs.
+  A player is only linked to a page they can open (`active` or `upcoming`; a draft or
+  archived page would 404), and a duplicate they cannot see does not make the name
+  ambiguous for them; staff are linked to any status, so for staff a draft duplicate
+  does. The roster rows are no longer one big `<a>`: the name is a link stretched over
+  the row (Bootstrap `stretched-link`), so the row still opens the character page and
+  the wiki link can sit inside it without nesting anchors. *Portrait flag fix:* the
+  roster's portrait column and its "Missing Portrait Only" filter built their page map
+  from every wiki page by lower-cased title, so a coterie or location with a
+  character's name (and its cover image) gave that character a portrait. They now read
+  the `characters` category only, with the same name key; yes (page with a cover image),
+  no (page without) and none are unchanged for a correct input. Both read the wiki
+  once per request, not once per character (`app/wiki_links.py`). No schema change.
+  Tests: `tests/test_wiki_character_links.py` (the flag tests fail on the old code) and
+  three local e2e specs plus a 390 px check in `phone-width`.
+
 - **Cleanups batch 5: local e2e runner docs and name cap (Refs #601).** Wording, docs
   and test changes only; nothing under `apps/web/app` or `apps/character-app/src`
   changed. `docs/LOCAL_E2E_RUNNER.md` now lists the long-draft-name test (#630) in

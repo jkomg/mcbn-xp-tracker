@@ -16,7 +16,7 @@ npm run e2e:local
 
 It builds the SPA, starts Flask, runs the specs in `apps/character-app/e2e-local/`,
 stops Flask and deletes its scratch directory. A run takes about a minute and a half
-(81 s measured with the build): 48 tests, about 58 s of them Playwright, the SPA
+(81 s measured with the build): 52 tests, about 58 s of them Playwright, the SPA
 build about 5 s (`--skip-build` saves the build, and the rest is the isolation
 self-checks and start-up). `--repeat-each 3` takes about three minutes.
 
@@ -48,7 +48,7 @@ at.
 
 ## What it runs, and what it does not
 
-**Runs.** Eleven spec files in `apps/character-app/e2e-local/`, each hermetic (one
+**Runs.** Twelve spec files in `apps/character-app/e2e-local/`, each hermetic (one
 server, one scratch database per run, made-up sessions; see
 [Sessions](#sessions-staff-and-three-players)):
 
@@ -89,6 +89,14 @@ server, one scratch database per run, made-up sessions; see
   sideways scroll at the age step, Starting XP, Background Stories and Review. A third test (#630) saves a draft named
   with one unbroken 77-character word and checks that My Characters wraps it: no sideways scroll, and Edit and
   Delete stay across the screen.
+  A fourth test (#497) gives an approved character a 40-character unbroken name and an active wiki page and checks
+  that My Characters keeps the wiki link on the screen with no sideways scroll, and that the staff roster list and
+  the roster character page do not scroll sideways either.
+- `wiki-links.spec.ts` (#497) is the character-to-wiki link. Each test makes a character through the real draft,
+  submit and approve route and its wiki page through the real `/wiki/new` post. A player's My Characters links the
+  character to its active page (one link, same tab, and it opens the page); a draft page is linked on staff's roster
+  list and roster character page and not on the player's My Characters (and the wiki itself answers the player 404);
+  a coterie page with the character's name is linked from neither.
 - `review-xp-figures.spec.ts` (slice 3) is manual plan 3.2, 3.3, 3.4 and 3.7. Five honest neonates, each given a
   hand-edited spend after submit, leave 15, 6, 5, 3 and (overspent by 3) minus 3 XP. The review page's Creation XP
   card is read as text: budget, spent and banks into play are 15/0/5, 15/9/5, 15/10/5, 15/12/3 and 15/18/0; the
@@ -198,7 +206,8 @@ is the pointer in [MANUAL_TEST_PLAN_CHARACTER_CREATION.md](MANUAL_TEST_PLAN_CHAR
 - **12** (merit and flaw details): `submit-refusals`. The server's `missing_merit_detail` refusal only.
   **Manual:** the detail boxes, lists and display (12.1 to 12.23).
 - **Player pages on a phone** (not a numbered step: a phone layout check only): `phone-width`. My Characters (with a
-  staff note, and with a very long unbroken draft name) and the creator walk at 390 px: no sideways scroll, controls
+  staff note, with a very long unbroken draft name, and with a long character name beside a wiki link) and the
+  creator walk at 390 px: no sideways scroll, controls
   on screen. It does not run Set 1's steps (1.1 to 1.6) or
   2.3b. **Manual:** those, how it feels, and a real phone.
 - **Access and ownership** (not a numbered step; TESTING_CHARACTER_CREATION.md "Tampering checks"): `tampering`.

@@ -102,6 +102,13 @@
                     </div>
                 </a>
                 <div class="d-flex align-items-center gap-2 ms-2 flex-shrink-0">
+                    {% if wiki_urls.get(char.character_name) %}
+                    <a href="{{ wiki_urls[char.character_name] }}"
+                       class="btn btn-sm btn-outline-secondary" title="Chronicle Wiki page"
+                       aria-label="Open {{ char.character_name }}'s wiki page" data-testid="wiki-page-link">
+                        <i class="bi bi-book"></i>
+                    </a>
+                    {% endif %}
                     {% if char.character_name in chars_with_sheet %}
                     <a href="{{ url_for('player.view_sheet', name=char.character_name) }}"
                        class="btn btn-sm btn-outline-secondary" title="View character sheet">

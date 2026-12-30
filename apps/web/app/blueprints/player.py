@@ -25,6 +25,7 @@ from app.cc_merit_detail import predator_pick_items, with_detail
 from app.cc_mystic_of_the_void import mystic_powers_display
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
 from app.name_match import find_character
+from app.wiki_links import CharacterWikiPages
 from app.models import AGE_CATEGORIES, SPEND_CATEGORIES
 from app.game_calendar import get_calendar
 
@@ -105,6 +106,11 @@ def my_characters():
         }
         chars_with_sheet = {name_map[i] for i in sheet_id_set if i in name_map}
 
+    # Each character's Chronicle Wiki page, from one read of the wiki. A player is only
+    # linked to a page they can open; staff are linked to a draft too.
+    wiki = CharacterWikiPages(is_staff=check_is_staff())
+    wiki_urls = {c.character_name: wiki.url_for(c.character_name) for c in my_chars}
+
     # Staff also see a full character search
     if check_is_staff():
         all_characters = db_service.get_active_characters()
@@ -120,6 +126,7 @@ def my_characters():
             calendar=calendar,
             pending_drafts=pending_drafts,
             chars_with_sheet=chars_with_sheet,
+            wiki_urls=wiki_urls,
         )
 
     # A player with nothing yet used to be redirected straight into the
@@ -141,6 +148,7 @@ def my_characters():
         calendar=calendar,
         pending_drafts=pending_drafts,
         chars_with_sheet=chars_with_sheet,
+        wiki_urls=wiki_urls,
     )
 
 
@@ -302,6 +310,7 @@ def character(name):
     return render_template(
         'player/character.html',
         char=char,
+        wiki_url=CharacterWikiPages(is_staff=check_is_staff()).url_for(char.character_name),
         earned_xp=xp['earned_xp'],
         total_xp=xp['total_xp'],
         total_spends=xp['total_spends'] + xp['ledger_spent'],
