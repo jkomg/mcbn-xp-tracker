@@ -15,6 +15,7 @@ from app.auth import (
     get_player_discord_id,
 )
 from app.cc_flaw_links import flaw_parent
+from app.cc_loresheet_effects import purchase_label
 from app.cc_ingrained_powers import (
     CATEGORY as INGRAINED_CATEGORY, ingrained_offer, ingrained_orphan_flags, reconcile_imported_sheet,
 )
@@ -34,6 +35,7 @@ bp.add_app_template_filter(flaw_parent, 'flaw_parent')  # background a flaw modi
 bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
 bp.add_app_template_filter(mystic_powers_display, 'mystic_powers')  # Mystic of the Void picks on the sheets (#545)
 bp.add_app_template_filter(predator_pick_items, 'predator_picks')  # what the predator type let the player pick (#482)
+bp.add_app_template_filter(purchase_label, 'loresheet_label')  # a Starting XP loresheet dot's name (#625)
 
 _CSV_INJECTION_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
 

@@ -151,7 +151,7 @@
         <div class="sheet-group-label {% if _m %}mt-3{% endif %}">Loresheets</div>
         {% for ls in _ls %}
         <div class="sheet-trait-row">
-            <span class="sheet-trait-name">{{ ls.get('name', '?') }}</span>
+            <span class="sheet-trait-name">{{ ls|loresheet_label }}</span>
             <span class="dot-pips">
                 {% set lv = ls.get('dot', 0) %}
                 {% for i in range(1, 6) %}<span class="dot-pip {% if i <= lv %}filled{% endif %}"></span>{% endfor %}

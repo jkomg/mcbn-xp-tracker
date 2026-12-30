@@ -28,6 +28,26 @@
   Humanity (a Standard Ancilla who switched to Neonate kept Humanity 6), and
   confirming a predator type now works them out from the new predator, where it used
   the one being replaced (a Sandman changed to Consensualist saved Humanity 6, not 7).
+- **My Characters no longer scrolls sideways for a very long unbroken name (Refs #630).**
+  A draft or character named with one unbroken word of about 35 or more characters made
+  the row's name column as wide as the word, pushing the Edit and Delete buttons off a
+  390 px screen (60 characters overflowed by about 210 px). The name columns on the
+  My Characters page now carry a `list-row-name` class (`min-width: 0`,
+  `overflow-wrap: anywhere`) so a long name wraps, and the button groups keep their
+  size. Rows with ordinary names look the same. CSS and template only: no stored data,
+  route or behaviour changed. Held by a markup and stylesheet test in the web suite and
+  a new `phone-width` spec in the local e2e runner (a 60-character draft name at 390 px:
+  no sideways scroll, Edit and Delete on screen).
+
+- **A Starting XP loresheet dot is named on the player's sheet pages (Refs #625).**
+  The creator stores a Starting XP loresheet purchase as `{loresheet_id, dot}` with no
+  name, and the sheet page (`/player/<name>/sheet`) and the inline sheet on the
+  character page printed `ls.get('name', '?')`, so the LORESHEETS row read `?`. It now
+  reads `"<Loresheet>: <Dot>"` from the loresheet catalogue (for example "Relics of the
+  Veil: The Nails of Dismus"), as a Freebies merit of the same dot is named. An entry
+  that carries a name (a sheet import) keeps it; when the catalogue cannot name the dot
+  the row shows the loresheet's name, then the stored id, then `?`. Display only: no
+  stored data, pricing, approval or XP behaviour changed.
 
 - **The local e2e runner covers more of the manual plan, and its launcher checks
   are tighter (Refs #432, slice 3; Refs #601).** Nothing on the web app changed:
