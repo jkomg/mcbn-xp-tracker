@@ -10,10 +10,22 @@
   Potency 2 and Humanity 6 (7 − 1), with the predator type's changes added on top
   (a Blood Leech Ancilla is 3 and 5). Only the Standard path changes: other age
   categories, mortals, ghouls and In Memoriam keep their values, and the web app
-  does not recompute either number (nothing on the server, `packages/` or the
-  database changed). A Standard Ancilla draft saved before this fix is corrected
-  the next time the creator recalculates it (any attribute, Discipline or predator
-  type change); one that is submitted without that keeps its saved 1 and 7.
+  does not recompute either number. *Drafts already saved:* the creator's draft
+  schema goes from version 10 to 11 (`packages/api-contract/cc_schema.json`, an
+  added history line only) with a compatibility patch: a Standard Ancilla saved
+  below version 11 is lifted when it loads, by the same difference (Blood Potency
+  +1 for a 12th or 13th generation, Humanity −1) applied to its saved numbers, so
+  the predator type's change stays on top and a figure the sheet has moved since is
+  kept. No other character is touched, a draft already at version 11 is not
+  adjusted again, and the lift is saved the next time the draft is saved. The web
+  app flags every draft older than version 11 as written before this change on the
+  staff review page, as it does for any schema bump. Nothing already stored is
+  rewritten: a roster sheet saved before this fix keeps its old numbers until it is
+  opened and saved in the creator, or staff correct it. Two neighbouring slips are
+  fixed with it: changing the age category now recalculates Blood Potency and
+  Humanity (a Standard Ancilla who switched to Neonate kept Humanity 6), and
+  confirming a predator type now works them out from the new predator, where it used
+  the one being replaced (a Sandman changed to Consensualist saved Humanity 6, not 7).
 
 - **The local e2e runner covers more of the manual plan, and its launcher checks
   are tighter (Refs #432, slice 3; Refs #601).** Nothing on the web app changed:

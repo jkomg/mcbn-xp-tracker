@@ -16,6 +16,11 @@ import { specialtySchema } from "./Specialties.js";
 import { clans } from "./Clans";
 import { getAllKnownMeritsAndFlaws, getKnownBackgroundNames } from "./MeritsAndFlaws";
 import type { Power } from "./Disciplines.js";
+import {
+  STANDARD_ANCILLA_BASE_BLOOD_POTENCY,
+  STANDARD_ANCILLA_HUMANITY_CHANGE,
+  generationBaseBloodPotency,
+} from "./BloodPotencyBase";
 
 export const inMemoriamEraSchema = z.object({
   type: z.enum(["adversity", "calm", "intrigue", "excess", "violence", "sorcery", "torpor"]),
@@ -129,7 +134,7 @@ export const ccXpPurchaseSchema = z.object({
 
 export type CcXpPurchase = z.infer<typeof ccXpPurchaseSchema>;
 
-export const schemaVersion = 10;
+export const schemaVersion = 11;
 
 export const characterSchema = z.object({
   id: z.string().optional().default(""),
@@ -429,6 +434,7 @@ export const applyCharacterCompatibilityPatches = (
   patchV7ToV8Compatibility(parsed);
   patchV8ToV9Compatibility(parsed);
   patchV9ToV10Compatibility(parsed);
+  patchV10ToV11Compatibility(parsed);
 
   parsed["version"] = schemaVersion;
 };
@@ -483,6 +489,46 @@ export const patchV9ToV10Compatibility = (
 ): void => {
   const choices = parsed["loresheet_choices"];
   if (!choices || typeof choices !== "object" || Array.isArray(choices)) parsed["loresheet_choices"] = {};
+};
+
+/**
+ * v11 gives a Standard Ancilla its card's starting Blood Potency 2 and -1 Humanity
+ * (#626). Before it, the creator recomputed both from the generation and predator
+ * type alone, so a Standard Ancilla was saved with Blood Potency 1 and Humanity 7.
+ *
+ * Only a Standard Ancilla (age category ancilla, In Memoriam record with
+ * use_standard) saved at a version below 11 is touched; everything else, and a
+ * character already stamped 11, is left alone. The change is applied as a
+ * difference to the stored numbers, not a recompute, so a predator type's change
+ * stays on top and a Humanity or Blood Potency the sheet has moved since is kept.
+ * A version that is missing cannot be told from one already fixed, so it is left.
+ */
+export const patchV10ToV11Compatibility = (
+  parsed: Record<string, unknown>,
+): void => {
+  const version = parsed["version"];
+  if (typeof version !== "number" || version >= 11) return;
+  const inMemoriam = parsed["in_memoriam"];
+  if (
+    parsed["age_category"] !== "ancilla" ||
+    !inMemoriam ||
+    typeof inMemoriam !== "object" ||
+    (inMemoriam as Record<string, unknown>)["use_standard"] !== true
+  ) {
+    return;
+  }
+  const generation = typeof parsed["generation"] === "number" ? parsed["generation"] : undefined;
+  const bloodPotency = parsed["bloodPotency"];
+  if (typeof bloodPotency === "number") {
+    parsed["bloodPotency"] = Math.max(
+      0,
+      bloodPotency + STANDARD_ANCILLA_BASE_BLOOD_POTENCY - generationBaseBloodPotency(generation),
+    );
+  }
+  const humanity = parsed["humanity"];
+  if (typeof humanity === "number") {
+    parsed["humanity"] = Math.max(0, humanity + STANDARD_ANCILLA_HUMANITY_CHANGE);
+  }
 };
 
 export const patchV2ToV3Compatibility = (

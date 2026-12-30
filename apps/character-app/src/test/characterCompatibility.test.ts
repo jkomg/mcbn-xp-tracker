@@ -3,9 +3,21 @@ import {
     applyCharacterCompatibilityPatches,
     getEmptyCharacter,
     parseStoredDraft,
+    patchV10ToV11Compatibility,
     patchV9ToV10Compatibility,
     schemaVersion,
 } from "~/data/Character"
+
+const inMemoriamRecord = {
+    use_standard: true,
+    embrace_age: "",
+    eras: [],
+    total_xp: 0,
+    total_humanity_loss: 0,
+    humanity_sacrifice: false,
+    starting_touchstones: [],
+    era_xp_spends: [],
+}
 
 describe("parseStoredDraft", () => {
     it("moves a v6 draft's backgrounds out of merits, though it already parses", () => {
@@ -111,5 +123,69 @@ describe("v9 -> v10: loresheet choices", () => {
         const broken: Record<string, unknown> = { loresheet_choices: [] }
         patchV9ToV10Compatibility(broken)
         expect(broken.loresheet_choices).toEqual({})
+    })
+})
+
+describe("v10 -> v11: Standard Ancilla starting Blood Potency and Humanity (#626)", () => {
+    const standardAncilla = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+        ...getEmptyCharacter(),
+        age_category: "ancilla",
+        in_memoriam: { ...inMemoriamRecord, use_standard: true },
+        generation: 13,
+        bloodPotency: 1,
+        humanity: 7,
+        version: 10,
+        ...over,
+    })
+
+    it("lifts a saved v10 Standard Ancilla draft from 1 / 7 to 2 / 6 on load", () => {
+        const character = parseStoredDraft(standardAncilla())
+        expect(character).toMatchObject({ bloodPotency: 2, humanity: 6 })
+        expect(character.version).toBe(schemaVersion)
+    })
+
+    it("keeps a predator type's change on top", () => {
+        // Blood Leech: Blood Potency +1, Humanity -1 (saved as 2 and 6 before the fix).
+        const character = parseStoredDraft(standardAncilla({ bloodPotency: 2, humanity: 6 }))
+        expect(character).toMatchObject({ bloodPotency: 3, humanity: 5 })
+    })
+
+    it("does not give a 10th/11th generation a second point (its base was already 2)", () => {
+        const character = parseStoredDraft(standardAncilla({ generation: 11, bloodPotency: 2 }))
+        expect(character).toMatchObject({ bloodPotency: 2, humanity: 6 })
+    })
+
+    it("keeps a Humanity or Blood Potency moved since, and never goes below 0", () => {
+        expect(parseStoredDraft(standardAncilla({ humanity: 5, bloodPotency: 4 }))).toMatchObject({
+            bloodPotency: 5,
+            humanity: 4,
+        })
+        expect(parseStoredDraft(standardAncilla({ humanity: 0, bloodPotency: 0 }))).toMatchObject({
+            bloodPotency: 1,
+            humanity: 0,
+        })
+    })
+
+    it("applies once: a draft already at v11, or with no version, is left as it is", () => {
+        const once = standardAncilla()
+        applyCharacterCompatibilityPatches(once)
+        applyCharacterCompatibilityPatches(once)
+        expect(once).toMatchObject({ bloodPotency: 2, humanity: 6, version: schemaVersion })
+        const { version: _omitted, ...unversioned } = standardAncilla()
+        const patched: Record<string, unknown> = { ...unversioned }
+        patchV10ToV11Compatibility(patched)
+        expect(patched).toMatchObject({ bloodPotency: 1, humanity: 7 })
+    })
+
+    it("leaves every other v10 character untouched", () => {
+        const others: Record<string, unknown>[] = [
+            standardAncilla({ age_category: "neonate" }),
+            standardAncilla({ age_category: "fledgling" }),
+            standardAncilla({ in_memoriam: { ...inMemoriamRecord, use_standard: false } }),
+            standardAncilla({ in_memoriam: undefined }),
+        ]
+        for (const draft of others) {
+            expect(parseStoredDraft(draft)).toMatchObject({ bloodPotency: 1, humanity: 7 })
+        }
     })
 })

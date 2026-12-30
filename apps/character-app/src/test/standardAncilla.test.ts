@@ -3,6 +3,7 @@ import { Character } from "~/data/Character"
 import { calculateBloodPotency, calculateHumanity, isStandardAncilla } from "~/data/BloodPotency"
 import { PredatorTypes } from "~/data/PredatorType"
 import { updateHealthAndWillpowerAndBloodPotencyAndHumanity } from "~/generator/utils"
+import { withAgeCategory } from "~/generator/ageCategory"
 import { getBasicTestCharacter } from "./testUtils"
 
 // #626: the Standard Ancilla card promises "-1 Humanity ... Blood Potency 2".
@@ -91,5 +92,22 @@ describe("characters that are not a Standard Ancilla", () => {
         const c = build("Sandman", "neonate", inMemoriam(true))
         expect(isStandardAncilla(c)).toBe(false)
         expect(settled(c)).toMatchObject({ bloodPotency: 1, humanity: 7 })
+    })
+})
+
+describe("changing the age category", () => {
+    it("drops a Standard Ancilla's Blood Potency 2 and -1 Humanity", () => {
+        const ancilla = settled(build("Sandman", "ancilla", inMemoriam(true)))
+        expect(ancilla).toMatchObject({ bloodPotency: 2, humanity: 6 })
+        // The player completes the Ancilla path, then changes to Neonate.
+        expect(withAgeCategory(ancilla, "neonate")).toMatchObject({ bloodPotency: 1, humanity: 7 })
+        expect(withAgeCategory(ancilla, "mortal")).toMatchObject({ bloodPotency: 0, humanity: 7 })
+    })
+
+    it("gives a Neonate who becomes a Standard Ancilla the card's figures, predator included", () => {
+        const neonate = settled(build("Blood Leech", "neonate"))
+        expect(neonate).toMatchObject({ bloodPotency: 2, humanity: 6 })
+        const ancilla = withAgeCategory({ ...neonate, in_memoriam: inMemoriam(true) }, "ancilla")
+        expect(ancilla).toMatchObject({ bloodPotency: 3, humanity: 5 })
     })
 })

@@ -1,5 +1,10 @@
 import { Character } from "./Character"
 import { PredatorTypes } from "./PredatorType"
+import {
+    STANDARD_ANCILLA_BASE_BLOOD_POTENCY,
+    STANDARD_ANCILLA_HUMANITY_CHANGE,
+    generationBaseBloodPotency,
+} from "./BloodPotencyBase"
 
 export type BloodPotencyEffect = {
     surge: number
@@ -129,28 +134,11 @@ export const potencyEffects: Record<number, BloodPotencyEffect> = {
 export const isStandardAncilla = (character: Character): boolean =>
     character.age_category === "ancilla" && character.in_memoriam?.use_standard === true
 
-export const STANDARD_ANCILLA_BASE_BLOOD_POTENCY = 2
-export const STANDARD_ANCILLA_HUMANITY_CHANGE = -1
-
 export const calculateBloodPotency = (character: Character): number => {
     if (character.age_category === "mortal" || character.age_category === "ghoul") return 0
-    let bloodPotency = (() => {
-        if (isStandardAncilla(character)) return STANDARD_ANCILLA_BASE_BLOOD_POTENCY
-        switch (character.generation) {
-            case 16:
-            case 15:
-            case 14:
-                return 0
-            case 13:
-            case 12:
-                return 1
-            case 11:
-            case 10:
-                return 2
-            default:
-                return 1
-        }
-    })()
+    let bloodPotency = isStandardAncilla(character)
+        ? STANDARD_ANCILLA_BASE_BLOOD_POTENCY
+        : generationBaseBloodPotency(character.generation)
     bloodPotency += PredatorTypes[character.predatorType.name].bloodPotencyChange
     return bloodPotency
 }
