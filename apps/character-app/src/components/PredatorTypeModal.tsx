@@ -803,8 +803,9 @@ const PredatorTypeModal = ({
                                 const pickedDisciplineName = disciplineNameSchema.parse(discipline)
                                 const changedPickedDiscipline =
                                     pickedDisciplineName !== character.predatorType.pickedDiscipline
-                                updateHealthAndWillpowerAndBloodPotencyAndHumanity(character)
-                                setCharacter({
+                                // Derive Blood Potency and Humanity from the character that
+                                // already holds the new predator type, not the old one (#626).
+                                const updatedCharacter: Character = {
                                     ...character,
                                     predatorType: {
                                         name: pickedPredatorType,
@@ -817,7 +818,9 @@ const PredatorTypeModal = ({
                                         : character.disciplines,
                                     rituals: changedPickedDiscipline ? [] : character.rituals,
                                     ceremonies: changedPickedDiscipline ? [] : character.ceremonies
-                                })
+                                }
+                                updateHealthAndWillpowerAndBloodPotencyAndHumanity(updatedCharacter)
+                                setCharacter(updatedCharacter)
 
                                 trackEvent({
                                     action: "predatortype confirm clicked",

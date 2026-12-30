@@ -16,6 +16,9 @@ import { specialtySchema } from "./Specialties.js";
 import { clans } from "./Clans";
 import { getAllKnownMeritsAndFlaws, getKnownBackgroundNames } from "./MeritsAndFlaws";
 import type { Power } from "./Disciplines.js";
+import { meritFlawSchema, type MeritFlaw } from "./MeritFlawSchema";
+import { calculateBloodPotency, calculateHumanity } from "./BloodPotency";
+import { PredatorTypes } from "./PredatorType";
 
 export const inMemoriamEraSchema = z.object({
   type: z.enum(["adversity", "calm", "intrigue", "excess", "violence", "sorcery", "torpor"]),
@@ -59,32 +62,8 @@ export const inMemoriamSchema = z.object({
 
 export type InMemoram = z.infer<typeof inMemoriamSchema>
 
-export const meritFlawSchema = z.object({
-  name: z.string(),
-  // 0 is allowed: Ingrained Discipline is a flaw that costs no dots (#475).
-  level: z.number().min(0).int(),
-  summary: z.string(),
-  excludes: z.string().array(),
-  // What the entry applies to, for ones that need it: the Discipline an
-  // Ingrained Discipline flaw is taken for (#475). Optional so older sheets
-  // load unchanged.
-  detail: z.string().optional(),
-  // Mystic of the Void (#481): the Oblivion powers it counts as known, by name.
-  // Optional so older sheets load unchanged; judged by data/MysticOfTheVoid.ts.
-  powers: z.string().array().optional(),
-  type: z.union([z.literal("merit"), z.literal("flaw")]),
-  // A loresheet dot bought with Freebies (#479): which sheet and dot, so the
-  // web app can place it even if the sheet's name changes or two sheets share
-  // one (The Book of Nod). Merits saved before this carry only the name.
-  loresheet_id: z.string().optional(),
-  loresheet_dot: z.number().int().optional(),
-  // On a flaw: the background it modifies, by name (Haven for Creepy, #264).
-  // Set when the draft is saved (backgroundFlawLinks.ts); the web app only
-  // trusts it while the sheet still holds that background.
-  background: z.string().optional(),
-});
-
-export type MeritFlaw = z.infer<typeof meritFlawSchema>;
+export { meritFlawSchema };
+export type { MeritFlaw };
 
 export const backgroundStorySchema = z.object({
   text: z.string().optional().default(""),
@@ -129,7 +108,7 @@ export const ccXpPurchaseSchema = z.object({
 
 export type CcXpPurchase = z.infer<typeof ccXpPurchaseSchema>;
 
-export const schemaVersion = 10;
+export const schemaVersion = 11;
 
 export const characterSchema = z.object({
   id: z.string().optional().default(""),
@@ -429,6 +408,7 @@ export const applyCharacterCompatibilityPatches = (
   patchV7ToV8Compatibility(parsed);
   patchV8ToV9Compatibility(parsed);
   patchV9ToV10Compatibility(parsed);
+  patchV10ToV11Compatibility(parsed);
 
   parsed["version"] = schemaVersion;
 };
@@ -483,6 +463,43 @@ export const patchV9ToV10Compatibility = (
 ): void => {
   const choices = parsed["loresheet_choices"];
   if (!choices || typeof choices !== "object" || Array.isArray(choices)) parsed["loresheet_choices"] = {};
+};
+
+/**
+ * v11 gives a Standard Ancilla its card's starting Blood Potency 2 and -1 Humanity
+ * (#626). Before it, the creator recomputed both from the generation and predator
+ * type alone, so a Standard Ancilla was saved with Blood Potency 1 and Humanity 7
+ * (or, if no later step had run yet, the picker's 2).
+ *
+ * A Standard Ancilla (age category ancilla, In Memoriam record with use_standard)
+ * saved below version 11, or with no version, has both worked out again with the
+ * same calculators the creator uses on every later step, so the result is the
+ * number the player would get anyway. Anything else, and a draft already stamped
+ * 11, is left alone. Unlike an adjustment this is the same answer however often
+ * it runs and whatever the draft held before.
+ */
+export const patchV10ToV11Compatibility = (
+  parsed: Record<string, unknown>,
+): void => {
+  const version = parsed["version"];
+  if (typeof version === "number" && version >= 11) return;
+  const inMemoriam = parsed["in_memoriam"];
+  const predatorType = parsed["predatorType"];
+  if (
+    parsed["age_category"] !== "ancilla" ||
+    !inMemoriam ||
+    typeof inMemoriam !== "object" ||
+    (inMemoriam as Record<string, unknown>)["use_standard"] !== true ||
+    !predatorType ||
+    typeof predatorType !== "object"
+  ) {
+    return;
+  }
+  const predatorName = (predatorType as Record<string, unknown>)["name"];
+  if (typeof predatorName !== "string" || !Object.hasOwn(PredatorTypes, predatorName)) return;
+  const forCalculation = parsed as unknown as Character;
+  parsed["bloodPotency"] = calculateBloodPotency(forCalculation);
+  parsed["humanity"] = calculateHumanity(forCalculation);
 };
 
 export const patchV2ToV3Compatibility = (

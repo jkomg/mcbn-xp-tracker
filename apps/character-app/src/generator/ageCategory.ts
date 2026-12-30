@@ -1,5 +1,6 @@
 import { Character, getEmptyCharacter } from "~/data/Character"
 import { CC_XP_BUDGETS, withBaselineTraits } from "./ccXp"
+import { calculateBloodPotency, calculateHumanity } from "~/data/BloodPotency"
 import { flawsForClan, meritsForClan } from "./clanMerits"
 
 /**
@@ -56,5 +57,13 @@ export function withAgeCategory(
             flaws: flawsForClan("", next),
         }
     }
-    return next
+
+    // Blood Potency and Humanity depend on the age category (a Standard Ancilla
+    // starts at 2 and -1), so a change of category must not carry the old one's
+    // figures forward (#626).
+    return {
+        ...next,
+        bloodPotency: calculateBloodPotency(next),
+        humanity: calculateHumanity(next),
+    }
 }

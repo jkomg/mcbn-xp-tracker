@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **A Standard Ancilla now starts at Blood Potency 2 and Humanity 6, as its card
+  says (Refs #626).** The Creation Path card reads "−1 Humanity … Blood Potency 2",
+  but the creator recomputed both after the pick from the generation and predator
+  type alone, so a Standard Ancilla was saved (draft and roster living sheet) with
+  Blood Potency 1 and Humanity 7. Both are now derived with the Ancilla base: Blood
+  Potency 2 and Humanity 6 (7 − 1), with the predator type's changes added on top
+  (a Blood Leech Ancilla is 3 and 5). Only the Standard path changes: other age
+  categories, mortals, ghouls and In Memoriam keep their values, and the web app
+  does not recompute either number. *Drafts already saved:* the creator's draft
+  schema goes from version 10 to 11 (`packages/api-contract/cc_schema.json`, an
+  added history line only). A Standard Ancilla draft saved below version 11 has
+  its Blood Potency and Humanity worked out again when it is loaded, with the same
+  calculation the creator uses on every later step (so the predator type stays on
+  top, and whatever figures the old creator saved, 1 and 7 or the picker's 2, give
+  the same answer), and is then stamped version 11. This runs wherever a stored
+  draft is loaded, including resuming from the browser (which used to skip the
+  upgrade for a draft that already read as valid) and the server drafts. No other
+  character is touched and a draft already at version 11 is not recalculated. The
+  web app flags every draft older than version 11 as written before this change on
+  the staff review page, as it does for any schema bump. Nothing already stored is
+  rewritten: a roster sheet saved before this fix keeps its old numbers until it is
+  opened and saved in the creator, or staff correct it. Two neighbouring slips are
+  fixed with it: changing the age category now recalculates Blood Potency and
+  Humanity (a Standard Ancilla who switched to Neonate kept Humanity 6), and
+  confirming a predator type now works them out from the new predator, where it used
+  the one being replaced (a Sandman changed to Consensualist saved Humanity 6, not 7).
 - **My Characters no longer scrolls sideways for a very long unbroken name (Refs #630).**
   A draft or character named with one unbroken word of about 35 or more characters made
   the row's name column as wide as the word, pushing the Edit and Delete buttons off a
