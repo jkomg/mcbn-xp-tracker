@@ -1,10 +1,5 @@
-import { Character } from "./Character"
+import type { Character } from "./Character"
 import { PredatorTypes } from "./PredatorType"
-import {
-    STANDARD_ANCILLA_BASE_BLOOD_POTENCY,
-    STANDARD_ANCILLA_HUMANITY_CHANGE,
-    generationBaseBloodPotency,
-} from "./BloodPotencyBase"
 
 export type BloodPotencyEffect = {
     surge: number
@@ -131,8 +126,28 @@ export const potencyEffects: Record<number, BloodPotencyEffect> = {
  * AncillaModePicker promises Blood Potency 2 and -1 Humanity (owner ruling, #626).
  * In Memoriam keeps its own handling.
  */
+const STANDARD_ANCILLA_BASE_BLOOD_POTENCY = 2
+const STANDARD_ANCILLA_HUMANITY_CHANGE = -1
+
 export const isStandardAncilla = (character: Character): boolean =>
     character.age_category === "ancilla" && character.in_memoriam?.use_standard === true
+
+const generationBaseBloodPotency = (generation: number | undefined): number => {
+    switch (generation) {
+        case 16:
+        case 15:
+        case 14:
+            return 0
+        case 13:
+        case 12:
+            return 1
+        case 11:
+        case 10:
+            return 2
+        default:
+            return 1
+    }
+}
 
 export const calculateBloodPotency = (character: Character): number => {
     if (character.age_category === "mortal" || character.age_category === "ghoul") return 0

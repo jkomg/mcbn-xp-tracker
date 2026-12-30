@@ -18,24 +18,20 @@ export const useCharacterLocalStorage = () => {
 
             try {
                 const parsed = typeof value === "string" ? JSON.parse(value) : value
-                const validated = characterSchema.safeParse(parsed)
-                if (validated.success) {
-                    return validated.data
-                } else {
-                    try {
-                        applyCharacterCompatibilityPatches(parsed)
-                        const patched = characterSchema.parse(parsed)
-                        return patched
-                    } catch (patchError) {
-                        const errorMessage =
-                            patchError instanceof Error ? patchError.message : String(patchError)
-                        const zodError =
-                            patchError instanceof z.ZodError
-                                ? JSON.stringify(patchError.issues, null, 2)
-                                : errorMessage
-                        recordBrokenCharacter(originalValue, zodError)
-                        return getEmptyCharacter()
-                    }
+                // Patch before validating, not only when validation fails: an old draft
+                // can validate as it stands and would then be stamped current unfixed.
+                try {
+                    applyCharacterCompatibilityPatches(parsed)
+                    return characterSchema.parse(parsed)
+                } catch (patchError) {
+                    const errorMessage =
+                        patchError instanceof Error ? patchError.message : String(patchError)
+                    const zodError =
+                        patchError instanceof z.ZodError
+                            ? JSON.stringify(patchError.issues, null, 2)
+                            : errorMessage
+                    recordBrokenCharacter(originalValue, zodError)
+                    return getEmptyCharacter()
                 }
             } catch (parseError) {
                 const errorMessage =

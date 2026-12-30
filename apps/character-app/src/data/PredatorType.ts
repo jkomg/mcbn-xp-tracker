@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { specialtySchema } from "./Specialties"
 import { disciplineNameSchema, PredatorTypeName } from "./NameSchemas"
-import { meritFlawSchema } from "./Character"
+import { meritFlawSchema } from "./MeritFlawSchema"
 
 const selectableMeritsAndFlawsSchema = z.object({
     options: meritFlawSchema.extend({ maxLevel: z.number().int() }).omit({ level: true }).array(),

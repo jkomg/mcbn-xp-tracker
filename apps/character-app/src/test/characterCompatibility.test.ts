@@ -127,54 +127,80 @@ describe("v9 -> v10: loresheet choices", () => {
 })
 
 describe("v10 -> v11: Standard Ancilla starting Blood Potency and Humanity (#626)", () => {
-    const standardAncilla = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
-        ...getEmptyCharacter(),
-        age_category: "ancilla",
-        in_memoriam: { ...inMemoriamRecord, use_standard: true },
-        generation: 13,
-        bloodPotency: 1,
-        humanity: 7,
-        version: 10,
-        ...over,
-    })
+    const standardAncilla = (over: Record<string, unknown> = {}): Record<string, unknown> => {
+        const base = getEmptyCharacter()
+        return {
+            ...base,
+            age_category: "ancilla",
+            in_memoriam: { ...inMemoriamRecord, use_standard: true },
+            generation: 13,
+            predatorType: { ...base.predatorType, name: "Sandman" },
+            bloodPotency: 1,
+            humanity: 7,
+            version: 10,
+            ...over,
+        }
+    }
+    const withPredator = (name: string, over: Record<string, unknown> = {}) =>
+        standardAncilla({
+            predatorType: { ...getEmptyCharacter().predatorType, name },
+            ...over,
+        })
 
-    it("lifts a saved v10 Standard Ancilla draft from 1 / 7 to 2 / 6 on load", () => {
+    it("works out 2 / 6 for a draft the old creator saved as 1 / 7", () => {
         const character = parseStoredDraft(standardAncilla())
         expect(character).toMatchObject({ bloodPotency: 2, humanity: 6 })
         expect(character.version).toBe(schemaVersion)
     })
 
+    it("gives the same answer for a draft the old picker saved as 2 / 7 (not 3)", () => {
+        // The old AncillaModePicker wrote Blood Potency 2 itself, and a draft saved
+        // before any later step recalculated it kept that.
+        expect(parseStoredDraft(standardAncilla({ bloodPotency: 2 }))).toMatchObject({
+            bloodPotency: 2,
+            humanity: 6,
+        })
+    })
+
     it("keeps a predator type's change on top", () => {
-        // Blood Leech: Blood Potency +1, Humanity -1 (saved as 2 and 6 before the fix).
-        const character = parseStoredDraft(standardAncilla({ bloodPotency: 2, humanity: 6 }))
-        expect(character).toMatchObject({ bloodPotency: 3, humanity: 5 })
-    })
-
-    it("does not give a 10th/11th generation a second point (its base was already 2)", () => {
-        const character = parseStoredDraft(standardAncilla({ generation: 11, bloodPotency: 2 }))
-        expect(character).toMatchObject({ bloodPotency: 2, humanity: 6 })
-    })
-
-    it("keeps a Humanity or Blood Potency moved since, and never goes below 0", () => {
-        expect(parseStoredDraft(standardAncilla({ humanity: 5, bloodPotency: 4 }))).toMatchObject({
-            bloodPotency: 5,
-            humanity: 4,
+        // Blood Leech: Blood Potency +1, Humanity -1.
+        expect(parseStoredDraft(withPredator("Blood Leech"))).toMatchObject({
+            bloodPotency: 3,
+            humanity: 5,
         })
-        expect(parseStoredDraft(standardAncilla({ humanity: 0, bloodPotency: 0 }))).toMatchObject({
-            bloodPotency: 1,
-            humanity: 0,
+        expect(parseStoredDraft(withPredator("Blood Leech", { bloodPotency: 2, humanity: 6 }))).toMatchObject({
+            bloodPotency: 3,
+            humanity: 5,
         })
     })
 
-    it("applies once: a draft already at v11, or with no version, is left as it is", () => {
+    it("is the same whatever generation the draft carries, and when run twice", () => {
+        for (const generation of [10, 11, 12, 13]) {
+            expect(parseStoredDraft(standardAncilla({ generation }))).toMatchObject({
+                bloodPotency: 2,
+                humanity: 6,
+            })
+        }
         const once = standardAncilla()
         applyCharacterCompatibilityPatches(once)
         applyCharacterCompatibilityPatches(once)
         expect(once).toMatchObject({ bloodPotency: 2, humanity: 6, version: schemaVersion })
+    })
+
+    it("also fixes a draft with no version, and skips one with a predator it cannot read", () => {
         const { version: _omitted, ...unversioned } = standardAncilla()
         const patched: Record<string, unknown> = { ...unversioned }
         patchV10ToV11Compatibility(patched)
-        expect(patched).toMatchObject({ bloodPotency: 1, humanity: 7 })
+        expect(patched).toMatchObject({ bloodPotency: 2, humanity: 6 })
+        const odd: Record<string, unknown> = withPredator("Not A Predator")
+        patchV10ToV11Compatibility(odd)
+        expect(odd).toMatchObject({ bloodPotency: 1, humanity: 7 })
+    })
+
+    it("leaves a draft already at v11 as it is", () => {
+        const done = standardAncilla({ version: 11, bloodPotency: 5, humanity: 4 })
+        applyCharacterCompatibilityPatches(done)
+        expect(done).toMatchObject({ bloodPotency: 5, humanity: 4 })
     })
 
     it("leaves every other v10 character untouched", () => {

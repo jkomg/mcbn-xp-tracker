@@ -12,14 +12,16 @@
   categories, mortals, ghouls and In Memoriam keep their values, and the web app
   does not recompute either number. *Drafts already saved:* the creator's draft
   schema goes from version 10 to 11 (`packages/api-contract/cc_schema.json`, an
-  added history line only) with a compatibility patch: a Standard Ancilla saved
-  below version 11 is lifted when it loads, by the same difference (Blood Potency
-  +1 for a 12th or 13th generation, Humanity −1) applied to its saved numbers, so
-  the predator type's change stays on top and a figure the sheet has moved since is
-  kept. No other character is touched, a draft already at version 11 is not
-  adjusted again, and the lift is saved the next time the draft is saved. The web
-  app flags every draft older than version 11 as written before this change on the
-  staff review page, as it does for any schema bump. Nothing already stored is
+  added history line only). A Standard Ancilla draft saved below version 11 has
+  its Blood Potency and Humanity worked out again when it is loaded, with the same
+  calculation the creator uses on every later step (so the predator type stays on
+  top, and whatever figures the old creator saved, 1 and 7 or the picker's 2, give
+  the same answer), and is then stamped version 11. This runs wherever a stored
+  draft is loaded, including resuming from the browser (which used to skip the
+  upgrade for a draft that already read as valid) and the server drafts. No other
+  character is touched and a draft already at version 11 is not recalculated. The
+  web app flags every draft older than version 11 as written before this change on
+  the staff review page, as it does for any schema bump. Nothing already stored is
   rewritten: a roster sheet saved before this fix keeps its old numbers until it is
   opened and saved in the creator, or staff correct it. Two neighbouring slips are
   fixed with it: changing the age category now recalculates Blood Potency and
