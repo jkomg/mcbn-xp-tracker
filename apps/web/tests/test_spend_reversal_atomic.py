@@ -322,7 +322,6 @@ def test_each_kind_of_purchase_still_held_is_refused_and_one_already_gone_is_ref
     ('Skill Specialty', 'Firearms', 'Pistols', {'skillSpecialties': ['Pistols']}),
     ('Skill Specialty', 'Firearms', 'Pistols', {'skillSpecialties': [{'name': 'Pistols'}]}),
     ('Skill Specialty', 'Firearms', 'Pistols', {'predatorType': {'pickedSpecialties': ['Pistols']}}),
-    ('Skill Specialty', 'Firearms', 'Pistols', {'predatorType': 'Pistols'}),
     ('Skill Specialty', 'Animal Ken', 'Dogs', {'skill_specialties': {'Animal Ken': [{'name': 'Dogs'}]}}),
     ('Ingrained Discipline power', 'Dominate', 'Compel', {'disciplines': ['Compel']}),
     ('Ingrained Discipline power', 'Dominate', 'Compel',
@@ -380,3 +379,31 @@ def test_another_dot_of_the_same_loresheet_does_not_block_a_refund(mirror):  # n
                                              {'name': 'Something imported'}]})
     _later_approved(app, 'Loresheet', 'Bahari', 0, 2)
     assert b'did not find this purchase' in _reverse(app).data
+
+
+@pytest.mark.parametrize('predator', ['Siren', None])
+def test_a_specialty_already_off_an_imported_sheet_is_refunded(mirror, predator):  # noqa: F811
+    """A Realm of Darkness import stores the predator type as text: that is not damage."""
+    from app.blueprints.player import _map_rod_to_cc
+    sheet = _map_rod_to_cc({'name': NAME, 'predator_type': predator} if predator else {'name': NAME})
+    assert isinstance(sheet['predatorType'], str)
+    app = _app()
+    _seed(app, data=sheet)
+    _later_approved(app, 'Skill Specialty', 'Firearms', 0, 1, 'Pistols')
+    assert b'did not find this purchase' in _reverse(app).data
+    assert _state(app)['xp_spent'] == 0
+
+
+def test_a_specialty_not_named_yet_does_not_block_a_refund(mirror):  # noqa: F811
+    app = _app()
+    _seed(app, data={'skillSpecialties': [{'skill': 'brawl', 'name': ''}]})
+    _later_approved(app, 'Skill Specialty', 'Firearms', 0, 1, 'Pistols')
+    assert b'did not find this purchase' in _reverse(app).data
+
+
+def test_a_loresheet_entry_with_a_null_id_does_not_block_another(mirror):  # noqa: F811
+    app = _app()
+    _seed(app, data={'loresheet_purchases': [{'loresheet_id': None, 'name': 'Other', 'dot': 1},
+                                             {'loresheet_id': 'Bahari', 'dot': 1}]})
+    _later_approved(app, 'Loresheet', 'Bahari', 0, 1)
+    assert b'character sheet rolled back' in _reverse(app).data

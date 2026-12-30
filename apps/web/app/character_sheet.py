@@ -1015,8 +1015,8 @@ def _purchase_still_on_sheet(data: dict, spend, power_name: str) -> bool:
     undo has found nothing to do.
 
     Raises ValueError if the part it looks in is misshapen, so a damaged entry does not
-    pass for a missing one. For the lists that means: every entry is an object with the
-    text fields named below.
+    pass for a missing one. For a list that means an entry that is not an object or
+    lacks a text field named below.
     """
     category, trait = spend.spend_category, spend.trait_name
 
@@ -1054,20 +1054,27 @@ def _purchase_still_on_sheet(data: dict, spend, power_name: str) -> bool:
                    if _name_key(item['name']) == wanted)
     if category == 'Skill Specialty':
         # The creator's two lists are merged into skill_specialties where they are sound.
-        entries(data, 'skillSpecialties', 'skill', 'name')
-        entries(part(data, 'predatorType', dict), 'pickedSpecialties', 'skill', 'name')
+        # A name may be blank (a specialty added but not named yet). An imported sheet
+        # has the predator type as plain text, which can hold no specialty.
+        def is_named(entry):
+            return (isinstance(entry, dict) and isinstance(entry.get('skill'), str)
+                    and isinstance(entry.get('name'), str))
+        predator = data.get('predatorType')
+        picks = part(predator, 'pickedSpecialties', list) if isinstance(predator, dict) else []
+        if not all(is_named(entry) for entry in part(data, 'skillSpecialties', list) + picks):
+            raise ValueError('a creator specialty is damaged')
         held = part(data, 'skill_specialties', dict)
-        if not all(isinstance(names, list) and all(_is_text(n) for n in names)
+        if not all(isinstance(names, list) and all(isinstance(n, str) for n in names)
                    for names in held.values()):
             raise ValueError('skill_specialties holds a damaged entry')
         return any(_name_key(n) == _name_key(power_name) for key, names in held.items()
                    if _normalize_skill_key(key) == _normalize_skill_key(trait) for n in names)
     if category == INGRAINED_CATEGORY:
-        return any(
-            p.get('source') == INGRAINED_SOURCE
-            and _name_key(p['name']) == _name_key(power_name)
-            and _name_key(p['discipline']) == _name_key(trait)
-            for p in entries(data, 'disciplines', 'name', 'discipline'))
+        bought = [p for p in entries(data, 'disciplines', 'name') if p.get('source') == INGRAINED_SOURCE]
+        if not all(_is_text(p.get('discipline')) for p in bought):
+            raise ValueError('an Ingrained power names no Discipline')
+        return any(_name_key(p['name']) == _name_key(power_name)
+                   and _name_key(p['discipline']) == _name_key(trait) for p in bought)
     if category in _DISCIPLINE_CATEGORIES:
         entries(data, 'disciplines', 'name')
     elif category in _RITUAL_KINDS:
@@ -1167,7 +1174,7 @@ def _apply_reverse_patch(data: dict, category: str, trait_name: str, power_name:
     if category == 'Loresheet':
         purchases = data.get('loresheet_purchases', [])
         for lp in purchases:
-            if lp.get('dot') == new_dots and lp.get('loresheet_id', '').lower() == trait_name.lower():
+            if lp.get('dot') == new_dots and (lp.get('loresheet_id') or '').lower() == trait_name.lower():
                 purchases.remove(lp)
                 return True
         return False
