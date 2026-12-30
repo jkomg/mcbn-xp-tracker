@@ -1759,6 +1759,10 @@ body.login-page {
   color: var(--text) !important;
 }
 
+/* A name in a list row may be one unbroken word (#630): let the text column shrink
+   below its content and break anywhere, so the buttons beside it stay on screen. */
+.list-row-name { min-width: 0; overflow-wrap: anywhere; }
+
 /* Clan list row */
 .char-list-clan-symbol {
   width: 28px; height: 28px;

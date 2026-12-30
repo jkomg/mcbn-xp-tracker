@@ -30,7 +30,7 @@
             {% for draft in pending_drafts %}
             <div class="list-group-item" id="draft-row-{{ draft.id }}">
                 <div class="d-flex justify-content-between align-items-center">
-                    <div>
+                    <div class="list-row-name">
                         <strong>{{ draft.character_name or 'Untitled Draft' }}</strong>
                         {% if draft.status == 'revision_requested' %}
                         <span class="badge bg-warning text-dark ms-2">Revision Requested</span>
@@ -38,7 +38,7 @@
                         <span class="badge bg-secondary ms-2">In Progress</span>
                         {% endif %}
                     </div>
-                    <div class="d-flex gap-2 align-items-center">
+                    <div class="d-flex gap-2 align-items-center flex-shrink-0">
                         {# The draft stays listed when the creator is gated, so a
                            player can still see and delete it — only editing goes
                            away, since the save endpoint would refuse anyway. #}
@@ -83,13 +83,13 @@
             {% for char in my_characters %}
             <div class="list-group-item d-flex justify-content-between align-items-center has-clan-color clan-{{ char.clan | lower | replace(' ', '-') }}{% if not char.active %} opacity-75{% endif %}">
                 <a href="{{ url_for('player.character', name=char.character_name) }}"
-                   class="d-flex align-items-center gap-2 flex-grow-1 text-decoration-none">
+                   class="d-flex align-items-center gap-2 flex-grow-1 list-row-name text-decoration-none">
                     {% if char.clan %}
                     <img src="{{ url_for('static', filename='images/symbols/' + char.clan | lower | replace(' ', '-') + '.png') }}"
                          class="char-list-clan-symbol" aria-hidden="true"
                          onerror="this.style.display='none'">
                     {% endif %}
-                    <div>
+                    <div class="list-row-name">
                         <strong>{{ char.character_name }}</strong>
                         {% if char.clan %}
                         <span class="clan-badge clan-{{ char.clan | lower | replace(' ', '-') }} ms-2">{{ char.clan }}</span>
@@ -101,7 +101,7 @@
                         {% endif %}
                     </div>
                 </a>
-                <div class="d-flex align-items-center gap-2 ms-2">
+                <div class="d-flex align-items-center gap-2 ms-2 flex-shrink-0">
                     {% if char.character_name in chars_with_sheet %}
                     <a href="{{ url_for('player.view_sheet', name=char.character_name) }}"
                        class="btn btn-sm btn-outline-secondary" title="View character sheet">
