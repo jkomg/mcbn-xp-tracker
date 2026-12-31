@@ -20,10 +20,13 @@
   is 0, so dots staff added to a rating are never turned into pool dots and the pool can
   never be refilled past what the members were given. It cannot tell *which* rating a
   spent dot went into, so if staff moved dots between ratings the member may take them
-  from where they now sit. No migration, no schema change. Like the rest of the
-  allocation routes it writes no audit row (they are the "still unaudited" ones in the
-  2026-06-18 release notes: formation edits are reversible until sign-off, and the
-  sign-off itself is audited).
+  from where they now sit. No migration, no schema change. *Audit:* each successful
+  take-back writes one `coterie_creation_dot_taken_back` audit row (actor
+  `player:<character>`, the coterie, the rating's before and after, the pool left),
+  staged on the session and committed in the same transaction as the rating and pool
+  change by `_commit_audited`; a refused take-back (and a lost race) writes none. The
+  older allocation routes (`creation_allocate`, `creation_flaw`, `creation_remove`)
+  remain unaudited; this one is not made an exception to the audit rule because they are.
 
 - **Staff are told what a Loresheet dot bought with XP gives, and that they must add it
   by hand (step 1 of #648; step 2 is #649).** Reported by Brittney. At creation approval

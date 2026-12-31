@@ -51,6 +51,16 @@ def _flashes(client):
         return [m for _, m in sess.get('_flashes', [])]
 
 
+ACTION = 'coterie_creation_dot_taken_back'
+
+
+def _taken_back_audit(app):
+    from app.db import DbAuditLog
+    with app.app_context():
+        return [(r.staff_user, r.target_character, r.details)
+                for r in DbAuditLog.query.filter_by(action_type=ACTION).all()]
+
+
 def _two_members(app):
     return _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
 
@@ -289,6 +299,7 @@ def test_a_double_submit_returns_the_dot_once():
 
     assert first.status_code == second.status_code == 302
     assert (_rating(app, 'chasse'), _pool(app, coterie_id)) == (0, 4)
+    assert len(_taken_back_audit(app)) == 1  # the refused second post wrote none
 
 
 def test_two_members_racing_for_the_last_dot_return_it_once():
@@ -302,6 +313,7 @@ def test_two_members_racing_for_the_last_dot_return_it_once():
     _take_back(_client(app, '222'), 'chasse')
 
     assert (_rating(app, 'chasse'), _pool(app, coterie_id)) == (0, 4)
+    assert len(_taken_back_audit(app)) == 1
 
 
 def test_the_taken_back_dot_can_be_spent_again_and_submission_still_balances():
@@ -368,3 +380,74 @@ def test_the_page_offers_no_take_back_control_after_submission_or_to_staff():
 
     fiora.post(f'/coteries/{SLUG}/submit-for-review')
     assert 'creation/take-back/' not in _page(fiora)
+
+
+def test_a_take_back_writes_one_actor_attributed_audit_row():
+    app = _app()
+    _two_members(app)
+    _allocate(_client(app, '111'), 'lien', 2)
+
+    _take_back(_client(app, '222'), 'lien')
+
+    rows = _taken_back_audit(app)
+    assert len(rows) == 1
+    actor, target, details = rows[0]
+    assert actor == 'player:Marcus'
+    assert target == 'The Midnight Accord'
+    assert 'Lien' in details and '2 -> 1' in details and 'pool 3' in details
+
+
+def test_each_successful_take_back_is_audited_with_the_resulting_rating():
+    app = _app()
+    _two_members(app)
+    fiora = _client(app, '111')
+    _allocate(fiora, 'chasse', 2)
+
+    _take_back(fiora, 'chasse')
+    _take_back(fiora, 'chasse')
+
+    details = [d for _, _, d in _taken_back_audit(app)]
+    assert len(details) == 2
+    assert any('2 -> 1' in d for d in details) and any('1 -> 0' in d for d in details)
+
+
+def test_refused_take_backs_write_no_audit_row():
+    app = _app()
+    _two_members(app)
+    fiora = _client(app, '111')
+    # Nothing allocated yet: rating is 0.
+    _take_back(fiora, 'chasse')
+    # A creation Background explains the spent dot; the rating is still 0.
+    _allocate(fiora, 'background', 1, 'Haven')
+    _take_back(fiora, 'lien')
+    # Unknown rating, non-member, staff non-member.
+    _take_back(fiora, 'haven')
+    _take_back(_client(app, STAFF_ID), 'chasse')
+    # After sign-off.
+    _allocate(fiora, 'chasse', 1)
+    assert _taken_back_audit(app) == []
+    with app.app_context():
+        Coterie.query.one().creation_state = 'submitted'
+        db.session.commit()
+    _take_back(fiora, 'chasse')
+
+    assert _taken_back_audit(app) == []
+    assert _rating(app, 'chasse') == 1
+
+
+def test_the_audit_row_and_the_change_commit_together(monkeypatch):
+    """A failed commit leaves neither the lowered rating, the pool credit nor an audit row."""
+    app = _app()
+    coterie_id = _two_members(app)
+    fiora = _client(app, '111')
+    _allocate(fiora, 'chasse', 1)
+
+    def boom():
+        raise RuntimeError('commit failed')
+
+    monkeypatch.setattr(db.session, 'commit', boom)
+    _take_back(fiora, 'chasse')
+    monkeypatch.undo()
+
+    assert (_rating(app, 'chasse'), _pool(app, coterie_id)) == (1, 3)
+    assert _taken_back_audit(app) == []

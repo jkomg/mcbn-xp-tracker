@@ -1587,7 +1587,7 @@ def creation_take_back(slug: str, rating: str):
     member = _get_acting_member(coterie, discord_id)
     if member is None:
         abort(403)
-    member_id = member.id
+    member_id, actor_name = member.id, member.character.character_name
 
     # Lock first, then read the rating and the pool: the dot goes back to the pool, so
     # it must not land after a submission validated a spent pool, or after sign-off,
@@ -1617,7 +1617,16 @@ def creation_take_back(slug: str, rating: str):
     setattr(coterie, rating, current - 1)
     _credit_pool(coterie, 1, prefer=member)
     coterie.updated_at = datetime.now(timezone.utc)
-    db.session.commit()
+    # The audit row is staged on the session and committed with the rating and pool
+    # change: one transaction, written once, only on success (every refusal above
+    # rolled back before this point).
+    if not _commit_audited(
+            f'player:{actor_name}', 'coterie_creation_dot_taken_back', coterie.name,
+            f'{actor_name} took a creation dot back from {label}: {label} '
+            f'{current} -> {current - 1}, pool {_creation_budget(coterie)["left"]} '
+            'dot(s) unspent.',
+            f'take a dot back from {label}'):
+        return redirect(url_for('coteries.view', slug=slug))
     flash(f'Took a dot back from {label} — 1 creation dot returned to the pool.', 'info')
     return redirect(url_for('coteries.view', slug=slug))
 

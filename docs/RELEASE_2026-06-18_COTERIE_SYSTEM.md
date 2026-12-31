@@ -16,7 +16,7 @@ Players can propose a new coterie at `/coteries/propose`. The proposer names the
 
 **Formation phase** (`creation_state = 'forming'`):
 - Members allocate dots to domain ratings (Chasse / Lien / Portillon, max 3 each at creation) or named Backgrounds / Merits via the formation panel on the coterie view page.
-- While forming, a member can take a dot back out of a domain rating with the **− Take back** button under it (one dot per click; it returns to the pool). Domain dots are not recorded per rating, so the return is bounded by what the pool says was spent beyond the creation Backgrounds and Merits and pool advantages members bought: dots staff added to a rating with `/domain` are never turned into pool dots. Named Backgrounds and Merits are undone with the × on their row, as before (#653).
+- While forming, a member can take a dot back out of a domain rating with the **− Take back** button under it (one dot per click; it returns to the pool). Each take-back is audited. Domain dots are not recorded per rating, so the return is bounded by what the pool says was spent beyond the creation Backgrounds and Merits and pool advantages members bought: dots staff added to a rating with `/domain` are never turned into pool dots. Named Backgrounds and Merits are undone with the × on their row, as before (#653).
 - Members can take coterie Flaws (up to 4 dots total) — each flaw dot grants +1 bonus creation dot to the pool.
 - Flaw removal is blocked if the bonus dots from that flaw have already been spent.
 - Any member can submit the coterie for staff sign-off once the group is satisfied.
@@ -264,8 +264,12 @@ whose marker flaws sum above 4 dots.
 Still unaudited: members added by staff, invitations (`accept_invitation`, decline,
 revoke), donation requests and cancellations, allocation of creation dots, the
 creation flaw and its removal (`creation_allocate`, `creation_flaw`,
-`creation_remove`, `creation_take_back`; guarded against races as above, but they write no audit row),
+`creation_remove`; guarded against races as above, but they write no audit row),
 the manage page's description, channel and domain edits, and pool advantages.
+`creation_take_back` (#653) is the exception among the creation routes: it writes a
+`coterie_creation_dot_taken_back` audit row (actor `player:<character>`, the rating's
+before and after, the pool left) in the same transaction as the change, and none when
+it refuses.
 
 The coterie page also links to the Atlas (`/atlas/`). Placing a coterie on the
 map waits on #546.
