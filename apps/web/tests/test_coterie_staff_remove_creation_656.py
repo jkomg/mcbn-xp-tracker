@@ -14,8 +14,9 @@ Now, for a row carrying the marker while the coterie is forming, staff removal f
 the member route's pool rules, under the same write lock, with one audit row written
 atomically with the change. While the coterie is SUBMITTED (awaiting sign-off) the removal
 is refused, under the same lock, changing nothing: staff send it back to formation first
-(owner ruling). Rows without the marker, and active coteries, behave as before.
-Everything is driven through the real routes.
+(owner ruling). Rows without the marker, and active coteries, behave as before (the
+pool is untouched) except that the deletion now commits an audit row with it (review
+P1). Everything is driven through the real routes.
 """
 import pytest
 
@@ -43,6 +44,7 @@ def make_app(request, tmp_path, monkeypatch):
 
 
 ACTION = 'coterie_creation_advantage_removed'
+UNMARKED_ACTION = 'coterie_advantage_removed'
 
 
 def _by_member(app, coterie_id):
@@ -232,7 +234,7 @@ def test_after_freeing_the_dots_the_flaw_can_be_removed():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize('kind', ['flaw', 'merit', 'background'])
-def test_an_unmarked_row_is_removed_with_no_pool_change_and_no_audit_row(kind):
+def test_an_unmarked_row_is_removed_with_no_pool_change_and_one_audit_row(kind):
     app = _app()
     coterie_id = _forming_coterie(app, [('Fiora', '111')])
     staff = _client(app, STAFF_ID)
@@ -245,7 +247,10 @@ def test_an_unmarked_row_is_removed_with_no_pool_change_and_no_audit_row(kind):
 
     assert not _exists(app, adv_id)
     assert _pool(app, coterie_id) == 2
-    assert _rows(app, ACTION) == []
+    assert _rows(app, ACTION) == [], 'the creation action is for creation rows'
+    assert _rows(app, UNMARKED_ACTION) == [(
+        UNMARKED_ACTION, 'Staff Tester', 'The Midnight Accord',
+        f'Removed a {kind} (2 dot(s)) added by staff: pool unchanged.')]
 
 
 def test_a_member_pool_advantage_after_formation_is_unmarked_and_unchanged():
@@ -268,10 +273,13 @@ def test_a_member_pool_advantage_after_formation_is_unmarked_and_unchanged():
     assert not _exists(app, adv_id)
     assert _pool(app, coterie_id) == pool_before
     assert _rows(app, ACTION) == []
+    rows = _rows(app, UNMARKED_ACTION)
+    assert len(rows) == 1
+    assert rows[0][3] == 'Removed a merit (1 dot(s)) added by Fiora: pool unchanged.'
 
 
 @pytest.mark.parametrize('kind', ['flaw', 'merit'])
-def test_a_marked_row_on_an_active_coterie_behaves_as_before(kind):
+def test_a_marked_row_on_an_active_coterie_is_deleted_audited_and_leaves_the_pool(kind):
     app = _app()
     coterie_id = _forming_coterie(app, [('Fiora', '111')])
     with app.app_context():
@@ -288,8 +296,55 @@ def test_a_marked_row_on_an_active_coterie_behaves_as_before(kind):
     assert resp.status_code == 302
     assert not _exists(app, adv_id)
     assert _pool(app, coterie_id) == 2, 'pool untouched, as before'
-    assert _rows(app) == []
+    # the deletion is audited (actor, coterie, kind, outcome), never the typed name
+    assert _rows(app) == [(
+        ACTION, 'Staff Tester', 'The Midnight Accord',
+        f'Removed a creation {kind} (1 dot(s)) added by Fiora: pool unchanged.')]
     assert any('Removed Marked from pool' in m for m in _flashes(staff))
+
+
+@pytest.mark.parametrize('marked', [True, False])
+def test_an_audit_failure_keeps_an_active_coteries_row(marked, monkeypatch):
+    """The deletion and its audit row are one commit: if the audit row cannot be
+    written the row is still there and no audit row exists."""
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    with app.app_context():
+        db.session.add(CoterieAdvantage(
+            coterie_id=coterie_id, name='Keepsake', dots=1, advantage_type='merit',
+            notes='__creation__' if marked else 'staff note', added_by='Fiora'))
+        coterie = db.session.get(Coterie, coterie_id)
+        coterie.creation_state, coterie.status = 'active', 'active'
+        db.session.commit()
+    adv_id = _adv(app, coterie_id, 'Keepsake')
+
+    def boom(self, *a, **k):
+        raise RuntimeError('injected audit failure')
+    monkeypatch.setattr(DBService, 'stage_audit_row', boom)
+
+    staff, _ = _staff_remove(app, adv_id)
+    monkeypatch.undo()
+
+    assert _exists(app, adv_id)
+    assert _pool(app, coterie_id) == 2
+    assert _rows(app) == []
+    assert any('nothing was changed' in m for m in _flashes(staff))
+    assert not any('Removed' in m for m in _flashes(staff))
+
+
+def test_a_refused_or_missing_row_writes_no_audit_row_on_any_path():
+    """A row of another coterie is a 404 and a repeat removal is refused: neither
+    leaves an audit row."""
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    staff = _client(app, STAFF_ID)
+    assert staff.post(f'/coteries/{SLUG}/advantages/987654/remove').status_code == 404
+    _flaw(_client(app, '111'), 1)
+    adv_id = _adv(app, coterie_id, 'Adversary')
+    staff.post(f'/coteries/{SLUG}/advantages/{adv_id}/remove')
+    again = staff.post(f'/coteries/{SLUG}/advantages/{adv_id}/remove')
+    assert again.status_code == 404
+    assert [r[0] for r in _rows(app)] == [ACTION], 'only the one real removal'
 
 
 # ---------------------------------------------------------------------------
@@ -357,6 +412,7 @@ def test_an_unmarked_row_is_still_removed_while_the_coterie_is_submitted():
     assert not _exists(app, adv_id)
     assert _pool(app, coterie_id) == pool_before
     assert _rows(app, ACTION) == []
+    assert [r[0] for r in _rows(app, UNMARKED_ACTION)] == [UNMARKED_ACTION]
     assert _exists(app, _adv(app, coterie_id, 'Row')), 'the marked row is untouched'
 
 
@@ -595,6 +651,36 @@ def test_the_codex_repro_a_departed_owners_merit_cannot_fund_a_second_domain_spe
     assert rows[0][3] == ('Removed a creation merit (2 dot(s)) added by Fiora: '
                           '0 dot(s) returned, 2 not returned: Fiora is no longer an '
                           'active member of the coterie.')
+
+
+def test_the_p2_repro_a_departed_backgrounds_dots_are_not_refunded_so_marcus_cannot_overspend():
+    """Review P2 ('subtract surviving allocations when capping refunds'): Fiora buys a
+    2-dot background, Marcus a 2-dot merit. Staff remove Fiora, then her background.
+    Nothing may be refunded, so Marcus cannot then put 2 dots in Chasse and submit
+    a sheet worth more than the 4 dots the coterie was given."""
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    marcus = _client(app, '222')
+    _allocate(_client(app, '111'), 'background', 2, name='Haven')
+    _allocate(marcus, 'merit', 2, name='Contacts')
+    _drop_member(app, 'Fiora')
+
+    _, response = _staff_remove(app, _adv(app, coterie_id, 'Haven'))
+
+    assert response.status_code == 302
+    assert _by_member(app, coterie_id) == {'Marcus': 0}, 'nothing was refunded'
+    refused = _allocate(marcus, 'chasse', 2)
+    assert refused.status_code == 302
+    assert _domains(app, coterie_id) == (0, 0, 0)
+    marcus.post(f'/coteries/{SLUG}/submit-for-review')
+    with app.app_context():
+        c = db.session.get(Coterie, coterie_id)
+        assert c.chasse + c.lien + c.portillon == 0, 'no Chasse dots were bought'
+    spent, budget = _ledger(app, coterie_id)
+    assert spent <= budget, 'whatever was submitted is within the dots given'
+    rows = _rows(app, ACTION)
+    assert len(rows) == 1
+    assert '0 dot(s) returned, 2 not returned' in rows[0][3]
 
 
 def test_an_owner_who_is_still_a_member_gets_exactly_their_dots_back():

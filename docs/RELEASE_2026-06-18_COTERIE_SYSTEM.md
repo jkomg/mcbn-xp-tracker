@@ -278,8 +278,15 @@ removed: staff get "Send it back to formation first, then remove it", decided un
 same lock (so a removal racing a submission is refused too) and changing nothing, with no
 audit row. Send it back, remove the flaw (its bonus dots are taken back, or refused
 while spent), and the member resubmits. Rows without the marker (a staff or member pool
-advantage) and active coteries behave as before: the row is deleted and the pool and
-audit log are untouched.
+advantage) and active coteries behave as before: the row is deleted and the pool is
+untouched. The deletion is now audited, though: it used to commit with no audit row, so a
+staff deletion from an approved sheet could not be traced. Each such deletion commits one
+audit row with it, atomically (a failed audit write keeps the row): an unmarked row, in
+any state, writes `coterie_advantage_removed` ("Removed a merit (1 dot(s)) added by
+Fiora: pool unchanged."), and a marked row on an active coterie writes
+`coterie_creation_advantage_removed` ("Removed a creation merit (1 dot(s)) added by
+Fiora: pool unchanged."); staff actor, the coterie as target, never the name or notes a
+person typed. Refusals still write none.
 
 **Owner check for rows stored before the marker was reserved.** Before this change a
 player could add a pool advantage whose notes were `__creation__`, which the budget

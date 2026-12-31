@@ -884,7 +884,9 @@ def remove_advantage(slug: str, adv_id: int):
     sheet drifts from its dots (#656): a removed flaw kept its bonus dots, a removed
     merit lost the dots spent on it. While the coterie is submitted (awaiting sign-off)
     it is refused: send it back to formation first. Any other row, and an active
-    coterie, is just deleted.
+    coterie, is just deleted, the pool untouched; every such deletion commits one
+    audit row with it (`coterie_advantage_removed`, or
+    `coterie_creation_advantage_removed` for a marked row), both or neither.
     """
     coterie = _get_coterie_or_404(slug)
     adv = CoterieAdvantage.query.filter_by(id=adv_id, coterie_id=coterie.id).first_or_404()
@@ -893,10 +895,18 @@ def remove_advantage(slug: str, adv_id: int):
         # unlocked read is enough to choose the path; everything else is re-read
         # under the lock below.
         return _staff_remove_creation_row(coterie, adv_id)
+    name, dots, adv_type, added_by = adv.name, adv.dots, adv.advantage_type, adv.added_by
     db.session.delete(adv)
     coterie.updated_at = datetime.now(timezone.utc)
-    db.session.commit()
-    flash(f'Removed {adv.name} from pool.', 'success')
+    # Audited with the deletion in one commit. The details carry the kind, the dots
+    # and who added it, never the free-text name or notes.
+    if not _commit_audited(
+            _staff_name(), 'coterie_advantage_removed', coterie.name,
+            f'Removed a {adv_type} ({dots} dot(s)) added by {added_by}: '
+            'pool unchanged.',
+            f'remove "{name}"'):
+        return redirect(url_for('coteries.view', slug=slug))
+    flash(f'Removed {name} from pool.', 'success')
     return redirect(url_for('coteries.view', slug=slug))
 
 
@@ -921,7 +931,7 @@ def _staff_remove_creation_row(coterie: Coterie, adv_id: int):
       staff send it back to formation first, then remove the row. The state is read
       under the lock, so a removal that raced a submission is refused too;
     * an active coterie is not touched: the row is deleted and the pool left alone,
-      as before.
+      as before, with an audit row saying the pool was unchanged.
 
     The change and its one audit row are a single commit (`_commit_audited`); a
     refusal rolls back and writes none.
@@ -949,9 +959,16 @@ def _staff_remove_creation_row(coterie: Coterie, adv_id: int):
         )
 
     if not _is_forming(coterie):
+        # Not forming (an active coterie): the pool is left as it was, but the
+        # deletion is audited with its own commit like every other creation removal.
         db.session.delete(adv)
         coterie.updated_at = datetime.now(timezone.utc)
-        db.session.commit()
+        if not _commit_audited(
+                _staff_name(), 'coterie_creation_advantage_removed', coterie.name,
+                f'Removed a creation {adv_type} ({dots} dot(s)) added by '
+                f'{added_by}: pool unchanged.',
+                f'remove "{name}"'):
+            return redirect(url_for('coteries.view', slug=slug))
         flash(f'Removed {name} from pool.', 'success')
         return redirect(url_for('coteries.view', slug=slug))
 

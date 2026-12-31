@@ -27,7 +27,13 @@
   sign-off (submitted)** refuses the removal with "Send it back to formation first, then
   remove it" (owner ruling): the check is made under the same lock, so a removal that
   raced a submission is refused too, and a refusal changes nothing and writes no audit
-  row. Rows without the marker, and active coteries, are deleted as before. No
+  row. Rows without the marker, and active coteries, are deleted as before, the pool
+  untouched, but **every such deletion now writes an audit row in the same commit**
+  (`coterie_advantage_removed` for an unmarked row, `coterie_creation_advantage_removed`
+  with outcome "pool unchanged" for a marked row on an active coterie; staff actor, the
+  coterie as target, the kind, dots and who added it, never the typed name): the staff
+  route committed these deletions with no audit entry at all, so staff deletions from
+  approved sheets were untraceable (review P1). A failed audit write keeps the row. No
   migration.
 - **While a coterie is forming, a member can take a creation dot back out of Chasse,
   Lien or Portillon (Fixes #653).** A dot put into a domain rating at formation could not
