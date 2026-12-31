@@ -1536,6 +1536,92 @@ def creation_allocate(slug: str):
     return redirect(url_for('coteries.view', slug=slug))
 
 
+_DOMAIN_RATINGS = ('chasse', 'lien', 'portillon')
+
+
+def _unexplained_pool_spend(coterie: Coterie) -> int:
+    """Dots drained from the creation pool that no trait on the sheet accounts for.
+
+    Allocating to Chasse, Lien or Portillon writes no row: the dots go straight onto
+    the rating and out of the pool, and the schema records how many went into which
+    rating nowhere. So the amount a take-back may return is derived, not stored: what
+    the pool says has been spent (`_creation_budget()['used']`), less every dot a row
+    explains: the creation backgrounds and merits, and the pool advantages a member
+    bought (`add_advantage` drains the pool for them but leaves them unmarked; staff
+    rows carry `added_by == 'staff'` and cost the pool nothing).
+
+    The result is the most that creation can have put into the domain ratings, and it
+    never exceeds what was spent, so returning it dot for dot cannot refill the pool
+    past what the members were given. What it cannot know is which rating those dots
+    went into: staff may have moved them (`update_domain`), so a take-back is bounded
+    by this total and by the chosen rating being above 0, not by that rating's own
+    history. It errs low: a staff advantage added by a character who is also a member
+    is counted as a member's, which only shrinks the answer and refuses a take-back.
+    """
+    explained = sum(
+        a.dots for a in coterie.advantages
+        if a.advantage_type != 'flaw'
+        and (a.notes == _CREATION_MARKER or a.added_by != 'staff')
+    )
+    return max(0, _creation_budget(coterie)['used'] - explained)
+
+
+@bp.route('/<slug>/creation/take-back/<rating>', methods=['POST'])
+@require_login
+def creation_take_back(slug: str, rating: str):
+    """Member takes one creation dot back out of Chasse, Lien or Portillon (#653).
+
+    The undo for `creation_allocate` to a domain rating, which leaves no row for
+    `creation_remove` to delete. One dot per request, under the same formation lock and
+    member checks as `creation_remove`, and bounded by `_unexplained_pool_spend`.
+    """
+    if rating not in _DOMAIN_RATINGS:
+        abort(404)
+    coterie = _get_coterie_or_404(slug)
+
+    if not _is_forming(coterie):
+        flash('Cannot edit allocations after sign-off.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+
+    discord_id = get_player_discord_id()
+    member = _get_acting_member(coterie, discord_id)
+    if member is None:
+        abort(403)
+    member_id = member.id
+
+    # Lock first, then read the rating and the pool: the dot goes back to the pool, so
+    # it must not land after a submission validated a spent pool, or after sign-off,
+    # and a second request for the same dot must see the first one's write.
+    if not _lock_forming(coterie):
+        flash('Cannot edit allocations after sign-off.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+    member = _member_under_lock(coterie, member_id)
+    if member is None:
+        return _refuse(slug, _NOT_A_MEMBER)
+    problem = _acting_problem(member, discord_id)
+    if problem:
+        return _refuse(slug, problem)
+
+    label = rating.title()
+    current = getattr(coterie, rating)
+    if current < 1:
+        return _refuse(slug, f'{label} is 0: there is nothing to take back.', 'warning')
+    if _unexplained_pool_spend(coterie) < 1:
+        return _refuse(
+            slug,
+            f'No creation dot was spent on a domain rating, so none can be returned '
+            f'from {label}: its dots were set by staff, not paid from the pool.',
+            'warning',
+        )
+
+    setattr(coterie, rating, current - 1)
+    _credit_pool(coterie, 1, prefer=member)
+    coterie.updated_at = datetime.now(timezone.utc)
+    db.session.commit()
+    flash(f'Took a dot back from {label} — 1 creation dot returned to the pool.', 'info')
+    return redirect(url_for('coteries.view', slug=slug))
+
+
 @bp.route('/<slug>/creation/flaw', methods=['POST'])
 @require_login
 def creation_flaw(slug: str):

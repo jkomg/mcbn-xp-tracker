@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **While a coterie is forming, a member can take a creation dot back out of Chasse,
+  Lien or Portillon (Fixes #653).** A dot put into a domain rating at formation could not
+  be undone: `creation_allocate` adds it straight onto the rating and takes it from the
+  pool, writing no `CoterieAdvantage` row, so `creation_remove` (which only deletes
+  rows) had nothing to remove, and staff lowering the rating with `/domain` does not
+  return the dot to the pool. *What changed:* each rating in the Domain card now has a
+  **− Take back** button for members while the coterie is forming (`POST
+  /coteries/<slug>/creation/take-back/<rating>`, one dot per click). It takes the same
+  formation lock and member checks as `creation_remove`, so it is refused once the coterie
+  is submitted or approved, for a non-member or retired character, and a second click for
+  the same dot finds the rating already lowered and is refused. *The floor:* nothing
+  records how many dots creation put into each rating, and staff can rewrite a rating at
+  any time, so the undo is bounded by the pool instead: the dots the pool says were
+  spent (`used`) less every dot a row explains (creation Backgrounds and Merits, and
+  pool advantages a member bought). A take-back is refused when that is 0 or the rating
+  is 0, so dots staff added to a rating are never turned into pool dots and the pool can
+  never be refilled past what the members were given. It cannot tell *which* rating a
+  spent dot went into, so if staff moved dots between ratings the member may take them
+  from where they now sit. No migration, no schema change. Like the rest of the
+  allocation routes it writes no audit row (they are the "still unaudited" ones in the
+  2026-06-18 release notes: formation edits are reversible until sign-off, and the
+  sign-off itself is audited).
+
 - **Staff are told what a Loresheet dot bought with XP gives, and that they must add it
   by hand (step 1 of #648; step 2 is #649).** Reported by Brittney. At creation approval
   a loresheet dot's backgrounds go on the Backgrounds tracker, so Theo Bell dot 4 puts

@@ -16,6 +16,7 @@ Players can propose a new coterie at `/coteries/propose`. The proposer names the
 
 **Formation phase** (`creation_state = 'forming'`):
 - Members allocate dots to domain ratings (Chasse / Lien / Portillon, max 3 each at creation) or named Backgrounds / Merits via the formation panel on the coterie view page.
+- While forming, a member can take a dot back out of a domain rating with the **− Take back** button under it (one dot per click; it returns to the pool). Domain dots are not recorded per rating, so the return is bounded by what the pool says was spent beyond the creation Backgrounds and Merits and pool advantages members bought: dots staff added to a rating with `/domain` are never turned into pool dots. Named Backgrounds and Merits are undone with the × on their row, as before (#653).
 - Members can take coterie Flaws (up to 4 dots total) — each flaw dot grants +1 bonus creation dot to the pool.
 - Flaw removal is blocked if the bonus dots from that flaw have already been spent.
 - Any member can submit the coterie for staff sign-off once the group is satisfied.
@@ -129,6 +130,7 @@ The CC character schema now has a top-level `backgrounds` array, split from `mer
 | `POST` | `/coteries/<slug>/creation/allocate` | member | Allocate creation dots |
 | `POST` | `/coteries/<slug>/creation/flaw` | member | Take creation flaw |
 | `POST` | `/coteries/<slug>/creation/remove/<id>` | member | Remove creation allocation |
+| `POST` | `/coteries/<slug>/creation/take-back/<rating>` | member | Take one creation dot back out of `chasse`, `lien` or `portillon` (#653) |
 | `POST` | `/coteries/<slug>/submit-for-review` | member | Submit for staff sign-off |
 | `POST` | `/coteries/<slug>/approve-formation` | staff | Approve formation |
 | `POST` | `/coteries/<slug>/sendback-formation` | staff | Send back with notes |
@@ -210,7 +212,7 @@ The creation edits are serialised against submission and sign-off the same way.
 Submission takes the write lock and flips `creation_state` to `submitted` before it
 validates (no invitation pending, every dot spent), re-reading the pool under the
 lock, and rolls the flip back if validation fails. `creation_allocate`,
-`creation_flaw`, `creation_remove` and `accept_invitation` start with a conditional
+`creation_flaw`, `creation_remove`, `creation_take_back` and `accept_invitation` start with a conditional
 `UPDATE ... WHERE creation_state = 'forming'` and read the pool only after it;
 `add_advantage` takes the lock before a member's spend reads the pool. A request
 that checked "forming" and then lost the race to a submission or an approval is
@@ -262,7 +264,7 @@ whose marker flaws sum above 4 dots.
 Still unaudited: members added by staff, invitations (`accept_invitation`, decline,
 revoke), donation requests and cancellations, allocation of creation dots, the
 creation flaw and its removal (`creation_allocate`, `creation_flaw`,
-`creation_remove`; guarded against races as above, but they write no audit row),
+`creation_remove`, `creation_take_back`; guarded against races as above, but they write no audit row),
 the manage page's description, channel and domain edits, and pool advantages.
 
 The coterie page also links to the Atlas (`/atlas/`). Placing a coterie on the
