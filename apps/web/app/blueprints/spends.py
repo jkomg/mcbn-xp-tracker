@@ -523,7 +523,7 @@ def _flash_loresheet_gives(spend) -> None:
     gives = spend_dot_gives(spend)
     if gives is None:
         return
-    flash(gives.summary(), 'warning' if gives.needs_hand_work else 'info')
+    flash(gives.summary(), 'warning' if gives.needs_attention else 'info')
 
 
 def _sheet_not_patched_warning(spend) -> str:

@@ -61,6 +61,9 @@
         {% if r.loresheet_gives and r.loresheet_gives.needs_hand_work %}
         <span class="dp-pill dp-pill--amber" style="flex-shrink:0;white-space:nowrap;" title="The site does not add what a loresheet dot gives; open Review to see it.">✎ add by hand</span>
         {% endif %}
+        {% if r.loresheet_gives and r.loresheet_gives.check_eligibility %}
+        <span class="dp-pill dp-pill--amber" style="flex-shrink:0;white-space:nowrap;" title="Check who may take this loresheet dot before approving; open Review to see why.">⚠ check eligibility</span>
+        {% endif %}
         <div style="flex:1;min-width:12px;"></div>
         <div style="flex-shrink:0;white-space:nowrap;font-size:12px;color:var(--text-muted);">waiting {{ r.days ~ 'd' if r.days > 0 else 'today' }}</div>
         <button type="button" class="dp-btn dp-btn--accent spend-expand-toggle" data-target="spend-detail-{{ spend.row_index }}">Review ▼</button>

@@ -28,6 +28,15 @@ substitute. Each kind's fields are listed in ``EFFECT_FIELDS``; an effect carryi
 kind or shape this module does not know is reported as "could not be looked up" and never
 shown without it (#648: three rounds of review each found one more field left out).
 
+Who may take the dot is shown too, from the catalogue's own eligibility fields (``_eligibility``):
+the loresheet's and the dot's ``clanRestriction`` (with whether the character's clan, when the
+sheet names one the catalogue knows, matches), ``bloodline`` (one per character: a second one is
+said so when the sheet already holds another) and a ``restricted`` / ``pending`` / ``needs-review``
+``status``. Nothing in this app checks any of these when an XP purchase is requested or approved
+(the creation review only lists them, and blocks nothing), so the page says "check" and never
+"refused". ``legacyMeritNames`` and ``formerNames`` are other names for a dot that older drafts
+saved: they change what a draft is matched to, not what staff should do, so they are not shown.
+
 Anything the catalogue cannot answer (missing or unreadable, a name it does not know, a
 dot it lacks, an effect this module cannot show) is reported as "could not be looked
 up", never as "gives nothing". Only a dot whose effects are all play notes, or that has
@@ -40,6 +49,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .cc_loresheet_effects import entry_dots, held_dots
+from .cc_loresheets import _STATUS_REASONS
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +60,11 @@ ADD_BY_HAND = ('The site does not add this: approving only charges the XP and re
                'Add it to the character by hand.')
 NOTHING_TO_ADD = ('Nothing to add: the dot has no background, merit, flaw or specialty '
                   '(play notes only), so approving it is all there is to do.')
+ELIGIBILITY_FIRST = 'Check the eligibility notes first: they may mean this should not be approved.'
+NOT_ENFORCED = 'The site does not check this when an XP purchase is requested or approved.'
+ELIGIBILITY_UNREADABLE = ('Who may take this dot (clan, bloodline, status) could not be looked up: the '
+                          "catalogue lists it in a form this page cannot read. Check the loresheet's "
+                          'restrictions yourself.')
 LOOKUP_FAILED = ('The site could not look up what this dot gives, so do NOT assume it gives '
                  'nothing: check the loresheet and add anything it grants by hand.')
 
@@ -108,6 +123,9 @@ class DotGives:
     option_choices: tuple[Choice, ...] = ()
     notes: tuple[str, ...] = ()
     reason: str = ''
+    # Who may take the dot, one sentence each, and whether any of them needs staff to check.
+    eligibility: tuple[str, ...] = ()
+    check_eligibility: bool = False
 
     @property
     def title(self) -> str:
@@ -122,16 +140,25 @@ class DotGives:
         return self.state in ('gives', 'unknown')
 
     @property
+    def needs_attention(self) -> bool:
+        """Whether staff have something to do before or after approving: add by hand or check who may take it."""
+        return self.needs_hand_work or self.check_eligibility
+
+    @property
     def instruction(self) -> str:
-        return {'gives': ADD_BY_HAND, 'unknown': LOOKUP_FAILED, 'nothing': NOTHING_TO_ADD,
+        said = {'gives': ADD_BY_HAND, 'unknown': LOOKUP_FAILED, 'nothing': NOTHING_TO_ADD,
                 'banned': 'The catalogue lists this as banned, so it gives nothing here; check '
                           'whether the request should be approved at all.'}[self.state]
+        # "Approving is all there is to do" must not stand next to a restriction staff must check.
+        return f'{said} {ELIGIBILITY_FIRST}' if self.check_eligibility and self.state == 'nothing' else said
 
     def summary(self) -> str:
         """One plain-text paragraph for a flash message (the template escapes it)."""
         parts = [f'Loresheet dot {self.title}.']
         if self.state == 'unknown':
             parts.append(f'What it gives could not be looked up ({self.reason}).')
+        if self.eligibility:
+            parts.append('Eligibility: ' + ' '.join(self.eligibility))
         if self.gives:
             parts.append('It gives: ' + '; '.join(self.gives) + '.')
         if self.choices or self.option_choices:
@@ -356,6 +383,126 @@ def _pick_choice(effect: dict, depth: int = 0) -> Choice:
     return Choice(f'Options for "{prompt}"', tuple(out))
 
 
+def _clans(value: Any) -> list[str]:
+    """A ``clanRestriction`` as clan names: ``[]`` is no restriction; anything but a list of
+    names (or null) is a restriction this page cannot read."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+        raise _CannotShow
+    return list(value)
+
+
+def _known_clans(entries: list[dict]) -> set[str]:
+    """Every clan name the catalogue itself spells (folded), so the sheet's clan is compared only
+    when it is one of them: a free-text clan on an imported sheet is not guessed at."""
+    known: set[str] = set()
+    for entry in entries:
+        for raw in (entry.get('clanRestriction'), *(d.get('clanRestriction') for d in entry_dots(entry))):
+            if isinstance(raw, list):
+                known.update(v.strip().casefold() for v in raw if isinstance(v, str))
+    return known
+
+
+def _sheet_clan(sheet: Any, known: set[str]) -> str | None:
+    """The clan the approved sheet names, or None when there is no readable sheet or it names a
+    clan the catalogue does not spell."""
+    clan = sheet.get('clan') if isinstance(sheet, dict) else None
+    if not isinstance(clan, str) or clan.strip().casefold() not in known:
+        return None
+    return clan.strip()
+
+
+def _other_bloodlines(sheet: Any, ids: set[str], entries: list[dict]) -> list[str] | None:
+    """The printed names of the bloodline loresheets, other than ``ids``, the sheet already holds,
+    or None when there is no readable sheet. Read with the helpers that already exist: the dots
+    held_dots() finds (not widened) and the purchases the repeat-purchase guard's matcher
+    identifies, whatever the spelling (a typed name, a printed one, an id)."""
+    from .character_sheet import _identify_loresheet
+    if not isinstance(sheet, dict):
+        return None
+    names: list[str] = []
+
+    def add(entry: dict) -> None:
+        if entry.get('bloodline') is True and entry['id'] not in ids and entry['name'] not in names:
+            names.append(entry['name'])
+
+    for entry, _dot in held_dots(sheet, entries):
+        add(entry)
+    purchases = sheet.get('loresheet_purchases')
+    for lp in purchases if isinstance(purchases, list) else []:
+        for key in ('loresheet_id', 'name') if isinstance(lp, dict) else ():
+            if isinstance(lp.get(key), str) and lp[key].strip():
+                for entry in _identify_loresheet(lp[key]).entries:
+                    add(entry)
+    return names
+
+
+def _status_line(status: Any, who: str) -> str | None:
+    if status is None:
+        return None
+    reason = _STATUS_REASONS.get(status) if isinstance(status, str) else None
+    if reason is None:
+        raise _CannotShow
+    return f'Status: {who} is {status}: {reason}.'
+
+
+def _eligibility(entry: dict, dot: dict, sheet: Any, ids: set[str], entries: list[dict]) -> tuple[tuple[str, ...], bool]:
+    """``(lines, check)``: who may take this dot, from the catalogue's own fields, and whether staff
+    must look at something (the clan does not match or cannot be read, the dot or loresheet is
+    restricted, a second bloodline, or something this page cannot read). Never raises."""
+    try:
+        return _read_eligibility(entry, dot, sheet, ids, entries)
+    except _CannotShow:
+        return (ELIGIBILITY_UNREADABLE,), True
+
+
+def _read_eligibility(entry: dict, dot: dict, sheet: Any, ids: set[str], entries: list[dict]):
+    lines: list[str] = []
+    check = False
+    clan = _sheet_clan(sheet, _known_clans(entries))
+    number, dot_name = dot.get('dot'), str(dot.get('name') or '')
+    for who, raw in ((f'{entry["name"]} is', entry.get('clanRestriction')),
+                     (f'dot {number} ({dot_name}) is', dot.get('clanRestriction'))):
+        allowed = _clans(raw)
+        if not allowed:
+            continue
+        line = f'Clan restriction: {who} {" / ".join(allowed)} only.'
+        if clan is None:
+            line += " The character's clan could not be looked up, so check it yourself."
+            check = True
+        elif clan.casefold() in {a.strip().casefold() for a in allowed}:
+            line += f" The character's clan is {clan}, which matches."
+        else:
+            line += f" The character's clan is {clan}, which does NOT match: check they may take it."
+            check = True
+        lines.append(line)
+    for who, status in ((f'dot {number} ({dot_name})', dot.get('status')), (entry['name'], entry.get('status'))):
+        line = _status_line(status, who)
+        if line:
+            lines.append(line)
+            check = True
+    bloodline = entry.get('bloodline')
+    if bloodline is not None and not isinstance(bloodline, bool):
+        raise _CannotShow
+    if bloodline:
+        line = 'Bloodline: a character may hold only one bloodline loresheet.'
+        other = _other_bloodlines(sheet, ids, entries)
+        if other is None:
+            line += ' Whether the character already holds another could not be looked up, so check the sheet.'
+            check = True
+        elif other:
+            line += (f' The character already holds {" and ".join(other)}, so this would be a second bloodline: '
+                     'check before approving.')
+            check = True
+        else:
+            line += ' The sheet shows no other bloodline loresheet.'
+        lines.append(line)
+    if check:
+        lines.append(NOT_ENFORCED)
+    return tuple(lines), check
+
+
 def _held_numbers(data: dict | None, entry_ids: set[str], entries: list[dict], found: Any, typed: str) -> set[int]:
     """The dot numbers of this loresheet the sheet already holds, under any spelling:
     purchases the repeat-purchase guard's matcher recognises (a typed name, a printed
@@ -452,21 +599,24 @@ def _dot_gives(character_name: str, typed: str, number: int | None, unknown) -> 
     for entry, dot in candidates:
         if entry.get('status') == 'banned' or dot.get('status') == 'banned':
             return DotGives('banned', typed, number, loresheet=printed, dot_name=str(dot.get('name') or ''))
+        eligibility = _eligibility(entry, dot, sheet, ids, entries)
         read = _read_one(entry, dot, any_dot_given=bool(held))
         if read is None:
             return unknown('the catalogue lists an effect this page cannot show', loresheet=printed,
-                           dot_name=str(dot.get('name') or ''))
-        results.append((dot, read))
+                           dot_name=str(dot.get('name') or ''), eligibility=eligibility[0],
+                           check_eligibility=eligibility[1])
+        results.append((dot, read, eligibility))
     # The catalogue lists some loresheets twice under one printed name (The Book of Nod).
     # If its copies disagree about this dot, which one is meant cannot be told.
-    if any(r[1] != results[0][1] for r in results):
+    if any(r[1:] != results[0][1:] for r in results):
         return unknown(f'the catalogue lists {printed} more than once and the copies differ',
                        loresheet=printed)
-    dot, (gives, choices, option_choices, notes) = results[0]
+    dot, (gives, choices, option_choices, notes), (eligibility, check) = results[0]
     name = str(dot.get('name') or '')
     state = 'gives' if gives or choices or option_choices else 'nothing'
     return DotGives(state, typed, number, loresheet=printed, dot_name=name, gives=gives,
-                    choices=choices, option_choices=option_choices, notes=notes)
+                    choices=choices, option_choices=option_choices, notes=notes,
+                    eligibility=eligibility, check_eligibility=check)
 
 
 def spend_dot_gives(spend: Any) -> DotGives | None:

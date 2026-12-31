@@ -13,10 +13,16 @@
 {% endmacro %}
 {% if gives %}
 <div class="loresheet-gives" data-state="{{ gives.state }}"
-     style="border:1px solid {{ '#e2a53d' if gives.needs_hand_work else 'rgba(128,128,128,.4)' }};border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;">
+     style="border:1px solid {{ '#e2a53d' if gives.needs_attention else 'rgba(128,128,128,.4)' }};border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;">
   <div style="font-weight:600;margin-bottom:4px;"><i class="bi bi-journal-bookmark"></i> Loresheet dot: {{ gives.title }}</div>
   {% if gives.state == 'unknown' %}
   <div>What this dot gives could not be looked up: {{ gives.reason }}.</div>
+  {% endif %}
+  {% if gives.eligibility %}
+  <div style="font-weight:{{ 600 if gives.check_eligibility else 400 }};">Who may take this dot{% if gives.check_eligibility %} (check before approving){% endif %}:</div>
+  <ul class="loresheet-eligibility" style="margin:2px 0 6px 18px;padding:0;">
+    {% for line in gives.eligibility %}<li>{{ line }}</li>{% endfor %}
+  </ul>
   {% endif %}
   {% if gives.gives %}
   <div>This dot gives:</div>
@@ -37,6 +43,6 @@
     {% for line in gives.notes %}<li>{{ line }}</li>{% endfor %}
   </ul>
   {% endif %}
-  <div style="font-weight:{{ 600 if gives.needs_hand_work else 400 }};">{{ gives.instruction }}</div>
+  <div style="font-weight:{{ 600 if gives.needs_attention else 400 }};">{{ gives.instruction }}</div>
 </div>
 {% endif %}
