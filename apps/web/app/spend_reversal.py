@@ -27,14 +27,14 @@ from typing import Any, NamedTuple
 from sqlalchemy import func
 
 from app.background_owners import (
-    BACKGROUND_EXTRAS, FIELDS, Owner, entries, is_a, known_loresheets, link_of, owners,
-    same_spend_owner, spend_owner_text,
+    BACKGROUND_EXTRAS, FIELDS, Owner, entries, is_a, known_loresheets, link_of, owner_note, owners,
+    same_spend_owner, spend_entries, spend_owner_text,
 )
 from app.character_sheet import (
     INGRAINED_CATEGORY, INGRAINED_SOURCE, _DISCIPLINE_CATEGORIES, _RITUAL_KINDS, _SKILL_CATEGORIES,
     SheetReversalRefused, _effective_advantage_name, _identify_loresheet, _list,
     loresheet_purchase_matches,
-    _normalize_skill_key, plan_sheet_reversal, reversed_advantage_note, set_entry_level,
+    _normalize_skill_key, _reversible_advantages, plan_sheet_reversal, set_entry_level,
 )
 from app.cc_normalize import scrub_unencodable_text
 from app.db import Coterie, DbCharacterBackground, DbSpendRequest, db
@@ -247,15 +247,12 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
         without_linked, linked, notes, maybe, kept = _take_off_linked(sheet.before, sheet.after, spend)
 
     lines: dict[Any, str] = {}
-    whose, said = (reversed_advantage_note(sheet.before, spend, sheet.held)
-                   if spend.spend_category == ADVANTAGE and sheet.after is not None and not entry
-                   else ('', True))
     if sheet.twins:
+        whose = next((owner_note(i, sheet.before) for _field, i in _reversible_advantages(
+            sheet.before, spend.trait_name, (spend.power_name or '').strip())
+            if i.get('level') == sheet.held), '') if spend.spend_category == ADVANTAGE else ''
         lines['twins'] = (f'The sheet has more than one {_trait(spend)}. The one at '
                           f'{sheet.held}{f" ({whose})" if whose else ""} would be changed.')
-    if not said:
-        lines['owner'] = (f'The sheet has no {_trait(spend)} now. Its {_sheet_name(spend)} '
-                          f'{sheet.held}{f" ({whose})" if whose else ""} would be changed instead.')
     if sheet.moved:
         lines['moved'] = (
             f'{spend.character_name}\'s sheet shows {_trait(spend)} {sheet.held}, not '
@@ -491,7 +488,9 @@ def _custom_entries(data: dict, spend) -> list[_Entry]:
     the purchase renamed by hand. Taking one changes `data`.
 
     Standard names (from the creator's catalogues) are left out, and so is anything another
-    approved spend bought under that name. Ritual names have no catalogue here, so none
+    approved spend bought under that name. An advantage of the purchase's own name is offered
+    too, with whose it is: it was found not to be the one the request named, but the sheet may
+    have been imported again or staff may have moved it. Ritual names have no catalogue here, so none
     is known to be standard. Named items are offered only at the level this spend bought. Skills, attributes, Humanity and Blood Potency have fixed names: none.
     """
     category, power = spend.spend_category, _key(spend.power_name)
@@ -512,14 +511,22 @@ def _custom_entries(data: dict, spend) -> list[_Entry]:
         for field in ('backgrounds', 'merits'):
             for item in _named(data.get(field)):
                 level = _int(item.get('level'))
-                if _key(item['name']) in known or not level or level <= spend.current_dots:
+                same = _key(item['name']) == _key(_sheet_name(spend))
+                if (_key(item['name']) in known and not same) or not level or level <= spend.current_dots:
                     continue
+                if same and any(spend_owner_text(row.power_name) and _key(_sheet_name(row)) == _key(item['name'])
+                                and spend_entries(data, row.trait_name, row.power_name, [item])
+                                for row in others if row.spend_category == ADVANTAGE):
+                    continue        # another purchase's
                 name, left = item['name'].strip(), max(0, level - bought)
 
                 def lower(field=field, item=item, name=name, level=level, left=left):
                     set_entry_level(data, field, item, left)
                     return f'{name} {level} to {left}' if left else f'{name} {level} removed'
-                offer(field, item, item['name'], f'{name} {level}', lower)
+                note = owner_note(item, data) if same else ''
+                place = next(i for i, held in enumerate(data[field]) if held is item)
+                offer(field, item, f'{item["name"]} {place} {note}' if same else item['name'],
+                      f'{name} {level}' + (f' ({note})' if note else ''), lower)
         return entries
 
     if category == 'Skill Specialty':

@@ -6,6 +6,7 @@ staff form on the Edit Sheet page.
 import json
 import re
 from functools import cache
+from html import unescape
 
 import pytest
 
@@ -321,12 +322,33 @@ def test_the_characters_own_resources_survive_reversing_a_gone_retainers():
     assert [i['name'] for i in _sheet_of(app)['merits']] == ['Resources']
 
 
-def test_after_a_new_import_staff_are_told_the_library_may_be_another():
+@pytest.mark.parametrize('sheet, trait, owner, label', [
+    ({'backgrounds': [_item('Haven')]}, 'Library', '', 'Library 1 (on Haven)'),
+    (_two_havens(), 'Library', 'Haven #2', 'Library 1 (which Haven? not recorded)'),
+    ({'backgrounds': [_item('Retainer')]}, 'Resources', 'Retainer', 'Resources 1'),
+])
+def test_after_a_new_import_staff_pick_the_entry_or_refund_alone(sheet, trait, owner, label):
+    app = _character({'merits': [], 'flaws': [], **sheet})
+    _buy(app, trait, belongs_to=owner)
+    _edit(app, lambda now: [i.pop(k, None) for i in now['backgrounds'] + now['merits'] for k in ('uid', 'belongs_to')])
+    page = _reverse(app, 1).get_data(as_text=True)
+    assert 'was not found on this sheet' in page
+    key, shown = re.search(r'<option value="(\[[^>]*)">([^<]*)</option>', page).groups()
+    assert shown == label
+    picked = _staff(app).post('/spends/1/reverse', data={'entry': unescape(key)}).get_data(as_text=True)
+    assert len(_sheet_of(app)['merits']) == 1       # shown first, then agreed to
+    mark = re.search(r'name="fingerprint" value="(\w+)"', picked).group(1)
+    _staff(app).post('/spends/1/reverse', data={'fingerprint': mark, 'entry': unescape(key), 'acknowledged': '1'})
+    assert _sheet_of(app)['merits'] == []
+    with app.app_context():
+        assert db.session.get(DbSpendRequest, 1).status != 'Approved'
+
+
+def test_two_unplaced_libraries_are_two_choices():
     app = _character(_two_havens())
     _buy(app, 'Library', belongs_to='Haven #2')
-    _edit(app, lambda sheet: sheet.update(_two_havens(merits=[_item('Library')])))
-    assert ('The sheet has no Library (for Haven #2) now. Its Library 1 (which Haven? not recorded) '
-            'would be changed instead') in _text(_reverse(app, 1))
+    _edit(app, lambda sheet: sheet.update(_two_havens(merits=[_item('Library'), _item('Library')])))
+    assert _reverse(app, 1).get_data(as_text=True).count('>Library 1 (which Haven? not recorded)</option>') == 2
 
 
 def test_a_refused_request_saves_no_id_to_the_sheet():

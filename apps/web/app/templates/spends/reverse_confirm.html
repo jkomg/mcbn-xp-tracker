@@ -45,7 +45,7 @@
         {% elif plan.sheet.held %}
         <p><strong>{{ item }} {{ spend.new_dots }} was not found on this sheet.</strong> The sheet shows {{ item }} {{ plan.sheet.held }}. The dot may have been removed by hand, or an earlier purchase of {{ item }} may have been reversed first. Nothing has changed.</p>
         {% else %}
-        <p><strong>{{ item }} was not found on this sheet.</strong> It may have been removed by hand, renamed or never added. Nothing has changed.</p>
+        <p><strong>{{ item }} was not found on this sheet.</strong> It may have been removed by hand, renamed, imported again or never added. Nothing has changed.</p>
         {% endif %}
         {% if plan.renamed %}
         <div class="mb-3">

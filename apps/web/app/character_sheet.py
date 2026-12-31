@@ -13,7 +13,7 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any, NamedTuple
 
-from .background_owners import (creator_says_whose, id_for_new, link_of, own_id, owner_note, record_links,
+from .background_owners import (creator_says_whose, id_for_new, own_id, record_links,
                                 required_kind, set_owner, spend_entries, spend_owner, spend_owner_choice,
                                 spend_owner_problem, spend_owner_text)
 from .cc_background_stories import predator_type_grants
@@ -1115,28 +1115,15 @@ class _RatingSlot(NamedTuple):
 def _reversible_advantages(data: dict, trait_name: str, power_name: str) -> list[tuple[str, dict]]:
     """``(field, entry)`` for what an advantage spend being reversed may have bought.
 
-    By the owner the spend named, as the patch found it. When that finds nothing, a Haven's
-    addition nobody has said whose it is may be the one (the sheet was imported again), and
-    staff are told so (reversed_advantage_note). One recorded as another's never is: then
-    the purchase is not on the sheet, and staff can refund it alone.
+    Exactly what the patch would find (spend_entries). When that is nothing, the purchase is
+    not found, and staff choose: _custom_entries in spend_reversal.py offers the entries of
+    its name, and the page a refund alone. Nothing is guessed here.
     """
     wanted = _name_key(_effective_advantage_name(trait_name, power_name))
     named = [(field, item) for field in ('backgrounds', 'merits') for item in _list(data.get(field))
              if isinstance(item, dict) and _name_key(item.get('name')) == wanted]
     meant = spend_entries(data, trait_name, power_name, [item for _field, item in named])
-    return ([(f, i) for f, i in named if any(i is m for m in meant)]
-            or [(f, i) for f, i in named if required_kind(i) and 'belongs_to' not in i
-                and not link_of(i, data).owner])
-
-
-def reversed_advantage_note(data: dict, spend, held: int | None) -> tuple[str, bool]:
-    """``(what the entry a reversal would change belongs to, whether the spend said so)``."""
-    power_name = (spend.power_name or '').strip()
-    named = [item for _field, item in _reversible_advantages(data, spend.trait_name, power_name)]
-    if not named:
-        return '', True
-    item = next((i for i in named if i.get('level') == held), named[0])
-    return owner_note(item, data), bool(spend_entries(data, spend.trait_name, power_name, [item]))
+    return [(f, i) for f, i in named if any(i is m for m in meant)]
 
 
 def spend_owner_for(character_name: str, trait_name: str, chosen: str, seen: str = '') -> tuple[str, str]:

@@ -16,7 +16,8 @@
     recorded" until staff set it. Nothing a Mawla, Retainer or Ally came with is assumed.
   - *Reversals* use the record: what belonged to the removed background is what goes with
     it, and what belongs to another Haven is left alone. A purchase keeps its Haven when
-    another one is added, removed or renamed.
+    another one is added, removed or renamed. If its item can't be told (the sheet was
+    imported again), staff pick the entry or refund alone.
   - The spend form no longer keeps the last trait's Current Dots for one not on the sheet.
   - Links live in the sheet's JSON (`belongs_to`, `uid`, `background_owners`) and the
     spend's existing `power_name`; no schema change. Not covered: the Discord bot and the
