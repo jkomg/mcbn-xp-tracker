@@ -469,6 +469,30 @@ def test_with_another_haven_kept_staff_tick_which_additions_go(mirror, first, se
     assert 'remove these additions with this one:\n- Library 1\nAdditions staff left with the Haven that stays:\n- Library 1\n- Creepy 1' in log
 
 
+def test_additions_of_a_haven_and_a_mask_a_loresheet_gave_are_both_handled(mirror, monkeypatch):  # noqa: F811
+    _loresheets(monkeypatch, (1, [{'kind': 'background', 'name': 'Haven', 'level': 1},
+                                  {'kind': 'background', 'name': 'Mask', 'level': 1},
+                                  {'kind': 'merit', 'name': 'Cell', 'level': 1}]))
+    app = _character({
+        'loresheet_purchases': [{'loresheet_id': 'test-sheet', 'dot': 1}],
+        'backgrounds': [{'name': 'Haven', 'level': 1}, {'name': 'Haven: Loft', 'level': 1}],
+        'merits': [{'name': 'Mask', 'level': 1}, {'name': 'Mask: Work', 'level': 1}, {'name': 'Cell', 'level': 3},
+                   {'name': 'Library', 'level': 1}, {'name': 'Zeroed', 'level': 1}]})
+    _spend(app, 'Loresheet', 'test-sheet', 0, 1)
+    page, text = _shown(app)
+    assert 'keeps another Haven and another Mask.' in text
+    keys = {label: key for key, label in _boxes(page)}
+    assert set(keys) == {'Cell 2', 'Library 1', 'Zeroed 1'}
+
+    before = _state(app)
+    refused = _confirm(app, page, linked='keep', also=[keys['Cell 2']])
+    assert b'You chose to leave the linked items' in refused.data and _state(app) == before
+    _confirm(app, page, linked='remove', also=list(keys.values()))
+    sheet = _state(app)['sheet']
+    assert sheet['backgrounds'] == [{'name': 'Haven: Loft', 'level': 1}]
+    assert sheet['merits'] == [{'name': 'Mask: Work', 'level': 1}]
+
+
 def test_ticking_nothing_leaves_every_addition(mirror):  # noqa: F811
     app = _character(_two_havens('Haven (Loft)', 'Haven (Crypt)'))
     _spend(app, ADVANTAGE, 'Haven (Crypt)', 0, 1)

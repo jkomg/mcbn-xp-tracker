@@ -90,7 +90,7 @@ class ReversalPlan(NamedTuple):
     entry: str = ''             # the one of those staff picked, which `sheet` then undoes
     maybe: list[tuple[str, str]] = []   # (key, label) of additions to a Haven, Mask or Fame
                                 # that may belong to this one or to another the sheet keeps
-    kept: str = ''              # which of the three that is
+    kept: tuple[str, ...] = ()  # which of the three those are
 
     @property
     def item(self) -> str:
@@ -98,6 +98,10 @@ class ReversalPlan(NamedTuple):
         if self.spend.spend_category == ADVANTAGE or not self.spend.power_name:
             return _trait(self.spend)
         return f'{self.spend.power_name} ({self.spend.trait_name})'
+
+    @property
+    def kept_name(self) -> str:
+        return ' and another '.join(self.kept)
 
     @property
     def missing(self) -> bool:
@@ -155,6 +159,9 @@ def decision_problem(plan: ReversalPlan, decision: ReversalDecision) -> str | No
         return 'Choose what happens to the linked items. Nothing has changed yet.'
     if not set(decision.also) <= {key for key, _label in plan.maybe}:
         return 'Tick the additions again. Nothing has changed yet.'
+    if plan.linked and decision.linked == 'keep' and decision.also:
+        return (f'You chose to leave the linked items, so the {plan.kept_name} stays too. Untick its '
+                f'additions, or remove the linked items. Nothing has changed yet.')
     return None
 
 
@@ -162,11 +169,11 @@ def decided_sheet(plan: ReversalPlan, decision: ReversalDecision) -> dict | None
     """The sheet to save, or None to leave it alone."""
     if plan.missing:
         return None
-    data = plan.without_linked if plan.linked and decision.linked == 'remove' else plan.sheet.after
-    if not decision.also:
-        return data
-    data = copy.deepcopy(data)
-    for field, item, key in list(_additions(data, plan.kept)):
+    if plan.linked and decision.linked == 'keep':
+        return plan.sheet.after
+    # The sheet the keys in `maybe` were made from.
+    data = copy.deepcopy(plan.without_linked)
+    for field, item, key in [a for parent in plan.kept for a in _additions(data, parent)]:
         if key in decision.also:
             set_entry_level(data, field, item, 0)
     return data
@@ -201,9 +208,9 @@ def decision_record(plan: ReversalPlan, decision: ReversalDecision) -> str:
             'Staff chose to reverse only this purchase. These linked changes were offered and not '
             'made:', plan.linked))
     if plan.maybe:
-        for heading, ticked in ((f'Another {plan.kept} stays on the sheet. Staff chose to remove '
+        for heading, ticked in ((f'Another {plan.kept_name} stays on the sheet. Staff chose to remove '
                                  f'these additions with this one:', True),
-                                (f'Additions staff left with the {plan.kept} that stays:', False)):
+                                (f'Additions staff left with the {plan.kept_name} that stays:', False)):
             labels = [label for key, label in plan.maybe if (key in decision.also) is ticked]
             if labels:
                 parts.append(listed(heading, labels))
@@ -241,7 +248,7 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
     notes: list[str] = []
     without_linked = None
     maybe: list[tuple[str, str]] = []
-    kept = ''
+    kept: tuple[str, ...] = ()
     kind = 'Loresheet' if spend.spend_category == 'Loresheet' else 'Benefit'
     if sheet.after is not None:
         if spend.spend_category == ADVANTAGE:
@@ -682,7 +689,7 @@ def _additions(data: dict, parent: str):
 
 
 def _take_off_linked(before: dict, after: dict, spend
-                     ) -> tuple[dict, list[str], list[str], list[tuple[str, str]], str]:
+                     ) -> tuple[dict, list[str], list[str], list[tuple[str, str]], tuple[str, ...]]:
     """``(sheet, changes, notes, maybe, kept)``: `after` with everything that came with the purchase off it.
 
     A loresheet dot takes the backgrounds, merits and flaws it grants, by the dots granted,
@@ -740,7 +747,7 @@ def _take_off_linked(before: dict, after: dict, spend
     had, has = _held_backgrounds(_known_loresheets(before)), _held_backgrounds(_known_loresheets(data))
     had_names, has_names = {_key(n) for n in had.values()}, {_key(n) for n in has.values()}
     maybe: list[tuple[str, str]] = []
-    kept = ''
+    kept: tuple[str, ...] = ()
     for parent in LINK_PARENTS:
         lost = (_count(before, parent) > _count(data, parent)
                 or _key(parent) in had_names - has_names
@@ -751,11 +758,13 @@ def _take_off_linked(before: dict, after: dict, spend
         if not lost:
             continue
         if _count(data, parent) or _key(parent) in has_names:
-            for field, item, key in _additions(data, parent):
+            additions = list(_additions(data, parent))
+            if additions:
+                kept += (parent,)
+            for field, item, key in additions:
                 level = _int(item.get('level'))
                 maybe.append((key, f'{item["name"].strip()}{f" {level}" if level else ""}'
                               + (f' ({paid(field, item)})' if paid(field, item) else '')))
-                kept = parent
         else:
             for field, item, _key_ in list(_additions(data, parent)):
                 take(field, item, None, f'belongs to {parent}')
