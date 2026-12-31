@@ -610,3 +610,161 @@ def test_the_spend_page_reads_but_never_writes(built, mirror):
     assert _state(app) == before
     with app.app_context():
         assert db.session.query(DbSpendRequest).count() == rows_before
+
+
+# ── An optional split is listed, not dropped (Codex P2 on #651) ───────────────
+
+_NICTUKU_OPTIONS = ('Security System', 'Watchmen', 'Postern', 'Hidden Armory', 'Cell')
+
+
+def test_an_optional_split_is_listed_with_its_options_and_limits(built, mirror):
+    """The Nictuku dot 4 (Deathmark) lets the player place UP TO four haven-security dots, or
+    none. loresheet_effects() calls an unfilled optional split complete, so it returned neither a
+    grant nor an open choice, and the staff list showed only the Adversary flaw."""
+    app = _ready('The Nictuku', 4)
+    before = _sheet(app)
+    line = ('optionally place up to 4 dots among Security System (up to 3 dots), Watchmen (exactly 1 dot), '
+            'Postern (up to 3 dots), Hidden Armory (exactly 1 dot), Cell (exactly 1 dot) (haven security)')
+    for page in (_pending(app), _review(app)):
+        assert 'Flaw: Adversary, 4 dots (the Nictuku)' in page
+        assert 'Choices nobody has made yet' in page
+        assert line in page
+        assert all(name in page for name in _NICTUKU_OPTIONS)
+        assert ADD_BY_HAND in page and NOTHING_TO_ADD not in page
+    flashed = _text(_approve(app, row_id=1, cost=12))
+    assert line in flashed and ADD_BY_HAND in flashed
+    assert _state(app)['statuses'] == ['Approved']
+    _nothing_written(app, before)
+
+
+def test_an_optional_split_is_not_worded_as_something_the_site_adds(built):
+    found = dot_gives('', 'The Nictuku', 4)
+    assert found.state == 'gives'
+    (line,) = found.choices
+    assert line.startswith('optionally place up to 4 dots among')
+    assert 'gives' not in line and 'added' not in line
+    assert ADD_BY_HAND in found.instruction and 'does not add' in found.instruction
+
+
+def test_an_optional_split_is_in_the_bulk_results_page(built, mirror):
+    app = _app()
+    _seed(app, _SHEET)
+    _submit(app, 'Loresheet', 'The Nictuku', '', 4)
+    resp = _bulk(app, 1)
+    page = _text(resp)
+    assert 'optionally place up to 4 dots among Security System' in page
+    assert all(name in page for name in _NICTUKU_OPTIONS)
+
+
+def test_an_optional_split_inside_an_option_is_listed_too(tmp_path, monkeypatch):
+    path = tmp_path / 'catalogue.json'
+    path.write_text(json.dumps([{
+        'id': 'odd', 'name': 'Odd Sheet', 'source': 'core', 'status': None,
+        'dots': [{'dot': 1, 'name': 'Odd', 'status': None, 'effects': [
+            {'kind': 'pick', 'prompt': 'Pick', 'options': [
+                {'label': 'A', 'effects': [
+                    {'kind': 'split', 'total': 2, 'optional': True, 'options': ['Herd', 'Allies'],
+                     'max': {'Herd': 2, 'Allies': 1}, 'min': {'Herd': 2, 'Allies': 1}}]}]}]}]}]),
+        encoding='utf-8')
+    _point_at(monkeypatch, path)
+    found = dot_gives('', 'Odd Sheet', 1)
+    assert found.state == 'gives'
+    (inner,) = found.option_choices[0].options[0].choices
+    assert inner.text == 'optionally place up to 2 dots among Herd (exactly 2 dots), Allies (exactly 1 dot)'
+
+
+def test_a_required_split_keeps_its_wording(built):
+    assert 'place 3 dots among Allies: Effectiveness, Allies: Reliability' in ' '.join(
+        c for c in dot_gives('', 'Theo Bell', 1).choices)
+
+
+# ── The survey: every effect on every real dot is shown or called unknown ─────
+
+def _real_dots():
+    cat = json.load(open(BUILT, encoding='utf-8'))
+    return [(e, d) for e in cat for d in e['dots'] if d.get('status') != 'banned' and e.get('status') != 'banned']
+
+
+def _walk(effects):
+    for effect in effects or []:
+        yield effect
+        if effect.get('kind') == 'pick':
+            for option in effect['options']:
+                yield from _walk(option.get('effects'))
+
+
+def _shown(found):
+    """Everything the lookup prints, as one string."""
+    def option_text(o):
+        return ' '.join([o.label, *o.gives, *o.notes, *(choice_text(c) for c in o.choices)])
+
+    def choice_text(c):
+        return ' '.join([c.text, *(option_text(o) for o in c.options)])
+    return ' '.join([*found.gives, *found.choices, *found.notes, *(choice_text(c) for c in found.option_choices)])
+
+
+def test_every_real_optional_split_is_shown(built):
+    seen = 0
+    for entry, dot in _real_dots():
+        for effect in _walk(dot['effects']):
+            if effect['kind'] == 'split' and effect.get('optional'):
+                seen += 1
+                shown = _shown(dot_gives('', entry['name'], dot['dot']))
+                assert 'optionally place up to' in shown, (entry['name'], dot['dot'])
+                assert all(o in shown for o in effect['options']), (entry['name'], dot['dot'])
+    assert seen >= 1
+
+
+def test_every_thing_a_real_dot_can_give_is_shown_or_the_dot_is_unknown(built):
+    """For all real, unbanned dots: each fixed Background/Merit/Flaw, Discipline, pick option,
+    split option and unnamed specialty on the dot appears in what staff are shown; a dot is never
+    'nothing' while it has one; and none comes back unknown unless the catalogue lists twins."""
+    for entry, dot in _real_dots():
+        found = dot_gives('', entry['name'], dot['dot'])
+        where = (entry['name'], dot['dot'])
+        if found.state == 'unknown':
+            assert 'more than once' in found.reason, (where, found.reason)
+            continue
+        shown = _shown(found)
+        for effect in _walk(dot['effects']):
+            kind = effect['kind']
+            if kind in ('background', 'merit', 'flaw'):
+                assert effect['name'] in shown, (where, effect)
+            elif kind == 'discipline':
+                assert all(d.title() in shown for d in effect['disciplines']), (where, effect)
+            elif kind == 'split':
+                assert all(o in shown for o in effect['options']), (where, effect)
+            elif kind == 'pick':
+                assert all(o['label'] in shown for o in effect['options']), (where, effect)
+            elif kind == 'specialty' and not effect.get('name'):
+                assert 'specialty' in shown, (where, effect)
+            if kind != 'bonus':
+                assert found.state == 'gives' or kind in ('staffPowerCheck', 'requiresPower',
+                                                          'amalgamSubstitute'), (where, effect)
+
+
+def test_a_once_per_sheet_effect_of_a_kind_the_page_cannot_show_is_not_left_out(tmp_path, monkeypatch):
+    # loresheet_effects() reads only a bonus, Background, Merit or Flaw from anyDotEffects.
+    path = tmp_path / 'catalogue.json'
+    path.write_text(json.dumps([{
+        'id': 'odd', 'name': 'Odd Sheet', 'source': 'core', 'status': None,
+        'anyDotEffects': [{'kind': 'split', 'total': 1, 'options': ['Herd'], 'max': {'Herd': 1},
+                           'min': {'Herd': 1}}],
+        'dots': [{'dot': 1, 'name': 'Odd', 'status': None, 'effects': []}]}]), encoding='utf-8')
+    _point_at(monkeypatch, path)
+    found = dot_gives('', 'Odd Sheet', 1)
+    assert found.state == 'unknown' and 'cannot show' in found.reason
+
+
+@pytest.mark.parametrize('effect', [
+    {'kind': 'background', 'name': 'Herd', 'level': 0},
+    {'kind': 'discipline', 'disciplines': ['auspex'], 'price': 'free'},
+    {'kind': 'bonus'},
+])
+def test_an_effect_the_grants_code_would_skip_is_not_reported_as_nothing(tmp_path, monkeypatch, effect):
+    path = tmp_path / 'catalogue.json'
+    path.write_text(json.dumps([{
+        'id': 'odd', 'name': 'Odd Sheet', 'source': 'core', 'status': None,
+        'dots': [{'dot': 1, 'name': 'Odd', 'status': None, 'effects': [effect]}]}]), encoding='utf-8')
+    _point_at(monkeypatch, path)
+    assert dot_gives('', 'Odd Sheet', 1).state == 'unknown'

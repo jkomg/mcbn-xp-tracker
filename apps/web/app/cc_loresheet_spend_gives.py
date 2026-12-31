@@ -20,6 +20,10 @@ reuses the repeat-purchase guard's matcher (character_sheet._identify_loresheet 
 loresheet_purchase_matches, #590), so there is still ONE way to tell which loresheet a
 typed name means.
 
+An OPTIONAL split (Nictuku dot 4: up to four dots of haven security) is listed with its
+options and their limits: loresheet_effects() treats one nobody filled in as complete and
+returns nothing for it, so it is read from the catalogue here, never from that function.
+
 Anything the catalogue cannot answer (missing or unreadable, a name it does not know, a
 dot it lacks, an effect this module cannot show) is reported as "could not be looked
 up", never as "gives nothing". Only a dot whose effects are all play notes, or that has
@@ -197,11 +201,15 @@ def _effects_of(effects: Any, depth: int) -> tuple[tuple[str, ...], tuple[str, .
             skill = effect.get('skill') if isinstance(effect.get('skill'), str) else ''
             choices.append(Choice(f'name your {_title(skill)} specialty'))
         elif kind == 'bonus':
-            if isinstance(effect.get('text'), str):
-                notes.append(effect['text'])
+            if not isinstance(effect.get('text'), str):
+                raise _CannotShow
+            notes.append(effect['text'])
         elif kind == 'discipline':
-            for name in effect.get('disciplines') if isinstance(effect.get('disciplines'), list) else []:
-                line = effect_line({**effect, 'name': name}) if isinstance(name, str) else None
+            names = effect.get('disciplines')
+            if not _readable(effect):
+                raise _CannotShow
+            for name in names:
+                line = effect_line({**effect, 'name': name})
                 if line:
                     gives.append(line)
         elif kind in ('background', 'merit', 'flaw', 'specialty'):
@@ -229,13 +237,40 @@ def _pick_choice(effect: dict, depth: int = 0) -> Choice:
     return Choice(f'Options for "{prompt}"', tuple(out))
 
 
+def _int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _limit(effect: dict, option: str) -> str:
+    """``up to 3 dots`` / ``exactly 1 dot`` / ``2 to 3 dots`` for one option of a split, from the
+    catalogue's ``min`` and ``max`` for it (a split with neither says nothing about it)."""
+    mins = effect.get('min') if isinstance(effect.get('min'), dict) else {}
+    maxes = effect.get('max') if isinstance(effect.get('max'), dict) else {}
+    low, high = _int(mins.get(option)), _int(maxes.get(option))
+    if high is None or high < 1:
+        return ''
+    if low is not None and low == high:
+        return f' (exactly {_dots(high)})'
+    if low is not None and low > 1:
+        return f' ({low} to {_dots(high)})'
+    return f' (up to {_dots(high)})'
+
+
 def _split_choice(effect: dict) -> str | None:
-    """``place 3 dots among Allies, Contacts`` for a split, the words loresheet_effects uses."""
+    """A split nobody has placed, in the words loresheet_effects uses for a required one
+    (``place 3 dots among Allies, Contacts``) and, for an OPTIONAL one (the player may place up
+    to ``total`` dots, or none), ``optionally place up to 4 dots among Postern (up to 3 dots), ...``
+    with each option's own limits and the note, so staff see what could be added. Neither is
+    ever added by the site. None when the catalogue's split cannot be read."""
     options = [o for o in effect.get('options') or [] if isinstance(o, str)]
-    total = effect.get('total') if isinstance(effect.get('total'), int) else 0
+    total = _int(effect.get('total')) or 0
     if not options or total < 1:
         return None
-    return f'place {total} dot{"" if total == 1 else "s"} among {", ".join(options)}'
+    if effect.get('optional') is not True:
+        return f'place {_dots(total)} among {", ".join(options)}'
+    note = f' ({effect["note"]})' if isinstance(effect.get('note'), str) and effect['note'] else ''
+    listed = ', '.join(f'{o}{_limit(effect, o)}' for o in options)
+    return f'optionally place up to {_dots(total)} among {listed}{note}'
 
 
 def _without(entry: dict, *, any_dot: bool, dot_effects: bool) -> dict:
@@ -269,6 +304,41 @@ def _held_numbers(data: dict | None, entry_ids: set[str], entries: list[dict], f
     return held
 
 
+def _readable(effect: dict) -> bool:
+    """Whether loresheet_effects() will see this top-level effect as the catalogue wrote it.
+
+    That function skips an effect whose shape it does not accept (a Background with no level, a
+    Discipline with no price, a bonus with no text). Left alone, the display would then list
+    nothing for it, so such an effect is reported as one this page cannot show instead.
+    """
+    kind = effect.get('kind')
+    if kind in ('background', 'merit', 'flaw'):
+        return isinstance(effect.get('name'), str) and (_int(effect.get('level')) or 0) > 0
+    if kind == 'bonus':
+        return isinstance(effect.get('text'), str)
+    if kind == 'discipline':
+        names = effect.get('disciplines')
+        return (effect.get('price') in ('in-clan', 'out-of-clan') and isinstance(names, list)
+                and all(isinstance(n, str) for n in names))
+    if kind == 'pick':
+        return isinstance(effect.get('options'), list)
+    if kind == 'staffPowerCheck':
+        return isinstance(effect.get('text'), str)
+    return True
+
+
+def _any_dot_readable(entry: dict) -> bool:
+    """The once-per-sheet effects (``anyDotEffects``): loresheet_effects() reads only a bonus,
+    Background, Merit or Flaw there and drops anything else without a word, so any other kind
+    (a split, a pick, a specialty, a Discipline) is one this page cannot show."""
+    effects = entry.get('anyDotEffects')
+    if effects in (None, []):
+        return True
+    return isinstance(effects, list) and all(
+        isinstance(e, dict) and e.get('kind') in ('bonus', 'background', 'merit', 'flaw') and _readable(e)
+        for e in effects)
+
+
 def _read_one(entry: dict, dot: dict, number: int, any_dot_given: bool) -> tuple | None:
     """``(gives, choices, option_choices, notes)`` for one catalogue dot, or None when an
     effect on it is one this module cannot show."""
@@ -277,6 +347,8 @@ def _read_one(entry: dict, dot: dict, number: int, any_dot_given: bool) -> tuple
         return None
     kinds = [e.get('kind') for e in effects if isinstance(e, dict)]
     if any(k not in _GRANT_KINDS | _STAFF_KINDS for k in kinds) or any(not isinstance(e, dict) for e in effects):
+        return None
+    if not all(_readable(e) for e in effects) or not _any_dot_readable(entry):
         return None
     data = {'loresheet_purchases': [{'loresheet_id': entry['id'], 'dot': number}]}
     own, open_choices = loresheet_effects(data, [_without(entry, any_dot=False, dot_effects=True)])
@@ -296,7 +368,15 @@ def _read_one(entry: dict, dot: dict, number: int, any_dot_given: bool) -> tuple
     choices = list(open_choices)
     option_choices: list[Choice] = []
     for effect in effects:
-        if effect.get('kind') == 'pick':
+        if effect.get('kind') == 'split' and effect.get('optional') is True:
+            # loresheet_effects() counts an optional split nobody filled in as complete, so it
+            # returns neither a grant nor an open choice for it: read it from the catalogue here,
+            # or its options (Nictuku dot 4: haven security) would vanish from the instructions.
+            line = _split_choice(effect)
+            if line is None:
+                return None
+            choices.append(line)
+        elif effect.get('kind') == 'pick':
             try:
                 option_choices.append(_pick_choice(effect))
             except _CannotShow:
