@@ -108,7 +108,8 @@ _VASANTASENA = {'loresheet_purchases': [{'loresheet_id': 'Descendant of Vasantas
     {'loresheet_purchases': [{'loresheet_id': 'vasantasena', 'name': 'Descendant of Vasantasena', 'dot': 1}]},
     {'merits': [{'name': 'Descendant of Vasantasena: Agent of Chaos', 'level': 1}]},          # Freebies, by name
     {'merits': [{'name': 'x', 'loresheet_id': 'descendant-of-vasantasena', 'loresheet_dot': 1}]},  # tagged
-], ids=['typed', 'id', 'printed-name', 'freebies-name', 'freebies-tagged'])
+    {'loresheet_purchases': [{'name': 'Descendant of Vasantasena: Agent of Chaos', 'dot': 1}]},   # a named import
+], ids=['typed', 'id', 'printed-name', 'freebies-name', 'freebies-tagged', 'named-import'])
 def test_a_character_holding_another_bloodline_is_warned_of_a_second(built, mirror, held):
     app = _ready('Descendant of Baron Vollgirre', 2, dict(held, clan='Toreador'))
     for where, page in _everywhere(app, cost=6).items():
@@ -159,6 +160,47 @@ def test_a_bloodline_dot_of_the_same_loresheet_is_not_a_second_bloodline(built, 
     assert 'second bloodline' not in _review(app)
 
 
+@pytest.mark.parametrize('name', ['Agent of Chaos', 'agent of chaos', '  AGENT OF CHAOS '],
+                         ids=['exact', 'lowercase', 'padded-upper'])
+def test_a_legacy_freebies_bloodline_merit_is_a_second_bloodline(built, mirror, name):
+    """Older drafts saved the dot's bare name ("Agent of Chaos"); the catalogue's legacyMeritNames maps
+    it to Vasantasena dot 1, and the ruling checker already counts it as held."""
+    from app.cc_loresheet_bans import held_loresheet_dots
+    held = {'merits': [{'name': name, 'level': 1}]}
+    if name == 'Agent of Chaos':
+        assert 'descendant-of-vasantasena' in held_loresheet_dots(dict(_SHEET, **held))[0]
+    app = _ready('Descendant of Baron Vollgirre', 2, dict(held, clan='Toreador'))
+    assert 'check eligibility' in _pending(app)
+    for where, page in _everywhere(app, cost=6).items():
+        assert 'already holds Descendant of Vasantasena, so this would be a second bloodline' in page, where
+        assert 'The sheet shows no other bloodline loresheet' not in page, where
+        assert NOT_CHECKED in page, where
+
+
+def test_a_legacy_merit_that_is_not_a_bloodline_gives_no_warning(built, mirror):
+    # "Rebel Cell" is Theo Bell dot 1; Theo Bell is not a bloodline.
+    app = _ready('Descendant of Baron Vollgirre', 2, {'clan': 'Toreador', 'merits': [{'name': 'Rebel Cell', 'level': 1}]})
+    page = _review(app)
+    assert 'The sheet shows no other bloodline loresheet.' in page
+    assert 'second bloodline' not in page and 'check eligibility' not in _pending(app)
+
+
+def test_a_legacy_merit_of_the_loresheet_being_requested_is_not_a_second_bloodline(built, mirror):
+    # "Skin-Deep" is Descendant of Helena dot 1 (a bloodline): asking for Helena dot 2 is the same one.
+    app = _ready('Descendant of Helena', 2, {'clan': 'Toreador', 'merits': [{'name': 'Skin-Deep', 'level': 1}]})
+    page = _review(app)
+    assert 'a character may hold only one bloodline loresheet' in page
+    assert 'second bloodline' not in page
+    assert 'The sheet shows no other bloodline loresheet.' in page
+
+
+def test_a_legacy_merit_does_not_widen_held_dots(built):
+    """Display only: the grants code still does not see a legacy bare merit name."""
+    from app.cc_background_stories import _read_catalog
+    from app.cc_loresheet_effects import held_dots
+    assert held_dots({'merits': [{'name': 'Agent of Chaos', 'level': 1}]}, _read_catalog()[0]) == []
+
+
 # ── The sheet cannot say ──────────────────────────────────────────────────────
 
 def test_no_approved_sheet_means_the_clan_and_bloodline_could_not_be_looked_up(built):
@@ -203,14 +245,36 @@ def test_a_restricted_dot_with_no_clan_is_still_marked(built, mirror):
 
 def test_a_dot_that_gives_nothing_but_needs_a_check_does_not_say_approving_is_all_there_is_to_do(built):
     cat = _catalogue()
-    nothing = [(e['name'], d['dot']) for e in cat for d in e['dots']
-               if e.get('status') != 'banned' and d.get('status') != 'banned'
-               and (e.get('clanRestriction') or d.get('clanRestriction') or e.get('bloodline'))
-               and dot_gives('', e['name'], d['dot']).state == 'nothing']
-    assert nothing, 'the catalogue has restricted dots that give nothing mechanical'
-    for name, number in nothing:
-        found = dot_gives('', name, number)
-        assert 'Check the eligibility notes first' in found.instruction, (name, number)
+    needs_check = quiet = 0
+    for e in cat:
+        for d in e['dots']:
+            if e.get('status') == 'banned' or d.get('status') == 'banned':
+                continue
+            found = dot_gives('', e['name'], d['dot'])
+            if found.state != 'nothing':
+                continue
+            if found.check_eligibility:
+                needs_check += 1
+                # The approval sentence is REPLACED, not appended to: it must not stand beside the warning.
+                assert 'all there is to do' not in found.instruction, (e['name'], d['dot'])
+                assert 'Approving it is' not in found.instruction, (e['name'], d['dot'])
+                assert 'Check the eligibility notes first' in found.instruction, (e['name'], d['dot'])
+                assert found.instruction.startswith('Nothing to add'), (e['name'], d['dot'])
+                assert 'all there is to do' not in found.summary(), (e['name'], d['dot'])
+            else:
+                quiet += 1
+                assert 'Approving it is all there is to do' in found.instruction, (e['name'], d['dot'])
+                assert 'Check the eligibility notes' not in found.instruction, (e['name'], d['dot'])
+    assert needs_check, 'the catalogue has restricted dots that give nothing mechanical'
+    assert quiet, 'the catalogue has unrestricted dots that give nothing mechanical'
+
+
+def test_helena_for_a_ventrue_is_not_told_approving_is_all_there_is_to_do(built, mirror):
+    app = _ready('Descendant of Helena', 1)  # the sheet's clan is Ventrue; Helena is not Ventrue
+    for where, page in _everywhere(app, cost=3).items():
+        assert 'all there is to do' not in page, where
+        assert 'Check the eligibility notes first' in page, where
+        assert 'does NOT match' in page, where
 
 
 def test_a_banned_dot_is_still_banned_and_shows_no_eligibility(built):

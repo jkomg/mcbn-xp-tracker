@@ -58,8 +58,8 @@ CATEGORY = 'Loresheet'
 # The same words everywhere the result is shown, so no page can say less than another.
 ADD_BY_HAND = ('The site does not add this: approving only charges the XP and records the dot. '
                'Add it to the character by hand.')
-NOTHING_TO_ADD = ('Nothing to add: the dot has no background, merit, flaw or specialty '
-                  '(play notes only), so approving it is all there is to do.')
+NOTHING_TO_ADD_BASE = 'Nothing to add: the dot has no background, merit, flaw or specialty (play notes only).'
+NOTHING_TO_ADD = f'{NOTHING_TO_ADD_BASE} Approving it is all there is to do.'
 ELIGIBILITY_FIRST = 'Check the eligibility notes first: they may mean this should not be approved.'
 NOT_ENFORCED = 'The site does not check this when an XP purchase is requested or approved.'
 ELIGIBILITY_UNREADABLE = ('Who may take this dot (clan, bloodline, status) could not be looked up: the '
@@ -146,11 +146,13 @@ class DotGives:
 
     @property
     def instruction(self) -> str:
-        said = {'gives': ADD_BY_HAND, 'unknown': LOOKUP_FAILED, 'nothing': NOTHING_TO_ADD,
+        if self.state == 'nothing':
+            # "Approving is all there is to do" is replaced, not appended to, when staff must
+            # check who may take the dot: it would contradict the eligibility warning.
+            return f'{NOTHING_TO_ADD_BASE} {ELIGIBILITY_FIRST}' if self.check_eligibility else NOTHING_TO_ADD
+        return {'gives': ADD_BY_HAND, 'unknown': LOOKUP_FAILED,
                 'banned': 'The catalogue lists this as banned, so it gives nothing here; check '
                           'whether the request should be approved at all.'}[self.state]
-        # "Approving is all there is to do" must not stand next to a restriction staff must check.
-        return f'{said} {ELIGIBILITY_FIRST}' if self.check_eligibility and self.state == 'nothing' else said
 
     def summary(self) -> str:
         """One plain-text paragraph for a flash message (the template escapes it)."""
@@ -413,12 +415,40 @@ def _sheet_clan(sheet: Any, known: set[str]) -> str | None:
     return clan.strip()
 
 
+def _merit_named_entries(sheet: dict, entries: list[dict]) -> list[dict]:
+    """The loresheets the sheet's merits, predator-type grants and named purchases (a sheet import
+    keeps a ``name``) call by a dot's name: ``"<Loresheet>: <Dot>"`` (a dot's former names too) or the
+    catalogue's bare ``legacyMeritNames`` (older drafts' "Agent of Chaos"). Compared by name_key
+    (Unicode-folded, case-insensitive), wider than the exact match the ruling checker makes,
+    because here a miss would say "nothing to check"."""
+    from .cc_loresheet_effects import dot_merit_names
+    from .name_match import name_key
+    owners: dict[str, list[dict]] = {}
+    for entry in entries:
+        names = [n for dot in entry_dots(entry) for n in dot_merit_names(entry, dot)]
+        legacy = entry.get('legacyMeritNames')
+        names += [n for n in (legacy if isinstance(legacy, dict) else {})]
+        for n in names:
+            if isinstance(n, str) and name_key(n):
+                owners.setdefault(name_key(n), []).append(entry)
+    out: list[dict] = []
+    for key in ('merits', 'predator_type_grants', 'loresheet_purchases'):
+        items = sheet.get(key)
+        for item in items if isinstance(items, list) else []:
+            if isinstance(item, dict) and isinstance(item.get('name'), str):
+                out += owners.get(name_key(item['name']), [])
+    return out
+
+
 def _other_bloodlines(sheet: Any, ids: set[str], entries: list[dict]) -> list[str] | None:
     """The printed names of the bloodline loresheets, other than ``ids``, the sheet already holds,
-    or None when there is no readable sheet. Read with the helpers that already exist: the dots
-    held_dots() finds (not widened) and the purchases the repeat-purchase guard's matcher
-    identifies, whatever the spelling (a typed name, a printed one, an id)."""
+    or None when there is no readable sheet. Detected at least as widely as the ruling checker
+    (cc_loresheet_bans.held_loresheet_dots: purchases and merits that name a loresheet by id, merits
+    named ``"<Loresheet>: <Dot>"``, former names, the catalogue's ``legacyMeritNames``, predator
+    grants), plus the purchases the repeat-purchase guard's matcher identifies whatever the spelling
+    (a typed name, a printed one, an id). held_dots() itself is not widened."""
     from .character_sheet import _identify_loresheet
+    from .cc_loresheet_bans import _key, held_loresheet_dots
     if not isinstance(sheet, dict):
         return None
     names: list[str] = []
@@ -428,6 +458,18 @@ def _other_bloodlines(sheet: Any, ids: set[str], entries: list[dict]) -> list[st
             names.append(entry['name'])
 
     for entry, _dot in held_dots(sheet, entries):
+        add(entry)
+    try:
+        held, dots = held_loresheet_dots(sheet)
+    except Exception:  # cannot tell what the sheet holds: say so rather than "no other bloodline"
+        raise _CannotShow
+    by_key = {_key(e['id']): e for e in entries}
+    for key in held:
+        if key in by_key:
+            add(by_key[key])
+    for entry, _dot in dots:
+        add(entry)
+    for entry in _merit_named_entries(sheet, entries):
         add(entry)
     purchases = sheet.get('loresheet_purchases')
     for lp in purchases if isinstance(purchases, list) else []:
