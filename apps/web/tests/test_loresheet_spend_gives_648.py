@@ -460,7 +460,8 @@ def test_a_pick_inside_a_pick_shows_every_option_and_what_it_asks_next(built, mi
     insight = inner[0].options
     assert [o.label for o in insight] == ['Insight specialty',
                                           'Insight \u2022, if you have no dots in it (staff add it)']
-    assert [c.text for c in insight[0].choices] == ['name your Insight specialty']
+    assert [c.text for c in insight[0].choices] == [
+        "name your Insight specialty (does not count toward the skill's one-per-dot specialty limit)"]
 
     app = _ready('Descendant of Count Jocalo', 2)
     page = _review(app)
@@ -485,14 +486,15 @@ def test_a_split_and_an_unnamed_specialty_inside_options_are_choices_with_their_
     # Descendant of Baron Vollgirre dot 1: options that each ask the player to name a specialty.
     found = dot_gives('', 'Descendant of Baron Vollgirre', 1)
     nested = [c.text for ch in found.option_choices for o in ch.options for c in o.choices]
-    assert nested and all(t.startswith('name your ') and t.endswith(' specialty') for t in nested), nested
+    assert nested and all(t.startswith('name your ') and ' specialty' in t for t in nested), nested
     # Fiorenza Savona dot 4: an option that asks for six dots among three Backgrounds.
     found = dot_gives('', 'Fiorenza Savona', 4)
     nested = [c.text for ch in found.option_choices for o in ch.options for c in o.choices]
-    assert 'place 6 dots among Contacts, Mawla, Resources' in nested
+    six = 'place 6 dots among Contacts (up to 3 dots), Mawla (up to 5 dots), Resources (up to 5 dots)'
+    assert any(t.startswith(six) for t in nested), nested
     app = _ready('Fiorenza Savona', 4)
     page = _review(app)
-    assert 'place 6 dots among Contacts, Mawla, Resources' in page
+    assert six in page
     assert all(o.label in page for ch in found.option_choices for o in ch.options)
 
 
