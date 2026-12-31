@@ -85,12 +85,16 @@ class ReversalPlan(NamedTuple):
     access: list[str]           # purchases that may have used a teacher this takes away
     notes: list[str]            # to check by hand; nothing to agree to
     earlier: list[str]          # log entries of earlier reversals of a trait not found
-    without_linked: dict | None  # the sheet undone and the linked items off it too
     renamed: list[tuple[str, str]]  # purchase not found: (key, label) of entries it may be now
     entry: str = ''             # the one of those staff picked, which `sheet` then undoes
     maybe: list[tuple[str, str]] = []   # (key, label) of additions to a Haven, Mask or Fame
                                 # that may belong to this one or to another the sheet keeps
     kept: tuple[str, ...] = ()  # which of the three those are
+    granted: list[tuple[str, str]] = []     # (key, label) of entries named like something this
+                                # loresheet dot gives, which may also be there for another reason
+    linked_takes: dict[str, int | None] = {}    # what `linked` takes off: {entry key: dots, or
+                                # None for all of it}, by the keys of `_entries(sheet.after)`
+    takes: dict[str, int | None] = {}       # the same for what staff may tick: maybe + granted
 
     @property
     def item(self) -> str:
@@ -101,7 +105,7 @@ class ReversalPlan(NamedTuple):
 
     @property
     def kept_name(self) -> str:
-        return ' and another '.join(self.kept)
+        return ' or '.join(self.kept)
 
     @property
     def missing(self) -> bool:
@@ -110,14 +114,14 @@ class ReversalPlan(NamedTuple):
     @property
     def needs_decision(self) -> bool:
         return bool(self.missing or self.affects or self.linked or self.access or self.maybe
-                    or self.entry)
+                    or self.granted or self.entry)
 
     @property
     def fingerprint(self) -> str:
         """Changes when anything the log says staff were shown or asked does."""
         shown = [self.spend.verified_cost, self.sheet.change, self.missing, self.sheet.held,
                  self.affects, self.linked, self.access, self.entry,
-                 self.notes, self.renamed, self.maybe]
+                 self.notes, self.renamed, self.maybe, self.granted]
         return hashlib.sha256(json.dumps(shown).encode()).hexdigest()[:20]
 
 
@@ -126,7 +130,7 @@ class ReversalDecision(NamedTuple):
     fingerprint: str = ''
     acknowledged: bool = False
     linked: str = ''            # 'remove' or 'keep'
-    also: tuple[str, ...] = ()  # keys from ReversalPlan.maybe to take off as well
+    also: tuple[str, ...] = ()  # keys from ReversalPlan.takes to take off as well
     missing: str = ''           # 'refund'
     entry: str = ''             # what staff say a purchase not found is now: a key from
                                 # ReversalPlan.renamed, or LOWER
@@ -157,11 +161,8 @@ def decision_problem(plan: ReversalPlan, decision: ReversalDecision) -> str | No
         return 'Tick the box to say you have reviewed the items. Nothing has changed yet.'
     if plan.linked and decision.linked not in ('remove', 'keep'):
         return 'Choose what happens to the linked items. Nothing has changed yet.'
-    if not set(decision.also) <= {key for key, _label in plan.maybe}:
-        return 'Tick the additions again. Nothing has changed yet.'
-    if plan.linked and decision.linked == 'keep' and decision.also:
-        return (f'You chose to leave the linked items, so the {plan.kept_name} stays too. Untick its '
-                f'additions, or remove the linked items. Nothing has changed yet.')
+    if not set(decision.also) <= set(plan.takes):
+        return 'Tick the items to remove again. Nothing has changed yet.'
     return None
 
 
@@ -169,14 +170,10 @@ def decided_sheet(plan: ReversalPlan, decision: ReversalDecision) -> dict | None
     """The sheet to save, or None to leave it alone."""
     if plan.missing:
         return None
-    if plan.linked and decision.linked == 'keep':
-        return plan.sheet.after
-    # The sheet the keys in `maybe` were made from.
-    data = copy.deepcopy(plan.without_linked)
-    for field, item, key in [a for parent in plan.kept for a in _additions(data, parent)]:
-        if key in decision.also:
-            set_entry_level(data, field, item, 0)
-    return data
+    takes = {key: plan.takes[key] for key in decision.also}
+    if plan.linked and decision.linked == 'remove':
+        takes.update(plan.linked_takes)
+    return _taken(plan.sheet.after, takes)
 
 
 def decision_record(plan: ReversalPlan, decision: ReversalDecision) -> str:
@@ -207,11 +204,15 @@ def decision_record(plan: ReversalPlan, decision: ReversalDecision) -> str:
             'Staff chose to remove these linked items too:' if decision.linked == 'remove' else
             'Staff chose to reverse only this purchase. These linked changes were offered and not '
             'made:', plan.linked))
-    if plan.maybe:
-        for heading, ticked in ((f'Another {plan.kept_name} stays on the sheet. Staff chose to remove '
-                                 f'these additions with this one:', True),
-                                (f'Additions staff left with the {plan.kept_name} that stays:', False)):
-            labels = [label for key, label in plan.maybe if (key in decision.also) is ticked]
+    for offered, removed, left in (
+            (plan.granted, 'This loresheet dot gives entries of these names. Staff chose to take off:',
+             'This loresheet dot gives entries of these names. Staff left them as they are:'),
+            (plan.maybe, f'The sheet does not say which {plan.kept_name} these additions belong to. '
+                         f'Staff chose to remove:',
+             f'The sheet does not say which {plan.kept_name} these additions belong to. '
+             f'Staff left them on the sheet:')):
+        for heading, ticked in ((removed, True), (left, False)):
+            labels = [label for key, label in offered if (key in decision.also) is ticked]
             if labels:
                 parts.append(listed(heading, labels))
     if plan.access:
@@ -244,16 +245,13 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
         raise SheetReversalRefused(
             'The sheet changed since you picked that entry. Nothing was changed. Reverse the '
             'spend again to see the sheet as it is now.')
-    linked: list[str] = []
-    notes: list[str] = []
-    without_linked = None
-    maybe: list[tuple[str, str]] = []
-    kept: tuple[str, ...] = ()
+    came = _CameWith()
     kind = 'Loresheet' if spend.spend_category == 'Loresheet' else 'Benefit'
     if sheet.after is not None:
         if spend.spend_category == ADVANTAGE:
             kind = _advantage_kind(sheet.before, spend)
-        without_linked, linked, notes, maybe, kept = _take_off_linked(sheet.before, sheet.after, spend)
+        came = _came_with(sheet.before, sheet.after, spend)
+    notes = [*came.notes]
 
     lines: dict[Any, str] = {}
     if sheet.twins:
@@ -261,13 +259,14 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
                           f'{sheet.held} would be changed.')
     if sheet.moved:
         lines['moved'] = (
+            f'{spend.character_name}\'s sheet spells this entry differently from the purchase. '
+            f'Check it is the same one: {sheet.change}.' if sheet.held == spend.new_dots else
             f'{spend.character_name}\'s sheet shows {_trait(spend)} {sheet.held}, not '
             f'{spend.new_dots} as this purchase left it. Reversing takes off only the '
             f'{_dots(spend.new_dots - spend.current_dots)} bought here: {sheet.change}.')
-    for changed in ([sheet.after, without_linked] if linked else [sheet.after]):
-        if changed is not None:
-            for key, line in _newly_unmet(sheet.before, changed).items():
-                lines.setdefault(key, line)
+    if sheet.after is not None:
+        # Linked items are backgrounds, merits and flaws, which nothing listed here needs.
+        lines.update(_newly_unmet(sheet.before, sheet.after))
     if spend.spend_category == 'Loresheet' and sheet.after is not None:
         typed = _identify_loresheet(spend.trait_name)
         for held in _list(sheet.after.get('loresheet_purchases')):
@@ -275,7 +274,7 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
             if dot and dot > spend.new_dots and loresheet_purchase_matches(held, spend.trait_name, dot, typed):
                 lines['power', _key(spend.trait_name), dot] = (
                     f'{spend.trait_name} dot {dot} is on the sheet, a higher dot of the same loresheet.')
-    for key, line in _spends_built_on(spend).items():
+    for key, line in _spends_built_on(spend, sheet.after or sheet.before or {}).items():
         lines.setdefault(key, line)
     if sheet.after is not None:
         lines.update(_donated(spend))
@@ -286,15 +285,22 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
     if spend.purchased_background_id:
         lines['coterie'] = (f'This bought {spend.trait_name} from {spend.coterie_name or "a coterie"}. '
                             f'Reversing it does not hand the background back.')
-    access = [] if sheet.after is None else _access_lost(sheet.before, sheet.after, spend)
+    access: list[str] = []
+    if sheet.after is not None:
+        access = _access_lost(sheet.before, sheet.after, spend)
+        # A Mawla can also go because staff tick it below.
+        ticked = _taken(sheet.after, {**came.linked_takes, **came.takes})
+        access += [f'If the Mawla is taken off too: {line}'
+                   for line in _access_lost(sheet.before, ticked, spend) if line not in access]
     # Sheet text is client-authored: what could not be shown or saved is replaced first.
     clean = scrub_unencodable_text
     return ReversalPlan(
         spend, sheet._replace(change=clean(sheet.change)), clean(list(lines.values())),
-        clean(linked), kind, clean(access), clean(notes),
-        clean(_earlier_reversals(spend)) if sheet.after is None else [], without_linked,
+        clean(came.linked), kind, clean(access), clean(notes),
+        clean(_earlier_reversals(spend)) if sheet.after is None else [],
         [(key, clean(label)) for key, label in renamed], entry,
-        [(key, clean(label)) for key, label in maybe], kept)
+        [(key, clean(label)) for key, label in came.maybe], came.kept,
+        [(key, clean(label)) for key, label in came.granted], came.linked_takes, came.takes)
 
 
 # ── What needs what ──────────────────────────────────────────────────────────
@@ -347,6 +353,7 @@ def _rating_needs(data: dict) -> dict[Any, _Need]:
     ratings = _discipline_ratings(data)
     ceremonies = {_key(name) for name in CEREMONY_PREREQUISITES}
     levels, amalgams = _catalogue_levels(), _catalogue_prerequisites()
+    known = _known_loresheets(data)
     needs: dict[Any, _Need] = {}
     for power in _named(data.get('disciplines')):
         discipline, name = _key(power.get('discipline')), _key(power['name'])
@@ -357,7 +364,7 @@ def _rating_needs(data: dict) -> dict[Any, _Need]:
             needs['power', discipline, name] = _Need(
                 item, 'needs', _title(discipline), level, ratings[discipline])
         amalgam = amalgams.get((discipline, name)) or []
-        swaps = (_substitutes(data, discipline) or []) if amalgam else []
+        swaps = (_substitutes(known, discipline) or []) if amalgam else []
         for other, dots in amalgam:
             have = max([ratings[other]] + [ratings[use] for use, instead in swaps if other in instead])
             needs['amalgam', discipline, name, other] = _Need(item, 'needs', _title(other), dots, have)
@@ -435,9 +442,9 @@ def _bought(row) -> str:
     return f'{what} {row.current_dots} to {row.new_dots}'
 
 
-def _spends_built_on(spend) -> dict[Any, str]:
+def _spends_built_on(spend, data: dict) -> dict[Any, str]:
     """Approved spends made on top of this one: later in the same line, filed as depending
-    on it, or a specialty in a skill it opened."""
+    on it, or a specialty in a skill it opened that `data`, the sheet afterwards, has no dot in."""
     lines: dict[Any, str] = {}
     loresheet = _identify_loresheet(spend.trait_name) if spend.spend_category == 'Loresheet' else None
     line = next((group for group in _SAME_LINE if spend.spend_category in group),
@@ -458,7 +465,10 @@ def _spends_built_on(spend) -> dict[Any, str]:
             f'{_bought(row)} was bought later with XP, on top of this purchase.')
     if spend.spend_category in _SKILL_CATEGORIES and spend.current_dots == 0:
         skill = _normalize_skill_key(spend.trait_name)
-        bought = [row.power_name for row in mine.filter(
+        skills = data.get('skills') if isinstance(data.get('skills'), dict) else {}
+        still = any((_int(dots) or 0) > 0 for name, dots in skills.items()
+                    if isinstance(name, str) and _normalize_skill_key(name) == skill)
+        bought = [] if still else [row.power_name for row in mine.filter(
             DbSpendRequest.spend_category == 'Skill Specialty')
             if _normalize_skill_key(row.trait_name) == skill]
         if bought:
@@ -671,104 +681,129 @@ def _count(data: dict, parent: str) -> int:
                for item in _named(data.get(field)))
 
 
-def _additions(data: dict, parent: str):
-    """``(field, item, key)`` for each merit and flaw of a Haven, Mask or Fame. The sheet says
-    at most which of the three an entry belongs to, never which Haven. The key names the entry
-    by its place among equal ones, so it holds while others are taken off."""
-    extras = {_key(n) for n in BACKGROUND_EXTRAS[parent]}
+def _entries(data: dict):
+    """``(field, item, key)`` for each background, merit and flaw. The key names an entry by its
+    place among equal ones."""
     seen: Counter = Counter()
     for field in ('backgrounds', 'merits', 'flaws'):
         for item in _named(data.get(field)):
-            name = _key(item['name'])
-            if _is_a(name, parent):
-                continue
-            if _key(item.get('background')) == _key(parent) or name.split(' (')[0] in extras:
-                same = (field, name, _int(item.get('level')))
-                seen[same] += 1
-                yield field, item, json.dumps([*same, seen[same]])
+            same = (field, _key(item['name']), _int(item.get('level')))
+            seen[same] += 1
+            yield field, item, json.dumps([*same, seen[same]])
 
 
-def _take_off_linked(before: dict, after: dict, spend
-                     ) -> tuple[dict, list[str], list[str], list[tuple[str, str]], tuple[str, ...]]:
-    """``(sheet, changes, notes, maybe, kept)``: `after` with everything that came with the purchase off it.
+def _taken(data: dict, takes: dict[str, int | None]) -> dict:
+    """A copy of `data` with these dots off the entries named by key (None: the whole entry)."""
+    data = copy.deepcopy(data)
+    for field, item, key in list(_entries(data)):
+        if key in takes:
+            set_entry_level(data, field, item, _left(item, takes[key]))
+    return data
 
-    A loresheet dot takes the backgrounds, merits and flaws it grants, by the dots granted,
-    where the sheet lists them. A Haven, Mask or Fame that is gone altogether takes its own
-    merits and flaws. Where another one stays, the sheet cannot say whose they are: they are
-    ``maybe``, for staff to tick. Anything granted that cannot be pinned to one entry becomes
-    a note.
+
+def _left(item: dict, dots: int | None) -> int:
+    level = _int(item.get('level'))
+    return 0 if dots is None or level is None else max(0, level - dots)
+
+
+class _CameWith(NamedTuple):
+    """What came, or may have come, with a purchase: see ReversalPlan for the fields."""
+    linked: list[str] = []
+    notes: list[str] = []
+    maybe: list[tuple[str, str]] = []
+    kept: tuple[str, ...] = ()
+    granted: list[tuple[str, str]] = []
+    linked_takes: dict[str, int | None] = {}
+    takes: dict[str, int | None] = {}
+
+
+def _came_with(before: dict, after: dict, spend) -> _CameWith:
+    """What to offer staff to take off `after` along with the purchase.
+
+    - A Haven, Mask or Fame that is gone altogether takes its own merits and flaws (``linked``,
+      one choice for all). Where the sheet still has one, it cannot say whose they are: they
+      are ``maybe``, for staff to tick.
+    - What a loresheet dot gives is never written to the sheet by the site. An entry of that
+      name was put there by hand, for this dot or for another reason (character creation, XP),
+      so it is only ever ``granted``, for staff to tick, by the dots given.
+    - What the dot gives that the sheet does not list becomes a note.
     """
     from app.cc_flaw_links import LINK_PARENTS, _held_backgrounds
-    data, changes, notes = copy.deepcopy(after), [], []
+    linked, notes, maybe, granted = [], [], [], []
+    linked_takes: dict[str, int | None] = {}
+    takes: dict[str, int | None] = {}
+    kept: tuple[str, ...] = ()
+    entries = list(_entries(after))
     bought = {_key(_effective_advantage_name(row.trait_name, row.power_name))
               for row in _approved(spend).filter(
                   name_matches(DbSpendRequest.character_name, spend.character_name),
                   DbSpendRequest.spend_category == ADVANTAGE)}
 
-    def paid(field: str, item: dict) -> str:
-        return 'bought with its own XP, which is not refunded here' \
-            if field != 'flaws' and _key(item['name']) in bought else ''
-
-    def take(field: str, item: dict, dots: int | None, why: str) -> None:
+    def shown(item: dict) -> str:
         level = _int(item.get('level'))
-        left = 0 if dots is None or level is None else max(0, level - dots)
-        name = item['name'].strip()
-        if paid(field, item):
-            why += f'; {paid(field, item)}'
-        changes.append(f'{name} {level} to {left} ({why})' if left else
-                       f'{name}{f" {level}" if level else ""} removed ({why})')
-        set_entry_level(data, field, item, left)
+        return f'{item["name"].strip()}{f" {level}" if level else ""}'
 
+    def paid(field: str, item: dict) -> list[str]:
+        return ['bought with its own XP, which is not refunded here'] \
+            if field != 'flaws' and _key(item['name']) in bought else []
+
+    # What the dot gives, by name: {(kind, name): [name as given, dots]}.
+    gave: dict[tuple[str, str], list] = {}
     if spend.spend_category == 'Loresheet':
         grants, choices, no_catalogue = _lost_grants(before, after)
         if no_catalogue:
             notes.append('The loresheet catalogue is missing on this site, so what this dot gave '
                          'cannot be listed. Check the sheet by hand.')
         for grant in grants:
-            if grant['kind'] not in ('background', 'merit', 'flaw', 'specialty'):
-                continue
-            why = f'from {grant["loresheet"]}'
-            wanted = _key(grant['name'])
-            fields = ('flaws',) if grant['kind'] == 'flaw' else ('backgrounds', 'merits')
-            held = [] if grant['kind'] == 'specialty' else [
-                (field, item) for field in fields for item in _named(data.get(field))
-                if _key(item['name']) == wanted or _key(item['name']).startswith(f'{wanted} (')]
-            if len(held) == 1:
-                take(*held[0], grant['level'], why)
-            else:
-                dots = f' {grant["level"]}' if grant['level'] else ''
-                notes.append(
-                    f'{grant["loresheet"]} also gave {_title(grant["name"])}{dots}. The site '
-                    f'{"found more than one" if held else "did not find it on the sheet"}, so it '
-                    f'is left alone: check it by hand.')
+            if grant['kind'] in ('background', 'merit', 'flaw', 'specialty'):
+                kind = 'merit' if grant['kind'] == 'background' else grant['kind']
+                gave.setdefault((kind, _key(grant['name'])), [_title(grant['name']), 0])[1] += grant['level'] or 0
         notes += [f'This dot came with a choice the site has no record of ({c}). Check by hand '
                   f'whether anything on the sheet came from it.' for c in choices]
 
-    had, has = _held_backgrounds(_known_loresheets(before)), _held_backgrounds(_known_loresheets(data))
-    had_names, has_names = {_key(n) for n in had.values()}, {_key(n) for n in has.values()}
-    maybe: list[tuple[str, str]] = []
-    kept: tuple[str, ...] = ()
+    has = {_key(n) for n in _held_backgrounds(_known_loresheets(after)).values()}
     for parent in LINK_PARENTS:
-        lost = (_count(before, parent) > _count(data, parent)
-                or _key(parent) in had_names - has_names
+        lost = (_count(before, parent) > _count(after, parent)
+                or ('merit', _key(parent)) in gave
                 # The entry this spend bought had been renamed and is gone.
                 or (spend.spend_category == ADVANTAGE and _is_a(spend.trait_name, parent)
                     and sum(len(_list(after.get(f))) for f in ('backgrounds', 'merits'))
                     < sum(len(_list(before.get(f))) for f in ('backgrounds', 'merits'))))
         if not lost:
             continue
-        if _count(data, parent) or _key(parent) in has_names:
-            additions = list(_additions(data, parent))
-            if additions:
-                kept += (parent,)
+        extras = {_key(n) for n in BACKGROUND_EXTRAS[parent]}
+        # The background a flaw is filed under says more than its name does.
+        additions = [(field, item, key) for field, item, key in entries
+                     if not _is_a(item['name'], parent) and (
+                         _key(item.get('background')) == _key(parent)
+                         if _key(item.get('background')) in map(_key, LINK_PARENTS)
+                         else _key(item['name']).split(' (')[0] in extras)]
+        if _count(after, parent) or _key(parent) in has:
+            kept += (parent,) if additions else ()
             for field, item, key in additions:
-                level = _int(item.get('level'))
-                maybe.append((key, f'{item["name"].strip()}{f" {level}" if level else ""}'
-                              + (f' ({paid(field, item)})' if paid(field, item) else '')))
+                takes[key] = None
+                maybe.append((key, shown(item) + ''.join(f' ({w})' for w in paid(field, item))))
         else:
-            for field, item, _key_ in list(_additions(data, parent)):
-                take(field, item, None, f'belongs to {parent}')
-    return data, changes, notes, maybe, kept
+            for field, item, key in additions:
+                linked_takes[key] = None
+                linked.append(f'{shown(item)} removed ({"; ".join([f"belongs to {parent}", *paid(field, item)])})')
+
+    for (kind, wanted), (name, dots) in gave.items():
+        fields = {'flaw': ('flaws',), 'merit': ('backgrounds', 'merits')}.get(kind, ())
+        given = f'{name}{f" {dots}" if dots else ""}'
+        found = [(field, item, key) for field, item, key in entries if field in fields
+                 and (_key(item['name']) == wanted or _key(item['name']).startswith(f'{wanted} ('))]
+        if not found:
+            notes.append(f'{spend.trait_name} also gave {given}. The site did not find it on the '
+                         f'sheet, so there is nothing to take off: check it by hand.')
+        for field, item, key in found:
+            if key in takes or key in linked_takes:
+                continue        # already offered whole, with its Haven, Mask or Fame
+            takes[key] = dots or None
+            left = _left(item, takes[key])
+            why = '; '.join([f'the dot gives {given}', *paid(field, item)])
+            granted.append((key, f'{shown(item)} {f"to {left}" if left else "removed"} ({why})'))
+    return _CameWith(linked, notes, maybe, kept, granted, linked_takes, takes)
 
 
 # ── The Backgrounds tracker, and the log ─────────────────────────────────────
@@ -803,10 +838,11 @@ def _earlier_reversals(spend) -> list[str]:
     """Log entries of earlier reversals of this trait: a dot taken off out of order explains
     a purchase that is no longer found."""
     from app.db import DbAuditLog
-    start = f'Reversed spend: {spend.trait_name}'
+    # The whole trait name, as spends._reverse_in_one_commit words it: "Haven" is not "Haven (Loft)".
+    line = re.compile(rf'Reversed spend: {re.escape(spend.trait_name)}(?: \[[^\]]*\])? \(\d+→')
     rows = DbAuditLog.query.filter(
         DbAuditLog.action_type == 'reverse_spend',
         name_matches(DbAuditLog.target_character, spend.character_name),
     ).order_by(DbAuditLog.id.desc()).limit(50)
     return [f'{r.timestamp}, {r.staff_user}: {r.details[:300]}'
-            for r in rows if (r.details or '').startswith(start)][:5]
+            for r in rows if line.match(r.details or '')][:5]

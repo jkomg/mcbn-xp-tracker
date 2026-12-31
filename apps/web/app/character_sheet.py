@@ -929,7 +929,7 @@ class SheetReversal(NamedTuple):
     held: int | None        # the rating the sheet shows, for a rated trait
     lowered: dict | None    # purchase not found, but the trait still has dots: the sheet with
                             # this purchase's dots taken off, for staff to choose
-    lowered_to: int | None
+    left: int | None        # the rating `lowered` or a `moved` undo leaves
     moved: bool = False     # the rating was not the one this purchase left
     twins: bool = False     # another entry of the same name is on the sheet
 
@@ -1008,7 +1008,7 @@ def plan_sheet_reversal(spend) -> SheetReversal:
             if len(raised) == 1:
                 target = max(spend.current_dots, raised[0].rating - bought)
                 raised[0].put(target)
-                return found._replace(after=after, held=raised[0].rating, moved=True,
+                return found._replace(after=after, held=raised[0].rating, moved=True, left=target,
                                       change=f'{label} {raised[0].rating} to {target}')
             remains = bool(raised)
             if len(slots) > 1 and not raised:
@@ -1018,7 +1018,7 @@ def plan_sheet_reversal(spend) -> SheetReversal:
                 target = max(1 if spend.spend_category == 'Attribute' else 0, held - bought)
                 if target < held:
                     slots[0].put(target)
-                    return found._replace(held=held, lowered=after, lowered_to=target,
+                    return found._replace(held=held, lowered=after, left=target,
                                           change=f'{label} {held} to {target}')
                 return found._replace(held=held)
         else:

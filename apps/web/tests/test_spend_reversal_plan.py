@@ -452,13 +452,14 @@ def test_with_another_haven_kept_staff_tick_which_additions_go(mirror, first, se
         page, entry = page[0], page[1]
     else:
         page, entry = _shown(app)[0], ''
-    assert 'keeps another Haven' in _text(page) and 'multiple backgrounds' not in _text(page)
+    assert 'does not say which Haven these additions belong to' in _text(page)
+    assert 'multiple backgrounds' not in _text(page)
     boxes = _boxes(page)
     assert [label for _v, label in boxes] == ['Library 1', 'Library 1', 'Creepy 1']
 
     before = _state(app)
     more = {'acknowledge': 'yes', **({'entry': entry} if entry else {})}
-    assert b'Tick the additions again' in _confirm(app, page, also='nonsense', **more).data
+    assert b'Tick the items to remove again' in _confirm(app, page, also='nonsense', **more).data
     assert _state(app) == before
     _confirm(app, page, also=[boxes[1][0]], **more)
     state = _state(app)
@@ -466,7 +467,8 @@ def test_with_another_haven_kept_staff_tick_which_additions_go(mirror, first, se
     assert [m['name'] for m in state['sheet']['merits']] == ['Library', 'Bloodhound']
     assert len(state['sheet']['flaws']) == 1
     log = state['audits'][0]
-    assert 'remove these additions with this one:\n- Library 1\nAdditions staff left with the Haven that stays:\n- Library 1\n- Creepy 1' in log
+    assert 'Staff chose to remove:\n- Library 1\nThe sheet' in log
+    assert 'Staff left them on the sheet:\n- Library 1\n- Creepy 1' in log
 
 
 def test_additions_of_a_haven_and_a_mask_a_loresheet_gave_are_both_handled(mirror, monkeypatch):  # noqa: F811
@@ -480,14 +482,12 @@ def test_additions_of_a_haven_and_a_mask_a_loresheet_gave_are_both_handled(mirro
                    {'name': 'Library', 'level': 1}, {'name': 'Zeroed', 'level': 1}]})
     _spend(app, 'Loresheet', 'test-sheet', 0, 1)
     page, text = _shown(app)
-    assert 'keeps another Haven and another Mask.' in text
+    assert 'does not say which Haven or Mask these additions belong to' in text
     keys = {label: key for key, label in _boxes(page)}
-    assert set(keys) == {'Cell 2', 'Library 1', 'Zeroed 1'}
-
-    before = _state(app)
-    refused = _confirm(app, page, linked='keep', also=[keys['Cell 2']])
-    assert b'You chose to leave the linked items' in refused.data and _state(app) == before
-    _confirm(app, page, linked='remove', also=list(keys.values()))
+    # The Cell is offered once, whole, though the dot gives one of its dots.
+    assert set(keys) == {'Cell 3', 'Library 1', 'Zeroed 1', 'Haven 1 removed (the dot gives Haven 1)',
+                         'Mask 1 removed (the dot gives Mask 1)'}
+    _confirm(app, page, also=list(keys.values()))
     sheet = _state(app)['sheet']
     assert sheet['backgrounds'] == [{'name': 'Haven: Loft', 'level': 1}]
     assert sheet['merits'] == [{'name': 'Mask: Work', 'level': 1}]
@@ -508,7 +508,7 @@ def test_the_last_haven_under_its_own_label_still_takes_its_additions(mirror):  
     assert 'Creepy 1 removed (belongs to Haven)' in text and _boxes(page) == []
 
 
-def test_a_loresheet_dot_offers_to_take_what_it_granted(mirror, monkeypatch):  # noqa: F811
+def test_what_a_loresheet_dot_gives_is_taken_off_only_where_ticked(mirror, monkeypatch):  # noqa: F811
     _loresheets(monkeypatch, (1, [{'kind': 'background', 'name': 'Allies', 'level': 1}]),
                 (2, [{'kind': 'background', 'name': 'Resources', 'level': 1},
                      {'kind': 'background', 'name': 'Contacts', 'level': 2},
@@ -519,14 +519,33 @@ def test_a_loresheet_dot_offers_to_take_what_it_granted(mirror, monkeypatch):  #
                       'flaws': [{'name': 'Adversary', 'level': 1}]})
     _spend(app, 'Loresheet', 'Test Sheet', 0, 2)
     page, text = _shown(app)
-    assert 'This Loresheet has multiple backgrounds linked' in text
-    assert 'Resources 3 to 2 (from Test Sheet)' in text and 'Adversary 1 removed (from Test Sheet)' in text
-    assert 'Allies' not in text
+    assert 'This loresheet dot gives entries with these names.' in text and 'name="linked"' not in str(page.data)
+    keys = {label: key for key, label in _boxes(page)}
+    assert list(keys) == ['Resources 3 to 2 (the dot gives Resources 1)',
+                          'Adversary 1 removed (the dot gives Adversary 1)']
     assert 'also gave Contacts 2. The site did not find it on the sheet' in text
-    _confirm(app, page, linked='remove')
-    sheet = _state(app)['sheet']
-    assert sheet['backgrounds'] == [{'name': 'Resources', 'level': 2}, {'name': 'Allies', 'level': 1}]
+    # The Resources came from character creation; only the flaw came from the dot.
+    _confirm(app, page, also=[keys['Adversary 1 removed (the dot gives Adversary 1)']])
+    state = _state(app)
+    sheet, log = state['sheet'], state['audits'][0]
+    assert sheet['backgrounds'] == [{'name': 'Resources', 'level': 3}, {'name': 'Allies', 'level': 1}]
     assert sheet['flaws'] == [] and sheet['loresheet_purchases'] == [{'loresheet_id': 'test-sheet', 'dot': 1}]
+    assert 'Staff chose to take off:\n- Adversary 1 removed' in log
+    assert 'Staff left them as they are:\n- Resources 3 to 2' in log
+
+
+def test_a_ticked_loresheet_background_loses_only_the_dots_given(mirror, monkeypatch):  # noqa: F811
+    _loresheets(monkeypatch, (1, [{'kind': 'background', 'name': 'Resources', 'level': 1},
+                                  {'kind': 'background', 'name': 'Haven', 'level': 1}]))
+    app = _character({'loresheet_purchases': [{'loresheet_id': 'test-sheet', 'dot': 1}],
+                      'backgrounds': [{'name': 'Resources', 'level': 3}], 'merits': [{'name': 'Library', 'level': 1}]})
+    _spend(app, 'Loresheet', 'test-sheet', 0, 1)
+    page, text = _shown(app)
+    # The only Haven was the dot's: its Library is one choice, the Resources another.
+    assert 'Library 1 removed (belongs to Haven)' in text
+    _confirm(app, page, linked='keep', also=[_boxes(page)[0][0]])
+    sheet = _state(app)['sheet']
+    assert sheet['backgrounds'] == [{'name': 'Resources', 'level': 2}] and len(sheet['merits']) == 1
 
 
 def test_lowering_a_haven_not_found_as_bought_offers_its_linked_items_too(mirror):  # noqa: F811
@@ -557,7 +576,8 @@ def test_a_haven_a_loresheet_gave_takes_its_flaws_too(mirror, monkeypatch):  # n
                       'flaws': [{'name': 'Haunted', 'level': 1}]})
     _spend(app, 'Loresheet', 'test-sheet', 0, 1)
     page, _ = _shown(app)
-    _confirm(app, page, linked='remove')
+    assert [label for _k, label in _boxes(page)] == ['Haven 1 removed (the dot gives Haven 1)', 'Haunted 1']
+    _confirm(app, page, also=[key for key, _label in _boxes(page)])
     sheet = _state(app)['sheet']
     assert sheet['backgrounds'] == [] and sheet['flaws'] == []
 
@@ -707,6 +727,85 @@ def test_a_loresheet_that_opened_a_discipline_is_a_heads_up(mirror, monkeypatch)
                       'disciplines': [_power('Heightened Senses', 'auspex')]})
     _spend(app, 'Loresheet', 'Test Sheet', 0, 1)
     assert 'Auspex: opened by Test Sheet.' in _shown(app)[1]
+
+
+@pytest.mark.parametrize('ticked', [True, False])
+def test_a_mawla_a_loresheet_gave_gets_the_heads_up(mirror, monkeypatch, ticked):  # noqa: F811
+    _loresheets(monkeypatch, (1, [{'kind': 'background', 'name': 'Mawla', 'level': 1}]))
+    app = _character({'clan': 'Ventrue', 'loresheet_purchases': [{'loresheet_id': 'test-sheet', 'dot': 1}],
+                      'backgrounds': [{'name': 'Mawla', 'level': 1}],
+                      'disciplines': [_power('Heightened Senses', 'auspex')]})
+    _spend(app, 'Loresheet', 'test-sheet', 0, 1)
+    page, text = _shown(app)
+    assert ('If the Mawla is taken off too: Auspex: outside their clan, so a Mawla may have '
+            'taught it.') in text
+    _confirm(app, page, also=[_boxes(page)[0][0]] if ticked else [])
+    assert bool(_state(app)['sheet']['backgrounds']) is not ticked
+
+
+@pytest.mark.parametrize('stored', ['test-sheet', 'Test Sheet'])
+def test_a_lost_stand_in_discipline_is_listed_however_the_loresheet_is_stored(
+        mirror, monkeypatch, stored):  # noqa: F811
+    _loresheets(monkeypatch, (1, [{'kind': 'amalgamSubstitute', 'discipline': 'auspex',
+                                   'use': 'oblivion', 'instead': ['dominate']}]))
+    app = _character({'loresheet_purchases': [{'loresheet_id': stored, 'dot': 1}],
+                      'disciplines': [_power('Possession', 'auspex', 5), *[
+                          _power(f'Shade {n}', 'oblivion', n) for n in (1, 2, 3)]]})
+    _spend(app, 'Loresheet', stored, 0, 1)
+    assert 'Possession (Auspex 5) needs Dominate 3. They would have Dominate 0.' in _shown(app)[1]
+
+
+# ── Wording that follows from the numbers ────────────────────────────────────
+
+@pytest.mark.parametrize('level,stale', [(2, False), (5, True)])
+def test_the_request_is_called_out_of_date_only_when_it_is(mirror, level, stale):  # noqa: F811
+    app = _character({'backgrounds': [{'name': 'Resources', 'level': level}]})
+    _spend(app, ADVANTAGE, 'Resources', 1, 4)
+    done = _confirm(app, _shown(app)[0], acknowledge='yes')
+    assert b'XP restored' in done.data and (b'out of date' in done.data) is stale
+
+
+@pytest.mark.parametrize('dots,listed', [(1, True), (3, False)])
+def test_a_specialty_is_listed_only_when_the_skill_is_gone(mirror, dots, listed):  # noqa: F811
+    app = _character({'skills': {'firearms': dots}, 'skill_specialties': {'firearms': ['Rifles']}})
+    _spend(app, 'New Skill', 'Firearms', 0, 1)
+    _spend(app, 'Skill Specialty', 'Firearms', 0, 1, 'Rifles')
+    _spend(app, 'Skill', 'Firearms', 1, 2)
+    assert ('specialty Rifles' in _shown(app)[1]) is listed
+
+
+def test_a_name_that_differs_only_in_spelling_is_said_plainly(mirror):  # noqa: F811
+    app = _character({'backgrounds': [{'name': 'allies ', 'level': 2}]})
+    _spend(app, ADVANTAGE, 'Allies', 1, 2)
+    text = _shown(app)[1]
+    assert 'spells this entry differently from the purchase' in text and 'not 2' not in text
+
+
+def test_earlier_reversals_are_of_exactly_this_trait(mirror):  # noqa: F811
+    from app.db import DbAuditLog
+    app = _character({})
+    _spend(app, ADVANTAGE, 'Haven', 0, 1)
+    with app.app_context():
+        for trait in ('Haven (Loft)', 'Haven'):
+            db.session.add(DbAuditLog(
+                timestamp='t', staff_user='s', action_type='reverse_spend', target_character=NAME,
+                details=f'Reversed spend: {trait} (0→1), restoring 3 XP.'))
+        db.session.commit()
+    text = _shown(app)[1]
+    assert 'Reversed spend: Haven (0→1)' in text and 'Haven (Loft)' not in text
+
+
+def test_the_audit_page_opens_a_long_entry_in_full(mirror):  # noqa: F811
+    app = _character({'skills': {'firearms': 1}})
+    _spend(app, 'Skill', 'Firearms', 0, 1)
+    _reverse(app)
+    from flask import render_template, session
+    from app.db import DbAuditLog
+    with app.test_request_context('/'):
+        session['authenticated'] = True
+        page = render_template('audit/log.html', entries=DbAuditLog.query.all(), action_types=[],
+                               staff_users=[], character_names=set())
+    assert re.search(r'<details[^>]*>\s*<summary[^>]*>Reversed spend: Firearms', page)
 
 
 # ── The tables copied from the creator's data ────────────────────────────────

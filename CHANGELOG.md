@@ -17,12 +17,14 @@
   - **Not found on the sheet?** Nothing happens until staff choose. They can refund it
     anyway, or pick the entry it was renamed to from the sheet's custom ones. Before, the
     XP came back by itself, also while the sheet still showed the purchase (#600).
-  - **Haven, Mask, Fame and loresheets.** Staff choose whether the merits, flaws and
-    backgrounds that came with it go too, or only the item itself. A character who keeps
-    another Haven gets a list to tick: the sheet does not say whose each addition is.
+  - **Haven, Mask, Fame and loresheets.** Staff choose whether the merits and flaws that
+    came with a Haven, Mask or Fame go too, or only the item itself. Where the sheet cannot
+    say (another Haven stays, or an entry has the name of something a loresheet dot gives)
+    staff tick the ones that go, and nothing is ticked for them.
   - **Mawla.** Losing one is a heads-up, not a broken rule: the page lists the Disciplines
     and purchases that may have used it, with the reason the player gave.
-  - The log keeps the lists shown, the box ticked, the choices and the sheet change.
+  - The log keeps the lists shown, the box ticked, the choices and the sheet change. An
+    entry of several lines opens in full on the Audit Log page, on a phone too.
   - Still refused, with advice: an entry at another level or spelling than was bought, a
     trait listed more than once above where this spend started with none at the rating it
     left, and a damaged part of the sheet.
