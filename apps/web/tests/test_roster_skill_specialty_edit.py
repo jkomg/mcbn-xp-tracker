@@ -17,6 +17,7 @@ import app as app_module
 from app.blueprints import roster as roster_module
 from app.db import CharacterDraft, DbAuditLog, DbCharacter, db
 from app.db_service import DBService
+from tests.sheet_editor_helpers import sheet_fields
 
 _fake_dashboard_bp = Blueprint('dashboard', __name__)
 
@@ -81,7 +82,7 @@ def test_staff_can_add_specialty():
 
     resp = client.post(
         '/roster/Specialized Sam/skill-specialty',
-        data={'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw'},
+        data={'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw', **sheet_fields(app, 'Specialized Sam')},
     )
 
     assert resp.status_code == 302
@@ -98,7 +99,7 @@ def test_staff_add_creates_no_xp_ledger_entry():
 
     client.post(
         '/roster/Specialized Sam/skill-specialty',
-        data={'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw'},
+        data={'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw', **sheet_fields(app, 'Specialized Sam')},
     )
 
     with app.app_context():
@@ -112,7 +113,7 @@ def test_staff_add_logs_audit_entry():
 
     client.post(
         '/roster/Specialized Sam/skill-specialty',
-        data={'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw'},
+        data={'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw', **sheet_fields(app, 'Specialized Sam')},
     )
 
     with app.app_context():
@@ -128,7 +129,7 @@ def test_staff_can_remove_specialty():
 
     resp = client.post(
         '/roster/Specialized Sam/skill-specialty',
-        data={'action': 'remove', 'skill': 'Firearms', 'specialty': 'Quickdraw'},
+        data={'action': 'remove', 'skill': 'Firearms', 'specialty': 'Quickdraw', **sheet_fields(app, 'Specialized Sam')},
     )
 
     assert resp.status_code == 302
@@ -142,7 +143,7 @@ def test_staff_add_rejects_duplicate():
 
     resp = client.post(
         '/roster/Specialized Sam/skill-specialty',
-        data={'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw'},
+        data={'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw', **sheet_fields(app, 'Specialized Sam')},
     )
 
     assert resp.status_code == 302
@@ -156,7 +157,7 @@ def test_staff_remove_no_op_when_specialty_absent():
 
     resp = client.post(
         '/roster/Specialized Sam/skill-specialty',
-        data={'action': 'remove', 'skill': 'Firearms', 'specialty': 'Nonexistent'},
+        data={'action': 'remove', 'skill': 'Firearms', 'specialty': 'Nonexistent', **sheet_fields(app, 'Specialized Sam')},
     )
 
     assert resp.status_code == 302
@@ -170,7 +171,7 @@ def test_non_staff_request_is_redirected_to_login():
 
     resp = client.post(
         '/roster/Specialized Sam/skill-specialty',
-        data={'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw'},
+        data={'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw', **sheet_fields(app, 'Specialized Sam')},
     )
 
     assert resp.status_code == 302
@@ -190,7 +191,8 @@ def test_staff_edit_sheet_can_set_an_ingrained_discipline_the_submit_check_would
                    'excludes': [], 'type': 'flaw', 'detail': 'Potence'}],
     }
     res = _staff_client(app).post('/roster/Specialized Sam/edit-sheet',
-                                  data={'action': 'save', 'sheet_json': json.dumps(edited)})
+                                  data={'action': 'save', 'sheet_json': json.dumps(edited),
+                                        **sheet_fields(app, 'Specialized Sam')})
     assert res.status_code == 302
     with app.app_context():
         draft = CharacterDraft.query.filter_by(character_name='Specialized Sam', status='approved').first()

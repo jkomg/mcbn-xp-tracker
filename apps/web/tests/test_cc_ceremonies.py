@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.sheet_editor_helpers import sheet_fields
+
 from app.cc_ceremonies import (
     CEREMONY_PREREQUISITES,
     ceremony_prerequisite_problems,
@@ -382,7 +384,8 @@ def test_a_staff_edit_of_an_approved_sheet_holding_one_is_not_refused():
     _roster_seed(app, _held(GIFT))
     new = _held(GIFT, 'Summon Spirit', STONE)
     res = _roster_staff(app).post('/roster/Specialized Sam/edit-sheet',
-                                  data={'sheet_json': json.dumps(new)})
+                                  data={'sheet_json': json.dumps(new),
+                                        **sheet_fields(app, 'Specialized Sam')})
     assert res.status_code == 302
     with app.app_context():
         draft = CharacterDraft.query.filter_by(character_name='Specialized Sam').one()
