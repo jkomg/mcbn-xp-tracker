@@ -108,6 +108,18 @@
     </div>
     {% endif %}
 
+    {% if plan.maybe %}
+    <fieldset class="alert alert-warning">
+        <legend class="fs-6"><strong>{{ spend.character_name }} keeps another {{ plan.kept }}.</strong> The sheet does not say which {{ plan.kept }} these additions belong to. Tick the ones that go with the {{ plan.kept }} being reversed. Anything you leave unticked stays on the sheet.</legend>
+        {% for key, label in plan.maybe %}
+        <div class="form-check mb-1">
+            <input class="form-check-input" type="checkbox" name="also" value="{{ key }}" id="also-{{ loop.index }}" {{ 'checked' if key in decision.also }}>
+            <label class="form-check-label" style="color:var(--text);" for="also-{{ loop.index }}">{{ label }}</label>
+        </div>
+        {% endfor %}
+    </fieldset>
+    {% endif %}
+
     {% if plan.access %}
     <div class="alert alert-info">
         <p><strong>This takes away access that earlier purchases may have used.</strong> What the character has already learned stays on the sheet; whether this reversal is right is your call.</p>

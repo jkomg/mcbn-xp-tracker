@@ -426,6 +426,64 @@ def test_a_haven_that_only_drops_a_dot_keeps_everything(mirror):  # noqa: F811
     assert len(_state(app)['sheet']['flaws']) == 3
 
 
+def _two_havens(first, second):
+    return {'backgrounds': [{'name': first, 'level': 2}, {'name': second, 'level': 1}],
+            'merits': [{'name': 'Library', 'level': 1}, {'name': 'Library', 'level': 1}, {'name': 'Bloodhound', 'level': 1}],
+            'flaws': [{'name': 'Creepy', 'level': 1, 'background': 'Haven'}]}
+
+
+def _boxes(page):
+    return [(v.replace('&#34;', '"'), label) for v, label in re.findall(
+        r'name="also" value="([^"]+)"[^>]*>\s*<label[^>]*>([^<]+)<', page.get_data(as_text=True))]
+
+
+@pytest.mark.parametrize('first,second,trait', [
+    ('Haven', 'Haven', 'Haven'), ('Haven (Loft)', 'Haven (Crypt)', 'Haven (Crypt)'),
+    ('Haven', 'Haven: Crypt', 'Haven: Crypt'), ('Haven (Loft)', 'Haven', 'Haven'),
+    ('Haven', 'The Old Mill', 'The Old Mill')])
+def test_with_another_haven_kept_staff_tick_which_additions_go(mirror, first, second, trait):  # noqa: F811
+    app = _character(_two_havens(first, second))
+    _spend(app, ADVANTAGE, trait, 0, 1)
+    if trait == 'The Old Mill':         # bought as a Haven and renamed since
+        with app.app_context():
+            DbSpendRequest.query.one().trait_name = 'Haven (Mill)'
+            db.session.commit()
+        page = _pick(app, _shown(app)[0], 'The Old Mill 1')
+        page, entry = page[0], page[1]
+    else:
+        page, entry = _shown(app)[0], ''
+    assert 'keeps another Haven' in _text(page) and 'multiple backgrounds' not in _text(page)
+    boxes = _boxes(page)
+    assert [label for _v, label in boxes] == ['Library 1', 'Library 1', 'Creepy 1']
+
+    before = _state(app)
+    more = {'acknowledge': 'yes', **({'entry': entry} if entry else {})}
+    assert b'Tick the additions again' in _confirm(app, page, also='nonsense', **more).data
+    assert _state(app) == before
+    _confirm(app, page, also=[boxes[1][0]], **more)
+    state = _state(app)
+    assert [b['name'] for b in state['sheet']['backgrounds']] == [first]
+    assert [m['name'] for m in state['sheet']['merits']] == ['Library', 'Bloodhound']
+    assert len(state['sheet']['flaws']) == 1
+    log = state['audits'][0]
+    assert 'remove these additions with this one:\n- Library 1\nAdditions staff left with the Haven that stays:\n- Library 1\n- Creepy 1' in log
+
+
+def test_ticking_nothing_leaves_every_addition(mirror):  # noqa: F811
+    app = _character(_two_havens('Haven (Loft)', 'Haven (Crypt)'))
+    _spend(app, ADVANTAGE, 'Haven (Crypt)', 0, 1)
+    _confirm(app, _shown(app)[0])
+    sheet = _state(app)['sheet']
+    assert len(sheet['merits']) == 3 and len(sheet['flaws']) == 1
+
+
+def test_the_last_haven_under_its_own_label_still_takes_its_additions(mirror):  # noqa: F811
+    app = _character({**_two_havens('Haven (Loft)', 'x'), 'backgrounds': [{'name': 'Haven (Loft)', 'level': 2}]})
+    _spend(app, ADVANTAGE, 'Haven (Loft)', 0, 2)
+    page, text = _shown(app)
+    assert 'Creepy 1 removed (belongs to Haven)' in text and _boxes(page) == []
+
+
 def test_a_loresheet_dot_offers_to_take_what_it_granted(mirror, monkeypatch):  # noqa: F811
     _loresheets(monkeypatch, (1, [{'kind': 'background', 'name': 'Allies', 'level': 1}]),
                 (2, [{'kind': 'background', 'name': 'Resources', 'level': 1},

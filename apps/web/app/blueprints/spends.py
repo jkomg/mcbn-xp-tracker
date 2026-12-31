@@ -590,7 +590,7 @@ def reverse(row_id):
     staff = get_staff_user()
     decision = ReversalDecision(
         fingerprint=form.get('fingerprint', ''), acknowledged=form.get('acknowledge') == 'yes',
-        linked=form.get('linked', ''), missing=form.get('missing', ''),
+        linked=form.get('linked', ''), also=tuple(form.getlist('also')), missing=form.get('missing', ''),
         entry=form.get('entry', ''))
 
     try:

@@ -18,7 +18,8 @@
     anyway, or pick the entry it was renamed to from the sheet's custom ones. Before, the
     XP came back by itself, also while the sheet still showed the purchase (#600).
   - **Haven, Mask, Fame and loresheets.** Staff choose whether the merits, flaws and
-    backgrounds that came with it go too, or only the item itself.
+    backgrounds that came with it go too, or only the item itself. A character who keeps
+    another Haven gets a list to tick: the sheet does not say whose each addition is.
   - **Mawla.** Losing one is a heads-up, not a broken rule: the page lists the Disciplines
     and purchases that may have used it, with the reason the player gave.
   - The log keeps the lists shown, the box ticked, the choices and the sheet change.
