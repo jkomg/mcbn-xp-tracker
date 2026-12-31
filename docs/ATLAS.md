@@ -8,7 +8,12 @@ staff sidebar). It needs a Discord sign-in; there is no public version.
 - **Domains, The Sewers, Domain Merits** — drawn from a checked-in GeoJSON
   file, `apps/web/app/atlas_data/mcbn-domains-and-merits.geojson`. Names and
   descriptions are the original map author's text. Domain boundaries are
-  approximate.
+  approximate, but they follow real streets, rivers and the county line: the
+  owner-approved redrawn borders (#639) are derived from **OpenStreetMap data,
+  © OpenStreetMap contributors, ODbL 1.0**
+  (<https://www.openstreetmap.org/copyright>). Neighbouring domains share their
+  common edge exactly, so there is no gap or overlap between them. The map's
+  attribution line credits OpenStreetMap whenever the borders are drawn.
 - **Coteries** — active coteries that already have a public Chronicle Wiki
   page. Each links to that page and shows the page's own summary. Coteries are
   **not placed on the map**: nothing in the coterie records says where one is
@@ -48,7 +53,22 @@ the coterie name, its wiki summary and its wiki link leave the server.
 | To change | Do this |
 |---|---|
 | A coterie's name, summary or page | Change the coterie or its wiki page as usual. The atlas reads them on each request. |
-| Domains, sewers, merits | Replace the KML in `docs/reference/maps/`, update its SHA-256 in that folder's README, then from `apps/web` run `python scripts/build_atlas_geojson.py` and commit the KML, README and GeoJSON together. A test fails if the GeoJSON no longer matches the KML. |
+| Sewers, merits, and the names, descriptions and styles of everything | Replace the KML in `docs/reference/maps/`, update its SHA-256 in that folder's README, then from `apps/web` run `python scripts/build_atlas_geojson.py` and commit the KML, README and GeoJSON together. The KML is the original file and is otherwise never edited. |
+| Where a domain's border runs | Edit `docs/reference/maps/mcbn-domain-borders.geojson` (full detail, one polygon per domain, matched by name; neighbours must share vertices), update its SHA-256 in that folder's README, run the same build script and commit the three together. The script replaces only the domain geometry and simplifies all nine as one shared topology (12 m), so neighbours keep identical edges. |
+
+A test fails if the GeoJSON no longer matches the build script's output, and
+`tests/test_atlas_borders.py` checks the borders themselves: nine valid single
+polygons, no gap or overlap between neighbours, all 44 merits in their listed
+domain, and named places (Crieve Hall, Glencliff and Chestnut Hill in South
+Nashville; Wedgewood-Houston in Downtown; the airport in Donelson; Neelys Bend in
+Madison; Bells Bend in North Nashville; Cockrill Bend, Belle Meade, its country
+club and Saint Thomas West in West Nashville; Green Hills and Forest Hills in
+Midtown).
+
+Nothing else reads the domain polygons: the map draws them, the label placement
+in `atlas.js` reads them, and the atlas search and list work from names and
+descriptions only. There is no "which domain is this point in" lookup in the app
+yet; the haven-pins proposal below would add the first one.
 
 There is no in-app editor yet. Design and next steps:
 [design/ATLAS.md](design/ATLAS.md).

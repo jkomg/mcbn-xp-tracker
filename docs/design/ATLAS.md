@@ -116,7 +116,8 @@ unreadable on a dark basemap); the KML's colours are kept in the GeoJSON.
 
 | Field | Owner |
 |---|---|
-| Geometry, names, descriptions of domains, sewers, merits | The reference KML (`docs/reference/maps/`), converted to GeoJSON by `apps/web/scripts/build_atlas_geojson.py`. Changed only by regenerating. |
+| Names, descriptions, sewers, merits (and the domains' names and styles) | The reference KML (`docs/reference/maps/`), converted to GeoJSON by `apps/web/scripts/build_atlas_geojson.py`. Changed only by regenerating. |
+| Domain border geometry | `docs/reference/maps/mcbn-domain-borders.geojson`: owner-approved redrawn borders (#639), derived from OpenStreetMap data (ODbL), applied over the KML's polygons by the same script and simplified as one shared topology. |
 | Coterie name | Coterie record (`coteries.name`), active status only |
 | Coterie summary and link | The coterie's Chronicle Wiki page (`wiki_pages`, category `coteries`, status active/upcoming), found by title = coterie name |
 | Coterie location | **Nobody yet.** No record ties a coterie to a domain or place. |
