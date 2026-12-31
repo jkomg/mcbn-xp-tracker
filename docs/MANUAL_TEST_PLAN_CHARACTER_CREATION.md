@@ -371,10 +371,11 @@ other flaw to fill the flaw budget).
 | 10.2 | Confirm without writing anything | Review & Submit says which stories are missing; **Submit for Review** is disabled; **Go to Background Stories** returns to the step |
 | 10.3 | On Contacts, pick a sphere (Police) | The first dot of Police's abilities shows under the picker |
 | 10.4 | Write all three, leave Contacts' sphere empty, try to submit | Still blocked: Contacts needs a sphere |
-| 10.5 | Pick the sphere, submit | Submitted |
+| 10.5 | Pick the sphere, give each background its nickname, submit | Submitted |
 | 10.6 | Staff: open the draft in CC Admin | A **Background Stories** card shows each write-up, the picks and dots behind it, and Contacts' sphere with what it can do at that rating |
 | 10.7 | Take **Dark Secret** at one dot, then at two | The question changes: the debt and who it is owed to, then how it came about |
 | 10.8 | With a draft that has a story background but no write-up, `POST /api/cc/characters/<id>/submit` directly | `422` with `"code": "missing_background_stories"` and the missing groups listed |
+| 10.8a | With a draft that has a Haven, Contacts or other main advantage and no nickname, `POST /api/cc/characters/<id>/submit` directly | `422` with `"code": "missing_background_nicknames"`, naming each one |
 | 10.9 | Staff: approve the draft, open the character page | A **Background Stories** section shows each write-up with its picks, dots and sphere |
 | 10.10 | Repeat with predator type **Sandman** | Sidebar lists **Resources •**; Background Stories asks for a Resources write-up; the review page lists Resources marked *From predator type*; after approval the character has Resources 1 |
 

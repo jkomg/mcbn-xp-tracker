@@ -6,6 +6,7 @@ import { Character, characterSchema, MeritFlaw } from "~/data/Character"
 import {
     linkOf, mainAdvantages, nicknameProblems, ownerNote, providers, withAttached, withNickname, withOwner,
 } from "~/data/backgroundOwners"
+import { listsWithPredatorTypeGrants } from "~/data/predatorTypeGrants"
 import BackgroundOwnerField from "~/generator/components/BackgroundOwnerField"
 import BackgroundOwnersPanel from "~/generator/components/BackgroundOwnersPanel"
 import { addCcPurchase, revalidateCcPurchases } from "~/generator/ccPurchases"
@@ -39,11 +40,49 @@ describe("nicknames", () => {
 
     it("are needed on every main advantage, whoever gave it, but not on one a loresheet names", () => {
         const character = sheet([entry("Haven", 2), entry("Resources")], { merits: [entry("Mask")] })
-        expect(nicknameProblems(character)).toEqual(["Haven needs a nickname", "Mask needs a nickname"])
+        expect(nicknameProblems(character)).toEqual([
+            "Haven needs a nickname", "Resources needs a nickname", "Mask needs a nickname",
+        ])
         const granted = sheet([], { predatorType: { ...character.predatorType, name: "Trapdoor" } })
         expect(nicknameProblems(granted)).toEqual(["Haven needs a nickname"])
         expect(nicknameProblems({ ...granted, ...withNickname(granted, "Haven", "Den") })).toEqual([])
         expect(nicknameProblems({ ...granted, ...withNickname(granted, "Haven", " <> ") })).toHaveLength(1)
+    })
+})
+
+describe("an Influence", () => {
+    it("is named by the sphere of its write-up, and picking its name picks that", () => {
+        const character = sheet([entry("Influence", 2)], {
+            background_stories: { Influence: { text: "A paper.", sphere: "Astrology" } },
+        })
+        expect(nicknameProblems(character)).toEqual(["Influence needs a sphere"])
+        const named = { ...character, ...withNickname(character, "Influence", "Media") }
+        expect(labels(named)).toEqual(["Influence (Media), 2 dots"])
+        expect(named.background_stories).toEqual({ Influence: { text: "A paper.", sphere: "Media" } })
+        // The web app says the write-up's sphere is used up.
+        expect(labels({ ...named, background_nicknames: { Influence: "" } })).toEqual(["Influence, 2 dots"])
+    })
+})
+
+describe("what a predator type gave", () => {
+    const trapdoor = sheet([], { predatorType: { ...getBasicTestCharacter().predatorType, name: "Trapdoor", pickedMeritsAndFlaws: [] } })
+    it("is left out once it is lost in play, on the sheet too", () => {
+        expect(labels(trapdoor)).toEqual(["Haven, 1 dot"])
+        const lost = { ...trapdoor, lost_grants: ["predator:haven"] }
+        expect(labels(lost)).toEqual([])
+        expect(listsWithPredatorTypeGrants(trapdoor).backgrounds.map((b) => b.name)).toContain("Haven")
+        expect(listsWithPredatorTypeGrants(lost).backgrounds.map((b) => b.name)).not.toContain("Haven")
+        // A new sheet can't get out of a nickname by saying so.
+        expect(nicknameProblems(lost)).toEqual(["Haven needs a nickname"])
+    })
+    it("is apart from one bought later under its own nickname", () => {
+        const both = { ...trapdoor, merits: [entry("Haven", 1, { nickname: "Loft", uid: "1a2b3c4d" })] }
+        expect(labels(both)).toEqual(["Haven (Loft), 1 dot", "Haven, 1 dot"])
+    })
+    it("counts an Ally's half at 0 as part of that Ally", () => {
+        const ally = sheet([entry("Allies: Effectiveness", 0), entry("Allies: Reliability", 2)])
+        expect(mainAdvantages(ally)).toHaveLength(1)
+        expect(mainAdvantages(ally)[0].items).toHaveLength(2)
     })
 })
 

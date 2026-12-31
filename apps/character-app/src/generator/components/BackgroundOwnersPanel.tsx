@@ -9,9 +9,12 @@ import {
     coterieAnswer,
     CoterieAnswer,
     linkOf,
+    mainAdvantageKey,
     mainAdvantages,
+    namedBySphere,
     OwnerAnswers,
     providers,
+    requiredKind,
     withAttached,
     withCoterieAsset,
     withNickname,
@@ -141,7 +144,7 @@ const ProvidedBackgrounds = ({ character, onAnswer }: BackgroundOwnersPanelProps
 const BackgroundOwnersPanel = ({ character, onAnswer }: BackgroundOwnersPanelProps) => {
     const mains = mainAdvantages(character).filter((o) => o.key)
     const parts = [...new Set(additions(character).map((item) => item.name))]
-    const own = [...(character.backgrounds ?? []), ...character.merits.filter((m) => m.name === "Mask")]
+    const own = [...(character.backgrounds ?? []), ...character.merits.filter((m) => mainAdvantageKey(m.name) || requiredKind(m))]
         .filter((item) => item.level > 0)
     return (
         <>
@@ -156,7 +159,7 @@ const BackgroundOwnersPanel = ({ character, onAnswer }: BackgroundOwnersPanelPro
                             key={main.key}
                             answerKey={main.key}
                             label={`${main.key.startsWith("loresheet:") ? main.name : main.key}, ${main.dots}`}
-                            saved={character.background_nicknames?.[main.key] ?? main.nickname}
+                            saved={namedBySphere(main.key) ? main.nickname : (character.background_nicknames?.[main.key] ?? main.nickname)}
                             onSave={(nickname) => onAnswer(withNickname(character, main.key, nickname))}
                         />
                     ))}

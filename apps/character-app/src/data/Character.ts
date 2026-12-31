@@ -178,6 +178,8 @@ export const characterSchema = z.object({
   background_owners: z.record(z.string(), z.string()).optional(),
   attached_backgrounds: meritFlawSchema.array().optional(),
   coterie_assets: z.record(z.string(), z.string()).optional(),
+  // What a predator type or loresheet gave and play took away, by id; only the web app writes it.
+  lost_grants: z.string().array().optional(),
 
   notes: z.string().optional().default(""),
 

@@ -8,12 +8,15 @@ import {
     linkOf,
     mainAdvantageKey,
     mainAdvantages,
+    namedBySphere,
     NICKNAME_MAX_LENGTH,
+    nicknameAnswer,
     OwnerAnswers,
     requiredKind,
     withNickname,
     withOwner,
 } from "../../data/backgroundOwners"
+import { influenceSpheres } from "../../data/backgroundStories"
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
 
@@ -29,6 +32,23 @@ type NicknameInputProps = {
 export const NicknameInput = ({ answerKey, label, saved, onSave }: NicknameInputProps) => {
     const [text, setText] = useState(saved)
     useEffect(() => setText(saved), [saved])
+    if (namedBySphere(answerKey)) {
+        return (
+            <Select
+                data-testid={`nickname-${slug(answerKey)}`}
+                label={label}
+                placeholder="Pick its sphere"
+                data={influenceSpheres.map((sphere) => sphere.name)}
+                value={saved || null}
+                error={saved ? undefined : "Needed before you can submit"}
+                onChange={(value) => value && onSave(value)}
+                allowDeselect={false}
+                searchable
+                size="xs"
+                comboboxProps={{ withinPortal: true }}
+            />
+        )
+    }
     return (
         <TextInput
             data-testid={`nickname-${slug(answerKey)}`}
@@ -96,8 +116,8 @@ const BackgroundOwnerField = ({ character, name, onAnswer }: Props) => {
         return main ? (
             <NicknameInput
                 answerKey={key}
-                label={`Nickname for this ${key === "Allies" ? "Ally" : key}`}
-                saved={character.background_nicknames?.[key] ?? ""}
+                label={namedBySphere(key) ? `Sphere of this ${key}` : `Nickname for ${key === "Allies" ? "this Ally" : `your ${key}`}`}
+                saved={nicknameAnswer(character, key)}
                 onSave={(nickname) => onAnswer(withNickname(character, key, nickname))}
             />
         ) : null

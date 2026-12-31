@@ -235,6 +235,8 @@ test("builds a neonate through every step and submits for review", async ({ page
     await page
         .getByTestId("background-story-Resources-text")
         .fill("Night-shift pharmacy work and a small inheritance.")
+    await page.getByTestId("nickname-resources").fill("Night pharmacy")
+    await page.getByTestId("nickname-resources").blur()
     await page.getByTestId("background-stories-confirm-button").click()
 
     // ── Review & submit ─────────────────────────────────────────────────────

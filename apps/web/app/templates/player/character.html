@@ -748,7 +748,8 @@
                             <label for="nickname" class="form-label fw-bold">Nickname</label>
                             <input type="text" class="form-control" name="nickname" id="nickname"
                                    maxlength="{{ owner_data.nickname_max }}" placeholder="e.g., The Loft, Capone's crew" disabled>
-                            <div class="form-text">Your name for it. Anything you add to it later is linked to this name.</div>
+                            <select class="form-select d-none" name="nickname" id="nickname-choice" aria-label="Sphere" disabled></select>
+                            <div class="form-text" id="nickname-help">Your name for it. Anything you add to it later is linked to this name.</div>
                         </div>
 
                         <!-- Dots Row -->
@@ -1578,6 +1579,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const belongsToSelect = document.getElementById('belongs_to');
     const nicknameGroup = document.getElementById('nickname-group');
     const nicknameInput = document.getElementById('nickname');
+    const nicknameChoice = document.getElementById('nickname-choice');
     const ownerKey = name => name.trim().toLowerCase().replace(/\s+/g, ' ');
 
     // A Library belongs to a Haven, or to none any more: ask whose. A Haven, Mask or
@@ -1607,8 +1609,19 @@ document.addEventListener('DOMContentLoaded', function() {
         belongsToSelect.disabled = !shown;
         belongsToGroup.classList.toggle('d-none', !shown);
         const isNew = !!main && !belongsToSelect.value;
-        nicknameInput.disabled = !isNew;
-        nicknameInput.required = isNew;
+        // An Influence is named by its sphere, from the list.
+        const choices = isNew ? OWNER_DATA.choices[main] : undefined;
+        if (choices && !nicknameChoice.options.length) {
+            nicknameChoice.replaceChildren(new Option('Pick its sphere...', ''), ...choices.map(c => new Option(c, c)));
+        }
+        nicknameChoice.disabled = !choices;
+        nicknameChoice.required = !!choices;
+        nicknameChoice.classList.toggle('d-none', !choices);
+        nicknameInput.disabled = !isNew || !!choices;
+        nicknameInput.required = isNew && !choices;
+        nicknameInput.classList.toggle('d-none', !!choices);
+        document.querySelector('#nickname-group label').textContent = choices ? 'Sphere' : 'Nickname';
+        document.getElementById('nickname-help').classList.toggle('d-none', !!choices);
         nicknameGroup.classList.toggle('d-none', !isNew);
     }
     if (belongsToSelect) belongsToSelect.addEventListener('change', function() {

@@ -1,5 +1,6 @@
 /**
- * Nicknamed main advantages (Haven, Mask, Fame, Mawla, Retainer, Allies), and what belongs
+ * Nicknamed main advantages (Haven, Mask, Retainer, Allies, Resources...; an Influence is
+ * named by its sphere, kept with its write-up in `background_stories`), and what belongs
  * to each: a Haven's Library, a Mask's Zeroed, and the backgrounds an Ally, Retainer or
  * Mawla provides, which are not the character's own (`attached_backgrounds`).
  *
@@ -17,6 +18,7 @@ import { flawParentBackground } from "./backgroundFlawLinks"
 import { characterLoresheetEffects } from "./loresheetGrants"
 import { cleanTextDetail, nameWithDetail } from "./MeritFlawDetail"
 import { advancedMeritsAndFlaws, essentialMeritsAndFlaws, getKnownBackgroundNames } from "./MeritsAndFlaws"
+import { getSphere } from "./backgroundStories"
 import { predatorTypeGrants } from "./predatorTypeGrants"
 
 export const NICKNAME_MAX_LENGTH: number = rules.max_length
@@ -55,6 +57,17 @@ const splitName = (name: string): { kind: string; base: string; label: string } 
 
 const keyOf = (kind: string, base: string): string => (kind === ALLIES ? ALLIES : base)
 
+/** Whether this one is named by an influence sphere rather than a nickname of its own. */
+export const namedBySphere = (key: string): boolean =>
+    rules.kinds.some((k) => k.kind === key && "spheres" in k && k.spheres)
+
+/** The player's nickname kept under a key (cleaned), or "". */
+export const nicknameAnswer = (character: Character, key: string): string => {
+    const answers = character.background_nicknames ?? {}
+    if (!namedBySphere(key) || key in answers) return cleanNickname(answers[key])
+    return getSphere(character.background_stories?.[key]?.sphere)?.name ?? ""
+}
+
 /** The key a main advantage's nickname is kept under, or null for anything else. */
 export const mainAdvantageKey = (name: string): string | null => {
     const main = splitName(name)
@@ -80,27 +93,33 @@ export type MainAdvantage = {
 }
 
 const picks = (character: Character): MeritFlaw[] => character.predatorType?.pickedMeritsAndFlaws ?? []
+// One bought later under a nickname of its own (the web app gives it an 8-character id) does
+// not include what the predator type gave under its name.
+const isFirst = (item: MeritFlaw) => item.level > 0 && !/^[0-9a-f]{8}$/.test(item.uid ?? "")
 const dotsText = (level: number) => `${level} dot${level === 1 ? "" : "s"}`
 
 /** The character's main advantages, as background_owners.py lists them. */
 export const mainAdvantages = (character: Character): MainAdvantage[] => {
-    const answers = character.background_nicknames ?? {}
     const listed = [...(character.backgrounds ?? []), ...character.merits]
-    const names = new Set(listed.map((item) => nameKey(item.name)))
+    const names = new Set(listed.filter(isFirst).map((item) => nameKey(item.name)))
     const held = [...listed, ...picks(character).filter((p) => p.type === "merit" && !names.has(nameKey(p.name)))]
-    for (const item of held) names.add(nameKey(item.name))
+    const first = [...listed, ...picks(character)].filter(isFirst)
+    for (const item of first) names.add(nameKey(item.name))
+    // Either half of an Ally the player rated is the same Ally as the predator type's.
+    const ally = first.some((item) => splitName(item.name)?.kind === ALLIES)
 
     type Group = Omit<MainAdvantage, "name" | "dots" | "items"> & { parts: Map<string, MeritFlaw> }
     const groups: Group[] = []
     const answered = new Set<string>()
     for (const item of held) {
         const main = splitName(item.name)
-        if (!main || item.level <= 0) continue
+        // An Ally's half may be on the sheet at 0; a whole one at 0 is not there.
+        if (!main || (item.level <= 0 && main.kind !== ALLIES)) continue
         let key = ""
         let nickname = cleanNickname(item.nickname) || main.label
         if (!nickname && !answered.has(main.base)) {
             key = keyOf(main.kind, main.base)
-            nickname = cleanNickname(answers[key])
+            nickname = nicknameAnswer(character, key)
             answered.add(main.base)
         }
         const id = item.uid ?? ""
@@ -118,7 +137,8 @@ export const mainAdvantages = (character: Character): MainAdvantage[] => {
             same.id ||= id
         } else groups.push({ key, id, kind: main.kind, nickname, parts: new Map([[main.base, item]]) })
     }
-    const found: MainAdvantage[] = groups.map(({ parts, ...group }) => {
+    const rated = groups.filter((g) => [...g.parts.values()].some((item) => item.level > 0))
+    const found: MainAdvantage[] = rated.map(({ parts, ...group }) => {
         const [base, first] = [...parts][0]
         const half = (name: string) => `${name} ${parts.get(`${ALLIES}: ${name}`)?.level ?? 0}`
         return {
@@ -139,21 +159,20 @@ export const mainAdvantages = (character: Character): MainAdvantage[] => {
     const granted = [
         ...predatorTypeGrants(character)
             .filter((g) => g.type === "merit" && !names.has(nameKey(g.name)))
+            .filter((g) => !(ally && splitName(g.name)?.kind === ALLIES))
             .map((g) => ({ id: `predator:${nameKey(g.name)}`, name: g.name, level: g.level, loresheet: "" })),
         ...characterLoresheetEffects(character)
             .grants.filter((g) => g.kind === "background")
             .map((g) => ({
                 id: `loresheet:${g.loresheet_id}:${g.dot}:${nameKey(g.name)}`,
                 name: g.name, level: g.level, loresheet: g.loresheet,
-            }))
-            .filter((g) => !held.some((item) => item.uid === g.id)),
-    ]
+            })),
+    ].filter((g) => !listed.some((item) => item.uid === g.id) && !(character.lost_grants ?? []).includes(g.id))
     for (const grant of granted) {
         const main = splitName(grant.name)
         if (!main || grant.level <= 0) continue
         const key = grant.loresheet ? grant.id : keyOf(main.kind, main.base)
-        if (!grant.loresheet && main.kind === ALLIES && found.some((o) => o.key === key)) continue
-        const nickname = cleanNickname(answers[key]) || main.label || cleanNickname(grant.loresheet)
+        const nickname = nicknameAnswer(character, key) || main.label || cleanNickname(grant.loresheet)
         found.push({
             key, id: grant.id, kind: main.kind, nickname, items: [],
             name: nickname ? `${keyOf(main.kind, main.base)} (${nickname})` : grant.name,
@@ -207,10 +226,11 @@ export const additions = (character: Character): MeritFlaw[] =>
 
 /** What Review & Submit and the web app refuse a sheet for (background_owners.nickname_problems). */
 export const nicknameProblems = (character: Character): string[] => {
-    const held = mainAdvantages(character)
+    // Nothing is lost before play: a new sheet that says so is not believed.
+    const held = mainAdvantages({ ...character, lost_grants: undefined })
     const problems = held.flatMap((o) =>
         !o.nickname
-            ? [`${o.name} needs a nickname`]
+            ? [`${o.name} needs a ${namedBySphere(o.kind) ? "sphere" : "nickname"}`]
             : held.filter((x) => x.kind === o.kind && nameKey(x.nickname) === nameKey(o.nickname)).length > 1
               ? [`Two ${o.kind} entries are both called ${o.nickname}`]
               : []
@@ -228,13 +248,20 @@ export const nicknameProblems = (character: Character): string[] => {
     return [...new Set(problems)]
 }
 
-export type OwnerAnswers = Pick<
-    Character, "background_nicknames" | "background_owners" | "attached_backgrounds" | "coterie_assets"
->
+export type OwnerAnswers = Partial<Pick<
+    Character,
+    "background_nicknames" | "background_owners" | "attached_backgrounds" | "coterie_assets" | "background_stories"
+>>
 
-export const withNickname = (character: Character, key: string, nickname: string): OwnerAnswers => ({
-    background_nicknames: { ...character.background_nicknames, [key]: nickname },
-})
+export const withNickname = (character: Character, key: string, nickname: string): OwnerAnswers =>
+    namedBySphere(key)
+        ? {
+              background_stories: {
+                  ...character.background_stories,
+                  [key]: { text: character.background_stories?.[key]?.text ?? "", sphere: nickname },
+              },
+          }
+        : { background_nicknames: { ...character.background_nicknames, [key]: nickname } }
 
 /** `owner` is a main advantage's key, or DISASSOCIATED. */
 export const withOwner = (character: Character, name: string, owner: string): OwnerAnswers => ({

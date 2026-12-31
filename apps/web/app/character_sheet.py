@@ -14,7 +14,8 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any, NamedTuple
 
-from .background_owners import (new_entry_fields, own_id, required_kind, settle, spend_entries, spend_owner,
+from .background_owners import (entries, less_lost_grants, made_by_a_named_request, named_dots, new_entry_fields,
+                                own_id, raised_grant, remove_entry, required_kind, settle, spend_entries,
                                 spend_owner_choice, spend_owner_label, spend_owner_problem, spend_owner_text,
                                 split_name)
 from .cc_background_stories import predator_type_grants
@@ -427,9 +428,9 @@ def spend_staleness_problem(spend) -> str | None:
             return (f'{spend.character_name} has more than one {spend.trait_name}, and this request '
                     f'does not say which. Deny it and ask the player to submit a new one from the '
                     f'spend form, which asks')
-        granted = spend_owner(data, spend.trait_name, power_name)     # by a predator type: no entry
-        if held is None and spend.current_dots and not (
-                granted and split_name(spend.trait_name)[0]) and any(
+        if held is None:
+            held = named_dots(data, spend.trait_name, power_name)
+        if held is None and spend.current_dots and any(
                 _name_key(item.get('name')) == _name_key(
                     _effective_advantage_name(spend.trait_name, power_name))
                 for field in ('backgrounds', 'merits') for item in _list(data.get(field))
@@ -1066,7 +1067,10 @@ def stage_reversed_sheet(draft, data: dict, name: str) -> None:
     """Stage a sheet plan_sheet_reversal worked out, and its wiki stats section: no commit."""
     draft.character_data = json.dumps(data)
     draft.updated_at = datetime.now(timezone.utc)
+    _stage_wiki_stats(name, data)
 
+
+def _stage_wiki_stats(name: str, data: dict) -> None:
     wiki_page = _find_character_wiki_page(name)
     if wiki_page:
         try:
@@ -1112,8 +1116,11 @@ def _reversible_advantages(data: dict, trait_name: str, power_name: str) -> list
     its name, and the page a refund alone. Nothing is guessed here.
     """
     meant = _spend_advantages(data, trait_name, power_name)
-    return [(field, item) for field in ('backgrounds', 'merits') for item in _list(data.get(field))
-            if any(item is m for m in meant)]
+    if split_name(trait_name)[0] and not spend_owner_text(power_name):
+        # Bought before nicknames, or through the bot: never one a later request created.
+        meant = [m for m in meant if not made_by_a_named_request(m)]
+    return [(field, item) for field, item in entries(data)
+            if field in ('backgrounds', 'merits', 'picks') and any(item is m for m in meant)]
 
 
 def spend_owner_for(character_name: str, trait_name: str, chosen: str, seen: str = '',
@@ -1201,6 +1208,7 @@ def change_sheet(draft, seen: str, change, *, says: str, **audit) -> tuple[str, 
         if result.rowcount != 1:
             db.session.rollback()
             return changed_meanwhile, 'danger'
+        _stage_wiki_stats(audit['target'], data)
         db_service.stage_audit_row(details=details, **audit)
         db.session.commit()
     except Exception as exc:
@@ -1252,7 +1260,7 @@ def set_entry_level(data: dict, field: str, item: dict, level: int) -> None:
     if level > 0:
         item['level'] = level
     else:
-        data[field] = [entry for entry in data[field] if entry is not item]
+        remove_entry(data, field, item)
 
 
 def _purchase_still_on_sheet(data: dict, spend, power_name: str) -> bool:
@@ -1438,7 +1446,7 @@ def _with_predator_entries(data: dict, merits: list, flaws: list) -> tuple[list,
     merits, flaws = list(merits), list(flaws)
     predator = data.get('predatorType')
     picks = predator.get('pickedMeritsAndFlaws') if isinstance(predator, dict) else None
-    extra = [dict(g) for g in predator_type_grants(data)]
+    extra = [dict(g) for g in predator_type_grants(less_lost_grants(data)) if not raised_grant(data, g)]
     extra += [p for p in picks if isinstance(p, dict) and isinstance(p.get('name'), str)] \
         if isinstance(picks, list) else []
     for item in extra:

@@ -138,10 +138,17 @@
                     <input type="hidden" name="sheet" value="{{ sheet_mark }}">
                     {% for main in owner_form.mains %}
                     <div>
-                        <label for="nick-{{ main.place }}" class="mb-1">{{ main.label }}: nickname</label>
+                        <label for="nick-{{ main.place }}" class="mb-1">{{ main.label }}: {{ 'sphere' if main.choices else 'nickname' }}</label>
+                        {% if main.choices %}
+                        <select name="nick-{{ main.place }}" id="nick-{{ main.place }}" class="form-select form-select-sm{% if not main.nickname %} border-warning{% endif %}">
+                            {% if not main.nickname %}<option value="{{ '' }}" disabled selected>Pick its sphere</option>{% endif %}
+                            {% for name in main.choices %}<option {% if name == main.nickname %}selected{% endif %}>{{ name }}</option>{% endfor %}
+                        </select>
+                        {% else %}
                         <input type="text" name="nick-{{ main.place }}" id="nick-{{ main.place }}" value="{{ main.nickname }}"
                                maxlength="{{ nickname_max }}" class="form-control form-control-sm{% if not main.nickname %} border-warning{% endif %}">
-                        {% if not main.nickname %}<small class="text-warning">Needs a nickname.</small>{% endif %}
+                        {% endif %}
+                        {% if not main.nickname %}<small class="text-warning">Needs a {{ 'sphere' if main.choices else 'nickname' }}.</small>{% endif %}
                     </div>
                     {% endfor %}
                     {% for row in owner_form.rows %}
@@ -173,7 +180,7 @@
                         <i class="bi bi-check2"></i> Save
                     </button>
                 </form>
-                {% for main in owner_form.mains if main.can_lose %}
+                {% for main in owner_form.mains %}
                 <details class="mt-2 border-top pt-2">
                     <summary>{{ main.label }}: lost in play</summary>
                     <form method="POST" action="{{ url_for('roster.set_belongs_to', name=char.character_name) }}" class="mt-2">
@@ -187,14 +194,23 @@
                             <label class="form-check-label" for="keep-{{ main.place }}-{{ place }}">Keep {{ label }}</label>
                         </div>
                         {% endfor %}
-                        {% else %}
+                        {% elif not main.unsettled %}
                         <p class="mb-1">Nothing is linked to it.</p>
+                        {% endif %}
+                        {% if main.unsettled %}
+                        <p class="mb-1">It is not recorded whose these are. Tick what goes with it; the rest stays.</p>
+                        {% for place, label in main.unsettled %}
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="take-{{ place }}" id="take-{{ main.place }}-{{ place }}" value="1">
+                            <label class="form-check-label" for="take-{{ main.place }}-{{ place }}">Remove {{ label }}</label>
+                        </div>
+                        {% endfor %}
                         {% endif %}
                         <button type="submit" class="btn btn-sm btn-outline-danger mt-1">Remove {{ main.label }}</button>
                     </form>
                 </details>
                 {% endfor %}
-                <div class="form-text mt-2">No XP is charged or refunded. The change is audited.</div>
+                <div class="form-text mt-2">No XP is charged or refunded. The change is audited. The Backgrounds tracker and coterie donations are kept separately: correct those by hand.</div>
             </div>
         </div>
         {% endif %}

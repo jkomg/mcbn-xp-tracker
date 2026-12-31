@@ -50,10 +50,12 @@ export const withPredatorTypeGrants = <T>(characterData: T): T => {
 
 /**
  * The sheet's backgrounds, merits and flaws with predator-type grants folded in,
- * for display. A grant the player raised in Freebies keeps the higher rating.
+ * for display. A grant the player raised in Freebies keeps the higher rating. One lost in
+ * play is left out, and so is one raised under its other name (Retainers, as Retainer),
+ * whose entry the web app gives the grant's id.
  */
 export const listsWithPredatorTypeGrants = (
-    character: Pick<Character, "predatorType" | "age_category" | "backgrounds" | "merits" | "flaws">
+    character: Pick<Character, "predatorType" | "age_category" | "backgrounds" | "merits" | "flaws" | "lost_grants">
 ): Pick<Character, "backgrounds" | "merits" | "flaws"> => {
     const lists = {
         backgrounds: [...(character.backgrounds ?? [])],
@@ -61,6 +63,9 @@ export const listsWithPredatorTypeGrants = (
         flaws: [...character.flaws],
     }
     for (const grant of predatorTypeGrants(character)) {
+        const id = `predator:${grant.name.toLowerCase()}`
+        const raised = !grant.name.startsWith("Allies") && [...lists.backgrounds, ...lists.merits].some((i) => i.uid === id)
+        if (raised || character.lost_grants?.includes(id)) continue
         const list = grant.type === "flaw" ? lists.flaws : grant.background ? lists.backgrounds : lists.merits
         const existing = list.findIndex((item) => item.name === grant.name)
         if (existing >= 0) {

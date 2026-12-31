@@ -28,7 +28,7 @@ from sqlalchemy import func
 
 from app.background_owners import (
     BACKGROUND_EXTRAS, FIELDS, Owner, entries, is_a, known_loresheets, link_of, owner_note, owners,
-    ATTACHED, same_spend_owner, set_owner, spend_entries, spend_note, spend_owner_text,
+    ATTACHED, same_spend_owner, set_owner, spend_entries, spend_note, spend_owner_text, split_name,
 )
 from app.character_sheet import (
     INGRAINED_CATEGORY, INGRAINED_SOURCE, _DISCIPLINE_CATEGORIES, _RITUAL_KINDS, _SKILL_CATEGORIES,
@@ -520,7 +520,9 @@ def _custom_entries(data: dict, spend) -> list[_Entry]:
                 if same and any(spend_owner_text(row.power_name) and _key(_sheet_name(row)) == _key(item['name'])
                                 and any(i is item for i in spend_entries(
                                     data, row.trait_name, row.power_name, _sheet_name(row)))
-                                for row in others if row.spend_category == ADVANTAGE):
+                                for row in others if row.spend_category == ADVANTAGE) and not (
+                        # A raise that did not say which may have raised this one.
+                        split_name(spend.trait_name)[0] and spend.current_dots and not spend_owner_text(spend.power_name)):
                     continue        # another purchase's
                 name, left = item['name'].strip(), max(0, level - bought)
 
