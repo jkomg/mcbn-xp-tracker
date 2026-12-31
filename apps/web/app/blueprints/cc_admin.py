@@ -1366,12 +1366,11 @@ def sheet_import_approve(draft_id):
             CharacterDraft.status == 'approved',
             CharacterDraft.id != draft.id,
         )
-        # The write first: it takes the write lock, so the sheet read after it is the one
-        # this approval replaces.
-        prior_ids = [row.id for row in prior.with_entities(CharacterDraft.id)]
+        # A write that changes nothing comes first: it takes the write lock, so the sheet read
+        # after it is the one this approval replaces.
+        prior.update({'status': 'approved'})
+        replaced = prior.with_entities(CharacterDraft.character_data).limit(1).scalar()
         prior.update({'status': 'superseded'})
-        replaced = db.session.query(CharacterDraft.character_data).filter(
-            CharacterDraft.id.in_(prior_ids)).limit(1).scalar() if prior_ids else None
 
     # Spends approved since the import was made may have bought Ingrained powers it
     # predates: mark those that it holds, so they stay out of the rating (#530).

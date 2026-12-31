@@ -34,7 +34,7 @@ from app.character_sheet import (
 )
 from app.cc_normalize import scrub_unencodable_text
 from app.db import Coterie, DbCharacterBackground, DbSpendRequest, db
-from app.name_match import name_matches
+from app.name_match import name_key, name_matches
 
 ACKNOWLEDGEMENT = (
     'I have reviewed the items above. I understand this reversal may leave the sheet breaking '
@@ -486,8 +486,11 @@ def _spends_built_on(spend, data: dict) -> dict[Any, str]:
             lines['specialty', skill] = (
                 f'{_title(skill)} specialty {", ".join(bought)} was bought with XP and needs this skill.')
     for row in _approved(spend).filter(DbSpendRequest.depends_on == spend.row_index):
-        lines['filed', row.id] = (f'{_bought(row)} ({row.character_name}) was filed as depending '
-                                  f'on this purchase.')
+        # depends_on is what a player's form sent. Another character's purchase is given by its
+        # number only: the reversed character's player reads this list in the changelog.
+        what = f'{_bought(row)} ({row.character_name})' if name_key(row.character_name) == name_key(spend.character_name) else (
+            f"Another character's spend (number {row.id})")
+        lines['filed', row.id] = f'{what} was filed as depending on this purchase.'
     return lines
 
 
