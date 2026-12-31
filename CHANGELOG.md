@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Deleting a coterie hands its donated backgrounds back whole (Fixes #645).**
+  Staff **Delete Coterie** cleared each donated background's `donated_coterie_id`
+  but did not cancel the coterie's outstanding blanks, unlike a player withdrawing
+  a donation (`undonate_background`) or staff removing a member (`remove_member`).
+  A background the coterie had blanked went back to its owner with those dots still
+  blanked (a Haven at 3 dots showed 2 blanked, 1 available) until their release
+  night, with no coterie left to spend them. `delete` now calls
+  `discard_outstanding_blanks` on every donated background, whoever owns it, in the
+  same transaction as the delete and its audit row, so a failure anywhere leaves
+  the coterie, its donations and their blanks exactly as they were. Released lots
+  are history and stay; other coteries are untouched. The `coterie_deleted` audit
+  entry now lists the donations returned and the dots cancelled
+  (`... Donations returned: Haven of Fiora (2 blanked dot(s) cancelled), Contacts of
+  Fiora. 2 blanked dot(s) cancelled in all.`); a coterie with no donations keeps the
+  entry it had. No migration: blank state still lives only in
+  `character_background_blanks`. Coteries deleted before this change are not
+  repaired: a background left blanked by an earlier delete still returns on its
+  normal release night.
 - **Atlas domain borders follow real streets, rivers and the county line (Refs #497,
   #639).** The nine domain outlines were rough hand-drawn polygons that put real
   places in the wrong domain (Crieve Hall showed as Midtown, Glencliff as Antioch,

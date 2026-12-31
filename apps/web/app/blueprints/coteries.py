@@ -1826,10 +1826,23 @@ def delete(slug: str):
     if not _claim(Coterie, coterie.id, {}, status=Coterie.__table__.c.status):
         flash(f'Coterie "{name}" no longer exists (it was just deleted).', 'warning')
         return redirect(url_for('coteries.index'))
-    # Clear background donation references before deleting
-    DbCharacterBackground.query.filter_by(donated_coterie_id=coterie.id).update(
-        {'donated_coterie_id': None}
-    )
+    # Hand every donated background back, as undonate_background and remove_member
+    # do: end the donation and cancel the coterie's outstanding blanks, so each goes
+    # back to its owner at full rating. Clearing donated_coterie_id alone left the
+    # dots blanked on a background nobody could spend from (#645). All of it is in
+    # the delete's transaction (_commit_audited), so nothing is half-done.
+    returned = DbCharacterBackground.query.filter_by(
+        donated_coterie_id=coterie.id,
+    ).order_by(DbCharacterBackground.id).all()
+    returned_names = []
+    cancelled = 0
+    for bg in returned:
+        bg.donated_coterie_id = None
+        dots = db_service.discard_outstanding_blanks(bg)
+        cancelled += dots
+        label = f'{bg.background_name} of {bg.character_name}'
+        returned_names.append(
+            f'{label} ({dots} blanked dot(s) cancelled)' if dots else label)
     DbCharacterBackground.query.filter_by(donation_pending_coterie_id=coterie.id).update(
         {'donation_pending_coterie_id': None}
     )
@@ -1838,10 +1851,14 @@ def delete(slug: str):
     status, creation_state = coterie.status, coterie.creation_state
     member_count = len(coterie.members)
     db.session.delete(coterie)  # cascades members + advantages
+    details = (f'Deleted (status {status}, creation state {creation_state or "none"}, '
+               f'{member_count} member(s)).')
+    if returned_names:
+        details += f' Donations returned: {", ".join(returned_names)}.'
+    if cancelled:
+        details += f' {cancelled} blanked dot(s) cancelled in all.'
     if not _commit_audited(
-            _staff_name(), 'coterie_deleted', name,
-            f'Deleted (status {status}, creation state {creation_state or "none"}, '
-            f'{member_count} member(s)).', f'delete "{name}"'):
+            _staff_name(), 'coterie_deleted', name, details, f'delete "{name}"'):
         return redirect(url_for('coteries.manage', slug=slug))
     flash(f'Coterie "{name}" deleted.', 'success')
     return redirect(url_for('coteries.index'))
