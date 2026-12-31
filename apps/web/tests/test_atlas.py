@@ -29,9 +29,13 @@ WEB = HERE.parent
 REPO = WEB.parent.parent
 KML = REPO / 'docs' / 'reference' / 'maps' / 'mcbn-domains-and-merits.kml'
 README = REPO / 'docs' / 'reference' / 'maps' / 'README.md'
+BORDERS = REPO / 'docs' / 'reference' / 'maps' / 'mcbn-domain-borders.geojson'
+BUILD_SCRIPT = WEB / 'scripts' / 'build_atlas_geojson.py'
 GEOJSON = WEB / 'app' / 'atlas_data' / 'mcbn-domains-and-merits.geojson'
 ATLAS_JS = WEB / 'app' / 'static' / 'atlas' / 'atlas.js'
 KML_NS = {'k': 'http://www.opengis.net/kml/2.2'}
+
+ORIGINAL_KML_SHA256 = '1691631ccd72958e1fb03f90f351e366957677d90ffbaff0afef6bf1b7bb9511'
 
 STAFF_ID = '900'
 PLAYER_ID = '111'
@@ -586,6 +590,7 @@ def test_geojson_matches_kml_counts_and_names_per_folder():
 
 
 def test_geojson_matches_kml_geometry_and_descriptions():
+    """Everything but the nine domain outlines is the KML's, unchanged (#639)."""
     kml = _kml_placemarks()
     features = json.loads(GEOJSON.read_text(encoding='utf-8'))['features']
     by_layer = {}
@@ -597,7 +602,8 @@ def test_geojson_matches_kml_geometry_and_descriptions():
             kind, pairs = _kml_geom(pm)
             kinds.append(kind)
             assert feature['geometry']['type'] == kind
-            assert _flatten(feature['geometry']['coordinates']) == pairs
+            if layer != 'domains':             # the borders file draws the domains
+                assert _flatten(feature['geometry']['coordinates']) == pairs
             assert feature['properties']['description'] == \
                    (pm.findtext('k:description', namespaces=KML_NS) or '').strip()
     assert (kinds.count('Polygon'), kinds.count('Point'), kinds.count('LineString')) == (9, 47, 3)
@@ -612,10 +618,70 @@ def test_geojson_records_provenance_matching_the_kml_and_readme():
     assert prov['source_title'] == 'Music City by Night: Domains and Merits'
 
 
-def test_geojson_is_what_the_build_script_produces():
-    spec = importlib.util.spec_from_file_location('build_atlas_geojson',
-                                                  WEB / 'scripts' / 'build_atlas_geojson.py')
+def test_kml_is_still_the_original_file_byte_for_byte():
+    # The reference KML is never edited: the redrawn borders live in their own file (#639).
+    assert hashlib.sha256(KML.read_bytes()).hexdigest() == ORIGINAL_KML_SHA256
+    assert f'Original SHA-256: `{ORIGINAL_KML_SHA256}`' in README.read_text(encoding='utf-8')
+
+
+def test_geojson_records_the_borders_source_licence_and_checksum():
+    prov = json.loads(GEOJSON.read_text(encoding='utf-8'))['provenance']
+    digest = hashlib.sha256(BORDERS.read_bytes()).hexdigest()
+    assert prov['borders_sha256'] == digest
+    assert prov['borders_file'] == BORDERS.relative_to(REPO).as_posix()
+    assert digest in README.read_text(encoding='utf-8')
+    # The lines follow OpenStreetMap roads, rivers and the county line (ODbL).
+    for text in (prov['borders_license'], README.read_text(encoding='utf-8')):
+        assert 'OpenStreetMap' in text and 'ODbL' in text
+    assert 'openstreetmap.org/copyright' in prov['borders_license']
+    assert 10 <= prov['borders_simplify_tolerance_m'] <= 15
+    assert prov['borders_vertices'] < prov['borders_source_vertices'] / 2
+
+
+def test_the_page_shows_the_openstreetmap_licence_for_the_borders_next_to_the_map():
+    app = _app()
+    data = _client(app, PLAYER_ID).get('/atlas/data.json').get_json()
+    assert 'OpenStreetMap contributors' in data['provenance']['borders_license']
+    assert 'ODbL' in data['provenance']['borders_license']
+    assert 'borders_sha256' not in data['provenance']            # only the licence line is public
+    code = ATLAS_JS.read_text(encoding='utf-8')
+    assert 'data.provenance.borders_license' in code
+    # ...and the always-visible map credit still names OpenStreetMap and links its copyright page.
+    assert "{ text: 'OpenStreetMap', href: 'https://www.openstreetmap.org/copyright' }" in code
+
+
+def test_only_the_domain_geometry_differs_from_a_plain_kml_conversion():
+    module = _build_module()
+    plain = module.convert_kml(KML)['features']
+    built = json.loads(GEOJSON.read_text(encoding='utf-8'))['features']
+    assert [f['id'] for f in built] == [f['id'] for f in plain]
+    for old, new in zip(plain, built):
+        assert new['properties'] == old['properties']             # names, descriptions, styles, ids
+        if old['properties']['layer'] == 'domains':
+            assert new['geometry'] != old['geometry']
+        else:
+            assert new['geometry'] == old['geometry']             # merits and sewers untouched
+
+
+def _build_module():
+    spec = importlib.util.spec_from_file_location('build_atlas_geojson', BUILD_SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert module.render(module.convert(KML)) == GEOJSON.read_text(encoding='utf-8'), \
+    return module
+
+
+def test_geojson_is_what_the_build_script_produces():
+    module = _build_module()
+    assert module.render(module.convert(KML, BORDERS)) == GEOJSON.read_text(encoding='utf-8'), \
         'Stale GeoJSON: run `python scripts/build_atlas_geojson.py` from apps/web'
+
+
+def test_a_rebuild_cannot_bring_the_old_kml_polygons_back():
+    module = _build_module()
+    built = {f['properties']['name']: f['geometry']
+             for f in module.convert(KML, BORDERS)['features'] if f['properties']['layer'] == 'domains'}
+    old = {f['properties']['name']: f['geometry']
+           for f in module.convert_kml(KML)['features'] if f['properties']['layer'] == 'domains'}
+    assert set(built) == set(old) and len(built) == 9
+    assert all(built[name] != old[name] for name in built)
+    assert module.DEFAULT_BORDERS == BORDERS                  # the script reads the checked-in file by default
