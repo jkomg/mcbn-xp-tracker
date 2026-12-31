@@ -12,8 +12,13 @@
             <label class="form-label small" for="changelog-note">Add a storyteller note</label>
             <textarea class="form-control form-control-sm" id="changelog-note" name="note" rows="2"
                       maxlength="{{ changelog_note_max }}" required aria-describedby="changelog-note-help"></textarea>
+            <div class="form-check mt-2">
+                <input class="form-check-input" type="checkbox" id="changelog-note-hidden" name="hidden" value="1">
+                <label class="form-check-label" for="changelog-note-hidden">Hide from the player</label>
+            </div>
             <div class="form-text" id="changelog-note-help">
-                The player can read this note. It can't be edited or deleted once added.
+                The player can read this note unless you hide it. If you hide it, they still see that a
+                hidden note was added, by whom and when. A note can't be changed or deleted once added.
             </div>
             <button type="submit" class="btn btn-sm btn-outline-secondary mt-2">Add note</button>
         </form>

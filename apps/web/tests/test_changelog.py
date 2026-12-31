@@ -241,6 +241,26 @@ def test_a_storyteller_note_is_shown_to_the_player(app):
         assert DbAuditLog.query.one().details.startswith('Note: ')  # never a formula in the mirror
 
 
+def test_a_hidden_note_shows_its_text_to_staff_only(app):
+    _staff(app).post('/roster/Éva/changelog/note', data={'note': 'the Prince knows', 'hidden': '1'})
+    for path in ('/player/Éva/changelog?fragment=1', '/player/Éva/changelog'):
+        player = _player(app).get(path).get_data(as_text=True)
+        assert 'Prince' not in player
+        assert '(This note is hidden from player&#39;s view)' in player and 'by Story Teller' in player
+        assert '(hidden from player) the Prince knows' in _staff(app).get(path).get_data(as_text=True)
+    # No other page the player opens carries it.
+    for path in ('/player/Éva', '/player/Éva/sheet', '/player/Éva/export.csv'):
+        assert 'Prince' not in _player(app).get(path).get_data(as_text=True)
+
+
+def test_staff_previewing_as_the_player_see_what_the_player_sees(app):
+    staff = _staff(app)
+    staff.post('/roster/Éva/changelog/note', data={'note': 'the Prince knows', 'hidden': '1'})
+    with staff.session_transaction() as sess:
+        sess['view_as'] = {'discord_id': OWNER, 'display_name': 'owner'}
+    assert 'Prince' not in _page(app, client=staff)
+
+
 @pytest.mark.parametrize('note', ['', '   ', 'x' * (NOTE_MAX + 1)])
 def test_an_empty_or_too_long_note_is_refused(app, note):
     _staff(app).post('/roster/Éva/changelog/note', data={'note': note})
@@ -267,7 +287,7 @@ def test_the_changelog_follows_a_rename(app):
         _log(app, action, f'entry-{action}.')
     with app.app_context():
         DBService().rename_character('Éva', 'Nadia')
-    page = _page(app, 'Nadia')
+    page = _page(app, 'Nadia', _staff(app))  # staff, who also get a hidden note's text
     for action in CHANGELOG_ACTIONS:
         assert f'entry-{action}.' in page
 

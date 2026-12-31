@@ -459,8 +459,8 @@ def detail(name):
 @bp.route('/<name>/changelog/note', methods=['POST'])
 @require_staff
 def add_changelog_note(name):
-    """Add a storyteller's note to the character's changelog. The player can read it,
-    and no route edits or deletes one. Log-only: the note is itself an audit entry."""
+    """Add a storyteller's note to the character's changelog. The player can read it
+    unless it is marked hidden, and no route edits or deletes one. Log-only: the note is itself an audit entry."""
     char_row = find_character(name)
     if not char_row:
         abort(404)
@@ -470,8 +470,11 @@ def add_changelog_note(name):
     elif len(text) > NOTE_MAX:
         flash(f'A note is limited to {NOTE_MAX} characters; yours has {len(text)}. It was not saved.', 'danger')
     else:
-        add_note(get_staff_user(), char_row.character_name, text)
-        flash('Note added to the changelog. The player can read it.', 'success')
+        hidden = request.form.get('hidden') == '1'
+        add_note(get_staff_user(), char_row.character_name, text, hidden=hidden)
+        flash('Note added to the changelog. ' + (
+            'The player sees that a hidden note was added, not what it says.' if hidden
+            else 'The player can read it.'), 'success')
     return redirect(url_for('roster.detail', name=char_row.character_name, _anchor='changelog'))
 
 

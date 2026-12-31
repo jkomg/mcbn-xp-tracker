@@ -21,6 +21,8 @@ from .db import CharacterDraft, DbAuditLog, DbCharacter, db
 from .name_match import name_matches
 
 NOTE_ACTION = 'changelog_note'
+HIDDEN_NOTE_ACTION = 'changelog_note_hidden'  # its text is for staff only: see get_changelog
+HIDDEN_FROM_PLAYER = "(This note is hidden from player's view)"
 DETAILS_ACTION = 'character_details_changed'
 NOTE_MAX = 2000
 # In front of a stored note, so its text can never start a spreadsheet formula in the mirror.
@@ -60,6 +62,7 @@ CHANGELOG_ACTIONS = {
     'coterie_member_removed': ('Removed from coterie', 'background'),
     'coterie_donation_approved': ('Background donation approved', 'background'),
     NOTE_ACTION: ('Storyteller note', 'note'),
+    HIDDEN_NOTE_ACTION: ('Storyteller note', 'note'),
 }
 
 # Roster fields about the character itself. The others (staff notes, enemy, channel and
@@ -129,11 +132,12 @@ def detail_changes(before, updates: dict) -> str:
         if field in updates and (updates[field] or '') != (getattr(before, field, '') or ''))
 
 
-def add_note(staff_user: str, character_name: str, text: str) -> None:
-    """Save a storyteller's note. There is deliberately no way to edit or delete one."""
+def add_note(staff_user: str, character_name: str, text: str, hidden: bool = False) -> None:
+    """Save a storyteller's note. There is deliberately no way to edit, delete or later
+    hide or reveal one."""
     db.session.add(DbAuditLog(
         timestamp=datetime.utcnow().strftime('%Y%m%d %H:%M:%S'), staff_user=staff_user,
-        action_type=NOTE_ACTION, target_character=character_name, details=_NOTE_PREFIX + text))
+        action_type=HIDDEN_NOTE_ACTION if hidden else NOTE_ACTION, target_character=character_name, details=_NOTE_PREFIX + text))
     db.session.commit()
 
 
@@ -144,8 +148,11 @@ def _when(raw: str) -> str:
         return raw or '—'
 
 
-def get_changelog(character: DbCharacter) -> tuple[list[dict], bool]:
+def get_changelog(character: DbCharacter, for_staff: bool = False) -> tuple[list[dict], bool]:
     """(entries newest first, whether an earlier namesake's entries were left out).
+
+    A note hidden from the player keeps its place, date and author for everyone, so the
+    player knows one was added; its text is returned only with ``for_staff``.
 
     The audit log knows characters by name only and outlives them, so a new character may
     have a deleted one's name (the whole roster is cleared for a new game, #623). Entries
@@ -172,8 +179,10 @@ def get_changelog(character: DbCharacter) -> tuple[list[dict], bool]:
     for row in kept:
         label, kind = CHANGELOG_ACTIONS[row.action_type]
         details = row.details or ''
-        if row.action_type == NOTE_ACTION:
+        if row.action_type in (NOTE_ACTION, HIDDEN_NOTE_ACTION):
             details = details.removeprefix(_NOTE_PREFIX)
+            if row.action_type == HIDDEN_NOTE_ACTION:
+                details = f'(hidden from player) {details}' if for_staff else HIDDEN_FROM_PLAYER
             summary, changes = details, []
         else:
             if row.action_type == 'staff_background_blank' and PUBLIC_BLANK_NOTE not in details:
