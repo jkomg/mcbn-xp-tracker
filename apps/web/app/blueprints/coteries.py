@@ -1545,24 +1545,27 @@ def _unexplained_pool_spend(coterie: Coterie) -> int:
     Allocating to Chasse, Lien or Portillon writes no row: the dots go straight onto
     the rating and out of the pool, and the schema records how many went into which
     rating nowhere. So the amount a take-back may return is derived, not stored: what
-    the pool says has been spent (`_creation_budget()['used']`), less every dot a row
-    explains: the creation backgrounds and merits, and the pool advantages a member
-    bought (`add_advantage` drains the pool for them but leaves them unmarked; staff
-    rows carry `added_by == 'staff'` and cost the pool nothing).
+    the pool says has been spent (`_creation_budget()['used']`), less every dot an
+    advantage row could explain.
+
+    *Every* non-flaw advantage row is counted as explained, whoever wrote it and
+    whatever its `added_by` says. A staff-added advantage (`add_advantage`, no pool
+    drain) cannot be told apart from a member's by that string: it holds the member's
+    character name, so a character literally named `staff` is indistinguishable from the
+    staff marker, and trusting it let that member's pool advantage be mistaken for free.
+    Nothing but the string separates the two and the schema may not change, so the
+    ambiguous row is resolved the safe way: treated as paid for. The consequence is
+    deliberate and one-sided: a staff-added advantage (or a donated background) reduces
+    what members can take back, never the reverse, so the answer only ever errs low.
 
     The result is the most that creation can have put into the domain ratings, and it
     never exceeds what was spent, so returning it dot for dot cannot refill the pool
     past what the members were given. What it cannot know is which rating those dots
     went into: staff may have moved them (`update_domain`), so a take-back is bounded
     by this total and by the chosen rating being above 0, not by that rating's own
-    history. It errs low: a staff advantage added by a character who is also a member
-    is counted as a member's, which only shrinks the answer and refuses a take-back.
+    history.
     """
-    explained = sum(
-        a.dots for a in coterie.advantages
-        if a.advantage_type != 'flaw'
-        and (a.notes == _CREATION_MARKER or a.added_by != 'staff')
-    )
+    explained = sum(a.dots for a in coterie.advantages if a.advantage_type != 'flaw')
     return max(0, _creation_budget(coterie)['used'] - explained)
 
 

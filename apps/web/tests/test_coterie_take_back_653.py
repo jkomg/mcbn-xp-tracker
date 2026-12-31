@@ -7,8 +7,9 @@ deletes rows) could never undo it. `creation_take_back` is the undo, one dot per
 The hard part is staff: `update_domain` rewrites a rating without touching the pool, so
 a rating on a forming coterie is not "what creation spent". Nothing records how much of a
 rating creation paid for (and there is no column to), so the undo is bounded by the pool
-itself: the dots drained from it that no creation trait explains (`used` minus the
-creation backgrounds and merits). A take-back is refused when that is 0, so the pool can
+itself: the dots drained from it that no advantage row explains (`used` minus every
+non-flaw advantage row, whoever added it: `added_by` is never trusted, so a staff-added
+advantage only shrinks the allowance). A take-back is refused when that is 0, so the pool can
 never be refilled past what the members were given, whatever staff did to the ratings.
 
 Everything is driven through the real routes.
@@ -195,6 +196,53 @@ def test_pool_advantages_a_member_bought_are_not_counted_as_domain_spend():
     _take_back(fiora, 'portillon')
 
     assert (_rating(app, 'portillon'), _pool(app, coterie_id)) == (2, 2)
+
+
+def test_a_member_whose_character_is_named_staff_cannot_inflate_the_pool():
+    """`add_advantage` stores the member's character name in `added_by`, so a character
+    literally named `staff` looks exactly like the staff marker. Marcus (`staff`) buys
+    Contacts 2 from the pool, then staff set Chasse 2 for free. Taking back Chasse twice
+    must not return the 2 dots Contacts cost (that would put the pool at 4 while Contacts
+    stays): `added_by` is never trusted, so Contacts counts as paid-for spend."""
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('staff', '222')])
+    marcus = _client(app, '222')
+    marcus.post(f'/coteries/{SLUG}/advantages',
+                data={'name': 'Contacts', 'dots': 2, 'advantage_type': 'merit'})
+    assert _pool(app, coterie_id) == 2
+    _staff_sets(app, chasse=2)
+
+    for _ in range(2):
+        _take_back(_client(app, '111'), 'chasse')
+
+    assert _rating(app, 'chasse') == 2
+    assert _pool(app, coterie_id) == 2
+    with app.app_context():
+        assert [a.dots for a in CoterieAdvantage.query.filter_by(coterie_id=coterie_id)] == [2]
+
+
+def test_a_staff_added_advantage_also_reduces_what_members_can_take_back():
+    """Documented consequence of never trusting `added_by`: an advantage staff add (it
+    costs the pool nothing) is counted as explained spend like any other, so it only ever
+    shrinks the allowance. Fiora spends 2 on Chasse; staff add Contacts 1 for free; only
+    1 of Fiora's 2 dots can then be taken back (never more than the pool was given)."""
+    app = _app()
+    coterie_id = _two_members(app)
+    fiora = _client(app, '111')
+    _allocate(fiora, 'chasse', 2)
+    resp = _client(app, STAFF_ID).post(
+        f'/coteries/{SLUG}/advantages',
+        data={'name': 'Contacts', 'dots': 1, 'advantage_type': 'merit'})
+    assert resp.status_code == 302
+    with app.app_context():
+        assert CoterieAdvantage.query.filter_by(coterie_id=coterie_id).count() == 1
+    assert _pool(app, coterie_id) == 2
+
+    _take_back(fiora, 'chasse')
+    _take_back(fiora, 'chasse')
+
+    assert (_rating(app, 'chasse'), _pool(app, coterie_id)) == (1, 3)
+    assert any('no creation dot was spent' in m.lower() for m in _flashes(fiora))
 
 
 def test_a_dot_cannot_be_taken_back_once_submitted():

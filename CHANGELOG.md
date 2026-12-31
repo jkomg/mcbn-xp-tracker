@@ -15,8 +15,11 @@
   the same dot finds the rating already lowered and is refused. *The floor:* nothing
   records how many dots creation put into each rating, and staff can rewrite a rating at
   any time, so the undo is bounded by the pool instead: the dots the pool says were
-  spent (`used`) less every dot a row explains (creation Backgrounds and Merits, and
-  pool advantages a member bought). A take-back is refused when that is 0 or the rating
+  spent (`used`) less the dots of every non-flaw advantage row, whoever wrote it
+  (`added_by` is never trusted: `add_advantage` stores a member's character name there,
+  so a character named `staff` is indistinguishable from the staff marker). The cost is
+  one-sided and deliberate: an advantage staff add, or a donated background, now also
+  reduces what members can take back, never the reverse. A take-back is refused when that is 0 or the rating
   is 0, so dots staff added to a rating are never turned into pool dots and the pool can
   never be refilled past what the members were given. It cannot tell *which* rating a
   spent dot went into, so if staff moved dots between ratings the member may take them
