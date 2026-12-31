@@ -931,6 +931,7 @@ class SheetReversal(NamedTuple):
                             # this purchase's dots taken off, for staff to choose
     lowered_to: int | None
     moved: bool = False     # the rating was not the one this purchase left
+    twins: bool = False     # another entry of the same name is on the sheet
 
 
 def plan_sheet_reversal(spend) -> SheetReversal:
@@ -948,8 +949,9 @@ def plan_sheet_reversal(spend) -> SheetReversal:
       it out of order leaves the later one looking like this, with its dot still there.
 
     Raises SheetReversalRefused where the site cannot tell what to undo: a named item
-    (power, ritual, loresheet dot, specialty) held in another form, two entries of one
-    trait, or a misshapen part of the sheet.
+    (power, ritual, loresheet dot, specialty) held in another form, a trait listed more than
+    once above where this spend started with none at the rating it left, or a misshapen part
+    of the sheet.
     """
     from app.name_match import ambiguous_character_names
 
@@ -992,7 +994,10 @@ def plan_sheet_reversal(spend) -> SheetReversal:
         if _apply_reverse_patch(after, spend.spend_category, spend.trait_name, power_name,
                                 spend.current_dots, spend.new_dots):
             if rated:
+                named = [item for field in ('backgrounds', 'merits') for item in _list(before.get(field))
+                         if isinstance(item, dict) and _name_key(item.get('name')) == _name_key(label)]
                 return found._replace(after=after, held=spend.new_dots,
+                                      twins=spend.spend_category not in _SKILL_CATEGORIES and len(named) > 1,
                                       change=f'{label} {spend.new_dots} to {spend.current_dots}')
             dot = f' dot {spend.new_dots}' if spend.spend_category == 'Loresheet' else ''
             return found._replace(after=after, change=f'{label}{dot} removed')
@@ -1006,6 +1011,8 @@ def plan_sheet_reversal(spend) -> SheetReversal:
                 return found._replace(after=after, held=raised[0].rating, moved=True,
                                       change=f'{label} {raised[0].rating} to {target}')
             remains = bool(raised)
+            if len(slots) > 1 and not raised:
+                return found._replace(held=max(slot.rating for slot in slots))
             if len(slots) == 1:
                 held = slots[0].rating
                 target = max(1 if spend.spend_category == 'Attribute' else 0, held - bought)

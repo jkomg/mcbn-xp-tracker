@@ -30,7 +30,7 @@
 
     {% if plan.entry %}
     <input type="hidden" name="entry" value="{{ plan.entry }}">
-    <p>{{ item }} was not found under that name. You picked the entry shown in the sheet change above as this purchase.
+    <p>{{ item }} was not found as it was bought. You picked the entry shown in the sheet change above as this purchase.
         <button type="submit" form="reverse-restart" class="btn btn-sm btn-outline-secondary">Pick again</button></p>
     {% endif %}
 
@@ -42,7 +42,7 @@
     <div class="card mb-3"><div class="card-body">
         {% if plan.sheet.before is none %}
         <p><strong>{{ spend.character_name }} has no approved sheet on this site</strong>, so there is nothing to take {{ item }} off. Nothing has changed.</p>
-        {% elif plan.sheet.lowered is not none %}
+        {% elif plan.sheet.held %}
         <p><strong>{{ item }} {{ spend.new_dots }} was not found on this sheet.</strong> The sheet shows {{ item }} {{ plan.sheet.held }}. The dot may have been removed by hand, or an earlier purchase of {{ item }} may have been reversed first. Nothing has changed.</p>
         {% else %}
         <p><strong>{{ item }} was not found on this sheet.</strong> It may have been removed by hand, renamed or never added. Nothing has changed.</p>
@@ -65,17 +65,16 @@
         <p class="mb-1">The log has these earlier reversals of {{ spend.trait_name }}:</p>
         {{ listing(plan.earlier) }}
         {% endif %}
-        <div class="mt-3">
-            {% if plan.sheet.lowered is not none %}
-            <div class="form-check mb-2">
-                <input class="form-check-input" type="radio" name="missing" value="lower" id="missing-lower" required {{ 'checked' if decision.missing == 'lower' }}>
-                <label class="form-check-label" style="color:var(--text);" for="missing-lower">Refund {{ spend.verified_cost }} XP and lower the sheet: {{ plan.sheet.change }}. Choose this if the dot this purchase paid for is still there.</label>
-            </div>
-            {% endif %}
-            <div class="form-check">
-                <input class="form-check-input" type="{{ 'radio' if plan.sheet.lowered is not none else 'checkbox' }}" name="missing" value="refund" id="missing-refund" required {{ 'checked' if decision.missing == 'refund' }}>
-                <label class="form-check-label" style="color:var(--text);" for="missing-refund">Refund {{ spend.verified_cost }} XP anyway and leave the sheet as it is.</label>
-            </div>
+        {% if plan.sheet.lowered is not none %}
+        <div class="mb-3">
+            <button type="submit" form="reverse-lower" class="btn btn-outline-secondary">The dot is still there: lower {{ plan.sheet.change }}</button>
+            <div class="small text-muted mt-1">You will see what it changes before anything happens.</div>
+        </div>
+        <p class="mb-0">If the dot is already gone:</p>
+        {% endif %}
+        <div class="form-check mt-3">
+            <input class="form-check-input" type="checkbox" name="missing" value="refund" id="missing-refund" required {{ 'checked' if decision.missing == 'refund' and not problem }}>
+            <label class="form-check-label" style="color:var(--text);" for="missing-refund">Refund {{ spend.verified_cost }} XP anyway and leave the sheet as it is.</label>
         </div>
     </div></div>
     {% endif %}
@@ -83,7 +82,7 @@
     {% if plan.affects %}
     <div class="alert alert-warning">
         <p><strong>This reversal may leave an illegal sheet.</strong>
-        {% if plan.missing and plan.sheet.lowered is not none %}Lowering the sheet{% else %}Reversing <strong>{{ item }} {{ steps }}</strong>{% endif %}
+        Reversing <strong>{{ item }} {{ steps }}</strong>
         for <strong>{{ spend.character_name }}</strong> affects:</p>
         {{ listing(plan.affects) }}
         <div class="form-check mt-3">
@@ -132,10 +131,11 @@
     <a href="{{ url_for('spends.history') }}" class="btn btn-outline-secondary">Cancel</a>
 </form>
 {# Separate forms: picking an entry, or starting over, only shows this page again. #}
-{% for id in ('reverse-pick', 'reverse-restart') %}
+{% for id in ('reverse-pick', 'reverse-lower', 'reverse-restart') %}
 <form method="POST" action="{{ url_for('spends.reverse', row_id=spend.row_index) }}" id="{{ id }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="notes" value="{{ notes }}">
+    {% if id == 'reverse-lower' %}<input type="hidden" name="entry" value="lower">{% endif %}
 </form>
 {% endfor %}
 {% endblock %}
@@ -146,7 +146,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // The browser and the server both check this too; the button just shows it.
     const reason = document.getElementById('notes');
     reason.addEventListener('input', function () {
-        document.querySelectorAll('#reverse-pick, #reverse-restart').forEach(function (other) {
+        document.querySelectorAll('#reverse-pick, #reverse-lower, #reverse-restart').forEach(function (other) {
             other.elements.notes.value = reason.value;
         });
     });

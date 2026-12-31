@@ -631,7 +631,7 @@ def reverse(row_id):
             f'XP restored, character sheet rolled back, and it is back in the pending queue.',
             'success',
         )
-        if plan.sheet.moved or plan.missing:
+        if plan.sheet.moved:
             flash(
                 f'The sheet now has {plan.sheet.change}, so the request back in the queue is out '
                 f'of date. Deny it, and have the player send a new one if they still want the dot.',

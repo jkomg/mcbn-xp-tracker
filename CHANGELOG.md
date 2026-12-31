@@ -22,8 +22,8 @@
   - **Mawla.** Losing one is a heads-up, not a broken rule: the page lists the Disciplines
     and purchases that may have used it, with the reason the player gave.
   - The log keeps the lists shown, the box ticked, the choices and the sheet change.
-  - Still refused, with advice: an entry at another level or spelling than was bought, two
-    entries of one trait, and a damaged part of the sheet.
+  - Still refused, with advice: an entry at another level or spelling than was bought, a
+    trait listed twice with neither at the rating bought, and a damaged part of the sheet.
   - No schema change. Tested on SQLite and `tests/fake_turso.py`, not on real Turso.
 
 - **Atlas domain borders follow real streets, rivers and the county line (Refs #497,

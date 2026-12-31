@@ -28,14 +28,18 @@ from sqlalchemy import func
 from app.character_sheet import (
     INGRAINED_CATEGORY, INGRAINED_SOURCE, _DISCIPLINE_CATEGORIES, _RITUAL_KINDS, _SKILL_CATEGORIES,
     SheetReversalRefused, _effective_advantage_name, _identify_loresheet, _list,
+    loresheet_purchase_matches,
     _normalize_skill_key, plan_sheet_reversal, set_entry_level,
 )
+from app.cc_normalize import scrub_unencodable_text
 from app.db import Coterie, DbCharacterBackground, DbSpendRequest, db
 from app.name_match import name_matches
 
 ACKNOWLEDGEMENT = (
     'I have reviewed the items above. I understand this reversal may leave the sheet breaking '
     'the rules, and I am responsible for correcting it or approving the exception.')
+
+LOWER = 'lower'     # ReversalDecision.entry: take this purchase's dots off what is left
 
 ADVANTAGE = 'Advantage (Merit/Background)'
 # Categories that raise the same rating. Skill and New Skill share one, and so do the
@@ -112,8 +116,9 @@ class ReversalDecision(NamedTuple):
     fingerprint: str = ''
     acknowledged: bool = False
     linked: str = ''            # 'remove' or 'keep'
-    missing: str = ''           # 'refund' or 'lower'
-    entry: str = ''             # the renamed entry staff say this purchase is now
+    missing: str = ''           # 'refund'
+    entry: str = ''             # what staff say a purchase not found is now: a key from
+                                # ReversalPlan.renamed, or LOWER
 
 
 class ReversalNeedsDecision(Exception):
@@ -126,15 +131,14 @@ class ReversalNeedsDecision(Exception):
 
 def decision_problem(plan: ReversalPlan, decision: ReversalDecision) -> str | None:
     """Why `decision` does not settle `plan`: None when it does, '' when none was given."""
+    if decision.fingerprint and decision.fingerprint != plan.fingerprint:
+        return ('The sheet or the spends changed since this page was opened, so nothing was '
+                'done. Please check the details below again.')
     if not plan.needs_decision:
         return None
     if not decision.fingerprint:
         return ''
-    if decision.fingerprint != plan.fingerprint:
-        return ('The sheet or the spends changed since this page was opened, so nothing was '
-                'done. Please check the details below again.')
-    if plan.missing and decision.missing not in (
-            ('refund', 'lower') if plan.sheet.lowered is not None else ('refund',)):
+    if plan.missing and decision.missing != 'refund':
         return 'Choose what to do. Nothing has changed yet.'
     if plan.affects and not decision.acknowledged:
         return 'Tick the box to say you have reviewed the items. Nothing has changed yet.'
@@ -146,27 +150,30 @@ def decision_problem(plan: ReversalPlan, decision: ReversalDecision) -> str | No
 def decided_sheet(plan: ReversalPlan, decision: ReversalDecision) -> dict | None:
     """The sheet to save, or None to leave it alone."""
     if plan.missing:
-        return plan.sheet.lowered if decision.missing == 'lower' else None
+        return None
     return plan.without_linked if plan.linked and decision.linked == 'remove' else plan.sheet.after
 
 
 def decision_record(plan: ReversalPlan, decision: ReversalDecision) -> str:
     """What the log keeps: the sheet change, everything staff were shown, and their answer.
-    One line per item. The character's player may read it too, so it is worded for both."""
+    One line per item, worded so the character's player can be shown it too."""
     def listed(heading: str, lines: list[str]) -> str:
         return '\n'.join([heading, *(f'- {line}' for line in lines)])
 
-    if plan.entry:
+    if plan.entry == LOWER:
+        parts = [f'This purchase was not found on the sheet as bought; staff chose to lower the '
+                 f'sheet. Sheet: {plan.sheet.change}.']
+    elif plan.entry:
         parts = [f'This purchase was not found under its own name; staff picked the entry it is '
                  f'now. Sheet: {plan.sheet.change}.']
     elif not plan.missing:
         parts = [f'Sheet: {plan.sheet.change}.']
-    elif decision.missing == 'lower':
-        parts = [f'This purchase was not found on the sheet as bought; staff chose to lower the '
-                 f'sheet: {plan.sheet.change}.']
     else:
         parts = ['This purchase was not found on the sheet, which was not changed. Staff were '
                  'told and chose to refund it.']
+        if plan.renamed:
+            parts.append(listed('Staff said it was none of these custom entries:',
+                                [label for _key_, label in plan.renamed]))
     if plan.affects:
         parts.append(listed('Staff were warned that this reversal affects:', plan.affects))
         parts.append(f'Staff ticked: "{ACKNOWLEDGEMENT}"')
@@ -178,6 +185,8 @@ def decision_record(plan: ReversalPlan, decision: ReversalDecision) -> str:
     if plan.access:
         parts.append(listed('Staff were told this takes away access these may have used. What was '
                             'learned stays:', plan.access))
+    if plan.notes:
+        parts.append(listed('Staff were asked to check by hand:', plan.notes))
     return '\n'.join(parts)
 
 
@@ -185,7 +194,8 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
     """Everything reversing `spend` would do. Reads only; raises SheetReversalRefused when the
     site cannot tell what to undo.
 
-    `entry` is a key from ``renamed``: the entry staff say a purchase not found is now."""
+    `entry` is what staff say a purchase not found is now: a key from ``renamed``, or LOWER
+    for the dots the trait still has. The plan is then that of any other reversal."""
     sheet = plan_sheet_reversal(spend)
     renamed = []
     if sheet.after is None and sheet.before is not None and sheet.held is None:
@@ -195,11 +205,13 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
         picked = next((e for e in entries if e.key == entry), None)
         if picked:
             sheet = sheet._replace(after=data, change=picked.take())
-    if entry and (sheet.after is None or not renamed):
+    elif entry == LOWER and sheet.lowered is not None:
+        sheet = sheet._replace(after=sheet.lowered, lowered=None, moved=True)
+        renamed = [(LOWER, sheet.change)]
+    if entry and not (renamed and sheet.after is not None):
         raise SheetReversalRefused(
             'The sheet changed since you picked that entry. Nothing was changed. Reverse the '
             'spend again to see the sheet as it is now.')
-    undone = sheet.after if sheet.after is not None else sheet.lowered
     linked: list[str] = []
     notes: list[str] = []
     without_linked = None
@@ -210,25 +222,44 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
         without_linked, linked, notes = _take_off_linked(sheet.before, sheet.after, spend)
 
     lines: dict[Any, str] = {}
+    if sheet.twins:
+        lines['twins'] = (f'The sheet has more than one {_trait(spend)}. The one at '
+                          f'{sheet.held} would be changed.')
     if sheet.moved:
         lines['moved'] = (
             f'{spend.character_name}\'s sheet shows {_trait(spend)} {sheet.held}, not '
             f'{spend.new_dots} as this purchase left it. Reversing takes off only the '
             f'{_dots(spend.new_dots - spend.current_dots)} bought here: {sheet.change}.')
-    for changed in ([undone, without_linked] if linked else [undone]):
+    for changed in ([sheet.after, without_linked] if linked else [sheet.after]):
         if changed is not None:
             for key, line in _newly_unmet(sheet.before, changed).items():
                 lines.setdefault(key, line)
+    if spend.spend_category == 'Loresheet' and sheet.after is not None:
+        typed = _identify_loresheet(spend.trait_name)
+        for held in _list(sheet.after.get('loresheet_purchases')):
+            dot = _int(held.get('dot')) if isinstance(held, dict) else None
+            if dot and dot > spend.new_dots and loresheet_purchase_matches(held, spend.trait_name, dot, typed):
+                lines['power', _key(spend.trait_name), dot] = (
+                    f'{spend.trait_name} dot {dot} is on the sheet, a higher dot of the same loresheet.')
     for key, line in _spends_built_on(spend).items():
         lines.setdefault(key, line)
     if sheet.after is not None:
         lines.update(_donated(spend))
         notes += _tracker_notes(spend)
-    access = [] if undone is None else _access_lost(sheet.before, undone, spend)
+    if spend.coterie_id and not spend.purchased_background_id:
+        lines['coterie'] = (f'This was a coterie XP donation to {spend.coterie_name or "a coterie"}. '
+                            f'Reversing it does not undo the donation.')
+    if spend.purchased_background_id:
+        lines['coterie'] = (f'This bought {spend.trait_name} from {spend.coterie_name or "a coterie"}. '
+                            f'Reversing it does not hand the background back.')
+    access = [] if sheet.after is None else _access_lost(sheet.before, sheet.after, spend)
+    # Sheet text is client-authored: what could not be shown or saved is replaced first.
+    clean = scrub_unencodable_text
     return ReversalPlan(
-        spend, sheet, list(lines.values()), linked, kind, access, notes,
-        _earlier_reversals(spend) if sheet.after is None else [], without_linked,
-        renamed, entry)
+        spend, sheet._replace(change=clean(sheet.change)), clean(list(lines.values())),
+        clean(linked), kind, clean(access), clean(notes),
+        clean(_earlier_reversals(spend)) if sheet.after is None else [], without_linked,
+        [(key, clean(label)) for key, label in renamed], entry)
 
 
 # ── What needs what ──────────────────────────────────────────────────────────
@@ -373,6 +404,7 @@ def _spends_built_on(spend) -> dict[Any, str]:
     """Approved spends made on top of this one: later in the same line, filed as depending
     on it, or a specialty in a skill it opened."""
     lines: dict[Any, str] = {}
+    loresheet = _identify_loresheet(spend.trait_name) if spend.spend_category == 'Loresheet' else None
     line = next((group for group in _SAME_LINE if spend.spend_category in group),
                 (spend.spend_category,))
     mine = _approved(spend).filter(name_matches(DbSpendRequest.character_name, spend.character_name))
@@ -380,11 +412,14 @@ def _spends_built_on(spend) -> dict[Any, str]:
     for row in mine.filter(DbSpendRequest.spend_category.in_(line),
                            DbSpendRequest.current_dots >= spend.new_dots):
         # By the sheet's name: Status (Tremere) and Status (Anarch) are two lines.
-        if fold(_trait(row)) != fold(_trait(spend)):
+        if fold(_trait(row)) != fold(_trait(spend)) and not (
+                loresheet and loresheet_purchase_matches(
+                    {'name': row.trait_name, 'dot': 0}, spend.trait_name, 0, loresheet)):
             continue
-        # A Discipline power already listed for its level is not listed again.
-        lines['power', _key(row.trait_name), _key(row.power_name)
-              if row.spend_category in _DISCIPLINE_CATEGORIES else row.id] = (
+        # A power listed for its level, or a loresheet dot on the sheet, is not listed again.
+        lines['power', _key(spend.trait_name), _key(row.power_name)
+              if row.spend_category in _DISCIPLINE_CATEGORIES else
+              row.new_dots if loresheet else row.id] = (
             f'{_bought(row)} was bought later with XP, on top of this purchase.')
     if spend.spend_category in _SKILL_CATEGORIES and spend.current_dots == 0:
         skill = _normalize_skill_key(spend.trait_name)
@@ -434,7 +469,7 @@ def _custom_entries(data: dict, spend) -> list[_Entry]:
         for field in ('backgrounds', 'merits'):
             for item in _named(data.get(field)):
                 level = _int(item.get('level'))
-                if _key(item['name']) in known or not level:
+                if _key(item['name']) in known or not level or level <= spend.current_dots:
                     continue
                 name, left = item['name'].strip(), max(0, level - bought)
 
@@ -482,6 +517,8 @@ def _custom_entries(data: dict, spend) -> list[_Entry]:
     else:
         return []
     for item in held:
+        if item.get('dot' if field == 'loresheet_purchases' else 'level') != spend.new_dots:
+            continue        # not what this spend put there
         name = str(item.get('name') or item.get('loresheet_id')).strip()
         if field == 'loresheet_purchases':
             label = f'{name} dot {item.get("dot")}'
@@ -558,7 +595,8 @@ def _known_loresheets(data: dict) -> dict:
     ids = {e.get('id') for e in _read_catalog()[0] if isinstance(e, dict)}
     data = {**data, 'loresheet_purchases': copy.deepcopy(_list(data.get('loresheet_purchases')))}
     for held in data['loresheet_purchases']:
-        if isinstance(held, dict) and held.get('loresheet_id') not in ids:
+        if isinstance(held, dict) and not (
+                isinstance(held.get('loresheet_id'), str) and held['loresheet_id'] in ids):
             found = _identify_loresheet(str(held.get('loresheet_id') or held.get('name') or ''))
             if found.entries:
                 held['loresheet_id'] = found.entries[0]['id']

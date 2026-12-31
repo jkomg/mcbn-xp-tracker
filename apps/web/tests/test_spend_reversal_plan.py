@@ -20,7 +20,7 @@ from app.db import Coterie, DbCharacterBackground, DbSpendRequest, db
 from app.spend_reversal import (ACKNOWLEDGEMENT, ADVANTAGE, BACKGROUND_EXTRAS,
                                 POWER_PREREQUISITES)
 from tests.test_spend_approval_atomic import (  # noqa: F401  (fixtures)
-    NAME, _app, _catalogue, _seed, mirror,
+    NAME, _app, _catalogue, _seed, _staff, mirror,
 )
 from tests.test_spend_reversal_atomic import _confirm, _edit_sheet, _reverse, _state
 
@@ -85,6 +85,14 @@ def _shown(app, row_id=1):
     return page, _text(page)
 
 
+def _choose(app, entry, row_id=1):
+    """What picking an entry on the not-found page shows; it must not change anything."""
+    before = _state(app)
+    page = _staff(app).post(f'/spends/{row_id}/reverse', data={'entry': entry, 'notes': 'n'})
+    assert _state(app) == before
+    return page
+
+
 def _text(page):
     return ' '.join(re.sub(r'<[^>]+>', ' ', page.get_data(as_text=True))
                     .replace('&#39;', "'").replace('&#34;', '"').split())
@@ -138,14 +146,16 @@ def test_after_an_out_of_order_reversal_the_later_dot_is_not_left_behind_for_fre
     _confirm(app, page, acknowledge='yes')
 
     page, text = _shown(app, 2)
-    assert 'The sheet shows Firearms 1' in text and 'lower the sheet: Firearms 1 to 0' in text
+    assert 'The sheet shows Firearms 1' in text and 'still there: lower Firearms 1 to 0' in text
     assert 'The log has these earlier reversals of Firearms' in text
     assert b'Choose what to do' in _confirm(app, page, 2).data
 
-    _confirm(app, page, 2, missing='lower')
+    page = _choose(app, 'lower', 2)
+    assert 'the sheet changes: Firearms 1 to 0' in _text(page)
+    _confirm(app, page, 2, entry='lower', acknowledge='yes')
     state = _state(app)
     assert state['sheet']['skills']['firearms'] == 0 and state['xp_spent'] == 0
-    assert 'chose to lower the sheet: Firearms 1 to 0' in state['audits'][-1]
+    assert 'chose to lower the sheet. Sheet: Firearms 1 to 0' in state['audits'][-1]
 
 
 @pytest.mark.parametrize('category,trait,power,sheet,after', [
@@ -174,7 +184,24 @@ def test_a_rating_lowered_by_hand_never_drops_below_where_the_purchase_started(m
     assert _state(app)['sheet']['backgrounds'] == [{'name': 'Resources', 'level': 1}]
 
 
-def test_two_entries_of_one_trait_are_refused_not_guessed(mirror):  # noqa: F811
+def test_a_trait_listed_twice_is_never_changed_without_saying_which(mirror):  # noqa: F811
+    app = _character({'backgrounds': [{'name': 'Allies', 'level': 1}], 'merits': [{'name': 'allies', 'level': 2}]})
+    _spend(app, ADVANTAGE, 'Allies', 0, 1)
+    page, text = _shown(app)
+    assert 'more than one Allies. The one at 1 would be changed.' in text
+    _confirm(app, page, acknowledge='yes')
+    sheet = _state(app)['sheet']
+    assert sheet['backgrounds'] == [] and sheet['merits'] == [{'name': 'allies', 'level': 2}]
+
+
+def test_a_trait_listed_twice_but_not_raised_shows_what_is_there(mirror):  # noqa: F811
+    app = _character({'backgrounds': [{'name': 'Allies', 'level': 1}], 'merits': [{'name': 'allies', 'level': 1}]})
+    _spend(app, ADVANTAGE, 'Allies', 1, 2)
+    text = _shown(app)[1]
+    assert 'The sheet shows Allies 1' in text and 'still there: lower' not in text
+
+
+def test_two_raised_entries_of_one_trait_are_refused_not_guessed(mirror):  # noqa: F811
     app = _character({'backgrounds': [{'name': 'Allies', 'level': 3}], 'merits': [{'name': 'allies', 'level': 2}]})
     _spend(app, ADVANTAGE, 'Allies', 0, 1)
     before = _state(app)
@@ -310,6 +337,47 @@ def test_an_answer_to_an_older_list_is_not_used(mirror):  # noqa: F811
     assert _state(app)['sheet']['skills'] == {'firearms': 2}
 
 
+def test_a_refund_only_answer_never_changes_a_sheet_that_has_the_dot_again(mirror):  # noqa: F811
+    app = _character({'skills': {'firearms': 0}})
+    _spend(app, 'New Skill', 'Firearms', 0, 1)
+    page, _ = _shown(app)
+    _edit_sheet(app, lambda d: d['skills'].update(firearms=1))
+    before = _state(app)
+    again = _confirm(app, page, missing='refund')
+    assert b'changed since this page was opened' in again.data and _state(app) == before
+    assert b'character sheet rolled back' in _confirm(app, again).data
+
+
+@pytest.mark.parametrize('odd', [
+    {'loresheet_purchases': [{'loresheet_id': ['x'], 'dot': 1}]},
+    {'loresheet_purchases': [{'loresheet_id': {}, 'dot': 'x'}, 5, None]},
+    {'merits': [{'name': ['x'], 'level': {}}, 7], 'flaws': 'none', 'clan': ['x']},
+    {'disciplines': [{'name': 'X', 'discipline': 5, 'level': 'two'}, None], 'rituals': {'a': 1}},
+    {'skill_specialties': {'firearms': [None, 5]}, 'ceremonies': [{'name': 'x', 'level': []}, 3]},
+])
+def test_odd_data_elsewhere_on_the_sheet_never_blocks_a_reversal(mirror, monkeypatch, odd):  # noqa: F811
+    _loresheets(monkeypatch, (1, []))
+    app = _character({'skills': {'firearms': 2}, **odd})
+    _spend(app, 'Skill', 'Firearms', 1, 2)
+    assert b'character sheet rolled back' in _reverse(app).data
+
+
+def test_text_that_cannot_be_encoded_does_not_break_the_page(mirror):  # noqa: F811
+    app = _character({'merits': [{'name': 'Bad \ud800', 'level': 1}]})
+    _spend(app, ADVANTAGE, 'Status', 0, 1)
+    page, _ = _shown(app)
+    assert 'Bad \ufffd 1' in page.get_data(as_text=True)
+
+
+def test_a_coterie_donation_says_it_is_not_undone_before_anything_happens(mirror):  # noqa: F811
+    app = _character({})
+    with app.app_context():
+        db.session.add(Coterie(id=1, name='The Nightshift', slug='nightshift'))
+        db.session.commit()
+    _spend(app, 'Coterie Background', 'Chasse', 0, 1, coterie_id=1)
+    assert 'coterie XP donation to The Nightshift. Reversing it does not undo' in _shown(app)[1]
+
+
 def test_player_text_is_escaped_on_the_confirm_page(mirror):  # noqa: F811
     app = _character({'skills': {'firearms': 2}, 'skill_specialties': {'firearms': ['<img src=x>', 'b']}})
     _spend(app, 'Skill', 'Firearms', 1, 2, justification='<script>alert(1)</script>')
@@ -379,6 +447,27 @@ def test_a_loresheet_dot_offers_to_take_what_it_granted(mirror, monkeypatch):  #
     assert sheet['flaws'] == [] and sheet['loresheet_purchases'] == [{'loresheet_id': 'test-sheet', 'dot': 1}]
 
 
+def test_lowering_a_haven_not_found_as_bought_offers_its_linked_items_too(mirror):  # noqa: F811
+    app = _character({'backgrounds': [{'name': 'Haven', 'level': 1}], 'merits': [{'name': 'Library', 'level': 1}]})
+    _spend(app, ADVANTAGE, 'Haven', 1, 2)
+    _shown(app)
+    page = _choose(app, 'lower')
+    assert 'Library 1 removed (belongs to Haven)' in _text(page)
+    _confirm(app, page, entry='lower', acknowledge='yes', linked='remove')
+    sheet = _state(app)['sheet']
+    assert sheet['backgrounds'] == [] and sheet['merits'] == []
+
+
+def test_higher_dots_of_the_same_loresheet_are_listed_however_it_is_spelled(mirror, monkeypatch):  # noqa: F811
+    _loresheets(monkeypatch, (1, []), (2, []), (3, []), name='The Bahari')
+    app = _character({'loresheet_purchases': [{'loresheet_id': 'Bahari', 'dot': 1},
+                                              {'loresheet_id': 'test-sheet', 'dot': 3}]})
+    _spend(app, 'Loresheet', 'Bahari', 0, 1)
+    _spend(app, 'Loresheet', 'The Bahari', 1, 2)
+    text = _shown(app)[1]
+    assert 'The Bahari 1 to 2 was bought later' in text and 'Bahari dot 3 is on the sheet' in text
+
+
 def test_a_haven_a_loresheet_gave_takes_its_flaws_too(mirror, monkeypatch):  # noqa: F811
     _loresheets(monkeypatch, (1, [{'kind': 'background', 'name': 'Haven', 'level': 1}]))
     app = _character({'loresheet_purchases': [{'loresheet_id': 'test-sheet', 'dot': 1}],
@@ -401,14 +490,10 @@ def test_without_a_loresheet_catalogue_staff_are_told_to_check(mirror, monkeypat
 
 # ── Renamed by hand ──────────────────────────────────────────────────────────
 
-def _pick(app, page, label, **more):
+def _pick(app, page, label):
     options = dict((text, value.replace('&#34;', '"').replace('&#39;', "'")) for value, text in re.findall(
         r'<option value="([^"]+)">([^<]+)</option>', page.get_data(as_text=True)))
-    from tests.test_spend_approval_atomic import _staff
-    before = _state(app)
-    chosen = _staff(app).post('/spends/1/reverse', data={'entry': options[label], 'notes': 'n'})
-    assert _state(app) == before, 'picking only shows the page again'
-    return chosen, options[label], options
+    return _choose(app, options[label]), options[label], options
 
 
 @pytest.mark.parametrize('category,trait,power,sheet,offered,after', [
@@ -441,6 +526,15 @@ def test_a_renamed_purchase_can_be_picked_from_the_custom_entries(
     state = _state(app)
     assert {k: state['sheet'][k] for k in after} == after and state['xp_spent'] == 0
     assert 'staff picked the entry it is now' in state['audits'][0]
+
+
+def test_only_what_this_spend_could_have_left_is_offered_and_a_refusal_is_logged(mirror):  # noqa: F811
+    app = _character({'rituals': [{'name': 'Ward X', 'level': 5}, {'name': 'Ward Y', 'level': 1}]})
+    _spend(app, 'Blood Sorcery Ritual', 'Ward', 0, 1)
+    page, text = _shown(app)
+    assert 'Ward Y (level 1)' in text and 'Ward X' not in text
+    _confirm(app, page, missing='refund')
+    assert 'none of these custom entries:\n- Ward Y (level 1)' in _state(app)['audits'][0]
 
 
 def test_a_picked_entry_gets_the_same_warnings(mirror):  # noqa: F811
