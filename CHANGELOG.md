@@ -20,8 +20,10 @@
   so a character named `staff` is indistinguishable from the staff marker). The cost is
   one-sided and deliberate: an advantage staff add, or a donated background, now also
   reduces what members can take back, never the reverse. A take-back is refused when that is 0 or the rating
-  is 0, so dots staff added to a rating are never turned into pool dots and the pool can
-  never be refilled past what the members were given. It cannot tell *which* rating a
+  is 0, so the pool can never be refilled past what the members were given (the dots
+  returned are bounded by what the pool says was spent, not by what went into that
+  rating: if staff delete a pool advantage, which refunds nothing, or set ratings by
+  hand, a member can recover those spent dots from a rating). It cannot tell *which* rating a
   spent dot went into, so if staff moved dots between ratings the member may take them
   from where they now sit. No migration, no schema change. *Audit:* each successful
   take-back writes one `coterie_creation_dot_taken_back` audit row (actor
