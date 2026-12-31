@@ -10,6 +10,7 @@ from flask import (
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
 from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_power_problem
+from app.cc_loresheet_spend_gives import spend_dot_gives
 from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
 from app.db_errors import commit_may_have_applied as _commit_may_have_applied
@@ -107,6 +108,8 @@ def pending():
             # structured Advantage sub-category value (e.g. "Tremere") stored
             # in the same power_name field — see _SUBCATEGORY_ADVANTAGES.
             'power_name_label': subcategory_label_for_trait(spend.trait_name, spend.spend_category),
+            # What a Loresheet dot gives, for staff to add by hand (#648); None for any other spend.
+            'loresheet_gives': spend_dot_gives(spend),
         })
 
     # Oldest-first, matching the design's "sorted oldest-first" note.
@@ -159,6 +162,7 @@ def review(row_id):
         dependents=dependents,
         sheet_match=sheet_match,
         power_name_label=power_name_label,
+        loresheet_gives=spend_dot_gives(spend),
     )
 
 
@@ -458,6 +462,7 @@ def approve(row_id):
         # The approval stands (XP is charged); only the sheet write found nothing
         # to change, so staff have to look.
         flash(_sheet_not_patched_warning(spend), 'warning')
+    _flash_loresheet_gives(spend)
     return redirect(url_for('spends.pending'))
 
 
@@ -508,6 +513,17 @@ def deny(row_id):
 
     flash(f'Denied spend for {spend.character_name}.', 'warning')
     return redirect(url_for('spends.pending'))
+
+
+def _flash_loresheet_gives(spend, *, character_prefix: bool = False) -> None:
+    """After a Loresheet spend is approved, say again what its dot gives and that the site
+    adds none of it (#648). Display only: nothing is written. Flashed for every Loresheet
+    approval, so staff who approved from a list or in bulk still see it."""
+    gives = spend_dot_gives(spend)
+    if gives is None:
+        return
+    prefix = f'{spend.character_name}: ' if character_prefix else ''
+    flash(prefix + gives.summary(), 'warning' if gives.needs_hand_work else 'info')
 
 
 def _sheet_not_patched_warning(spend) -> str:
@@ -623,6 +639,7 @@ def bulk_approve():
     skipped = []
     unpatched = []
     failed = []
+    loresheet_spends = []
 
     for row_id in row_ids:
         spend = db_service.get_spend_by_row(row_id)
@@ -656,6 +673,7 @@ def bulk_approve():
             continue
         if not sheet_patched:
             unpatched.append(label)
+        loresheet_spends.append(spend)
         if sheets_sync:
             sheets_sync.sync_approve_spend(
                 character_name=spend.character_name,
@@ -681,6 +699,8 @@ def bulk_approve():
 
     if approved_count:
         flash(f'Approved {approved_count} spend request{"s" if approved_count != 1 else ""}.', 'success')
+    for spend in loresheet_spends:
+        _flash_loresheet_gives(spend, character_prefix=True)
     if unpatched:
         flash(
             f'Approved, but the character sheet was not updated for {len(unpatched)} '

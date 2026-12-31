@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+- **Staff are told what a Loresheet dot bought with XP gives, and that they must add it
+  by hand (step 1 of #648; step 2 is #649).** Reported by Brittney. At creation approval
+  a loresheet dot's backgrounds go on the Backgrounds tracker, so Theo Bell dot 4 puts
+  Mawla 5 there. A dot bought with XP after creation does not: the spend patch stores
+  `{loresheet_id: "Theo Bell", dot: 4}` with the name as typed, `held_dots()` matches
+  catalogue ids only (`theo-bell`), approval never applies a dot's grants, and nothing
+  asks the player for a split, pick or unnamed specialty (122 of the 532 non-banned dots
+  in the catalogue give a background, merit, flaw or specialty, and 50 of those need a
+  choice). Nobody was told, so the character simply lacked it. *What changed (display
+  only):* when staff review a Loresheet spend, the page now lists what that dot gives
+  (backgrounds with ratings, merits, flaws, specialties, a Discipline price, and any
+  choice nobody has made: the dots to split, the option to pick, the specialty to name),
+  and says plainly that **the site does not add it: approving only charges the XP and
+  records the dot, so add it by hand**. It is shown on the pending list (an "add by
+  hand" tag on the row and the detail when opened), on the review page, and again as a
+  message after approving, singly or in bulk (one message per approved Loresheet row,
+  with the character's name). The name is identified by the repeat-purchase guard's own
+  matcher (`_identify_loresheet`, #590), so `Theo Bell`, `theo-bell`, `THEO  BELL`,
+  `theo_bell` and a dropped "The" all find the dot; once-per-sheet effects are not shown
+  again when the sheet already holds another dot of the loresheet. *Not knowing is not
+  nothing:* with no readable catalogue, a name it does not know, a dot or an effect kind
+  it cannot read, two catalogue copies that disagree, or a lookup error, the page says the
+  dot's grants **could not be looked up** and to check them, never that it gives nothing;
+  only a dot with play notes alone (or no effects) says there is nothing to add, and a
+  banned dot says so. *Nothing is written:* no sheet entry, no Backgrounds-tracker row,
+  no migration, no Sheets change, and a lookup failure never blocks an approval.
+  *Deliberately not widened:* `held_dots()` and `loresheet_grants()` are unchanged. Their
+  callers are `roster_backgrounds()` (what approval puts on the tracker), the submit-time
+  background write-ups and overflow, loresheet bans, Discipline prices and Mawla
+  (`cc_xp`), flaw links, merit restrictions, required powers and staff power notes, the
+  draft review page and the approval refusals (`effects_unavailable`); recognising typed
+  names there would add backgrounds to the tracker when a character is approved again,
+  make Disciplines cheaper, and start flagging or refusing characters who already hold a
+  typed-name dot, so the wider matching lives only in the new
+  `app/cc_loresheet_spend_gives.py` (the same choice `cc_xp` made with `loose`, #582). A
+  test holds a character with typed-name dots against each of those callers and shows
+  they answer as before. The bot approves nothing (it submits spends and posts the
+  player's review result), so no bot output changes. Step 2 (#649, after go-live) asks the
+  player for the choices at purchase and applies the grants on approval. Tests:
+  `tests/test_loresheet_spend_gives_648.py`, through the real player, pending, review,
+  approve and bulk-approve routes (fixed grant under four spellings, a split, a pick, an
+  unnamed specialty, play notes only, an unknown name, a dot the catalogue lacks, a missing
+  catalogue, a failing lookup, bulk, escaping of every printed string); 13 of the 28 fail
+  on the old routes.
+
 - **Atlas domain borders follow real streets, rivers and the county line (Refs #497,
   #639).** The nine domain outlines were rough hand-drawn polygons that put real
   places in the wrong domain (Crieve Hall showed as Midtown, Glencliff as Antioch,

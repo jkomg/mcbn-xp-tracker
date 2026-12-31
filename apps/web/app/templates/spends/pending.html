@@ -58,6 +58,9 @@
         {% if r.sheet_match and not r.sheet_match.exact and r.sheet_match.close_matches %}
         <span class="dp-pill dp-pill--red" style="flex-shrink:0;white-space:nowrap;">⚑ name mismatch</span>
         {% endif %}
+        {% if r.loresheet_gives and r.loresheet_gives.needs_hand_work %}
+        <span class="dp-pill dp-pill--amber" style="flex-shrink:0;white-space:nowrap;" title="The site does not add what a loresheet dot gives; open Review to see it.">✎ add by hand</span>
+        {% endif %}
         <div style="flex:1;min-width:12px;"></div>
         <div style="flex-shrink:0;white-space:nowrap;font-size:12px;color:var(--text-muted);">waiting {{ r.days ~ 'd' if r.days > 0 else 'today' }}</div>
         <button type="button" class="dp-btn dp-btn--accent spend-expand-toggle" data-target="spend-detail-{{ spend.row_index }}">Review ▼</button>
@@ -80,6 +83,7 @@
         {% if spend.justification %}
         <div style="font-size:12.5px;color:var(--text-body);font-style:italic;margin-bottom:12px;">{{ spend.justification | urlize(target='_blank', rel='noopener noreferrer nofollow') }}</div>
         {% endif %}
+        {% with gives=r.loresheet_gives %}{% include 'spends/_loresheet_gives.html' %}{% endwith %}
         {% if r.sheet_match and not r.sheet_match.exact and r.sheet_match.close_matches %}
         <div style="font-size:12px;color:#ff8a96;margin-bottom:10px;">
           ⚑ Submitted as "{{ spend.trait_name }}" — closest sheet match{{ 'es are' if r.sheet_match.close_matches|length > 1 else ' is' }}
