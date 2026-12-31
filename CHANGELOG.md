@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Staff removing a creation flaw, merit or background while a coterie is forming now
+  settles the creation dots (Fixes #656).** Found by the review of #655, not caused by
+  it. While forming, a member's flaw gives bonus dots and a merit or background spends
+  dots, and the member's own undo (`creation_remove`) settles the pool. The staff
+  route (`remove_advantage`) just deleted the row: a removed flaw kept its bonus dots, so
+  with one member (2 dots), a 1-dot flaw, staff deleting it, then Chasse 2 and Chasse 1,
+  the coterie submitted with Chasse 3 and no flaw; and a removed merit or background lost
+  the dots spent on it. *What changed:* for a row carrying the creation marker on a
+  forming coterie, staff removal takes the formation write lock and reads the row, state
+  and pool under it. A flaw's bonus dots are taken back from the pool (its owner's first;
+  judged on the pool total like the member route), or the removal is refused, changing
+  nothing and writing no audit row, while those dots are spent; a merit or background
+  returns its dots to the member who spent them, capped at what the members were given.
+  One `coterie_creation_advantage_removed` audit row is committed with the change. Two
+  staff removing the same row take or return its dots once. Rows without the marker, and
+  coteries that are submitted or active, are deleted as before. No migration. *Left as
+  it was:* removing a flaw from a coterie already awaiting sign-off still leaves its
+  dots spent (send it back to formation first, then remove it); see the PR.
 - **Staff are told what a Loresheet dot bought with XP gives, and that they must add it
   by hand (step 1 of #648; step 2 is #649).** Reported by Brittney. At creation approval
   a loresheet dot's backgrounds go on the Backgrounds tracker, so Theo Bell dot 4 puts

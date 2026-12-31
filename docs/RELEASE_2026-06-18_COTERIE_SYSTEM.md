@@ -243,6 +243,27 @@ values (including a number of more than 4300 digits, which used to raise) are re
 invitation to a coterie staff deleted a moment earlier, or spending from the pool
 after staff removed you, now gets a plain refusal instead of an error page.
 
+**Staff removing a creation row while the coterie is forming (#656).** A flaw, merit
+or background made through the formation routes carries the marker. The staff
+route `POST /coteries/<slug>/advantages/<id>/remove` used to delete the row and leave
+the pool alone, so a removed flaw kept its bonus dots (the coterie could spend them and
+submit with no flaw) and a removed merit or background lost the dots spent on it. For a
+marked row on a **forming** coterie it now follows the member's own undo
+(`creation_remove`), under the same write lock, reading the row, the coterie's state and
+the pool after taking it: a flaw's bonus dots are taken back from the pool (the member
+who took it first), judged on the pool total, or the removal is refused with "its bonus
+dot(s) have already been spent" and nothing changes; a merit or background returns its
+dots to the member who spent them, capped at what the members were given, so a row whose
+owner has since left the coterie cannot mint dots. The change and one
+`coterie_creation_advantage_removed` audit row (staff; the coterie as target; kind, dots,
+owner and outcome, never the name a member typed) are one commit; a refusal, a lost race
+or a failed audit write leaves both unwritten. Two staff removing the same row take its
+dots back once. Rows without the marker (a staff or member pool advantage) and coteries
+that are submitted or active behave as before: the row is deleted and the pool and audit
+log are untouched. Removing a flaw from a **submitted** coterie therefore still leaves
+its dots spent: send it back to formation first, then remove the flaw, and the dots are
+taken back.
+
 **Owner check for rows stored before the marker was reserved.** Before this change a
 player could add a pool advantage whose notes were `__creation__`, which the budget
 counts as a creation flaw. A coterie still forming (or sent back to forming) whose
