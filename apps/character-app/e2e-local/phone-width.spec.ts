@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 import { walkNeonateToStartingXp } from "../e2e/wizard"
-import { expect, fetchDraft, saveDraftCopy, submitDraft, test, uniqueName, waitForDraftId } from "./support"
+import { approveInReview, expect, fetchDraft, saveDraftCopy, submitDraft, test, uniqueName, waitForDraftId } from "./support"
 
 /**
  * What a player sees on a phone, against the real Flask app (Set 1 and Set 2's 2.3b, "on
@@ -108,4 +108,43 @@ test("a player builds and submits a neonate on a phone", async ({ player }) => {
     await expect(player.getByRole("heading", { name: "My Characters" }), "My Characters did not load").toBeVisible()
     await expect(player.locator(`a[href*="draft=${draftId}"]`)).toHaveCount(0)
     await expectNoSidewaysScroll(player, "My Characters after submit")
+})
+
+test("My Characters on a phone: a very long unbroken name with a wiki link keeps both buttons on the screen (Refs #497)", async ({
+    page: staff,
+    player,
+    template,
+}) => {
+    // 40 unbroken characters: long enough to push the buttons off a 390 px screen before #630.
+    const name = uniqueName("W".repeat(40))
+    const id = await saveDraftCopy(player, template, name)
+    expect((await submitDraft(player, id)).status()).toBe(200)
+    await approveInReview(staff, id)
+    await staff.goto("/wiki/new")
+    const token = await staff.locator('meta[name="csrf-token"]').getAttribute("content")
+    const created = await staff.request.post("/wiki/new", {
+        form: { csrf_token: token as string, title: name, category: "characters", status: "active" },
+        maxRedirects: 0,
+    })
+    expect(created.status()).toBe(302)
+    const address = created.headers()["location"]
+
+    await player.goto("/player/")
+    const link = player.locator(`a[href="${address}"]`)
+    await expect(link).toHaveCount(1)
+    await expect(player.getByText(name).first()).toBeVisible()
+    await expectNoSidewaysScroll(player, "My Characters with a long name and a wiki link")
+    await link.scrollIntoViewIfNeeded()
+    const box = (await link.boundingBox())!
+    expect(box.x, "the wiki link starts left of the screen").toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width, "the wiki link ends right of the screen").toBeLessThanOrEqual(PHONE.width)
+    expect(box.width, "the wiki link is too narrow to press").toBeGreaterThanOrEqual(30)
+
+    // The staff roster list at this width, and the roster character page that carries the link.
+    await staff.setViewportSize(PHONE)
+    await staff.goto("/roster/")
+    await expectNoSidewaysScroll(staff, "the staff roster list")
+    await staff.goto(`/roster/${encodeURIComponent(name)}`)
+    await expect(staff.locator(`a[href="${address}"]`)).toBeVisible()
+    await expectNoSidewaysScroll(staff, "the roster character page with a wiki link")
 })

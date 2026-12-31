@@ -55,10 +55,11 @@
   </div>
   {% for item in char_data %}
   {% set c = item.char %}
-  <a href="{{ url_for('roster.detail', name=c.character_name) }}"
-     class="dp-row roster-row has-clan-color clan-{{ c.clan | lower | replace(' ', '-') }}{% if not c.active %} is-inactive{% endif %}"
-     data-name="{{ c.character_name | lower }}" data-xp="{{ item.available_xp }}">
-    <div class="dp-cell-name" style="width:190px;flex-shrink:0;">{{ c.character_name }}</div>
+  {# The row is not an <a>: a link to the wiki page cannot sit inside one. The name is
+     the row's link, stretched over the whole row; the wiki link sits above it (z-index). #}
+  <div class="dp-row roster-row is-clickable has-clan-color clan-{{ c.clan | lower | replace(' ', '-') }}{% if not c.active %} is-inactive{% endif %}"
+       data-name="{{ c.character_name | lower }}" data-xp="{{ item.available_xp }}">
+    <div class="dp-cell-name" style="width:190px;flex-shrink:0;"><a href="{{ url_for('roster.detail', name=c.character_name) }}" class="roster-row-link stretched-link">{{ c.character_name }}</a></div>
     <div class="d-none d-sm-block" style="width:110px;flex-shrink:0;">
       {% if c.clan %}<span class="clan-badge clan-{{ c.clan | lower | replace(' ', '-') }}">{{ c.clan }}</span>{% endif %}
     </div>
@@ -73,14 +74,15 @@
       <span class="dp-pill dp-pill--green">Active</span>
       {% endif %}
     </div>
+    {% set portrait_title = {'yes': 'Has portrait', 'no': 'Wiki page exists, no portrait', 'none': 'No wiki page'}[item.portrait] %}
     <div class="d-none d-sm-block" style="width:60px;flex-shrink:0;font-size:14px;"
-         title="{{ {'yes': 'Has portrait', 'no': 'Wiki page exists, no portrait', 'none': 'No wiki page'}[item.portrait] }}">
-      {{ {'yes': '🧍', 'no': '📄', 'none': '—'}[item.portrait] }}
+         title="{{ portrait_title }}">
+      {% if item.wiki_url %}<a href="{{ item.wiki_url }}" class="roster-wiki-link" title="{{ portrait_title }}: open the wiki page" aria-label="Open {{ c.character_name }}'s wiki page">{{ {'yes': '🧍', 'no': '📄', 'none': '—'}[item.portrait] }}</a>{% else %}{{ {'yes': '🧍', 'no': '📄', 'none': '—'}[item.portrait] }}{% endif %}
     </div>
     <div style="width:90px;flex-shrink:0;text-align:right;font-size:13px;font-weight:700;" class="{% if item.available_xp > 0 %}xp-positive{% elif item.available_xp < 0 %}xp-negative{% else %}xp-zero{% endif %}">
       {{ item.available_xp }}
     </div>
-  </a>
+  </div>
   {% endfor %}
 </div>
 {% endblock %}

@@ -780,7 +780,8 @@
     renderList();
     els.status.classList.add('d-none');
     els.prov.textContent = 'Source: ' + data.provenance.source_title +
-      ' (' + data.provenance.source_file + ', SHA-256 ' + data.provenance.source_sha256.slice(0, 12) + '\u2026).';
+      ' (' + data.provenance.source_file + ', SHA-256 ' + data.provenance.source_sha256.slice(0, 12) + '\u2026). ' +
+      (data.provenance.borders_license ? data.provenance.borders_license + '.' : '');
 
     els.search.addEventListener('input', function () {
       state.query = els.search.value.trim().toLowerCase();

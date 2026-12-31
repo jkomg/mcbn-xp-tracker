@@ -1224,6 +1224,11 @@ body.login-page {
 }
 .roster-row:last-child { border-bottom: none; }
 .roster-row:hover { background: rgba(255,255,255,.02); }
+/* The row is a div whose name link is stretched over it (Bootstrap .stretched-link), so a
+   second link, to the character's wiki page, can sit inside without nesting anchors. */
+.roster-row { position: relative; }
+.roster-row-link { color: inherit; text-decoration: none; }
+.roster-wiki-link { position: relative; z-index: 2; text-decoration: none; }
 .roster-avatar {
   width: 40px;
   height: 40px;

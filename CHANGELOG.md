@@ -21,6 +21,73 @@
     prerequisites, for example) are still not checked: staff judge those.
   - No schema change. Tested on SQLite and `tests/fake_turso.py`, not on real Turso.
 
+- **Atlas domain borders follow real streets, rivers and the county line (Refs #497,
+  #639).** The nine domain outlines were rough hand-drawn polygons that put real
+  places in the wrong domain (Crieve Hall showed as Midtown, Glencliff as Antioch,
+  Wedgewood-Houston as South Nashville). They are replaced by the owner-approved
+  redrawn borders, drawn along interstates, main roads, the Cumberland and Stones
+  rivers and the Davidson County boundary. *Source and licence:* the lines are
+  derived from **OpenStreetMap data, © OpenStreetMap contributors, ODbL 1.0**
+  (<https://www.openstreetmap.org/copyright>). The licence line is recorded in the
+  GeoJSON provenance, in `docs/reference/maps/README.md` and `docs/ATLAS.md`, and
+  shown under the atlas list; the map's always-visible attribution still credits
+  OpenStreetMap. *How it is built:* the reference KML is untouched (a test pins its
+  SHA-256). The borders are a separate checked-in file,
+  `docs/reference/maps/mcbn-domain-borders.geojson` (full detail, one polygon per
+  domain), and `apps/web/scripts/build_atlas_geojson.py` replaces ONLY the geometry
+  of the nine domain features with them, matched by name; names, ids, descriptions,
+  styles, merits and sewers are unchanged, and a rebuild cannot bring the old lines
+  back. *Simplified as one shared topology:* the script splits the nine rings into
+  arcs shared between neighbours, simplifies each arc once (Douglas-Peucker, 12 m)
+  with its junctions fixed, and rebuilds the rings, so neighbouring domains keep an
+  identical common edge (simplifying nine polygons separately opened about 18,000
+  m² of gaps and 23,500 m² of overlap in the same data). 3,294 source vertices
+  become 1,461; the served GeoJSON grows from 37 KB to 67 KB. *One agreed change to
+  the approved draft:* the jagged Midtown / West Nashville line near Belle Meade
+  (I-440 down to Harding Place and the hook at the Belle Meade place node) is a
+  smooth curve; about 0.8 km² moves from Midtown to West Nashville. Belle Meade, its
+  country club and Saint Thomas West stay in West Nashville (Saint Thomas West now
+  has about 840 m of room, it had 230 m), Green Hills and Forest Hills stay in
+  Midtown, and two tiny kinks on North Nashville's north-west wedge were removed.
+  Nothing reads the polygons except the map and its label placement: there is no
+  "which domain is this point in" lookup anywhere yet (the open haven-pins PR #638
+  only takes the extent of the file, which is unchanged to 0.002°). No schema or
+  migration change. Tests: `tests/test_atlas_borders.py` (nine valid single
+  polygons; shared edges exact in opposite directions and one outer loop; a
+  scan-line overlap check; all 44 merits in their listed domain; Crieve Hall,
+  Glencliff and Chestnut Hill in South Nashville, Wedgewood-Houston in Downtown, the
+  airport in Donelson, Neelys Bend in Madison, Bells Bend in North Nashville,
+  Cockrill Bend, Belle Meade, its country club and Saint Thomas West in West
+  Nashville, Green Hills and Forest Hills in Midtown; the smoothed line; every
+  dropped vertex within the tolerance) and new cases in `tests/test_atlas.py`. The
+  place checks fail on the old KML polygons (exactly the three places above).
+
+- **Characters link to their Chronicle Wiki page, and the roster's portrait flag reads
+  only character pages (Refs #497).** From the wiki-use audit. The staff roster list
+  (the portrait column's icon is now the link), the roster character page (a "Wiki
+  Page" button), My Characters (a book button beside the sheet button) and the player's
+  character page (a "Wiki page" line under the clan line) now link to the page of the
+  character, opened in the same tab. The page is the one in the `characters` wiki
+  category whose title is the character's name, matched with the app's name key
+  (Unicode-folded and case-folded, never SQL `lower()`, #602), so `Éva` finds a page
+  titled `éva` or typed with a decomposed accent. A name that matches no page, or more
+  than one page, shows no link: ambiguous means none. If two roster characters share a
+  key (`Éva` and `éva`) only a page spelt exactly like the character's name is theirs.
+  A player is only linked to a page they can open (`active` or `upcoming`; a draft or
+  archived page would 404), and a duplicate they cannot see does not make the name
+  ambiguous for them; staff are linked to any status, so for staff a draft duplicate
+  does. The roster rows are no longer one big `<a>`: the name is a link stretched over
+  the row (Bootstrap `stretched-link`), so the row still opens the character page and
+  the wiki link can sit inside it without nesting anchors. *Portrait flag fix:* the
+  roster's portrait column and its "Missing Portrait Only" filter built their page map
+  from every wiki page by lower-cased title, so a coterie or location with a
+  character's name (and its cover image) gave that character a portrait. They now read
+  the `characters` category only, with the same name key; yes (page with a cover image),
+  no (page without) and none are unchanged for a correct input. Both read the wiki
+  once per request, not once per character (`app/wiki_links.py`). No schema change.
+  Tests: `tests/test_wiki_character_links.py` (the flag tests fail on the old code) and
+  three local e2e specs plus a 390 px check in `phone-width`.
+
 - **Cleanups batch 5: local e2e runner docs and name cap (Refs #601).** Wording, docs
   and test changes only; nothing under `apps/web/app` or `apps/character-app/src`
   changed. `docs/LOCAL_E2E_RUNNER.md` now lists the long-draft-name test (#630) in
