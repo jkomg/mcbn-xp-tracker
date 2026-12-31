@@ -28,7 +28,7 @@ from sqlalchemy import func
 
 from app.background_owners import (
     BACKGROUND_EXTRAS, FIELDS, Owner, entries, is_a, known_loresheets, link_of, owner_note, owners,
-    same_spend_owner, spend_entries, spend_owner_text,
+    ATTACHED, same_spend_owner, set_owner, spend_entries, spend_note, spend_owner_text,
 )
 from app.character_sheet import (
     INGRAINED_CATEGORY, INGRAINED_SOURCE, _DISCIPLINE_CATEGORIES, _RITUAL_KINDS, _SKILL_CATEGORIES,
@@ -161,7 +161,10 @@ def decided_sheet(plan: ReversalPlan, decision: ReversalDecision) -> dict | None
     if plan.missing:
         return None
     if plan.linked and decision.linked == 'keep':
-        return plan.sheet.after
+        data = copy.deepcopy(plan.sheet.after)
+        for _place, _field, item, _owner in list(_orphans(plan.sheet.before, data)):
+            set_owner(item, None)       # kept, though what it belonged to is gone
+        return data
     # The sheet the keys in `maybe` were made from.
     data = copy.deepcopy(plan.without_linked)
     for field, item, key in [a for parent in plan.kept for a in _additions(data, parent)]:
@@ -320,9 +323,9 @@ def _sheet_name(spend) -> str:
 
 
 def _trait(spend) -> str:
-    """That name, and what the request said it belongs to: "Library (for Haven #2)"."""
-    owner = spend_owner_text(spend.power_name) if spend.spend_category == ADVANTAGE else ''
-    return _sheet_name(spend) + (f' (for {owner})' if owner else '')
+    """That name, and what the request said it belongs to: "Library (for Haven (Loft))"."""
+    return _sheet_name(spend) + (spend_note(spend.trait_name, spend.power_name)
+                                 if spend.spend_category == ADVANTAGE else '')
 
 
 class _Need(NamedTuple):
@@ -515,7 +518,8 @@ def _custom_entries(data: dict, spend) -> list[_Entry]:
                 if (_key(item['name']) in known and not same) or not level or level <= spend.current_dots:
                     continue
                 if same and any(spend_owner_text(row.power_name) and _key(_sheet_name(row)) == _key(item['name'])
-                                and spend_entries(data, row.trait_name, row.power_name, [item])
+                                and any(i is item for i in spend_entries(
+                                    data, row.trait_name, row.power_name, _sheet_name(row)))
                                 for row in others if row.spend_category == ADVANTAGE):
                     continue        # another purchase's
                 name, left = item['name'].strip(), max(0, level - bought)
@@ -676,7 +680,7 @@ def _additions(data: dict, parent: str):
     for field in FIELDS:
         for item in _named(data.get(field)):
             name = _key(item['name'])
-            if is_a(name, parent) or link_of(item, data, held).state == 'linked':
+            if is_a(name, parent) or link_of(item, data, held).state in ('linked', 'loose'):
                 continue
             if _key(item.get('background')) == _key(parent) or name.split(' (')[0] in extras:
                 same = (field, name, _int(item.get('level')))
@@ -684,9 +688,9 @@ def _additions(data: dict, parent: str):
                 yield field, item, json.dumps([*same, seen[same]])
 
 
-def _take_what_belonged(before: dict, data: dict, take, notes: list[str]) -> None:
-    """Take off `data` everything that belonged to something `before` held and `data` does not,
-    and then what belonged to that."""
+def _orphans(before: dict, data: dict):
+    """``(place, field, item, owner)`` for each entry of `data` that belonged to something
+    `before` held and `data` does not."""
     def gone(owner: Owner, now: list[Owner]) -> bool:
         if owner.id:
             return owner.id not in {o.id for o in now}
@@ -705,14 +709,21 @@ def _take_what_belonged(before: dict, data: dict, take, notes: list[str]) -> Non
             yield (same, seen[same]), field, item
 
     owner_of = {place: link_of(item, before, held).owner for place, _field, item in places(before)}
+    now = owners(data)
+    for place, field, item in places(data):
+        owner = owner_of.get(place)
+        if owner and gone(owner, now):
+            yield place, field, item, owner
+
+
+def _take_what_belonged(before: dict, data: dict, take, notes: list[str]) -> None:
+    """Take those off `data`, and then what belonged to them."""
     noted: set = set()
     changed = True
     while changed:
         changed = False
-        now = owners(data)
-        for place, field, item in list(places(data)):
-            owner = owner_of.get(place)
-            if not owner or not gone(owner, now) or place in noted:
+        for place, field, item, owner in list(_orphans(before, data)):
+            if place in noted:
                 continue
             if field == 'picks':
                 noted.add(place)
@@ -743,7 +754,7 @@ def _take_off_linked(before: dict, after: dict, spend
 
     def paid(field: str, item: dict) -> str:
         return 'bought with its own XP, which is not refunded here' \
-            if field != 'flaws' and _key(item['name']) in bought else ''
+            if field not in ('flaws', ATTACHED) and _key(item['name']) in bought else ''
 
     def take(field: str, item: dict, dots: int | None, why: str) -> None:
         level = _int(item.get('level'))

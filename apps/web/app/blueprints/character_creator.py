@@ -13,6 +13,7 @@ from flask import Blueprint, jsonify, request, send_from_directory, session
 from sqlalchemy import select, update
 
 from app.auth import is_staff, require_login, require_character_owner, require_staff
+from app.background_owners import nickname_problems
 from app.cc_access import (
     closed_creation_path,
     require_character_creation,
@@ -623,6 +624,16 @@ def cc_submit_draft(draft_id):
                      'then submit again.',
             'code': 'missing_background_stories',
             'missing': missing,
+        }), 422
+
+    # A Haven, Mask, Ally and the like need a nickname, which what belongs to them names
+    # (background_owners.py); the creator blocks the same.
+    unnamed = nickname_problems(char_data)
+    if unnamed:
+        return jsonify({
+            'error': f'{"; ".join(unnamed)}. Fill this in on the Background Stories step, '
+                     'then submit again.',
+            'code': 'missing_background_nicknames',
         }), 422
 
     # Ingrained Discipline needs a qualifying Discipline chosen (#475); the

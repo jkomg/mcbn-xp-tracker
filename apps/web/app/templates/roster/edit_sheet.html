@@ -126,7 +126,7 @@
         </div>
         {% endif %}
 
-        {% if draft and owner_rows %}
+        {% if draft and owner_form and (owner_form.mains or owner_form.rows) %}
         <div class="card border-secondary mb-3" data-testid="belongs-to-card">
             <div class="card-header py-2">
                 <small class="text-muted" style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.08em;">
@@ -136,9 +136,17 @@
             <div class="card-body" style="font-size:0.85rem;">
                 <form method="POST" action="{{ url_for('roster.set_belongs_to', name=char.character_name) }}" class="d-flex flex-column gap-2">
                     <input type="hidden" name="sheet" value="{{ sheet_mark }}">
-                    {% for row in owner_rows %}
+                    {% for main in owner_form.mains %}
                     <div>
-                        <label for="owner-{{ row.place }}" class="mb-1">{{ row.label }}</label>
+                        <label for="nick-{{ main.place }}" class="mb-1">{{ main.label }}: nickname</label>
+                        <input type="text" name="nick-{{ main.place }}" id="nick-{{ main.place }}" value="{{ main.nickname }}"
+                               maxlength="{{ nickname_max }}" class="form-control form-control-sm{% if not main.nickname %} border-warning{% endif %}">
+                        {% if not main.nickname %}<small class="text-warning">Needs a nickname.</small>{% endif %}
+                    </div>
+                    {% endfor %}
+                    {% for row in owner_form.rows %}
+                    <div>
+                        <label for="owner-{{ row.place }}" class="mb-1">{{ row.label }}{% if row.attached %} <span class="text-muted">(not the character's own)</span>{% endif %}</label>
                         <select name="owner-{{ row.place }}" id="owner-{{ row.place }}" class="form-select form-select-sm{% if row.open %} border-warning{% endif %}">
                             {% for value, text in row.options %}
                             <option value="{{ value }}" {% if value == row.value %}selected{% endif %}>{{ text }}</option>
@@ -147,11 +155,46 @@
                         {% if row.open %}<small class="text-warning">{{ row.open }}</small>{% endif %}
                     </div>
                     {% endfor %}
+                    {% if owner_form.people %}
+                    <fieldset class="border-top pt-2">
+                        <legend class="fs-6 mb-1">Add a background someone provides</legend>
+                        <input type="text" name="add-name" class="form-control form-control-sm mb-1" maxlength="{{ nickname_max }}" placeholder="Background, e.g. Resources" aria-label="Background">
+                        <div class="d-flex gap-1">
+                            <select name="add-dots" class="form-select form-select-sm w-auto" aria-label="Dots">
+                                {% for n in range(1, 6) %}<option value="{{ n }}">{{ n }} dot{{ '' if n == 1 else 's' }}</option>{% endfor %}
+                            </select>
+                            <select name="add-owner" class="form-select form-select-sm" aria-label="Provided by">
+                                {% for value, text in owner_form.people %}<option value="{{ value }}">from {{ text }}</option>{% endfor %}
+                            </select>
+                        </div>
+                    </fieldset>
+                    {% endif %}
                     <button type="submit" class="btn btn-sm btn-outline-secondary">
                         <i class="bi bi-check2"></i> Save
                     </button>
                 </form>
-                <div class="form-text mt-2">No XP is charged. The change is audited.</div>
+                {% for main in owner_form.mains if main.can_lose %}
+                <details class="mt-2 border-top pt-2">
+                    <summary>{{ main.label }}: lost in play</summary>
+                    <form method="POST" action="{{ url_for('roster.set_belongs_to', name=char.character_name) }}" class="mt-2">
+                        <input type="hidden" name="sheet" value="{{ sheet_mark }}">
+                        <input type="hidden" name="lose" value="{{ main.place }}">
+                        {% if main.linked %}
+                        <p class="mb-1">Everything linked to it goes too. Tick what the character keeps as Disassociated.</p>
+                        {% for place, label in main.linked %}
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="keep-{{ place }}" id="keep-{{ main.place }}-{{ place }}" value="1">
+                            <label class="form-check-label" for="keep-{{ main.place }}-{{ place }}">Keep {{ label }}</label>
+                        </div>
+                        {% endfor %}
+                        {% else %}
+                        <p class="mb-1">Nothing is linked to it.</p>
+                        {% endif %}
+                        <button type="submit" class="btn btn-sm btn-outline-danger mt-1">Remove {{ main.label }}</button>
+                    </form>
+                </details>
+                {% endfor %}
+                <div class="form-text mt-2">No XP is charged or refunded. The change is audited.</div>
             </div>
         </div>
         {% endif %}

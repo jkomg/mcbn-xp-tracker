@@ -85,8 +85,10 @@ const BackgroundStoriesPicker = ({ character, setCharacter, nextStep }: Backgrou
                                 </Text>
                             ) : null}
                             <BackgroundOwnersPanel
-                                character={{ ...character, background_stories: stories }}
-                                setCharacter={setCharacter}
+                                character={character}
+                                onAnswer={(answers) =>
+                                    setCharacter({ ...character, background_stories: stories, ...answers })
+                                }
                             />
                             {required.map((r) => {
                                 const key = r.group.key

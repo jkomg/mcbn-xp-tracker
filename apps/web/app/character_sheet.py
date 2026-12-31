@@ -6,6 +6,7 @@ Also updates the character's wiki page body with a regenerated stats section.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -13,9 +14,9 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any, NamedTuple
 
-from .background_owners import (creator_says_whose, id_for_new, own_id, record_links,
-                                required_kind, set_owner, spend_entries, spend_owner, spend_owner_choice,
-                                spend_owner_problem, spend_owner_text)
+from .background_owners import (new_entry_fields, own_id, required_kind, settle, spend_entries, spend_owner,
+                                spend_owner_choice, spend_owner_label, spend_owner_problem, spend_owner_text,
+                                split_name)
 from .cc_background_stories import predator_type_grants
 from .cc_merit_detail import clean_detail
 from .cc_mystic_of_the_void import mystic_powers_display
@@ -143,7 +144,7 @@ def subcategory_label_for_trait(trait_name: str, spend_category: str | None = No
         return None
     label = _SUBCATEGORY_ADVANTAGES.get((trait_name or '').strip().lower())
     # Any other advantage may say there which background it belongs to (background_owners.py).
-    return label or ('Belongs to' if spend_owner_text(power_name) else None)
+    return label or spend_owner_label(trait_name, power_name) or None
 
 
 def _spend_advantages(data: dict, trait_name: str, power_name: str) -> list[dict]:
@@ -153,10 +154,7 @@ def _spend_advantages(data: dict, trait_name: str, power_name: str) -> list[dict
     cannot disagree. Entries of the effective name; where a character has the same item for
     two owners (a Library in each Haven), only those of the owner the spend names.
     """
-    wanted = _effective_advantage_name(trait_name, power_name).lower()
-    named = [item for field in ('backgrounds', 'merits') for item in _list(data.get(field))
-             if isinstance(item, dict) and str(item.get('name') or '').lower() == wanted]
-    return spend_entries(data, trait_name, power_name, named)
+    return spend_entries(data, trait_name, power_name, _effective_advantage_name(trait_name, power_name))
 
 _SHEET_MARKER_START = '<!-- CHARACTER_SHEET -->'
 _SHEET_MARKER_END = '<!-- /CHARACTER_SHEET -->'
@@ -423,12 +421,15 @@ def spend_staleness_problem(spend) -> str | None:
         if problem:
             return f'{problem}: it is out of date. Deny it and ask the player to submit a new one'
         found = _spend_advantages(data, spend.trait_name, power_name)
-        if not spend_owner_text(power_name) and required_kind(spend.trait_name) and len(found) > 1:
+        if not spend_owner_text(power_name) and len(found) > 1 and (
+                required_kind(spend.trait_name) or split_name(spend.trait_name)[0]):
             # The wish list and the bot do not ask whose.
             return (f'{spend.character_name} has more than one {spend.trait_name}, and this request '
                     f'does not say which. Deny it and ask the player to submit a new one from the '
                     f'spend form, which asks')
-        if held is None and spend.current_dots and any(
+        granted = spend_owner(data, spend.trait_name, power_name)     # by a predator type: no entry
+        if held is None and spend.current_dots and not (
+                granted and split_name(spend.trait_name)[0]) and any(
                 _name_key(item.get('name')) == _name_key(
                     _effective_advantage_name(spend.trait_name, power_name))
                 for field in ('backgrounds', 'merits') for item in _list(data.get(field))
@@ -878,8 +879,7 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
         effective_name = _effective_advantage_name(trait_name, power_name)
         # Whatever was worked out from there being one Haven is written down before a
         # second one can arrive.
-        record_links(data)
-        owner = spend_owner(data, trait_name, power_name)
+        settle(data)
         # Schema v7+ splits Backgrounds (Status, Resources, Contacts, Haven,
         # etc.) into their own array, separate from Merits — but both use the
         # same entry shape (`type` is always 'merit', it's just stored under
@@ -889,8 +889,6 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
         for item in _spend_advantages(data, trait_name, power_name):
             own_id(data, item)
             item['level'] = new_dots
-            if owner:
-                set_owner(item, owner)
             return True
         # No existing entry in either array — this is a genuinely new
         # purchase. We can't reliably tell "new Background" from "new Merit"
@@ -907,18 +905,12 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
             'excludes': [],
             'type': 'merit',
         }
-        # The creator's answers go by name: one about a Retainer's Resources is not about
-        # the character's own.
-        if owner or creator_says_whose(data, effective_name):
-            set_owner(entry, owner)
-        uid = id_for_new(data, effective_name)
-        if uid:
-            entry['uid'] = uid
+        entry.update(new_entry_fields(data, trait_name, power_name))
         data.setdefault(array_name, []).append(entry)
         return True
 
     if category == 'Loresheet':
-        record_links(data)      # a dot can grant a second Haven
+        settle(data)      # a dot can grant a second Haven
         purchases = data.setdefault('loresheet_purchases', [])
         # Avoid adding the same loresheet+dot twice (the same matcher as the approval's
         # repeat-purchase guard, #590)
@@ -1119,32 +1111,35 @@ def _reversible_advantages(data: dict, trait_name: str, power_name: str) -> list
     not found, and staff choose: _custom_entries in spend_reversal.py offers the entries of
     its name, and the page a refund alone. Nothing is guessed here.
     """
-    wanted = _name_key(_effective_advantage_name(trait_name, power_name))
-    named = [(field, item) for field in ('backgrounds', 'merits') for item in _list(data.get(field))
-             if isinstance(item, dict) and _name_key(item.get('name')) == wanted]
-    meant = spend_entries(data, trait_name, power_name, [item for _field, item in named])
-    return [(f, i) for f, i in named if any(i is m for m in meant)]
+    meant = _spend_advantages(data, trait_name, power_name)
+    return [(field, item) for field in ('backgrounds', 'merits') for item in _list(data.get(field))
+            if any(item is m for m in meant)]
 
 
-def spend_owner_for(character_name: str, trait_name: str, chosen: str, seen: str = '') -> tuple[str, str]:
-    """``(power_name, problem)`` for the owner picked on the spend form.
+def spend_owner_for(character_name: str, trait_name: str, chosen: str, seen: str = '',
+                    nickname: str = '', raising: bool = False) -> tuple[str, str]:
+    """``(power_name, problem)`` for the owner picked, or the nickname given, on the spend form.
 
     The owner may need an id to be known by later. That is saved to the sheet here, in one
     UPDATE that also names the sheet that was read, so a save landing meanwhile is kept.
     """
     from sqlalchemy import update
-    from app.db import CharacterDraft, db
+    from app.db import CharacterDraft, DbSpendRequest, db
+    from app.name_match import name_matches
 
     draft = _find_approved_draft(character_name)
     if not draft or not draft.character_data:
         return '', ''
     loaded = draft.character_data
+    pending = [(row.trait_name, row.power_name) for row in DbSpendRequest.query.filter(
+        name_matches(DbSpendRequest.character_name, character_name), DbSpendRequest.status == 'Pending',
+        DbSpendRequest.spend_category == 'Advantage (Merit/Background)')]
     try:
         data = json.loads(loaded)
     except (json.JSONDecodeError, TypeError):
         return '', ''
     before = json.dumps(data)
-    power_name, problem = spend_owner_choice(data, trait_name, chosen, seen)
+    power_name, problem = spend_owner_choice(data, trait_name, chosen, seen, nickname, pending, raising)
     after = json.dumps(data)
     if problem or after == before:
         return power_name, problem
@@ -1158,6 +1153,68 @@ def spend_owner_for(character_name: str, trait_name: str, chosen: str, seen: str
         return '', 'Your sheet changed meanwhile. Try again; nothing was submitted.'
     db.session.commit()
     return power_name, ''
+
+
+def sheet_mark(draft) -> str:
+    """Tells the sheet a page was drawn from from a later one: its forms count places on it."""
+    return hashlib.sha256((draft.character_data or '').encode()).hexdigest() if draft else ''
+
+
+def change_sheet(draft, seen: str, change, *, says: str, **audit) -> tuple[str, str]:
+    """``(message, flash category)`` after ``change(data)``, which edits a living sheet in
+    place and returns ``(problem, lines)``, is saved with its audit row.
+
+    One UPDATE that also names the sheet that was read, so a save landing meanwhile is not
+    overwritten; the audit row is in the same transaction. Log-only: the Sheets mirror
+    carries no sheet JSON. ``seen`` is the page's sheet_mark.
+    """
+    from sqlalchemy import update
+    from app import db_service
+    from app.db import CharacterDraft, db
+    from app.db_errors import commit_may_have_applied
+
+    if not draft or not draft.character_data:
+        return 'No living sheet exists for this character yet.', 'danger'
+    changed_meanwhile = ('The sheet changed while you were editing; nothing was saved. '
+                         'Check the choices below and save again.')
+    loaded = draft.character_data
+    if seen != sheet_mark(draft):
+        return changed_meanwhile, 'danger'
+    try:
+        data = json.loads(loaded)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        data = None
+    if not isinstance(data, dict):
+        return 'Living sheet JSON is invalid; fix it in the editor first.', 'danger'
+    problem, lines = change(data)
+    if problem:
+        return f'{problem} Nothing was saved.', 'danger'
+    if not lines:
+        return 'Nothing was changed.', 'info'
+    details = f'{says}: ' + '; '.join(lines)
+    try:
+        result = db.session.execute(
+            update(CharacterDraft)
+            .where(CharacterDraft.id == draft.id, CharacterDraft.status == 'approved',
+                   CharacterDraft.character_data == loaded)
+            .values(character_data=json.dumps(data), updated_at=datetime.now(timezone.utc)))
+        if result.rowcount != 1:
+            db.session.rollback()
+            return changed_meanwhile, 'danger'
+        db_service.stage_audit_row(details=details, **audit)
+        db.session.commit()
+    except Exception as exc:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        if commit_may_have_applied(exc):
+            logger.error('%s: commit outcome unknown', audit['action_type'], exc_info=True)
+            return ('Could not confirm the change was saved: the database did not answer. Check the '
+                    'sheet before trying again.', 'warning')
+        logger.exception('%s failed', audit['action_type'])
+        return 'Could not save the change; nothing was changed. Try again.', 'danger'
+    return f'{details}.', 'success'
 
 
 def _rating_slots(data: dict, spend, power_name: str) -> list[_RatingSlot]:

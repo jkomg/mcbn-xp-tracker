@@ -452,7 +452,7 @@ def test_the_catalogue_grants_bankers_of_dunsirn_a_mask_staff_place_by_hand(buil
 def test_a_mask_a_loresheet_grants_is_a_held_background(built_catalog):
     sheet = _bankers()
     assert [f['name'] for f in linked_flaws(sheet)['mask']] == ['Known Corpse']
-    assert owner_note(sheet['flaws'][0], sheet) == 'on Mask'
+    assert owner_note(sheet['flaws'][0], sheet) == 'on Mask (Bankers of Dunsirn)'
 
 
 @_needs_catalog
@@ -478,7 +478,7 @@ def test_a_loresheet_mask_reaches_the_sheet_pages_and_the_donation_notes(built_c
 
     data = {**_bankers(), 'clan': 'Hecata', 'predatorType': {'name': 'Alleycat'}}
     for body in _approved_sheet_pages(data):
-        assert 'on Mask</small>' in body
+        assert 'on Mask (Bankers of Dunsirn)</small>' in body
     # Staff place the Mask on the roster by hand; donating it then brings the flaw.
     app = _app()
     _setup(app, data, pending=('Mask',))

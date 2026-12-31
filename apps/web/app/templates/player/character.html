@@ -266,6 +266,17 @@
                 </div>
                 {% endfor %}
                 {% endif %}
+                {% set _ab = sheet_data|attached_backgrounds %}
+                {% if _ab %}
+                <div class="sheet-group-label mt-2">Provided by Others</div>
+                <div class="small text-muted mb-1">Not this character's own. They come with an Ally, Retainer or Mawla.</div>
+                {% for a in _ab %}
+                <div class="sheet-trait-row" data-testid="attached-background">
+                    <span class="sheet-trait-name">{{ a.name }}{{ owner_note(a, sheet_data) }}</span>
+                    <span class="dot-pips">{% set lv = a.get('level', 0) %}{% for i in range(1, 6) %}<span class="dot-pip {% if i <= lv %}filled{% endif %}"></span>{% endfor %}</span>
+                </div>
+                {% endfor %}
+                {% endif %}
             </div>
             {% endif %}
             {# Rituals #}
@@ -725,13 +736,19 @@
                             <div class="form-text" id="power-name-help">Enter the exact name of the discipline power you are purchasing. This updates your character sheet.</div>
                         </div>
 
-                        <!-- What this advantage belongs to: filled and shown by JS when the sheet
-                             has more than one possible answer; the server checks the choice. -->
+                        <!-- What an addition belongs to, or which main advantage (Haven, Mask,
+                             Allies...) this raises: filled and shown by JS; the server checks it. -->
                         <div class="mb-3 d-none" id="belongs-to-group">
-                            <label for="belongs_to" class="form-label fw-bold">Belongs to</label>
+                            <label for="belongs_to" class="form-label fw-bold" id="belongs-to-label">Belongs to</label>
                             <select class="form-select" name="belongs_to" id="belongs_to" disabled></select>
                             <input type="hidden" name="belongs_to_seen" value="{{ owner_data.mark }}">
-                            <div class="form-text">Pick which of your backgrounds this is part of, or came with.</div>
+                            <div class="form-text" id="belongs-to-help"></div>
+                        </div>
+                        <div class="mb-3 d-none" id="nickname-group">
+                            <label for="nickname" class="form-label fw-bold">Nickname</label>
+                            <input type="text" class="form-control" name="nickname" id="nickname"
+                                   maxlength="{{ owner_data.nickname_max }}" placeholder="e.g., The Loft, Capone's crew" disabled>
+                            <div class="form-text">Your name for it. Anything you add to it later is linked to this name.</div>
                         </div>
 
                         <!-- Dots Row -->
@@ -1559,29 +1576,45 @@ document.addEventListener('DOMContentLoaded', function() {
     const OWNER_DATA = {{ owner_data | tojson }};
     const belongsToGroup = document.getElementById('belongs-to-group');
     const belongsToSelect = document.getElementById('belongs_to');
+    const nicknameGroup = document.getElementById('nickname-group');
+    const nicknameInput = document.getElementById('nickname');
     const ownerKey = name => name.trim().toLowerCase().replace(/\s+/g, ' ');
 
-    // A Library needs a Haven: ask only when there are several. Anything else may
-    // have come with a Mawla, Retainer or Allies: offer those, but default to none.
+    // A Library belongs to a Haven, or to none any more: ask whose. A Haven, Mask or
+    // Ally is one the sheet has, or a new one that needs a nickname.
     function updateBelongsTo() {
         if (!belongsToSelect) return;
         const trait = ownerKey(traitNameInput ? traitNameInput.value : '');
-        const isAdvantage = spendCategory.value === 'Advantage (Merit/Background)' && trait && !SUBCATEGORY_ADVANTAGES[trait];
-        const kind = OWNER_DATA.parts[trait.split(' (')[0]];
-        let owners = isAdvantage ? OWNER_DATA.owners.filter(o => kind ? o.kind === kind : o.person) : [];
-        if (kind && owners.length < 2) owners = [];
-        const wanted = [kind ? '' : null, ...owners.map(o => o.name)].join('|');
+        const isAdvantage = OWNER_DATA.sheet && spendCategory.value === 'Advantage (Merit/Background)';
+        const main = isAdvantage ? OWNER_DATA.mains[trait] : undefined;
+        const part = isAdvantage && !main ? OWNER_DATA.parts[trait.split(' (')[0]] : undefined;
+        const owners = OWNER_DATA.owners.filter(o => o.kind === (main || part));
+        const shown = !!(main ? owners.length : part);
+        const wanted = [main || '', part || ''].join('|');
         if (belongsToSelect.dataset.options !== wanted) {
             belongsToSelect.dataset.options = wanted;
             belongsToSelect.replaceChildren(
-                new Option(kind ? `Choose which ${kind}...` : 'My character', ''),
-                ...owners.map(o => new Option(o.label, o.name)));
+                ...(main ? [new Option('A new one', '')] :
+                    owners.length === 1 ? [] : [new Option(owners.length ? `Choose which ${part}...` : `No ${part} yet`, '')]),
+                ...owners.map(o => new Option(o.label, o.name)),
+                ...(part ? [new Option('Disassociated (not part of any now)', 'disassociated')] : []));
+            document.getElementById('belongs-to-label').textContent = main ? 'Which one' : 'Belongs to';
+            document.getElementById('belongs-to-help').textContent = main
+                ? 'Pick the one this raises, or a new one.'
+                : `Pick the ${part} this is part of. Disassociated is for something saved or taken from one you no longer have.`;
         }
-        belongsToSelect.required = !!(kind && owners.length);
-        belongsToSelect.disabled = !owners.length;
-        belongsToGroup.classList.toggle('d-none', !owners.length);
+        belongsToSelect.required = !!(part && owners.length);
+        belongsToSelect.disabled = !shown;
+        belongsToGroup.classList.toggle('d-none', !shown);
+        const isNew = !!main && !belongsToSelect.value;
+        nicknameInput.disabled = !isNew;
+        nicknameInput.required = isNew;
+        nicknameGroup.classList.toggle('d-none', !isNew);
     }
-    if (belongsToSelect) belongsToSelect.addEventListener('change', autofillCurrentDots);
+    if (belongsToSelect) belongsToSelect.addEventListener('change', function() {
+        updateBelongsTo();
+        autofillCurrentDots();
+    });
 
     function lookupCurrentDots(cat, traitName, powerName) {
         if (!SHEET_DATA || !traitName) return null;
@@ -1618,10 +1651,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const lookupName = (trimmedPower && SUBCATEGORY_ADVANTAGES[trimmedTrait.toLowerCase()])
                 ? `${trimmedTrait} (${trimmedPower})`
                 : trimmedTrait;
-            const owned = OWNER_DATA.entries.filter(e => e.name === ownerKey(lookupName));
-            if (owned.length) {
-                const owner = belongsToSelect && !belongsToSelect.disabled ? belongsToSelect.value : '';
-                const e = owned.find(e => owner ? e.owner === owner : e.own);
+            if (belongsToSelect && !belongsToSelect.disabled) {
+                const e = OWNER_DATA.entries.find(e => e.name === ownerKey(lookupName) && e.owner === belongsToSelect.value);
                 return e ? e.level : 0;
             }
             const m = merits.find(m => m.name && m.name.toLowerCase() === lookupName.toLowerCase());

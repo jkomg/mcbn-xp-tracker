@@ -1,116 +1,293 @@
 /**
- * Which background another one came with: a Retainer's Resources, a Mawla's Haven.
+ * Nicknamed main advantages (Haven, Mask, Fame, Mawla, Retainer, Allies), and what belongs
+ * to each: a Haven's Library, a Mask's Zeroed, and the backgrounds an Ally, Retainer or
+ * Mawla provides, which are not the character's own (`attached_backgrounds`).
  *
  * The creator holds each background once, by name, and rebuilds entries as the player goes
- * back and forth, so the player's answers are kept apart from them, in `background_owners`
- * ({background: owner}). The web app reads that, and once a sheet is approved it can also
- * put `belongs_to` on an entry and a `uid` on its owner, which win and tell two Havens
- * apart (apps/web/app/background_owners.py, which also decides what counts).
+ * back and forth, so the player's answers are kept apart from them, by name:
+ * `background_nicknames` {main advantage: nickname}, `background_owners` {addition: main
+ * advantage} and `coterie_assets`. A main advantage's key there is its name, "Allies" for an
+ * Ally (Effectiveness and Reliability are one), or a loresheet grant's id. Once a sheet is
+ * approved the web app puts the same on the entries (`nickname`, `uid`, `belongs_to`,
+ * `coterie`), which win. apps/web/app/background_owners.py reads both and decides.
  */
+import rules from "~rules/background_nicknames.json"
 import type { Character, MeritFlaw } from "./Character"
-import { heldBackgroundNames } from "./backgroundFlawLinks"
+import { flawParentBackground } from "./backgroundFlawLinks"
+import { characterLoresheetEffects } from "./loresheetGrants"
+import { cleanTextDetail, nameWithDetail } from "./MeritFlawDetail"
 import { advancedMeritsAndFlaws, essentialMeritsAndFlaws, getKnownBackgroundNames } from "./MeritsAndFlaws"
-import { nameWithDetail } from "./MeritFlawDetail"
-import { listsWithPredatorTypeGrants } from "./predatorTypeGrants"
+import { predatorTypeGrants } from "./predatorTypeGrants"
 
+export const NICKNAME_MAX_LENGTH: number = rules.max_length
+export const DISASSOCIATED: string = rules.disassociated
+export const COTERIE_ANSWERS = ["donated", "purchased"] as const
+export type CoterieAnswer = (typeof COTERIE_ANSWERS)[number]
+
+const ALLIES = "Allies"
 const nameKey = (name: string): string => name.toLowerCase().split(/\s+/).filter(Boolean).join(" ")
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+// Longest first, so "Allies: Reliability" is not an Ally called Reliability.
+const MAIN_NAMES = rules.kinds
+    .flatMap(({ kind, names }) => names.map((name) => ({ kind, name })))
+    .sort((a, b) => b.name.length - a.name.length)
 
-// Part of another background rather than one of its own: what the catalogue lists under
-// Haven and Fame, and an ally group's Reliability. The web app works out whose those are.
-const PARTS = new Set<string>(["Allies: Reliability"])
+// A Haven's, Mask's or Fame's own merits; its flaws are in backgroundFlawLinks.ts.
+const PARTS = new Map<string, string>([["Secret Master", "Mawla"]])
 for (const category of [...essentialMeritsAndFlaws, ...advancedMeritsAndFlaws]) {
-    const parent = ["Haven", "Fame"].find((name) => category.title.endsWith(name))
-    if (parent) for (const merit of category.merits) if (merit.name !== parent) PARTS.add(merit.name)
+    const parent = ["Haven", "Mask", "Fame"].find((name) => category.title.endsWith(name))
+    if (parent) for (const merit of category.merits) if (merit.name !== parent) PARTS.set(merit.name, parent)
 }
 
-/** Someone who can come with backgrounds of their own. */
-const isPerson = (name: string): boolean =>
-    /^(mawla|retainers?|allies)(\W|$)/.test(nameKey(name)) && !PARTS.has(name)
+export const cleanNickname = (raw: unknown): string =>
+    [...cleanTextDetail(raw)].slice(0, NICKNAME_MAX_LENGTH).join("").trimEnd()
 
-const picks = (character: Character): MeritFlaw[] =>
-    (character.predatorType?.pickedMeritsAndFlaws ?? []).filter((pick) => pick.type === "merit" && pick.level > 0)
-
-/** The Mawla, Retainer and Allies the character has. */
-export const backgroundOwnerNames = (character: Character): string[] =>
-    [...new Set([...heldBackgroundNames(character), ...picks(character).map((pick) => pick.name)])]
-        .filter(isPerson)
-        .sort()
-
-const savedOwner = (character: Character, name: string): string | undefined => character.background_owners?.[name]
-
-/** Whether `name` belongs, through others, to `owner`. */
-const belongsTo = (character: Character, name: string, owner: string): boolean => {
-    const seen = new Set<string>()
-    for (let at: string | undefined = name; at && !seen.has(at); at = savedOwner(character, at)) {
-        if (at === owner) return true
-        seen.add(at)
+/** "Haven (Loft)" is a Haven, by the catalogue's name "Haven", labelled "Loft". */
+const splitName = (name: string): { kind: string; base: string; label: string } | null => {
+    const text = name.split(/\s+/).filter(Boolean).join(" ")
+    for (const main of MAIN_NAMES) {
+        if (!new RegExp(`^${escaped(main.name)}\\s*($|[(:,#\\d\u2013-])`, "i").test(text)) continue
+        const label = text.slice(main.name.length).replace(/^[\s(:,#\u2013-]+|[\s)]+$/g, "")
+        return { kind: main.kind, base: main.name, label: cleanNickname(label) }
     }
-    return false
+    return null
 }
 
-export type OwnableBackground = { name: string; level: number; options: string[]; owner: string | null }
+const keyOf = (kind: string, base: string): string => (kind === ALLIES ? ALLIES : base)
 
-/** The backgrounds that could have come with someone, and with whom. */
-export const ownableBackgrounds = (character: Character): OwnableBackground[] => {
-    const people = backgroundOwnerNames(character)
-    const known = getKnownBackgroundNames()
-    const levels = new Map<string, number>()
-    for (const item of [...listsWithPredatorTypeGrants(character).backgrounds, ...picks(character)]) {
-        if (known.has(item.name) && !PARTS.has(item.name) && item.level > 0) {
-            levels.set(item.name, Math.max(item.level, levels.get(item.name) ?? 0))
+/** The key a main advantage's nickname is kept under, or null for anything else. */
+export const mainAdvantageKey = (name: string): string | null => {
+    const main = splitName(name)
+    return main ? keyOf(main.kind, main.base) : null
+}
+
+/** The kind of main advantage an entry is an addition to ("Haven" for a Library), or "". */
+export const requiredKind = (item: Pick<MeritFlaw, "name" | "background">): string =>
+    splitName(item.name)
+        ? ""
+        : (PARTS.get(item.name) ?? flawParentBackground(item.name) ?? item.background ?? "")
+
+export type MainAdvantage = {
+    /** What the creator's answers call it. */
+    key: string
+    id: string
+    kind: string
+    /** "Haven (Loft)", or "Haven" until it has a nickname. */
+    name: string
+    dots: string
+    nickname: string
+    items: MeritFlaw[]
+}
+
+const picks = (character: Character): MeritFlaw[] => character.predatorType?.pickedMeritsAndFlaws ?? []
+const dotsText = (level: number) => `${level} dot${level === 1 ? "" : "s"}`
+
+/** The character's main advantages, as background_owners.py lists them. */
+export const mainAdvantages = (character: Character): MainAdvantage[] => {
+    const answers = character.background_nicknames ?? {}
+    const listed = [...(character.backgrounds ?? []), ...character.merits]
+    const names = new Set(listed.map((item) => nameKey(item.name)))
+    const held = [...listed, ...picks(character).filter((p) => p.type === "merit" && !names.has(nameKey(p.name)))]
+    for (const item of held) names.add(nameKey(item.name))
+
+    type Group = Omit<MainAdvantage, "name" | "dots" | "items"> & { parts: Map<string, MeritFlaw> }
+    const groups: Group[] = []
+    const answered = new Set<string>()
+    for (const item of held) {
+        const main = splitName(item.name)
+        if (!main || item.level <= 0) continue
+        let key = ""
+        let nickname = cleanNickname(item.nickname) || main.label
+        if (!nickname && !answered.has(main.base)) {
+            key = keyOf(main.kind, main.base)
+            nickname = cleanNickname(answers[key])
+            answered.add(main.base)
         }
+        const id = item.uid ?? ""
+        const same =
+            main.kind === ALLIES
+                ? groups.find(
+                      (g) =>
+                          g.kind === ALLIES &&
+                          !g.parts.has(main.base) &&
+                          (id && g.id ? id === g.id : nameKey(nickname) === nameKey(g.nickname))
+                  )
+                : undefined
+        if (same) {
+            same.parts.set(main.base, item)
+            same.id ||= id
+        } else groups.push({ key, id, kind: main.kind, nickname, parts: new Map([[main.base, item]]) })
     }
-    return [...levels].flatMap(([name, level]) => {
-        const options = people.filter((person) => !belongsTo(character, person, name))
-        if (options.length === 0) return []
-        const saved = savedOwner(character, name)
-        return [{ name, level, options, owner: saved && options.includes(saved) ? saved : null }]
+    const found: MainAdvantage[] = groups.map(({ parts, ...group }) => {
+        const [base, first] = [...parts][0]
+        const half = (name: string) => `${name} ${parts.get(`${ALLIES}: ${name}`)?.level ?? 0}`
+        return {
+            ...group,
+            items: [...parts.values()],
+            name: group.nickname
+                ? `${keyOf(group.kind, base)} (${group.nickname})`
+                : group.kind === ALLIES ? ALLIES : nameWithDetail(first),
+            dots:
+                group.kind === ALLIES && !parts.has(ALLIES)
+                    ? `${half("Effectiveness")}, ${half("Reliability")}`
+                    : dotsText(Math.max(...[...parts.values()].map((item) => item.level))),
+        }
     })
+
+    // What a predator type or a loresheet gives has no entry of its own. A predator type's is
+    // part of the one the player raised; a loresheet's is another.
+    const granted = [
+        ...predatorTypeGrants(character)
+            .filter((g) => g.type === "merit" && !names.has(nameKey(g.name)))
+            .map((g) => ({ id: `predator:${nameKey(g.name)}`, name: g.name, level: g.level, loresheet: "" })),
+        ...characterLoresheetEffects(character)
+            .grants.filter((g) => g.kind === "background")
+            .map((g) => ({
+                id: `loresheet:${g.loresheet_id}:${g.dot}:${nameKey(g.name)}`,
+                name: g.name, level: g.level, loresheet: g.loresheet,
+            }))
+            .filter((g) => !held.some((item) => item.uid === g.id)),
+    ]
+    for (const grant of granted) {
+        const main = splitName(grant.name)
+        if (!main || grant.level <= 0) continue
+        const key = grant.loresheet ? grant.id : keyOf(main.kind, main.base)
+        if (!grant.loresheet && main.kind === ALLIES && found.some((o) => o.key === key)) continue
+        const nickname = cleanNickname(answers[key]) || main.label || cleanNickname(grant.loresheet)
+        found.push({
+            key, id: grant.id, kind: main.kind, nickname, items: [],
+            name: nickname ? `${keyOf(main.kind, main.base)} (${nickname})` : grant.name,
+            dots: dotsText(grant.level),
+        })
+    }
+    const texts = found.map((o) => nameKey(o.name))
+    return found.map((o, i) =>
+        texts.filter((t) => t === texts[i]).length > 1
+            ? { ...o, name: `${o.name} #${texts.slice(0, i + 1).filter((t) => t === texts[i]).length}` }
+            : o
+    )
 }
 
-export const withBackgroundOwner = (character: Character, name: string, owner: string | null): Character => {
-    const { [name]: _was, ...rest } = character.background_owners ?? {}
-    return { ...character, background_owners: owner ? { ...rest, [name]: owner } : rest }
-}
+type Link =
+    | { state: "linked" | "only"; owner: MainAdvantage }
+    | { state: "several" | "lost" | "loose" | ""; owner?: undefined }
 
-const heldEntries = (character: Character): MeritFlaw[] => [
-    ...(character.backgrounds ?? []),
-    ...character.merits,
-    ...picks(character),
-]
+const attachedList = (character: Character): MeritFlaw[] => character.attached_backgrounds ?? []
 
-/** "#2" for the second of two Havens that read the same, as the web app numbers them, or "". */
-const ownNumber = (held: MeritFlaw[], item: MeritFlaw): string => {
-    if (!isPerson(item.name) && !/^(haven|mask|fame)(\W|$)/.test(nameKey(item.name))) return ""
-    const same = held.filter((entry) => nameKey(nameWithDetail(entry)) === nameKey(nameWithDetail(item)))
-    return same.length > 1 && same.includes(item) ? `#${same.indexOf(item) + 1}` : ""
-}
-
-/** "on Haven #2", "with Retainer", or "". */
-const belongsNote = (character: Character, item: MeritFlaw): string => {
-    const word = (owner: string) => `${isPerson(owner) ? "with" : "on"} ${owner}`
-    const held = heldEntries(character)
-    const recorded = item.belongs_to ?? savedOwner(character, item.name)
+/** What an entry belongs to, as background_owners.link_of has it. */
+export const linkOf = (character: Character, item: MeritFlaw, held = mainAdvantages(character)): Link => {
+    const attached = attachedList(character).includes(item)
+    const kind = attached ? "" : requiredKind(item)
+    if (!attached && !kind) return { state: "" }
+    const own = item.belongs_to !== undefined
+    const recorded = item.belongs_to ?? character.background_owners?.[item.name]
+    if (recorded === DISASSOCIATED) return { state: "loose" }
+    if (own && recorded === "") return { state: "" }
+    const possible = held.filter((o) => (attached ? rules.people.includes(o.kind) : o.kind === kind))
     if (recorded) {
-        const owner = held.find((entry) => entry.uid === recorded)
-        if (owner) {
-            return word([nameWithDetail(owner), ownNumber(held, owner)].filter(Boolean).join(" "))
+        for (const match of [
+            possible.filter((o) => o.id === recorded),
+            possible.filter((o) => o.key === recorded),
+            possible.filter((o) => nameKey(o.name) === nameKey(recorded)),
+        ]) {
+            if (match.length === 1) return { state: "linked", owner: match[0] }
+            if (match.length > 1) return { state: "several" }
         }
-        // By name, or a grant's id, which ends in its name.
-        const name = [...heldBackgroundNames(character), ...held.map((entry) => entry.name)].find(
-            (n) => nameKey(n) === nameKey(recorded) || (recorded.includes(":") && recorded.endsWith(`:${nameKey(n)}`))
-        )
-        return name ? word(name) : ""
+        if (own) return { state: "lost" }
     }
-    if (item.belongs_to === undefined && item.background && heldBackgroundNames(character).has(item.background)) {
-        const parent = nameKey(item.background)
-        const several = held.filter((entry) => nameKey(entry.name).split(/[(:#]/)[0].trim() === parent)
-        if (several.length > 1) return `which ${item.background}? not recorded`
-        return word(item.background)
-    }
-    return ""
+    if (attached) return { state: "several" }
+    return possible.length === 1 ? { state: "only", owner: possible[0] } : { state: possible.length ? "several" : "" }
 }
 
-/** What the sheet says after an entry: its own number, if it needs one, and what it belongs to. */
-export const ownerNote = (character: Character, item: MeritFlaw): string =>
-    [ownNumber(heldEntries(character), item), belongsNote(character, item)].filter(Boolean).join(", ")
+/** Everything on the sheet that is an addition to a main advantage. */
+export const additions = (character: Character): MeritFlaw[] =>
+    [...(character.backgrounds ?? []), ...character.merits, ...character.flaws, ...picks(character)].filter((item) =>
+        requiredKind(item)
+    )
+
+/** What Review & Submit and the web app refuse a sheet for (background_owners.nickname_problems). */
+export const nicknameProblems = (character: Character): string[] => {
+    const held = mainAdvantages(character)
+    const problems = held.flatMap((o) =>
+        !o.nickname
+            ? [`${o.name} needs a nickname`]
+            : held.filter((x) => x.kind === o.kind && nameKey(x.nickname) === nameKey(o.nickname)).length > 1
+              ? [`Two ${o.kind} entries are both called ${o.nickname}`]
+              : []
+    )
+    for (const item of attachedList(character)) {
+        if (!["linked", "loose"].includes(linkOf(character, item, held).state)) {
+            problems.push(`Say who provides ${item.name}`)
+        }
+    }
+    for (const item of additions(character)) {
+        if (["several", "lost"].includes(linkOf(character, item, held).state)) {
+            problems.push(`Say which ${requiredKind(item)} ${item.name} belongs to`)
+        }
+    }
+    return [...new Set(problems)]
+}
+
+export type OwnerAnswers = Pick<
+    Character, "background_nicknames" | "background_owners" | "attached_backgrounds" | "coterie_assets"
+>
+
+export const withNickname = (character: Character, key: string, nickname: string): OwnerAnswers => ({
+    background_nicknames: { ...character.background_nicknames, [key]: nickname },
+})
+
+/** `owner` is a main advantage's key, or DISASSOCIATED. */
+export const withOwner = (character: Character, name: string, owner: string): OwnerAnswers => ({
+    background_owners: { ...character.background_owners, [name]: owner },
+})
+
+/** Backgrounds an Ally, Retainer or Mawla can provide. */
+export const attachableNames = (): string[] => [...getKnownBackgroundNames()].sort()
+
+export const providers = (character: Character): MainAdvantage[] =>
+    mainAdvantages(character).filter((o) => rules.people.includes(o.kind))
+
+export const withAttached = (character: Character, name: string, level: number, owner: string): OwnerAnswers => ({
+    attached_backgrounds: [
+        ...attachedList(character),
+        { name, level, type: "merit", summary: "", excludes: [], belongs_to: owner },
+    ],
+})
+
+export const withoutAttached = (character: Character, item: MeritFlaw): OwnerAnswers => ({
+    attached_backgrounds: attachedList(character).filter((held) => held !== item),
+})
+
+export const coterieAnswer = (character: Character, item: MeritFlaw): CoterieAnswer | null => {
+    const said = item.coterie ?? character.coterie_assets?.[item.name]
+    return COTERIE_ANSWERS.find((answer) => answer === said) ?? null
+}
+
+export const withCoterieAsset = (character: Character, name: string, answer: CoterieAnswer | null): OwnerAnswers => {
+    const { [name]: _was, ...rest } = character.coterie_assets ?? {}
+    return { coterie_assets: answer ? { ...rest, [name]: answer } : rest }
+}
+
+/** What the sheet says after an entry, in background_owners.owner_note's words. */
+export const ownerNote = (character: Character, item: MeritFlaw): string => {
+    const held = mainAdvantages(character)
+    // A predator type's or loresheet's grant is drawn from a copy: told by its name.
+    const itself =
+        held.find((o) => o.items.includes(item)) ??
+        ("source" in item ? held.find((o) => o.id.startsWith("loresheet:") && o.id.endsWith(`:${nameKey(item.name)}`)) : undefined)
+    const link = linkOf(character, item, held)
+    const kind = requiredKind(item)
+    const notes = [
+        itself?.nickname && !splitName(item.name)?.label ? `(${itself.nickname})` : "",
+        itself?.name.match(/#\d+$/)?.[0] ?? "",
+        link.owner
+            ? `${rules.people.includes(link.owner.kind) ? "from" : "on"} ${link.owner.name}`
+            : link.state === "several"
+              ? `${kind ? `which ${kind}` : "from whom"}? not recorded`
+              : link.state === "lost"
+                ? "what this belonged to is no longer on the sheet"
+                : link.state === "loose" ? DISASSOCIATED : "",
+    ]
+    const coterie = coterieAnswer(character, item)
+    return [...notes, coterie ? `coterie asset, ${coterie}` : ""].filter(Boolean).join(", ")
+}

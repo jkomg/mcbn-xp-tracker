@@ -10,7 +10,7 @@ from flask import (
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
 from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_power_problem
-from app.background_owners import spend_owner_text
+from app.background_owners import spend_note, spend_owner_text
 from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
 from app.db_errors import commit_may_have_applied as _commit_may_have_applied
@@ -63,15 +63,15 @@ def _ingrained_blocker(spend) -> str | None:
 
 def _power_note(spend) -> str:
     """`` [power]`` for an Ingrained Discipline spend, so the audit entry names the power, or
-    `` (for Haven #2)`` for an advantage that says what it belongs to.
+    `` (for Haven (Loft))`` for an advantage that says what it belongs to.
 
     Used in every audit text, the database entry and its Sheets mirror alike, so the
     two carry the same words (#530).
     """
     if spend.spend_category == INGRAINED_CATEGORY and spend.power_name:
         return f' [{spend.power_name[:100]}]'
-    owner = spend_owner_text(spend.power_name) if spend.spend_category == 'Advantage (Merit/Background)' else ''
-    return f' (for {owner})' if owner else ''
+    return spend_note(spend.trait_name, spend.power_name) \
+        if spend.spend_category == 'Advantage (Merit/Background)' else ''
 
 
 def _days_waiting(timestamp: str) -> int:

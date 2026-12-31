@@ -1,0 +1,14 @@
+{
+  "_comment": "Main advantages that other merits, flaws or backgrounds can belong to. Each one is given a nickname by the player, and what belongs to it names that nickname. `names` are the sheet entries that make up one of them: an Ally is its Effectiveness and its Reliability together, and either may be 0. `people` can bring backgrounds of their own, which are not the character's. `disassociated` is what an addition is recorded as when it belongs to none of them any more. Read by apps/web/app/background_owners.py and apps/character-app/src/data/backgroundOwners.ts.",
+  "max_length": 60,
+  "disassociated": "disassociated",
+  "people": ["Allies", "Mawla", "Retainer"],
+  "kinds": [
+    {"kind": "Haven", "names": ["Haven"]},
+    {"kind": "Mask", "names": ["Mask"]},
+    {"kind": "Fame", "names": ["Fame"]},
+    {"kind": "Mawla", "names": ["Mawla"]},
+    {"kind": "Retainer", "names": ["Retainer", "Retainers"]},
+    {"kind": "Allies", "names": ["Allies", "Allies: Effectiveness", "Allies: Reliability"]}
+  ]
+}

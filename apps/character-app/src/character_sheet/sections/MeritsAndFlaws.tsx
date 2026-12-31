@@ -124,6 +124,8 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
     }, [character.flaws, predatorTypeFlaws, pickedPredatorFlaws, granted])
 
     const allBackgrounds = [...(character.backgrounds ?? []), ...granted.backgrounds]
+    // What an Ally, Retainer or Mawla provides: not the character's own.
+    const provided = character.attached_backgrounds ?? []
     // What an entry belongs to shows only while the sheet still holds it (#264).
     const belongsTo = (item: MeritFlaw) => {
         const note = ownerNote(character, item)
@@ -138,6 +140,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
         allMerits.length === 0 &&
         allFlaws.length === 0 &&
         allBackgrounds.length === 0 &&
+        provided.length === 0 &&
         predatorTypeMerits.length === 0 &&
         predatorTypeFlaws.length === 0 &&
         !isEditable
@@ -255,6 +258,29 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                                 {bg.summary.charAt(0).toUpperCase() + bg.summary.slice(1)}
                                             </Text>
                                         ) : null}
+                                    </Paper>
+                                ))}
+                            </Stack>
+                        </Grid.Col>
+                    ) : null}
+                    {provided.length > 0 ? (
+                        <Grid.Col span={12} data-testid="provided-backgrounds-sheet">
+                            <Title order={4} mb={4}>
+                                Provided by Others
+                            </Title>
+                            <Text size="sm" c="dimmed" mb="sm">
+                                Not this character's own. They come with an Ally, Retainer or Mawla.
+                            </Text>
+                            <Stack gap="xs">
+                                {provided.map((item, index) => (
+                                    <Paper key={index} p="sm" withBorder style={{ backgroundColor: paperBg }}>
+                                        <Group justify="space-between">
+                                            <Text fw={700}>
+                                                {item.name}
+                                                {belongsTo(item)}
+                                            </Text>
+                                            <Badge color={primaryColor} circle>{item.level}</Badge>
+                                        </Group>
                                     </Paper>
                                 ))}
                             </Stack>

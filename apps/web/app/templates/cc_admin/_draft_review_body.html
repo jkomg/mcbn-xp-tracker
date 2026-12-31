@@ -390,6 +390,22 @@
   </div>
   {% endif %}
 
+  {% set attached = char_data|attached_backgrounds %}
+  {% if attached or nickname_problems %}
+  <div class="card mb-3" data-testid="attached-backgrounds">
+    <div class="card-header py-2 fw-semibold">Provided by an Ally, Retainer or Mawla</div>
+    <div class="card-body">
+      {% if attached %}
+      <p class="text-muted small mb-1">Not the character's own. They cost no XP.</p>
+      <ul class="mb-0 ps-3">
+        {% for a in attached %}<li>{{ a.name }} (•{{ a.get('level', '') }}){{ owner_note(a, char_data) }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+      {% if nickname_problems %}<div class="text-warning small mt-1">Not filled in: {{ nickname_problems|join('; ') }}.</div>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+
   {# ── Merits & Flaws ── #}
   {% set merits = char_data.get('merits', []) %}
   {% set flaws = char_data.get('flaws', []) %}

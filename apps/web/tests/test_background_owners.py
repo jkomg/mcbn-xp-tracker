@@ -1,4 +1,4 @@
-"""Which specific background a merit, flaw or background belongs to: app/background_owners.py.
+"""Nicknamed main advantages and what belongs to them: app/background_owners.py.
 
 Driven through the real routes where one exists: the spend form, approval, reversal and the
 staff form on the Edit Sheet page.
@@ -50,23 +50,59 @@ def test_with_one_haven_nothing_needs_recording():
 def test_with_two_havens_it_is_not_guessed():
     sheet = _two_havens(flaws=[_flaw('Creepy', background='Haven')])
     assert _note(sheet, 'Creepy') == 'which Haven? not recorded'
-    assert [o.label for o in bo.owners(sheet)] == ['Haven #1 (2 dots)', 'Haven #2 (1 dot)']
+    assert [o.label for o in bo.owners(sheet)] == ['Haven #1, 2 dots', 'Haven #2, 1 dot']
+    sheet['backgrounds'][0]['nickname'] = 'Loft'
+    assert [o.name for o in bo.owners(sheet)] == ['Haven (Loft)', 'Haven']
 
 
-def test_reliability_goes_with_effectiveness_and_a_mawlas_flaw_with_the_mawla():
+def test_an_ally_is_its_effectiveness_and_its_reliability_and_either_may_be_nothing():
     sheet = {'backgrounds': [_item('Allies: Effectiveness', 3), _item('Allies: Reliability', 2), _item('Mawla', 2)],
-             'flaws': [_flaw('Secret Master')]}
-    assert _note(sheet, 'Allies: Reliability') == 'with Allies: Effectiveness'
-    assert _note(sheet, 'Secret Master') == 'with Mawla'
+             'flaws': [_flaw('Secret Master')], 'background_nicknames': {'Allies': 'Capone', 'Mawla': 'Ines'}}
+    assert [o.label for o in bo.owners(sheet)] == [
+        'Allies (Capone), Effectiveness 3, Reliability 2', 'Mawla (Ines), 2 dots']
+    # Neither half belongs to the other: both say whose they are.
+    assert [_note(sheet, n) for n in ('Allies: Effectiveness', 'Allies: Reliability')] == ['(Capone)', '(Capone)']
+    assert _note(sheet, 'Secret Master') == 'from Mawla (Ines)'
+    for half, says in ((0, 'Effectiveness 0, Reliability 2'), (1, 'Effectiveness 3, Reliability 0')):
+        alone = {**sheet, 'backgrounds': [sheet['backgrounds'][1 - half]]}
+        assert bo.owners(alone)[0].dots == says and bo.nickname_problems(alone) == []
+        alone['backgrounds'].insert(0, {**sheet['backgrounds'][half], 'level': 0})
+        assert len(bo.owners(alone)) == 1 and bo.owners(alone)[0].dots == says
 
 
-def test_what_a_retainer_came_with_is_only_ever_recorded():
-    sheet = {'backgrounds': [_item('Retainer'), _item('Resources', 2)]}
-    assert _note(sheet, 'Resources') == ''
+def test_two_allies_are_told_apart_by_their_nicknames():
+    sheet = {'backgrounds': [_item('Allies: Effectiveness', 3, nickname='Capone'),
+                             _item('Allies: Effectiveness', 1, nickname='DMV'),
+                             _item('Allies: Reliability', 4, nickname='DMV')]}
+    assert [o.label for o in bo.owners(sheet)] == [
+        'Allies (Capone), Effectiveness 3, Reliability 0', 'Allies (DMV), Effectiveness 1, Reliability 4']
+
+
+def test_a_nickname_is_needed_on_each_and_no_two_of_a_kind_alike():
+    sheet = _two_havens()
+    assert bo.nickname_problems(sheet) == ['Haven #1 needs a nickname', 'Haven #2 needs a nickname']
+    sheet['backgrounds'][0]['nickname'] = sheet['backgrounds'][1]['nickname'] = 'Loft'
+    assert bo.nickname_problems(sheet) == ['Two Haven entries are both called Loft']
+    assert bo.nickname_problems({'backgrounds': [_item('Haven (Loft)'), _item('Resources')]}) == []
+    assert bo.nickname_problems({'attached_backgrounds': [_item('Resources')]}) == ['Say who provides Resources']
+
+
+def test_what_a_retainer_provides_is_a_list_apart_and_names_them():
+    sheet = {'backgrounds': [_item('Retainer'), _item('Resources', 2)], 'background_nicknames': {'Retainer': 'Bob'},
+             'attached_backgrounds': [_item('Resources', 3)]}
+    assert _note(sheet, 'Resources') == ''      # the character's own
+    assert _note(sheet, 'Resources', 1) == 'from whom? not recorded'
     sheet['background_owners'] = {'Resources': 'Retainer'}      # as the creator saves it
-    assert _note(sheet, 'Resources') == 'with Retainer'
+    assert [_note(sheet, 'Resources', n) for n in (0, 1)] == ['', 'from Retainer (Bob)']
     sheet['backgrounds'].pop(0)
-    assert _note(sheet, 'Resources') == ''
+    assert _note(sheet, 'Resources', 1) == 'from whom? not recorded'
+
+
+def test_disassociated_belongs_to_nothing_even_with_one_haven():
+    sheet = {'backgrounds': [_item('Haven', 2)], 'merits': [_item('Library')], 'background_owners': {'Library': 'disassociated'}}
+    assert _note(sheet, 'Library') == 'disassociated'
+    bo.settle(sheet)
+    assert sheet['merits'][0]['belongs_to'] == 'disassociated' and _note(sheet, 'Library') == 'disassociated'
 
 
 def test_a_link_survives_a_rename_and_says_when_its_owner_is_gone():
@@ -87,7 +123,7 @@ def test_havens_granted_by_a_predator_type_or_loresheet_count(monkeypatch):
             {'dot': 1, 'name': 'One', 'effects': [{'kind': 'background', 'name': 'Haven', 'level': 1}]}]}], None)))
     assert _note(sheet, 'Creepy') == 'which Haven? not recorded'
     bo.set_owner(sheet['flaws'][0], bo.owners(sheet)[1])
-    assert _note(sheet, 'Creepy') == 'on Haven #2'
+    assert _note(sheet, 'Creepy') == 'on Haven (Test Sheet)'
     # An imported sheet lists a granted Haven itself: that is the same one.
     sheet['backgrounds'][0]['level'] = 1
     del sheet['flaws'][0]['belongs_to']
@@ -98,15 +134,16 @@ def test_havens_granted_by_a_predator_type_or_loresheet_count(monkeypatch):
 
 
 @pytest.mark.parametrize('sheet', [
-    {}, {'backgrounds': 'Haven', 'flaws': [None, 'x', {'name': 3}]}, {'background_owners': ['x']},
+    {}, {'attached_backgrounds': 'x', 'background_nicknames': [1], 'coterie_assets': 3}, {'backgrounds': 'Haven', 'flaws': [None, 'x', {'name': 3}]}, {'background_owners': ['x']},
     {'backgrounds': [_item('Haven', 'two', uid=['x'])], 'flaws': [_flaw('Creepy', belongs_to={'a': 1})]},
     {'backgrounds': [_item('Haven', uid='same'), _item('Haven', uid='same'), _item('Library', belongs_to='same')]},
     {'predatorType': 'Trapdoor', 'loresheet_purchases': [None, {'dot': 'x'}]},
 ])
 def test_an_odd_sheet_links_nothing_and_raises_nothing(sheet):
     for _field, item in list(bo.entries(sheet)):
-        assert not bo.link_of(item, sheet).owner
-    bo.owner_rows(sheet), bo.spend_form_data(sheet), bo.record_links(sheet)
+        assert bo.link_of(item, sheet).state != 'linked'
+    for of_it in (bo.owner_form, bo.spend_form_data, bo.nickname_problems, bo.coterie_rows, bo.settle):
+        of_it(sheet)
 
 
 # ── Spends ───────────────────────────────────────────────────────────────────
@@ -159,23 +196,95 @@ def test_each_haven_can_have_its_own_library_and_a_raise_finds_the_right_one():
 
 def test_a_second_haven_does_not_unsettle_what_the_first_one_had():
     app = _character({'backgrounds': [_item('Haven', 2), _item('Library')], 'merits': [], 'flaws': [_flaw('Creepy')]})
-    _buy(app, 'Haven (Crypt)')
+    _buy(app, 'Haven', nickname='Crypt')
     sheet = _sheet_of(app)
     assert (_note(sheet, 'Library'), _note(sheet, 'Creepy')) == ('on Haven', 'on Haven')
-    assert len(bo.owners(sheet)) == 2
+    assert [o.name for o in bo.owners(sheet)] == ['Haven', 'Haven (Crypt)']
 
 
-def test_the_characters_own_resources_are_not_the_retainers():
-    app = _character({'backgrounds': [_item('Retainer', 2), _item('Resources', 3, belongs_to='Retainer')],
-                      'merits': [], 'flaws': []})
-    # A raise that forgot to say whose is refused, not added as a second entry at 4.
-    assert b'belongs to something else' in _buy(app, 'Resources', 3, 4).data
-    assert [i['level'] for i in _sheet_of(app)['backgrounds']] == [2, 3]
+def test_what_a_retainer_provides_is_never_bought_or_raised_with_xp():
+    app = _character({'backgrounds': [_item('Retainer', 2, nickname='Bob', uid='bob')], 'merits': [], 'flaws': [],
+                      'attached_backgrounds': [_item('Resources', 3, belongs_to='bob')]})
     _buy(app, 'Resources')
     sheet = _sheet_of(app)
-    assert [i['name'] for i in sheet['merits']] == ['Resources'] and sheet['merits'][0]['level'] == 1
-    _buy(app, 'Resources', 3, 4, belongs_to='Retainer')
-    assert _sheet_of(app)['backgrounds'][1]['level'] == 4
+    assert [i['level'] for i in sheet['merits']] == [1] and sheet['attached_backgrounds'][0]['level'] == 3
+    _reverse(app, 1)
+    sheet = _sheet_of(app)
+    assert sheet['merits'] == [] and _note(sheet, 'Resources') == 'from Retainer (Bob)'
+
+
+def test_a_main_advantage_needs_a_nickname_of_its_own():
+    app = _character(_two_havens())
+    assert b'Give this Haven a nickname' in _buy(app, 'Haven').data
+    _buy(app, 'Haven', nickname=' The  Loft ')
+    assert b'already have a Haven called the loft' in _buy(app, 'Haven', nickname='the loft').data
+    _buy(app, 'Haven', approve=False, nickname='Crypt')
+    assert b'already asked for a Haven called Crypt' in _buy(app, 'Haven', approve=False, nickname='Crypt').data
+    _buy(app, 'Mask', approve=False, nickname='Crypt')      # another kind may share it
+    with app.app_context():
+        assert [r.trait_name for r in DbSpendRequest.query] == ['Haven', 'Haven', 'Mask']
+        assert 'Haven (The Loft)' in DbAuditLog.query.filter_by(action_type='approve_spend').one().details
+    assert 'New, nicknamed:</strong> Crypt' in _staff(app).get('/spends/2').get_data(as_text=True)
+    sheet = _sheet_of(app)
+    assert [o.name for o in bo.owners(sheet)] == ['Haven #1', 'Haven #2', 'Haven (The Loft)']
+    _buy(app, 'Haven', 1, 2, belongs_to='Haven (The Loft)')
+    assert [i['level'] for i in _sheet_of(app)['merits']] == [2]
+
+
+def test_the_next_dot_can_be_asked_for_before_the_first_is_approved():
+    app = _character({'backgrounds': [], 'merits': [], 'flaws': []})
+    _buy(app, 'Haven', approve=False, nickname='Loft')
+    _buy(app, 'Haven', 1, 2, approve=False, nickname='Loft')
+    for row in (1, 2):
+        _staff(app).post(f'/spends/{row}/approve', data={'verified_cost': 3})
+    assert [(i['level'], i['nickname']) for i in _sheet_of(app)['merits']] == [(2, 'Loft')]
+
+
+@pytest.mark.parametrize('together', [True, False])
+def test_an_allys_two_halves_are_bought_apart_and_are_one_ally(together):
+    app = _character({'backgrounds': [_item('Allies: Effectiveness', 2, nickname='DMV')], 'merits': [], 'flaws': []})
+    _buy(app, 'Allies: Reliability', 0, 3, approve=not together, nickname='Capone')
+    _buy(app, 'Allies: Effectiveness', 0, 1, approve=not together, nickname='Capone')
+    if together:
+        for row, cost in ((1, 9), (2, 3)):
+            _staff(app).post(f'/spends/{row}/approve', data={'verified_cost': cost})
+    assert [o.label for o in bo.owners(_sheet_of(app))] == [
+        'Allies (DMV), Effectiveness 2, Reliability 0', 'Allies (Capone), Effectiveness 1, Reliability 3']
+    _buy(app, 'Allies: Reliability', 0, 1, belongs_to='Allies (DMV)')
+    assert bo.owners(_sheet_of(app))[0].dots == 'Effectiveness 2, Reliability 1'
+    # Taking one half off leaves the Ally, at 0 in it.
+    _reverse(app, 1)
+    assert bo.owners(_sheet_of(app))[1].dots == 'Effectiveness 1, Reliability 0'
+
+
+def test_a_disassociated_library_can_be_bought_with_or_without_a_haven():
+    app = _character({'backgrounds': [_item('Haven', 2)], 'merits': [], 'flaws': []})
+    _buy(app, 'Library', belongs_to='disassociated')
+    assert _note(_sheet_of(app), 'Library') == 'disassociated'
+    _buy(app, 'Library', 1, 2, belongs_to='disassociated')
+    assert [i['level'] for i in _sheet_of(app)['merits']] == [2]
+
+
+def test_a_nickname_that_was_taken_while_the_request_waited_is_refused():
+    app = _character(_two_havens())
+    _buy(app, 'Haven', approve=False, nickname='Loft')
+    _edit(app, lambda sheet: sheet['backgrounds'][0].update(nickname='Loft'))
+    page = _staff(app).post('/spends/1/approve', data={'verified_cost': 3}, follow_redirects=True)
+    assert b'already a Haven called Loft' in page.data and _sheet_of(app)['merits'] == []
+
+
+def test_a_second_haven_does_not_swallow_the_one_a_predator_type_gave():
+    app = _character({'backgrounds': [], 'merits': [_item('Library')], 'flaws': [],
+                      'background_nicknames': {'Haven': 'Den'},
+                      'predator_type_grants': [{'name': 'Haven', 'level': 1}]})
+    _buy(app, 'Haven', nickname='Loft')
+    sheet = _sheet_of(app)
+    assert sorted(o.name for o in bo.owners(sheet)) == ['Haven (Den)', 'Haven (Loft)']
+    assert _note(sheet, 'Library') == 'on Haven (Den)'
+    _buy(app, 'Haven', 1, 2, belongs_to='Haven (Den)')
+    sheet = _sheet_of(app)
+    assert sorted(o.label for o in bo.owners(sheet)) == ['Haven (Den), 2 dots', 'Haven (Loft), 1 dot']
+    assert _note(sheet, 'Library') == 'on Haven (Den)'
 
 
 def test_an_owner_that_left_the_sheet_while_the_request_waited_is_refused():
@@ -188,7 +297,7 @@ def test_an_owner_that_left_the_sheet_while_the_request_waited_is_refused():
         draft.character_data = json.dumps({'backgrounds': [_item('Haven', 2)]})
         db.session.commit()
     page = _staff(app).post('/spends/1/approve', data={'verified_cost': 3}, follow_redirects=True)
-    assert b'Library was to belong to Haven #2, which is not on the sheet' in page.data
+    assert b'Library was for Haven #2, which is not on the sheet' in page.data
     with app.app_context():
         assert DbSpendRequest.query.one().status == 'Pending'
 
@@ -197,7 +306,7 @@ def test_an_owner_that_left_the_sheet_while_the_request_waited_is_refused():
 
 def test_reversing_a_haven_takes_only_its_own_additions_and_asks_about_the_rest():
     app = _character({'backgrounds': [_item('Haven', 2), _item('Library')], 'merits': [], 'flaws': [_flaw('Haunted')]})
-    _buy(app, 'Haven (Crypt)')
+    _buy(app, 'Haven', nickname='Crypt')
     _buy(app, 'Laboratory', belongs_to='Haven (Crypt)')
     page = _reverse(app, 1)
     text = _text(page)
@@ -210,18 +319,43 @@ def test_reversing_a_haven_takes_only_its_own_additions_and_asks_about_the_rest(
     assert [i['name'] for i in sheet['backgrounds']] == ['Haven', 'Library'] and sheet['merits'] == []
 
 
-def test_reversing_a_retainer_takes_what_they_came_with_and_what_that_had():
-    app = _character({'backgrounds': [_item('Haven', 1, uid='h2'), _item('Haven', 3)],
-                      'merits': [_item('Library', belongs_to='h2')], 'flaws': []})
-    _buy(app, 'Retainer')
-    with app.app_context():
-        draft = CharacterDraft.query.one()
-        sheet = json.loads(draft.character_data)
-        bo.set_owner(sheet['backgrounds'][0], next(o for o in bo.owners(sheet) if o.kind == 'Retainer'))
-        draft.character_data = json.dumps(sheet)
-        db.session.commit()
+def _burnt_mask(app, linked):
+    """Reverse the purchase of a Mask with everything on it."""
+    page = _reverse(app, 1)
+    mark = re.search(r'name="fingerprint" value="(\w+)"', page.get_data(as_text=True)).group(1)
+    _staff(app).post('/spends/1/reverse', data={'fingerprint': mark, 'linked': linked, 'acknowledged': '1'})
+    return _text(page)
+
+
+@pytest.mark.parametrize('linked, left', [
+    ('remove', []), ('keep', ['Cobbler', 'Known Blankbody', 'Known Corpse', 'Zeroed'])])
+def test_a_mask_takes_all_it_holds_or_leaves_it_disassociated(linked, left):
+    app = _character({'backgrounds': [_item('Mask', nickname='Ann')], 'merits': [], 'flaws': []})
+    _buy(app, 'Mask', nickname='Bob')
+    for name in ('Cobbler', 'Zeroed'):
+        _buy(app, name, belongs_to='Mask (Bob)')
+
+    def flaws(sheet):
+        sheet['flaws'] = [_flaw(n, belongs_to=sheet['merits'][0]['uid']) for n in ('Known Corpse', 'Known Blankbody')]
+    _edit(app, flaws)
+    sheet = _sheet_of(app)
+    assert all(_note(sheet, n) == 'on Mask (Bob)' for n in ('Cobbler', 'Zeroed', 'Known Corpse', 'Known Blankbody'))
+    text = _burnt_mask(app, linked)
+    assert 'Known Corpse 1 removed (belongs to Mask (Bob))' in text
+    sheet = _sheet_of(app)
+    assert [i['name'] for i in sheet['backgrounds']] == ['Mask']
+    assert sorted(i['name'] for i in sheet['merits'] + sheet['flaws']) == left
+    assert all(_note(sheet, name) == 'disassociated' for name in left)
+
+
+def test_reversing_a_retainer_takes_what_they_provide():
+    app = _character({'backgrounds': [], 'merits': [], 'flaws': []})
+    _buy(app, 'Retainer', nickname='Bob')
+    _buy(app, 'Resources')
+    _edit(app, lambda sheet: sheet.update(attached_backgrounds=[_item('Resources', 3, belongs_to=sheet['merits'][0]['uid'])]))
     text = _text(_reverse(app, 1))
-    assert 'Haven 1 removed (belongs to Retainer)' in text and 'Library 1 removed (belongs to Haven #1)' in text
+    # The character bought Resources of their own too; these are not those.
+    assert 'Resources 3 removed (belongs to Retainer (Bob))' in text and 'Resources 1' not in text
 
 
 def test_reversing_one_haven_s_library_leaves_the_others():
@@ -254,7 +388,7 @@ def test_a_waiting_request_keeps_its_haven_when_the_numbers_shift():
     _edit(app, lambda sheet: sheet['backgrounds'].pop(0))
     _staff(app).post('/spends/1/approve', data={'verified_cost': 3})
     sheet = _sheet_of(app)
-    assert bo.link_of(sheet['merits'][0], sheet).owner.level == 2
+    assert bo.link_of(sheet['merits'][0], sheet).owner.dots == '2 dots'
 
 
 def test_a_reversal_finds_its_own_library_when_the_numbers_shift():
@@ -264,7 +398,7 @@ def test_a_reversal_finds_its_own_library_when_the_numbers_shift():
     _edit(app, lambda sheet: sheet['backgrounds'].pop(0))
     _reverse(app, 1)
     sheet = _sheet_of(app)
-    assert [bo.link_of(i, sheet).owner.level for i in sheet['merits']] == [3]
+    assert [bo.link_of(i, sheet).owner.dots for i in sheet['merits']] == ['3 dots']
 
 
 def _gone(sheet, *places):
@@ -291,7 +425,7 @@ def test_a_library_that_is_gone_is_refunded_without_touching_another_havens(left
 
 def test_reversing_a_haven_then_its_library_leaves_the_other_havens():
     app = _character({'backgrounds': [_item('Haven')], 'merits': [], 'flaws': []})
-    _buy(app, 'Haven (Crypt)')
+    _buy(app, 'Haven', nickname='Crypt')
     _buy(app, 'Library', belongs_to='Haven (Crypt)')
     _buy(app, 'Library', belongs_to='Haven')
     mark = re.search(r'name="fingerprint" value="(\w+)"', _reverse(app, 1).get_data(as_text=True)).group(1)
@@ -313,19 +447,9 @@ def test_an_orphaned_library_is_still_the_one_its_purchase_bought():
     assert [bo.owner_note(i, sheet) for i in sheet['merits']] == ['on Haven']
 
 
-def test_the_characters_own_resources_survive_reversing_a_gone_retainers():
-    app = _character({'backgrounds': [_item('Retainer')], 'merits': [], 'flaws': []})
-    _buy(app, 'Resources')
-    _buy(app, 'Resources', belongs_to='Retainer')
-    _edit(app, lambda sheet: _gone(sheet, ('merits', 1), ('backgrounds', 0)))
-    _reverse(app, 2)
-    assert [i['name'] for i in _sheet_of(app)['merits']] == ['Resources']
-
-
 @pytest.mark.parametrize('sheet, trait, owner, label', [
     ({'backgrounds': [_item('Haven')]}, 'Library', '', 'Library 1 (on Haven)'),
     (_two_havens(), 'Library', 'Haven #2', 'Library 1 (which Haven? not recorded)'),
-    ({'backgrounds': [_item('Retainer')]}, 'Resources', 'Retainer', 'Resources 1'),
 ])
 def test_after_a_new_import_staff_pick_the_entry_or_refund_alone(sheet, trait, owner, label):
     app = _character({'merits': [], 'flaws': [], **sheet})
@@ -367,19 +491,10 @@ def test_a_choice_from_an_old_page_is_not_used():
         assert DbSpendRequest.query.count() == 0
 
 
-def test_the_characters_own_resources_are_not_taken_for_the_ones_the_creator_asked_about():
-    app = _character({'backgrounds': [_item('Retainer', 2), _item('Resources', 3)], 'merits': [], 'flaws': [],
-                      'background_owners': {'Resources': 'Retainer'}})
-    _buy(app, 'Resources')
-    _buy(app, 'Resources', 1, 2)
-    sheet = _sheet_of(app)
-    assert (sheet['merits'][0]['level'], bo.owner_note(sheet['merits'][0], sheet)) == (2, '')
-
-
 def test_raising_a_haven_the_predator_type_gave_keeps_what_is_on_it():
     app = _character({'backgrounds': [], 'merits': [_item('Library')], 'flaws': [],
                       'predator_type_grants': [{'name': 'Haven', 'level': 1}]})
-    _buy(app, 'Haven', 1, 2)
+    _buy(app, 'Haven', 1, 2, belongs_to='Haven')
     assert _note(_sheet_of(app), 'Library') == 'on Haven'
 
 
@@ -389,9 +504,9 @@ def test_raising_a_haven_a_loresheet_gave_does_not_make_two(monkeypatch):
             {'dot': 1, 'name': 'One', 'effects': [{'kind': 'background', 'name': 'Haven', 'level': 1}]}]}], None)))
     app = _character({'backgrounds': [_item('Haven')], 'merits': [_item('Library')], 'flaws': [],
                       'loresheet_purchases': [{'loresheet_id': 't', 'dot': 1}]})
-    _buy(app, 'Haven', 1, 2)
+    _buy(app, 'Haven', 1, 2, belongs_to='Haven')
     sheet = _sheet_of(app)
-    assert [o.label for o in bo.owners(sheet)] == ['Haven (2 dots)'] and _note(sheet, 'Library') == 'on Haven'
+    assert [o.label for o in bo.owners(sheet)] == ['Haven, 2 dots'] and _note(sheet, 'Library') == 'on Haven'
 
 
 def test_a_library_nobody_placed_is_not_taken_for_the_named_havens():
@@ -424,7 +539,7 @@ def test_a_raise_bought_later_is_still_listed_when_only_one_of_them_said_whose()
         assert DbSpendRequest.query.one().power_name.startswith('For: Haven [')
         DbSpendRequest.query.one().power_name = ''      # one from before owners were kept
         db.session.commit()
-    _buy(app, 'Haven (Crypt)')
+    _buy(app, 'Haven', nickname='Crypt')
     _buy(app, 'Library', 1, 2, belongs_to='Haven')
     assert 'bought later with XP' in _text(_reverse(app, 1))
 
@@ -460,26 +575,85 @@ def _form(app):
     return page, mark.group(1) if mark else ''
 
 
-def test_staff_record_the_owners_and_it_is_logged(monkeypatch):
-    app = _roster_app(_two_havens(merits=[_item('Library'), _item('Beautiful', 2)], flaws=[_flaw('Creepy')]), monkeypatch)
-    page, mark = _form(app)
-    assert page.count('Which Haven?') == 2 and 'Beautiful' not in page.split('belongs-to-card')[1].split('</form>')[0]
-    # Entries are counted backgrounds, merits, flaws; owners by their place too.
-    done = _staff(app).post(f'/roster/{NAME}/belongs-to', data={'sheet': mark, 'owner-2': '1', 'owner-4': '0'})
-    assert done.status_code == 302
-    sheet = _sheet_of(app)
-    assert (_note(sheet, 'Library'), _note(sheet, 'Creepy')) == ('on Haven #2', 'on Haven #1')
+def _posted(app, **data):
+    _page, mark = _form(app)
+    return _staff(app).post(f'/roster/{NAME}/belongs-to', data={
+        'sheet': mark, **{k.replace('_', '-'): v for k, v in data.items()}}, follow_redirects=True)
+
+
+def _logged(app):
     with app.app_context():
-        assert DbAuditLog.query.filter_by(action_type='staff_sheet_belongs_to').one().details == (
-            'Staff set what belongs to what: Library (1 dot): Not recorded -> Haven #2 (1 dot); '
-            'Creepy (1 dot) (flaw): Not recorded -> Haven #1 (2 dots)')
+        return [r.details for r in DbAuditLog.query.filter_by(action_type='staff_sheet_belongs_to')]
 
 
-def test_the_staff_form_refuses_an_old_page_an_unknown_choice_and_a_circle(monkeypatch):
-    app = _roster_app({'backgrounds': [_item('Mawla', 2), _item('Retainer')], 'merits': [], 'flaws': []}, monkeypatch)
+def test_staff_record_nicknames_and_owners_and_it_is_logged(monkeypatch):
+    app = _roster_app(_two_havens(merits=[_item('Library'), _item('Beautiful', 2)], flaws=[_flaw('Creepy')]), monkeypatch)
+    page, _mark = _form(app)
+    assert page.count('Which Haven?') == 2 and page.count('Needs a nickname.') == 2
+    assert 'Beautiful' not in page.split('belongs-to-card')[1].split('</form>')[0]
+    # Entries are counted backgrounds, merits, flaws; owners by their place too.
+    _posted(app, nick_0='Loft', nick_1='Crypt', owner_2='1', owner_4='disassociated')
+    sheet = _sheet_of(app)
+    assert (_note(sheet, 'Library'), _note(sheet, 'Creepy')) == ('on Haven (Crypt)', 'disassociated')
+    assert _logged(app) == [
+        'Staff set what belongs to what: Haven #1, 2 dots: now called Loft; Haven #2, 1 dot: now called Crypt; '
+        'Library 1: Not recorded -> Haven #2; Creepy 1 (flaw): Not recorded -> Disassociated']
+    _posted(app, nick_1='Vault')        # the link follows the new name
+    assert _note(_sheet_of(app), 'Library') == 'on Haven (Vault)'
+    before = _sheet_of(app)
+    assert b'both be called loft' in _posted(app, nick_1='loft').data and _sheet_of(app) == before
+
+
+def test_a_new_nickname_replaces_the_one_in_the_name(monkeypatch):
+    app = _roster_app({'backgrounds': [_item('Haven (Loft)')], 'merits': [], 'flaws': []}, monkeypatch)
+    _posted(app, nick_0='Crypt')
+    assert [o.name for o in bo.owners(_sheet_of(app))] == ['Haven (Crypt)']
+
+
+def test_staff_add_and_remove_what_an_ally_provides(monkeypatch):
+    app = _roster_app({'backgrounds': [_item('Haven', nickname='Loft'), _item('Allies: Reliability', nickname='DMV'),
+                                       _item('Allies: Effectiveness', nickname='Capone')], 'merits': [], 'flaws': []}, monkeypatch)
+    before = _sheet_of(app)
+    _posted(app, add_name='Resources', add_dots='3', add_owner='0')     # a Haven provides nothing
+    _posted(app, add_name='Resources', add_dots='9', add_owner='2')
+    assert _sheet_of(app) == before
+    _posted(app, add_name='Resources', add_dots='3', add_owner='2')
+    sheet = _sheet_of(app)
+    assert _note(sheet, 'Resources') == 'from Allies (Capone)' and [i['name'] for i in sheet['merits']] == []
+    _posted(app, owner_3='1')
+    assert _note(_sheet_of(app), 'Resources') == 'from Allies (DMV)'
+    _posted(app, owner_3='remove')
+    assert _sheet_of(app)['attached_backgrounds'] == []
+
+
+def test_a_haven_lost_in_play_takes_what_staff_do_not_keep(monkeypatch):
+    app = _roster_app(_two_havens(merits=[_item('Library'), _item('Laboratory'), _item('Surgery')],
+                                  background_nicknames={'Haven': 'Loft'}), monkeypatch)
+    _posted(app, nick_1='Crypt', owner_2='0', owner_3='0', owner_4='1')
+    page, _mark = _form(app)
+    assert 'Keep Library 1' in page and page.count('lost in play') == 2
+    _posted(app, lose='0', keep_2='1', keep_4='1')      # 4 is on the other Haven: not asked about
+    sheet = _sheet_of(app)
+    assert [(i['name'], bo.owner_note(i, sheet)) for i in sheet['merits']] == [
+        ('Library', 'disassociated'), ('Surgery', 'on Haven (Crypt)')]
+    assert _logged(app)[-1] == ('Staff set what belongs to what: Haven (Loft), 2 dots lost; with it Laboratory 1; '
+                                'now disassociated: Library 1')
+
+
+def test_losing_an_ally_takes_both_halves_and_what_they_provide(monkeypatch):
+    app = _roster_app({'backgrounds': [_item('Allies: Effectiveness', 2, nickname='Capone', uid='c'),
+                                       _item('Allies: Reliability', nickname='Capone', uid='c')], 'merits': [], 'flaws': [],
+                       'attached_backgrounds': [_item('Resources', 3, belongs_to='c')]}, monkeypatch)
+    _posted(app, lose='0')
+    sheet = _sheet_of(app)
+    assert sheet['backgrounds'] == [] and sheet['attached_backgrounds'] == []
+
+
+def test_the_staff_form_refuses_an_old_page_and_an_unknown_choice(monkeypatch):
+    app = _roster_app(_two_havens(merits=[_item('Library')]), monkeypatch)
     before, (_page, mark) = _sheet_of(app), _form(app)
-    for data in ({'sheet': 'old', 'owner-0': '1'}, {'sheet': mark, 'owner-0': '7'}, {'sheet': mark, 'owner-0': '0'},
-                 {'sheet': mark, 'owner-0': '1', 'owner-1': '0'}, {'sheet': mark}):
+    for data in ({'sheet': 'old', 'owner-2': '1'}, {'sheet': mark, 'owner-2': '7'}, {'sheet': mark, 'owner-2': 'remove'},
+                 {'sheet': mark, 'lose': '7'}, {'sheet': mark, 'nick-0': 'Loft', 'owner-2': 'x'}, {'sheet': mark}):
         _staff(app).post(f'/roster/{NAME}/belongs-to', data=data)
         assert _sheet_of(app) == before, data
     with app.app_context():
@@ -496,22 +670,78 @@ def test_a_player_cannot_use_the_staff_form(monkeypatch):
 
 # ── The sheet pages ──────────────────────────────────────────────────────────
 
-def test_the_sheet_pages_list_backgrounds_and_what_they_came_with():
+def test_the_sheet_pages_list_backgrounds_and_who_provides_what_is_not_the_characters():
     from tests.test_cc_merit_detail import _approved_sheet_pages
-    sheet = {'clan': 'Toreador', 'backgrounds': [_item('Retainer'), _item('Resources', 2, belongs_to='Retainer')],
-             'merits': [_item('Beautiful', 2)], 'flaws': []}
+    sheet = {'clan': 'Toreador', 'backgrounds': [_item('Retainer', nickname="Bob's", uid='b')],
+             'attached_backgrounds': [_item('Resources', 2, belongs_to='b')], 'merits': [_item('Beautiful', 2)], 'flaws': []}
     for body in _approved_sheet_pages(sheet):
-        assert 'Beautiful' in body and re.search(r'Resources<small[^>]*>with Retainer</small>', body)
+        own, provided = body.split('Provided by Others')
+        assert 'Beautiful' in own and 'Resources<' not in own
+        assert re.search(r'Resources<small[^>]*>from Retainer \(Bob&#39;s\)</small>', provided)
+
+
+@pytest.mark.parametrize('answers, problem', [
+    ({}, 'Haven needs a nickname; Allies needs a nickname; Say who provides Resources'),
+    ({'background_nicknames': {'Haven': 'Loft', 'Allies': ' <> '}}, 'Allies needs a nickname; Say who provides Resources'),
+    ({'background_nicknames': {'Haven': 'Loft', 'Allies': 'Capone'}, 'background_owners': {'Resources': 'Allies'}}, None),
+])
+def test_the_creator_cannot_submit_without_nicknames(answers, problem):
+    from tests import test_cc_draft_lifecycle as life
+    text = {'text': 'x', 'sphere': 'Bureaucracy'}
+    app = life._app()
+    draft = life._seed_draft(app, status='draft', character_data=json.dumps({
+        'age_category': 'neonate', 'clan': 'Brujah', 'cc_xp_budget': 500, 'sect': 'Anarch',
+        'backgrounds': [_item('Haven'), _item('Allies: Reliability', 2)], 'merits': [_item('Library')], 'flaws': [],
+        'attached_backgrounds': [_item('Resources', 3)],
+        'background_stories': {k: text for k in ('Haven', 'Allies', 'Resources')}, **answers}))
+    res = life._player_client(app).post(f'/api/cc/characters/{draft}/submit')
+    if problem:
+        assert (res.status_code, res.get_json()['code']) == (422, 'missing_background_nicknames')
+        assert problem in res.get_json()['error']
+    else:
+        assert res.status_code == 200, res.get_json()
+
+
+# ── Coterie assets ───────────────────────────────────────────────────────────
+
+def _coterie(app, client=None, **data):
+    page = _player(app).get(f'/player/{NAME}/sheet').get_data(as_text=True)
+    mark = re.search(r'name="sheet" value="(\w+)"', page).group(1)
+    (client or _player(app)).post(f'/player/{NAME}/sheet/coterie-assets', data={
+        'sheet': mark, **{k.replace('_', '-'): v for k, v in data.items()}})
+    return _sheet_of(app)
+
+
+def test_a_player_records_coterie_assets_as_donated_or_purchased():
+    app = _character({'backgrounds': [_item('Haven', 2, nickname='Loft'), _item('Resources')],
+                      'merits': [_item('Beautiful')], 'flaws': []})
+    sheet = _coterie(app, is_coterie_0='1', coterie_0='donated', is_coterie_1='1', coterie_1='purchased', coterie_2='donated')
+    assert [_note(sheet, n) for n in ('Haven', 'Resources', 'Beautiful')] == [
+        '(Loft), coterie asset, donated', 'coterie asset, purchased', '']
+    with app.app_context():
+        assert DbAuditLog.query.filter_by(action_type='player_coterie_assets').one().details == (
+            'Coterie assets recorded: Haven (Loft), 2 dots: donated; Resources 1: purchased')
+    sheet = _coterie(app, is_coterie_1='1', coterie_1='purchased')
+    assert [_note(sheet, n) for n in ('Haven', 'Resources')] == ['(Loft)', 'coterie asset, purchased']
+
+
+def test_an_ally_is_one_coterie_asset():
+    app = _character({'backgrounds': [_item('Allies: Effectiveness', 2, nickname='DMV'), _item('Allies: Reliability', nickname='DMV')],
+                      'merits': [], 'flaws': []})
+    assert len(bo.coterie_rows(_sheet_of(app))) == 1
+    assert [i['coterie'] for i in _coterie(app, is_coterie_0='1', coterie_0='donated')['backgrounds']] == ['donated'] * 2
+
+
+def test_only_its_player_records_a_characters_coterie_assets():
+    app = _character({'backgrounds': [_item('Haven')], 'merits': [], 'flaws': []})
+    stranger = app.test_client()
+    with stranger.session_transaction() as signed:
+        signed['discord_id'] = '424242'
+    assert 'coterie' not in _coterie(app, stranger, is_coterie_0='1')['backgrounds'][0]
 
 
 def test_two_havens_that_read_the_same_say_which_is_which():
-    sheet = {'backgrounds': [{'name': 'Haven', 'level': 2}, {'name': 'Haven', 'level': 1},
-                             {'name': 'Mawla', 'level': 1}],
-             'merits': [{'name': 'Library', 'level': 1}]}
-    held = bo.owners(sheet)
-    bo.set_owner(sheet['merits'][0], held[1])
-    bo.set_owner(sheet['backgrounds'][1], held[2])
-    assert [bo.owner_note(i, sheet) for i in sheet['backgrounds']] == ['#1', '#2, with Mawla', '']
+    sheet = _two_havens(merits=[_item('Library')])
+    bo.set_owner(sheet['merits'][0], bo.owners(sheet)[1])
+    assert [bo.owner_note(i, sheet) for i in sheet['backgrounds']] == ['#1', '#2']
     assert bo.owner_note(sheet['merits'][0], sheet) == 'on Haven #2'
-    assert [r['label'] for r in bo.owner_rows(sheet)] == [
-        'Haven #1 (2 dots)', 'Haven #2 (1 dot)', 'Library (1 dot)']

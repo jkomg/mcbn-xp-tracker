@@ -2,29 +2,35 @@
 
 ## Unreleased
 
-- **Additions say which background they belong to.** A Library, Creepy or other Haven
-  addition is recorded as part of one specific Haven (Mask and Fame likewise), an ally
-  group's Reliability as part of its Allies, and anything a Mawla, Retainer or Allies came
-  with as theirs. Two Havens that read the same are shown as "Haven #1" and "Haven #2".
-  - *Players:* the creator's Background Stories step asks "Whose is it?" for backgrounds
-    that may have come with someone. The spend form has "Belongs to", required when the
-    character has several Havens. After approval only staff change what is recorded. The sheet pages show it after each entry, and now also
-    list backgrounds that were left out of "Merits & Backgrounds".
-  - *Staff:* Edit Sheet has a "What Belongs to What" card. Each change is audited
-    (`staff_sheet_belongs_to`) and costs no XP.
-  - *Existing sheets:* with one Haven the link is worked out. With several it reads "not
-    recorded" until staff set it. Nothing a Mawla, Retainer or Ally came with is assumed.
-  - *Reversals* use the record: what belonged to the removed background is what goes with
-    it, and what belongs to another Haven is left alone. A purchase keeps its Haven when
-    another one is added, removed or renamed. If its item can't be told (the sheet was
+- **Main advantages have nicknames, and what belongs to them says so.** Each Haven, Mask,
+  Fame, Mawla, Retainer and Ally is given a nickname ("Haven (The Loft)"). Its additions
+  and flaws (Library, Creepy, Zeroed, Cobbler, Known Corpse, Known Blankbody, ...) are linked
+  to that one, or marked "Disassociated" when they outlive it.
+  - **An Ally is one thing**, made of its Effectiveness and its Reliability. Either may be 0.
+  - **What an Ally, Retainer or Mawla provides is not the character's own.** It is listed
+    under "Provided by Others" with who provides it, costs no XP, and is never raised,
+    donated or counted as the character's.
+  - *Players:* the creator asks for the nickname beside each pick and offers it for each
+    addition; a sheet cannot be submitted without them. The spend form asks which one a
+    purchase raises or belongs to, or for a new one's nickname. A "Coterie assets" list, in the
+    creator and on the sheet page, records what was donated to or purchased for the coterie
+    (a record only, for a later coterie asset list; audited as `player_coterie_assets`).
+  - *Staff:* Edit Sheet's "What Belongs to What" card sets nicknames and links, adds what
+    someone provides, and has "lost in play" for each: it takes the advantage and everything
+    linked off the sheet, less what staff keep as Disassociated, with no refund. Audited as
+    `staff_sheet_belongs_to`.
+  - *Existing sheets* keep working without nicknames. With one Haven a link is worked out;
+    with several it reads "not recorded" until staff set it. Two without nicknames show as
+    "#1" and "#2".
+  - *Reversals* use the record: what belonged to the removed one goes with it, or stays as
+    Disassociated if staff leave it. If a purchase's item can't be told (the sheet was
     imported again), staff pick the entry or refund alone.
-  - The spend form no longer keeps the last trait's Current Dots for one not on the sheet.
-  - Links live in the sheet's JSON (`belongs_to`, `uid`, `background_owners`) and the
-    spend's existing `power_name`; no schema change. Not covered: the Discord bot and the
-    wish list do not ask for an owner (a new Library then reads "not recorded", and a raise
-    is refused when there are two), and re-importing a sheet drops its links
-    and refuses requests that were waiting on them. In the creator a second Haven can only
-    come from a loresheet, and staff say what belongs to which.
+  - The sheet pages now also list backgrounds that were left out of "Merits &
+    Backgrounds". The spend form no longer keeps the last trait's Current Dots.
+  - Kept in the sheet's JSON and the spend's existing `power_name`; no schema change. Not
+    covered: the Discord bot and the wish list do not ask for a nickname or an owner, and
+    re-importing a sheet drops them and refuses requests that were waiting on them. The
+    creator still holds one Haven, one Mask and one Ally; more are bought after approval.
 
 - **Reversing an approved spend is one commit (Refs #589, #600).** The sheet undo was
   saved first, the refund second and the audit entry third, so a failure in between could

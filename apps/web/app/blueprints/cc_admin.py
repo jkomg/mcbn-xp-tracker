@@ -51,7 +51,7 @@ from app.cc_schema import (
     is_outdated,
     schema_changes_since,
 )
-from app.background_owners import owner_note
+from app.background_owners import attached_backgrounds, nickname_problems, owner_note
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
     background_overflow,
@@ -259,6 +259,7 @@ def _ingrained_consent_note(consent_to):
 # Statuses a draft's review page offers Approve / Request revision for. The
 # Ingrained Discipline warnings show for exactly these, so they cannot drift.
 _DECIDABLE_STATUSES = ('submitted', 'revision_requested')
+bp.add_app_template_filter(attached_backgrounds, 'attached_backgrounds')
 bp.add_app_template_filter(owner_note, 'owner_note')  # which background an entry belongs to
 bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
 bp.add_app_template_filter(mystic_powers_display, 'mystic_powers')  # Mystic of the Void picks on the sheets (#545)
@@ -615,6 +616,7 @@ def _render_draft_review(draft, char_data, catalog, catalog_problem, template):
         loresheet_rulings=loresheet_ruling_check(char_data, catalog, catalog_problem),
         background_overflow=background_overflow(char_data),
         backgrounds_problem=backgrounds_problem(char_data),
+        nickname_problems=nickname_problems(char_data),
         sect_note=sect_rules.review_note(char_data, _review_clan(char_data)),
         coterie_plan=cc_coterie_plan.review_pick(char_data),
         # Approval only files a sect for a new roster entry; a linked one keeps its own.
