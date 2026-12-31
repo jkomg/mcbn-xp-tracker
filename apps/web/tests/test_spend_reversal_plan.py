@@ -153,7 +153,7 @@ def test_after_an_out_of_order_reversal_the_later_dot_is_not_left_behind_for_fre
     page = _choose(app, 'lower', 2)
     text = _text(page)
     assert 'the sheet changes: Firearms 1 to 0' in text
-    assert 'The log shows an earlier reversal of it.' in text
+    assert 'The log has these reversals of Firearms' in text
     _confirm(app, page, 2, entry='lower', acknowledge='yes')
     state = _state(app)
     assert state['sheet']['skills']['firearms'] == 0 and state['xp_spent'] == 0
@@ -198,7 +198,7 @@ def test_lowering_below_where_the_purchase_started_warns_about_creation_dots(mir
     text = _text(page)
     assert 'Lowering it to 2 goes below the 3 it was at before this purchase' in text
     assert 'can take off a dot from character creation' in text
-    assert 'The log does not show an earlier reversal of it.' in text
+    assert 'The log has these reversals' not in text
     assert b'Tick the box' in _confirm(app, page, entry='lower').data
     assert _state(app) == before
 
@@ -206,6 +206,27 @@ def test_lowering_below_where_the_purchase_started_warns_about_creation_dots(mir
     state = _state(app)
     assert state['sheet']['bloodPotency'] == 2 and state['xp_spent'] == 0
     assert 'can take off a dot from character creation' in state['audits'][-1]
+
+
+def test_a_loresheet_background_only_on_the_tracker_is_named(mirror, monkeypatch):  # noqa: F811
+    """Staff add what a dot gives by hand (#648), which may be on the tracker alone."""
+    _loresheets(monkeypatch, (1, [{'kind': 'background', 'name': 'Mawla', 'level': 3}]))
+    app = _character({'loresheet_purchases': [{'loresheet_id': 'test-sheet', 'dot': 1}]})
+    _spend(app, 'Loresheet', 'test-sheet', 0, 1)
+    with app.app_context():
+        coterie = Coterie(name='The Pack', slug='the-pack', status='active')
+        db.session.add(coterie)
+        db.session.flush()
+        for name in ('Mawla', 'Resources'):
+            db.session.add(DbCharacterBackground(character_name=NAME, background_name=name,
+                                                 background_key=name.lower(), dots_total=3,
+                                                 donated_coterie_id=coterie.id))
+        db.session.commit()
+    page, text = _shown(app)
+    assert 'Mawla is donated to The Pack' in text
+    assert 'The Backgrounds tracker lists Mawla at 3 dots' in text and 'Resources' not in text
+    _confirm(app, page, acknowledge='yes')
+    assert _state(app)['sheet']['loresheet_purchases'] == []
 
 
 def test_a_trait_listed_twice_is_never_changed_without_saying_which(mirror):  # noqa: F811

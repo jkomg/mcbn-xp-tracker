@@ -84,7 +84,8 @@ class ReversalPlan(NamedTuple):
     linked_kind: str            # 'Loresheet', 'Background' or 'Merit', for the prompt
     access: list[str]           # purchases that may have used a teacher this takes away
     notes: list[str]            # to check by hand; nothing to agree to
-    earlier: list[str]          # log entries of earlier reversals of a trait not found
+    earlier: list[str]          # log entries of reversals of a trait not found as bought. Shown as
+                                # they are: a name alone does not say which dots they took off
     renamed: list[tuple[str, str]]  # purchase not found: (key, label) of entries it may be now
     entry: str = ''             # the one of those staff picked, which `sheet` then undoes
     maybe: list[tuple[str, str]] = []   # (key, label) of additions to a Haven, Mask or Fame
@@ -261,13 +262,12 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
         # `lowered` is only offered at or under where this purchase started, so it always
         # goes below that. Right after an out-of-order reversal; otherwise it can take a dot
         # the character was created with, which no XP was charged for.
-        found = 'shows' if _earlier_reversals(spend) else 'does not show'
         lines['moved'] = (
             f'{spend.character_name}\'s sheet shows {_trait(spend)} {sheet.held}, not '
             f'{spend.new_dots} as this purchase left it. Lowering it to {sheet.left} goes below '
             f'the {spend.current_dots} it was at before this purchase, which can take off a dot '
             f'from character creation. That is only right if an earlier purchase of it was '
-            f'reversed first. The log {found} an earlier reversal of it.')
+            f'reversed first, so check the log.')
     elif sheet.moved:
         lines['moved'] = (
             f'{spend.character_name}\'s sheet spells this entry differently from the purchase. '
@@ -288,8 +288,8 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
     for key, line in _spends_built_on(spend, sheet.after or sheet.before or {}).items():
         lines.setdefault(key, line)
     if sheet.after is not None:
-        lines.update(_donated(spend))
-        notes += _tracker_notes(spend)
+        lines.update(_donated(spend, came.gave))
+        notes += _tracker_notes(spend, came.gave)
     if spend.coterie_id and not spend.purchased_background_id:
         lines['coterie'] = (f'This was a coterie XP donation to {spend.coterie_name or "a coterie"}. '
                             f'Reversing it does not undo the donation.')
@@ -308,7 +308,7 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
     return ReversalPlan(
         spend, sheet._replace(change=clean(sheet.change)), clean(list(lines.values())),
         clean(came.linked), kind, clean(access), clean(notes),
-        clean(_earlier_reversals(spend)) if sheet.after is None else [],
+        clean(_earlier_reversals(spend)) if sheet.after is None or entry == LOWER else [],
         [(key, clean(label)) for key, label in renamed], entry,
         [(key, clean(label)) for key, label in came.maybe], came.kept,
         [(key, clean(label)) for key, label in came.granted], came.linked_takes, came.takes)
@@ -726,6 +726,7 @@ class _CameWith(NamedTuple):
     granted: list[tuple[str, str]] = []
     linked_takes: dict[str, int | None] = {}
     takes: dict[str, int | None] = {}
+    gave: frozenset[str] = frozenset()  # keys of the backgrounds and merits a loresheet dot gives
 
 
 def _came_with(before: dict, after: dict, spend) -> _CameWith:
@@ -821,23 +822,26 @@ def _came_with(before: dict, after: dict, spend) -> _CameWith:
             left = _left(item, takes[key])
             why = '; '.join([f'the dot gives {given}', *paid(field, item)])
             granted.append((key, f'{shown(item)} {f"to {left}" if left else "removed"} ({why})'))
-    return _CameWith(linked, notes, maybe, kept, granted, linked_takes, takes)
+    return _CameWith(linked, notes, maybe, kept, granted, linked_takes, takes,
+                     frozenset(name for kind, name in gave if kind == 'merit'))
 
 
 # ── The Backgrounds tracker, and the log ─────────────────────────────────────
 
-def _tracked(spend):
-    if spend.spend_category != ADVANTAGE:
+def _tracked(spend, gave: frozenset[str]):
+    """Tracker rows named like the background bought, or like one a loresheet dot gave (staff
+    add those by hand, #648)."""
+    wanted = {_key(spend.trait_name), _key(_trait(spend))} if spend.spend_category == ADVANTAGE else gave
+    if not wanted:
         return []
-    wanted = {_key(spend.trait_name), _key(_trait(spend))}
     return [row for row in DbCharacterBackground.query.filter(
         name_matches(DbCharacterBackground.character_name, spend.character_name))
         if _key(row.background_name) in wanted]
 
 
-def _donated(spend) -> dict[Any, str]:
+def _donated(spend, gave: frozenset[str]) -> dict[Any, str]:
     lines = {}
-    for row in _tracked(spend):
+    for row in _tracked(spend, gave):
         if row.donated_coterie_id:
             coterie = db.session.get(Coterie, row.donated_coterie_id)
             lines['donated', row.id] = (
@@ -846,10 +850,10 @@ def _donated(spend) -> dict[Any, str]:
     return lines
 
 
-def _tracker_notes(spend) -> list[str]:
+def _tracker_notes(spend, gave: frozenset[str]) -> list[str]:
     return [f'The Backgrounds tracker lists {row.background_name} at {_dots(row.dots_total)}. '
             f'It is kept separately and is not changed here: correct it by hand if needed.'
-            for row in _tracked(spend)]
+            for row in _tracked(spend, gave)]
 
 
 def _earlier_reversals(spend) -> list[str]:

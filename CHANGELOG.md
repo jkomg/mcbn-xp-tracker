@@ -19,7 +19,10 @@
     XP came back by itself, also while the sheet still showed the purchase (#600).
   - **"The dot is still there"** lowers a trait below where the purchase started. That is
     right after an out-of-order reversal, but otherwise can take a character-creation dot,
-    so staff are told so at the choice, must tick the box, and the log keeps it.
+    so staff are told so at the choice, must tick the box, and the log keeps it. Past
+    reversals of the trait are listed for staff to judge.
+  - A background a loresheet dot gave is also looked for on the Backgrounds tracker, where
+    staff may have added it (#648), and named if it is there or donated to a coterie.
   - **Haven, Mask, Fame and loresheets.** Staff choose whether the merits and flaws that
     came with a Haven, Mask or Fame go too, or only the item itself. Where the sheet cannot
     say (another Haven stays, or an entry has the name of something a loresheet dot gives)

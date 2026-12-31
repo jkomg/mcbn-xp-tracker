@@ -40,6 +40,10 @@
     <input type="hidden" name="entry" value="{{ plan.entry }}">
     <p>{{ item }} was not found as it was bought. You picked the entry shown in the sheet change above as this purchase.
         <button type="submit" form="reverse-restart" class="btn btn-sm btn-outline-secondary">Pick again</button></p>
+    {% if plan.earlier %}
+    <p class="mb-1">The log has these reversals of {{ spend.trait_name }}. Check they took off an earlier dot of this same trait:</p>
+    {{ listing(plan.earlier) }}
+    {% endif %}
     {% endif %}
 
     {% if spend.justification %}
