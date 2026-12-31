@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+- **Staff removing a creation flaw, merit or background while a coterie is forming now
+  settles the creation dots (Fixes #656).** Found by the review of #655, not caused by
+  it. While forming, a member's flaw gives bonus dots and a merit or background spends
+  dots, and the member's own undo (`creation_remove`) settles the pool. The staff
+  route (`remove_advantage`) just deleted the row: a removed flaw kept its bonus dots, so
+  with one member (2 dots), a 1-dot flaw, staff deleting it, then Chasse 2 and Chasse 1,
+  the coterie submitted with Chasse 3 and no flaw; and a removed merit or background lost
+  the dots spent on it. *What changed:* for a row carrying the creation marker on a
+  forming coterie, staff removal takes the formation write lock and reads the row, state
+  and pool under it. A flaw's bonus dots are taken back from the pool (its owner's first;
+  judged on the pool total like the member route), or the removal is refused, changing
+  nothing and writing no audit row, while those dots are spent; a merit or background
+  returns its dots to the member who spent them, **only while that member is still an
+  active member of the coterie**, and only up to what the pool leaves unaccounted for
+  (the budget, less the free dots, the other rows and the Chasse/Lien/Portillon
+  ratings). A row whose owner has left the coterie, retired, been renamed or cannot be
+  told apart from another member refunds **nothing**: the dots stay spent, as they did
+  before, because a departed member's own 2 dots left the budget with them while what
+  they spent stayed on the sheet, so refunding it would let the remaining members spend
+  those dots twice. The audit row and the flash say how many dots were not returned and
+  why. One `coterie_creation_advantage_removed` audit row is committed with the change. Two
+  staff removing the same row take or return its dots once. A coterie **awaiting
+  sign-off (submitted)** refuses the removal with "Send it back to formation first, then
+  remove it" (owner ruling): the check is made under the same lock, so a removal that
+  raced a submission is refused too, and a refusal changes nothing and writes no audit
+  row. Rows without the marker, and active coteries, are deleted as before, the pool
+  untouched, but **every such deletion now writes an audit row in the same commit**
+  (`coterie_advantage_removed` for an unmarked row, `coterie_creation_advantage_removed`
+  with outcome "pool unchanged" for a marked row on an active coterie; staff actor, the
+  coterie as target, the kind, dots and who added it, never the typed name): the staff
+  route committed these deletions with no audit entry at all, so staff deletions from
+  approved sheets were untraceable (review P1). A failed audit write keeps the row. The
+  lock is taken first on every removal, unmarked rows included, and the row is re-read
+  under it; the delete is a conditional `DELETE` whose row count must be exactly one
+  before the audit row is staged, so two staff removing the same row (of any kind, in any
+  state) act once: the second is told it was already removed and writes no audit row, no
+  success message and no second refund. No
+  migration.
 - **While a coterie is forming, a member can take a creation dot back out of Chasse,
   Lien or Portillon (Fixes #653).** A dot put into a domain rating at formation could not
   be undone: `creation_allocate` adds it straight onto the rating and takes it from the
