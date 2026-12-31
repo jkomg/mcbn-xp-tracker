@@ -33,7 +33,12 @@
   with outcome "pool unchanged" for a marked row on an active coterie; staff actor, the
   coterie as target, the kind, dots and who added it, never the typed name): the staff
   route committed these deletions with no audit entry at all, so staff deletions from
-  approved sheets were untraceable (review P1). A failed audit write keeps the row. No
+  approved sheets were untraceable (review P1). A failed audit write keeps the row. The
+  lock is taken first on every removal, unmarked rows included, and the row is re-read
+  under it; the delete is a conditional `DELETE` whose row count must be exactly one
+  before the audit row is staged, so two staff removing the same row (of any kind, in any
+  state) act once: the second is told it was already removed and writes no audit row, no
+  success message and no second refund. No
   migration.
 - **While a coterie is forming, a member can take a creation dot back out of Chasse,
   Lien or Portillon (Fixes #653).** A dot put into a domain rating at formation could not

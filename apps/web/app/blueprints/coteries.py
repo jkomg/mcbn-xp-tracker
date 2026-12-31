@@ -88,6 +88,29 @@ def _claim(model, row_id: int, expected: dict, **values) -> bool:
     return True
 
 
+def _delete_advantage(adv_id: int, coterie_id: int) -> bool:
+    """Delete one advantage row with a conditional DELETE; True only if it matched one.
+
+    The write lock is already held by the caller (`_lock_pool`), so the row it just
+    re-read cannot vanish before this runs. The rowcount is still checked, because
+    an audit row must never be committed for a delete that matched nothing: ORM
+    `session.delete()` on a row someone else already removed only warns and still
+    lets the commit through. False rolls back, undoing any pool credit or take-back
+    already staged, so nothing is written, refunded twice or audited.
+    """
+    table = CoterieAdvantage.__table__
+    result = db.session.execute(
+        table.delete().where(table.c.id == adv_id, table.c.coterie_id == coterie_id))
+    if result.rowcount != 1:
+        db.session.rollback()
+        return False
+    return True
+
+
+_ALREADY_REMOVED = ('That advantage was already removed. Reload to see '
+                    'the current sheet.')
+
+
 def _lock_forming(coterie: Coterie) -> bool:
     """Take the write lock and confirm the coterie is still in formation.
 
@@ -895,8 +918,17 @@ def remove_advantage(slug: str, adv_id: int):
         # unlocked read is enough to choose the path; everything else is re-read
         # under the lock below.
         return _staff_remove_creation_row(coterie, adv_id)
+    # Two staff can both load this row before either writes. The lock is taken first
+    # and the row re-read under it, so the second finds it gone and is refused: no
+    # success flash, no second audit row (and the delete itself is checked too).
+    if not _lock_pool(coterie):
+        abort(404)               # the coterie was deleted in the meantime
+    adv = CoterieAdvantage.query.filter_by(id=adv_id, coterie_id=coterie.id).first()
+    if adv is None:
+        return _refuse(slug, _ALREADY_REMOVED, 'warning')
     name, dots, adv_type, added_by = adv.name, adv.dots, adv.advantage_type, adv.added_by
-    db.session.delete(adv)
+    if not _delete_advantage(adv_id, coterie.id):
+        return _refuse(slug, _ALREADY_REMOVED, 'warning')
     coterie.updated_at = datetime.now(timezone.utc)
     # Audited with the deletion in one commit. The details carry the kind, the dots
     # and who added it, never the free-text name or notes.
@@ -942,8 +974,7 @@ def _staff_remove_creation_row(coterie: Coterie, adv_id: int):
     adv = CoterieAdvantage.query.filter_by(
         id=adv_id, coterie_id=coterie.id, notes=_CREATION_MARKER).first()
     if adv is None:
-        return _refuse(slug, 'That advantage was already removed. Reload to see '
-                             'the current sheet.', 'warning')
+        return _refuse(slug, _ALREADY_REMOVED, 'warning')
     name, dots, adv_type = adv.name, adv.dots, adv.advantage_type
     added_by = adv.added_by
 
@@ -961,7 +992,8 @@ def _staff_remove_creation_row(coterie: Coterie, adv_id: int):
     if not _is_forming(coterie):
         # Not forming (an active coterie): the pool is left as it was, but the
         # deletion is audited with its own commit like every other creation removal.
-        db.session.delete(adv)
+        if not _delete_advantage(adv_id, coterie.id):
+            return _refuse(slug, _ALREADY_REMOVED, 'warning')
         coterie.updated_at = datetime.now(timezone.utc)
         if not _commit_audited(
                 _staff_name(), 'coterie_creation_advantage_removed', coterie.name,
@@ -998,7 +1030,9 @@ def _staff_remove_creation_row(coterie: Coterie, adv_id: int):
         shown = f'{returned} creation dot(s) returned'
         if returned < dots:
             shown += f', {dots - returned} not returned ({why})'
-    db.session.delete(adv)
+    # Checked before the audit row is staged; a miss rolls back the pool change above.
+    if not _delete_advantage(adv_id, coterie.id):
+        return _refuse(slug, _ALREADY_REMOVED, 'warning')
     coterie.updated_at = datetime.now(timezone.utc)
     if not _commit_audited(
             _staff_name(), 'coterie_creation_advantage_removed', coterie.name,

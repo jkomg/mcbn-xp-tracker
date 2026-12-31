@@ -288,6 +288,12 @@ Fiora: pool unchanged."), and a marked row on an active coterie writes
 Fiora: pool unchanged."); staff actor, the coterie as target, never the name or notes a
 person typed. Refusals still write none.
 
+Every removal takes the write lock first (unmarked rows too), re-reads the row under it
+and deletes with a conditional `DELETE` whose row count must be exactly one before the
+audit row is staged. Two staff removing the same row therefore act once: the second
+reports "already removed" and writes no audit row, no success message and no second
+refund.
+
 **Owner check for rows stored before the marker was reserved.** Before this change a
 player could add a pool advantage whose notes were `__creation__`, which the budget
 counts as a creation flaw. A coterie still forming (or sent back to forming) whose

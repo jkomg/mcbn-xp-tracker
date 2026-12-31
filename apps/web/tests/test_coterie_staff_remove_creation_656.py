@@ -1025,3 +1025,138 @@ def test_a_submission_that_follows_a_removal_sees_the_settled_pool(make_app):
     assert _pool(app, coterie_id) == 0
     assert sorted(r[0] for r in _rows(app)) == sorted(
         [ACTION, 'coterie_formation_submitted'])
+
+
+# ---------------------------------------------------------------------------
+# Repair round 3: no path audits a delete that matched nothing
+# ---------------------------------------------------------------------------
+
+_GONE = 'already removed'
+
+
+def _unmarked(app, name='Added by staff', dots=2, kind='merit'):
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    _client(app, STAFF_ID).post(
+        f'/coteries/{SLUG}/advantages',
+        data={'name': name, 'dots': dots, 'advantage_type': kind, 'notes': 'Chosen'})
+    return coterie_id, _adv(app, coterie_id, name)
+
+
+def _activate(app, coterie_id):
+    with app.app_context():
+        coterie = db.session.get(Coterie, coterie_id)
+        coterie.creation_state, coterie.status = 'active', 'active'
+        db.session.commit()
+
+
+def test_two_staff_removing_the_same_unmarked_row_act_once(make_app):
+    app = make_app()
+    coterie_id, adv_id = _unmarked(app)
+    first, second = _client(app, STAFF_ID), _client(app, STAFF_ID)
+    seen = []
+    stop = _before_the_first_write(
+        app, lambda: seen.append(second.post(f'/coteries/{SLUG}/advantages/{adv_id}/remove')))
+
+    resp = first.post(f'/coteries/{SLUG}/advantages/{adv_id}/remove')
+    stop()
+
+    assert resp.status_code == 302 and seen[0].status_code == 302
+    assert not _exists(app, adv_id)
+    assert _pool(app, coterie_id) == 2, 'an unmarked row never touches the pool'
+    assert len(_rows(app, UNMARKED_ACTION)) == 1, 'one deletion, one audit row'
+    assert _rows(app, ACTION) == []
+    # the winner (the second request, which ran first) reports success; the loser
+    # says it was already removed and does not claim to have removed it
+    assert any('Removed Added by staff' in m for m in _flashes(second))
+    assert any(_GONE in m for m in _flashes(first))
+    assert not any('Removed Added by staff' in m for m in _flashes(first))
+
+
+def test_two_staff_removing_the_same_marked_row_on_an_active_coterie_act_once(make_app):
+    app = make_app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    with app.app_context():
+        db.session.add(CoterieAdvantage(
+            coterie_id=coterie_id, name='Marked', dots=1, advantage_type='merit',
+            notes='__creation__', added_by='Fiora'))
+        db.session.commit()
+    _activate(app, coterie_id)
+    adv_id = _adv(app, coterie_id, 'Marked')
+    first, second = _client(app, STAFF_ID), _client(app, STAFF_ID)
+    stop = _before_the_first_write(
+        app, lambda: second.post(f'/coteries/{SLUG}/advantages/{adv_id}/remove'))
+
+    first.post(f'/coteries/{SLUG}/advantages/{adv_id}/remove')
+    stop()
+
+    assert not _exists(app, adv_id)
+    assert _pool(app, coterie_id) == 2
+    assert len(_rows(app, ACTION)) == 1
+    assert _rows(app, UNMARKED_ACTION) == []
+    assert any(_GONE in m for m in _flashes(first))
+    assert not any('Removed Marked' in m for m in _flashes(first))
+
+
+@pytest.mark.parametrize('route', ['unmarked', 'marked-active', 'marked-forming'])
+def test_a_removal_of_a_row_that_is_already_gone_writes_nothing(route, make_app):
+    """Sequentially: removing a row twice audits once, refunds once, and says why."""
+    app = make_app()
+    if route == 'unmarked':
+        coterie_id, adv_id = _unmarked(app)
+    else:
+        coterie_id = _forming_coterie(app, [('Fiora', '111')])
+        _allocate(_client(app, '111'), 'merit', 2, name='Haven')
+        adv_id = _adv(app, coterie_id, 'Haven')
+        if route == 'marked-active':
+            _activate(app, coterie_id)
+    staff = _client(app, STAFF_ID)
+    staff.post(f'/coteries/{SLUG}/advantages/{adv_id}/remove')
+    pool, audits = _pool(app, coterie_id), len(_rows(app))
+
+    resp = staff.post(f'/coteries/{SLUG}/advantages/{adv_id}/remove')
+
+    assert resp.status_code in (302, 404)
+    if resp.status_code == 302:
+        assert any(_GONE in m for m in _flashes(staff))
+    assert _pool(app, coterie_id) == pool, 'no second refund'
+    assert len(_rows(app)) == audits == 1
+
+
+@pytest.mark.parametrize('route', ['unmarked', 'marked-active', 'marked-forming-merit',
+                                   'marked-forming-flaw'])
+def test_a_delete_that_matches_no_row_rolls_back_and_writes_no_audit_row(
+        route, make_app, monkeypatch):
+    """Belt and braces: even if the row vanished after the re-read under the lock, the
+    conditional DELETE matches nothing, so the request rolls back (no pool credit or
+    take-back, no audit row, no success flash)."""
+    from app.blueprints import coteries as module
+    app = make_app()
+    if route == 'unmarked':
+        coterie_id, adv_id = _unmarked(app)
+    else:
+        coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+        if route == 'marked-forming-flaw':
+            _flaw(_client(app, '111'), 1)
+            adv_id = _adv(app, coterie_id, 'Adversary')
+        else:
+            _allocate(_client(app, '111'), 'merit', 2, name='Haven')
+            adv_id = _adv(app, coterie_id, 'Haven')
+        if route == 'marked-active':
+            _activate(app, coterie_id)
+    pool_before = _pool(app, coterie_id)
+    by_member_before = _by_member(app, coterie_id)
+    real = module._delete_advantage
+
+    def vanished(adv_id_, coterie_id_):
+        real(adv_id_, coterie_id_)       # the row is removed under us ...
+        return real(adv_id_, coterie_id_)    # ... so this delete matches nothing
+
+    monkeypatch.setattr(module, '_delete_advantage', vanished)
+    staff, resp = _staff_remove(app, adv_id)
+
+    assert resp.status_code == 302
+    assert _rows(app) == []
+    assert _pool(app, coterie_id) == pool_before
+    assert _by_member(app, coterie_id) == by_member_before
+    assert any(_GONE in m for m in _flashes(staff))
+    assert not any(m.startswith('Removed') for m in _flashes(staff))
