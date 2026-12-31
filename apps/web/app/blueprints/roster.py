@@ -1188,13 +1188,21 @@ def _sheet_state(draft) -> dict:
     return {'draft_id': draft.id, 'reviewed_fingerprint': review_fingerprint(draft)}
 
 
+_SHEET_FIELDS = ('draft_id', 'reviewed_fingerprint')
+
+
 def _posted_sheet_state() -> dict:
-    return {key: request.form.get(key, '') for key in ('draft_id', 'reviewed_fingerprint')}
+    return {key: request.form.get(key, '') for key in _SHEET_FIELDS}
 
 
 def _sheet_is_stale(draft) -> bool:
     """True unless the form was drawn from exactly the sheet stored now: the same draft id
-    and the same fingerprint (a missing field never matches)."""
+    and the same fingerprint. A field that is absent from the POST never matches, whatever
+    its value would have defaulted to: an empty ``draft_id`` is what a no-sheet page posts,
+    so a request that leaves the field out must not pass for one. This is the one place
+    every sheet-editor form (save, delete, specialties, Trade Among Equals) is checked."""
+    if any(key not in request.form for key in _SHEET_FIELDS):
+        return True
     return _posted_sheet_state() != _sheet_state(draft)
 
 

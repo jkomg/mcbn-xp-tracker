@@ -383,6 +383,30 @@ def test_a_huge_value_is_not_echoed_back():
     assert 'qqqq' not in _flash_text(client)
 
 
+@pytest.mark.parametrize('drop', [('draft_id',), ('reviewed_fingerprint',), ('draft_id', 'reviewed_fingerprint')],
+                         ids='+'.join)
+@pytest.mark.parametrize('action', ['set', 'clear'])
+@pytest.mark.parametrize('has_sheet', [True, False], ids=['sheet', 'no-sheet'])
+def test_a_request_with_a_sheet_field_absent_is_refused_and_writes_nothing(has_sheet, action, drop):
+    """Absent is not empty: a no-sheet page posts draft_id="", so leaving the field out must not match (#644)."""
+    app = _app()
+    if has_sheet:
+        _seed(app, _sheet(loresheet_choices={'Low Clan': {'discipline': 'protean'}}))
+    else:
+        with app.app_context():
+            db.session.add(DbCharacter(character_name=NAME, active=True, status='active'))
+            db.session.commit()
+    before = (_raw_now(app) if has_sheet else None, _audits(app))
+    client = _staff(app)
+    data = {'action': action, 'discipline': 'animalism',
+            **{k: v for k, v in sheet_fields(app, NAME).items() if k not in drop}}
+
+    resp = client.post(f'/roster/{NAME}/trade-among-equals-pick', data=data)
+
+    assert resp.status_code == 409
+    assert (_raw_now(app) if has_sheet else None, _audits(app)) == before
+
+
 def test_an_unknown_character_is_a_404():
     app = _app()
     _seed(app)

@@ -297,6 +297,62 @@ def test_a_request_without_the_sheet_it_was_drawn_from_is_refused(drop, action):
     assert _audits(app) == []
 
 
+def _stored_and_audits(app):
+    return _stored(app), _audits(app)
+
+
+# Absent is not the same as empty: a no-sheet page posts draft_id="" and the fingerprint
+# marker, so a request that leaves a field out must not pass for it (#644). Each form, with
+# and without a stored sheet, with either field (and both) left out: 409, nothing written.
+_DROPS = [('draft_id',), ('reviewed_fingerprint',), ('draft_id', 'reviewed_fingerprint')]
+
+
+@pytest.mark.parametrize('drop', _DROPS, ids='+'.join)
+@pytest.mark.parametrize('has_sheet', [True, False], ids=['sheet', 'no-sheet'])
+@pytest.mark.parametrize('form', [
+    {'action': 'save', 'sheet_json': json.dumps(NEWER)},
+    {'action': 'delete'},
+    {'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw'},
+    {'action': 'remove', 'skill': 'athletics', 'specialty': 'Jump'},
+], ids=['save', 'delete', 'specialty-add', 'specialty-remove'])
+def test_every_form_is_refused_when_a_sheet_field_is_absent_not_just_wrong(form, has_sheet, drop):
+    app = _app()
+    _seed(app, OLD if has_sheet else None)
+    client, _page, fields, _text = _open(app)
+    before = _stored_and_audits(app)
+    url = SPECIALTY_URL if form['action'] in ('add', 'remove') else URL
+    posted = {key: value for key, value in fields.items() if key not in drop}
+
+    res = client.post(url, data={**form, **posted})
+
+    assert res.status_code == 409
+    assert _stored_and_audits(app) == before
+
+
+def test_a_no_sheet_save_without_draft_id_cannot_create_a_sheet():
+    """The exact request that used to create one: valid JSON, the no-sheet fingerprint, no draft_id."""
+    app = _app()
+    _seed(app)
+    client = _staff(app)
+    res = client.post(URL, data={'action': 'save', 'sheet_json': json.dumps(NEWER),
+                                  'reviewed_fingerprint': 'no-sheet'})
+    assert res.status_code == 409
+    assert _stored(app) == [] and _audits(app) == []
+    # With the empty draft_id a no-sheet page posts, the same request creates the sheet.
+    ok = client.post(URL, data={'action': 'save', 'sheet_json': json.dumps(NEWER),
+                                 'draft_id': '', 'reviewed_fingerprint': 'no-sheet'})
+    assert ok.status_code == 302
+    assert [data for _id, data in _stored(app)] == [NEWER]
+
+
+def test_the_no_sheet_page_posts_both_fields_with_draft_id_empty():
+    app = _app()
+    _seed(app)
+    _client, page, fields, _text = _open(app)
+    assert '<input type="hidden" name="draft_id" value="">' in page
+    assert fields == {'draft_id': '', 'reviewed_fingerprint': 'no-sheet'}
+
+
 def test_a_forged_fingerprint_is_refused():
     app = _app()
     _seed(app, OLD)
