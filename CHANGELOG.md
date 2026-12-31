@@ -20,6 +20,37 @@
   coteries that are submitted or active, are deleted as before. No migration. *Left as
   it was:* removing a flaw from a coterie already awaiting sign-off still leaves its
   dots spent (send it back to formation first, then remove it); see the PR.
+- **While a coterie is forming, a member can take a creation dot back out of Chasse,
+  Lien or Portillon (Fixes #653).** A dot put into a domain rating at formation could not
+  be undone: `creation_allocate` adds it straight onto the rating and takes it from the
+  pool, writing no `CoterieAdvantage` row, so `creation_remove` (which only deletes
+  rows) had nothing to remove, and staff lowering the rating with `/domain` does not
+  return the dot to the pool. *What changed:* each rating in the Domain card now has a
+  **− Take back** button for members while the coterie is forming (`POST
+  /coteries/<slug>/creation/take-back/<rating>`, one dot per click). It takes the same
+  formation lock and member checks as `creation_remove`, so it is refused once the coterie
+  is submitted or approved, for a non-member or retired character, and a second click for
+  the same dot finds the rating already lowered and is refused. *The floor:* nothing
+  records how many dots creation put into each rating, and staff can rewrite a rating at
+  any time, so the undo is bounded by the pool instead: the dots the pool says were
+  spent (`used`) less the dots of every non-flaw advantage row, whoever wrote it
+  (`added_by` is never trusted: `add_advantage` stores a member's character name there,
+  so a character named `staff` is indistinguishable from the staff marker). The cost is
+  one-sided and deliberate: an advantage staff add, or a donated background, now also
+  reduces what members can take back, never the reverse. A take-back is refused when that is 0 or the rating
+  is 0, so the pool can never be refilled past what the members were given (the dots
+  returned are bounded by what the pool says was spent, not by what went into that
+  rating: if staff delete a pool advantage, which refunds nothing, or set ratings by
+  hand, a member can recover those spent dots from a rating). It cannot tell *which* rating a
+  spent dot went into, so if staff moved dots between ratings the member may take them
+  from where they now sit. No migration, no schema change. *Audit:* each successful
+  take-back writes one `coterie_creation_dot_taken_back` audit row (actor
+  `player:<character>`, the coterie, the rating's before and after, the pool left),
+  staged on the session and committed in the same transaction as the rating and pool
+  change by `_commit_audited`; a refused take-back (and a lost race) writes none. The
+  older allocation routes (`creation_allocate`, `creation_flaw`, `creation_remove`)
+  remain unaudited; this one is not made an exception to the audit rule because they are.
+
 - **Staff are told what a Loresheet dot bought with XP gives, and that they must add it
   by hand (step 1 of #648; step 2 is #649).** Reported by Brittney. At creation approval
   a loresheet dot's backgrounds go on the Backgrounds tracker, so Theo Bell dot 4 puts
