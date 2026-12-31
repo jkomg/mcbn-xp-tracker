@@ -16,10 +16,12 @@
   nothing and writing no audit row, while those dots are spent; a merit or background
   returns its dots to the member who spent them, capped at what the members were given.
   One `coterie_creation_advantage_removed` audit row is committed with the change. Two
-  staff removing the same row take or return its dots once. Rows without the marker, and
-  coteries that are submitted or active, are deleted as before. No migration. *Left as
-  it was:* removing a flaw from a coterie already awaiting sign-off still leaves its
-  dots spent (send it back to formation first, then remove it); see the PR.
+  staff removing the same row take or return its dots once. A coterie **awaiting
+  sign-off (submitted)** refuses the removal with "Send it back to formation first, then
+  remove it" (owner ruling): the check is made under the same lock, so a removal that
+  raced a submission is refused too, and a refusal changes nothing and writes no audit
+  row. Rows without the marker, and active coteries, are deleted as before. No
+  migration.
 - **While a coterie is forming, a member can take a creation dot back out of Chasse,
   Lien or Portillon (Fixes #653).** A dot put into a domain rating at formation could not
   be undone: `creation_allocate` adds it straight onto the rating and takes it from the

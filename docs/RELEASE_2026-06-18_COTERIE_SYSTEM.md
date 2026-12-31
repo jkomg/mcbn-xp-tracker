@@ -260,11 +260,13 @@ owner has since left the coterie cannot mint dots. The change and one
 `coterie_creation_advantage_removed` audit row (staff; the coterie as target; kind, dots,
 owner and outcome, never the name a member typed) are one commit; a refusal, a lost race
 or a failed audit write leaves both unwritten. Two staff removing the same row take its
-dots back once. Rows without the marker (a staff or member pool advantage) and coteries
-that are submitted or active behave as before: the row is deleted and the pool and audit
-log are untouched. Removing a flaw from a **submitted** coterie therefore still leaves
-its dots spent: send it back to formation first, then remove the flaw, and the dots are
-taken back.
+dots back once. A marked row on a **submitted** coterie (awaiting sign-off) cannot be
+removed: staff get "Send it back to formation first, then remove it", decided under the
+same lock (so a removal racing a submission is refused too) and changing nothing, with no
+audit row. Send it back, remove the flaw (its bonus dots are taken back, or refused
+while spent), and the member resubmits. Rows without the marker (a staff or member pool
+advantage) and active coteries behave as before: the row is deleted and the pool and
+audit log are untouched.
 
 **Owner check for rows stored before the marker was reserved.** Before this change a
 player could add a pool advantage whose notes were `__creation__`, which the budget

@@ -829,8 +829,9 @@ def remove_advantage(slug: str, adv_id: int):
     background spent dots from it. While the coterie is forming, deleting one must
     settle the pool the way the member's own undo does (`creation_remove`), or the
     sheet drifts from its dots (#656): a removed flaw kept its bonus dots, a removed
-    merit lost the dots spent on it. Any other row, and any coterie that is no longer
-    forming, is just deleted.
+    merit lost the dots spent on it. While the coterie is submitted (awaiting sign-off)
+    it is refused: send it back to formation first. Any other row, and an active
+    coterie, is just deleted.
     """
     coterie = _get_coterie_or_404(slug)
     adv = CoterieAdvantage.query.filter_by(id=adv_id, coterie_id=coterie.id).first_or_404()
@@ -859,8 +860,11 @@ def _staff_remove_creation_row(coterie: Coterie, adv_id: int):
     * forming + merit or background: the dots spent on it go back to the member who
       spent them. They are capped at what the members were given, so a row whose owner
       has since left the coterie cannot mint dots the pool never had;
-    * a coterie that is no longer forming is not touched: the row is deleted and the
-      pool left alone, as before.
+    * a submitted coterie (awaiting sign-off) refuses the removal, changing nothing:
+      staff send it back to formation first, then remove the row. The state is read
+      under the lock, so a removal that raced a submission is refused too;
+    * an active coterie is not touched: the row is deleted and the pool left alone,
+      as before.
 
     The change and its one audit row are a single commit (`_commit_audited`); a
     refusal rolls back and writes none.
@@ -875,6 +879,17 @@ def _staff_remove_creation_row(coterie: Coterie, adv_id: int):
                              'the current sheet.', 'warning')
     name, dots, adv_type = adv.name, adv.dots, adv.advantage_type
     added_by = adv.added_by
+
+    if coterie.creation_state == 'submitted':
+        # Read under the lock, so a removal that raced a submission is refused too.
+        # A submitted sheet's dots were validated and frozen against its rows; taking
+        # a flaw out now would leave them spent with nothing paying for them, and
+        # nothing re-checks the budget at sign-off.
+        return _refuse(
+            slug,
+            f'Cannot remove "{name}" while {coterie.name} is awaiting sign-off. '
+            'Send it back to formation first, then remove it.',
+        )
 
     if not _is_forming(coterie):
         db.session.delete(adv)

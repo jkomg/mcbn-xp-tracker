@@ -12,8 +12,10 @@ it; every such row carries the ``__creation__`` marker. The member's own undo
 
 Now, for a row carrying the marker while the coterie is forming, staff removal follows
 the member route's pool rules, under the same write lock, with one audit row written
-atomically with the change. Rows without the marker, and coteries that are no longer
-forming, behave as before. Everything is driven through the real routes.
+atomically with the change. While the coterie is SUBMITTED (awaiting sign-off) the removal
+is refused, under the same lock, changing nothing: staff send it back to formation first
+(owner ruling). Rows without the marker, and active coteries, behave as before.
+Everything is driven through the real routes.
 """
 import pytest
 
@@ -268,9 +270,8 @@ def test_a_member_pool_advantage_after_formation_is_unmarked_and_unchanged():
     assert _rows(app, ACTION) == []
 
 
-@pytest.mark.parametrize('state', ['submitted', 'active'])
 @pytest.mark.parametrize('kind', ['flaw', 'merit'])
-def test_a_marked_row_on_a_coterie_that_is_no_longer_forming_behaves_as_before(state, kind):
+def test_a_marked_row_on_an_active_coterie_behaves_as_before(kind):
     app = _app()
     coterie_id = _forming_coterie(app, [('Fiora', '111')])
     with app.app_context():
@@ -278,8 +279,7 @@ def test_a_marked_row_on_a_coterie_that_is_no_longer_forming_behaves_as_before(s
             coterie_id=coterie_id, name='Marked', dots=1, advantage_type=kind,
             notes='__creation__', added_by='Fiora'))
         coterie = db.session.get(Coterie, coterie_id)
-        coterie.creation_state = state
-        coterie.status = 'active' if state == 'active' else 'pending'
+        coterie.creation_state, coterie.status = 'active', 'active'
         db.session.commit()
     adv_id = _adv(app, coterie_id, 'Marked')
 
@@ -290,6 +290,128 @@ def test_a_marked_row_on_a_coterie_that_is_no_longer_forming_behaves_as_before(s
     assert _pool(app, coterie_id) == 2, 'pool untouched, as before'
     assert _rows(app) == []
     assert any('Removed Marked from pool' in m for m in _flashes(staff))
+
+
+# ---------------------------------------------------------------------------
+# A submitted coterie (awaiting sign-off): refused, send it back first
+# ---------------------------------------------------------------------------
+
+def _submitted(kind):
+    """A coterie awaiting sign-off whose only creation row is a `kind` named 'Row'.
+
+    Built through the real routes: a flaw (1 dot) with all 3 dots in Chasse, or a merit
+    or background (2 dots) that spends the member's whole pool.
+    """
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    fiora = _client(app, '111')
+    if kind == 'flaw':
+        _flaw(fiora, 1, name='Row')
+        _allocate(fiora, 'chasse', 3)
+    else:
+        _allocate(fiora, kind, 2, name='Row')
+    fiora.post(f'/coteries/{SLUG}/submit-for-review')
+    with app.app_context():
+        assert db.session.get(Coterie, coterie_id).creation_state == 'submitted'
+    return app, coterie_id, fiora
+
+
+@pytest.mark.parametrize('kind', ['flaw', 'merit', 'background'])
+def test_a_creation_row_cannot_be_removed_while_the_coterie_is_submitted(kind):
+    app, coterie_id, _ = _submitted(kind)
+    adv_id = _adv(app, coterie_id, 'Row')
+    pool_before, domains_before = _pool(app, coterie_id), _domains(app, coterie_id)
+    audit_before = _rows(app)
+    with app.app_context():
+        updated_before = db.session.get(Coterie, coterie_id).updated_at
+
+    staff, resp = _staff_remove(app, adv_id)
+
+    assert resp.status_code == 302
+    assert _exists(app, adv_id), 'the row is still there'
+    assert _pool(app, coterie_id) == pool_before
+    assert _domains(app, coterie_id) == domains_before
+    assert _rows(app) == audit_before, 'a refusal writes no audit row'
+    assert _rows(app, ACTION) == []
+    with app.app_context():
+        c = db.session.get(Coterie, coterie_id)
+        assert c.creation_state == 'submitted'
+        assert c.updated_at == updated_before
+    assert any('Cannot remove "Row"' in m and 'awaiting sign-off' in m
+               and 'Send it back to formation first' in m for m in _flashes(staff))
+    assert not any('Removed' in m for m in _flashes(staff))
+
+
+def test_an_unmarked_row_is_still_removed_while_the_coterie_is_submitted():
+    app, coterie_id, _ = _submitted('merit')
+    staff = _client(app, STAFF_ID)
+    staff.post(f'/coteries/{SLUG}/advantages',
+               data={'name': 'Added by staff', 'dots': 1, 'advantage_type': 'merit',
+                     'notes': 'Chosen by staff'})
+    adv_id = _adv(app, coterie_id, 'Added by staff')
+    pool_before = _pool(app, coterie_id)
+
+    _, resp = _staff_remove(app, adv_id, staff)
+
+    assert resp.status_code == 302
+    assert not _exists(app, adv_id)
+    assert _pool(app, coterie_id) == pool_before
+    assert _rows(app, ACTION) == []
+    assert _exists(app, _adv(app, coterie_id, 'Row')), 'the marked row is untouched'
+
+
+def test_after_sending_it_back_the_flaw_is_taken_out_and_the_member_resubmits():
+    """Submitted -> refused -> sent back -> still refused while its dots are spent ->
+    the member takes a dot back -> the flaw goes, its bonus dot taken back -> the
+    member cannot spend a dot the flaw no longer pays for -> resubmits cleanly."""
+    app, coterie_id, fiora = _submitted('flaw')
+    flaw_id = _adv(app, coterie_id, 'Row')
+    staff = _client(app, STAFF_ID)
+
+    _staff_remove(app, flaw_id, staff)
+    assert _exists(app, flaw_id), 'refused while submitted'
+
+    staff.post(f'/coteries/{SLUG}/sendback-formation', data={'notes': 'fix the flaw'})
+    with app.app_context():
+        assert db.session.get(Coterie, coterie_id).creation_state == 'forming'
+
+    _staff_remove(app, flaw_id, staff)
+    assert _exists(app, flaw_id), 'forming: refused, its bonus dot is spent in Chasse'
+    assert any('already been spent' in m for m in _flashes(staff))
+    assert _rows(app, ACTION) == []
+
+    fiora.post(f'/coteries/{SLUG}/creation/take-back/chasse')
+    assert _domains(app, coterie_id) == (2, 0, 0)
+    _staff_remove(app, flaw_id, staff)
+    assert not _exists(app, flaw_id)
+    assert _pool(app, coterie_id) == 0, 'the bonus dot was taken back'
+    assert len(_rows(app, ACTION)) == 1
+
+    refused = _allocate(fiora, 'chasse', 1)           # the dot the flaw paid for
+    assert refused.status_code == 302
+    assert _domains(app, coterie_id) == (2, 0, 0)
+    fiora.post(f'/coteries/{SLUG}/submit-for-review')
+    with app.app_context():
+        c = db.session.get(Coterie, coterie_id)
+        assert (c.creation_state, c.chasse) == ('submitted', 2)
+        assert CoterieAdvantage.query.filter_by(coterie_id=coterie_id).count() == 0
+
+
+def test_with_the_dots_spent_and_the_flaw_gone_the_member_cannot_submit():
+    """Were the flaw gone while its dots were still spent, sign-off would be reached
+    with more rating than the coterie has dots for. The pool cannot go negative and
+    submission re-checks the budget, so the two together cannot be had."""
+    app, coterie_id, fiora = _submitted('flaw')
+    _client(app, STAFF_ID).post(f'/coteries/{SLUG}/sendback-formation')
+    flaw_id = _adv(app, coterie_id, 'Row')
+    _staff_remove(app, flaw_id)                           # refused: spent
+    assert _exists(app, flaw_id)
+
+    fiora.post(f'/coteries/{SLUG}/submit-for-review')      # still valid with the flaw
+    with app.app_context():
+        c = db.session.get(Coterie, coterie_id)
+        assert (c.creation_state, c.chasse) == ('submitted', 3)
+        assert CoterieAdvantage.query.filter_by(coterie_id=coterie_id).count() == 1
 
 
 # ---------------------------------------------------------------------------
@@ -484,10 +606,10 @@ def test_a_flaw_removal_judges_the_pool_after_a_simultaneous_spend(make_app):
     assert any('already been spent' in m for m in _flashes(staff))
 
 
-def test_a_flaw_removal_cannot_land_after_the_coterie_was_submitted(make_app):
-    """The state is re-read under the lock. A removal that raced a submission finds the
-    coterie submitted and behaves as it does for any non-forming coterie (the row goes,
-    the pool is untouched): it never reclaims dots from a pool the submission froze."""
+def test_a_removal_that_checked_before_a_submission_is_refused_once_it_is_submitted(make_app):
+    """The state is re-read under the lock. The removal request read a forming coterie,
+    then a submission landed just before its first write: under the lock it finds the
+    coterie submitted and is refused, changing nothing and writing no audit row."""
     app = make_app()
     coterie_id = _forming_coterie(app, [('Fiora', '111')])
     fiora = _client(app, '111')
@@ -503,6 +625,35 @@ def test_a_flaw_removal_cannot_land_after_the_coterie_was_submitted(make_app):
 
     with app.app_context():
         assert db.session.get(Coterie, coterie_id).creation_state == 'submitted'
+    assert _exists(app, flaw_id), 'refused: the flaw is still there'
     assert _pool(app, coterie_id) == 0
+    assert _domains(app, coterie_id) == (3, 0, 0)
     assert _rows(app, ACTION) == []
-    assert not _exists(app, flaw_id), 'removed as for any non-forming coterie'
+    assert [r[0] for r in _rows(app)] == ['coterie_formation_submitted']
+    assert any('awaiting sign-off' in m and 'Send it back' in m for m in _flashes(staff))
+
+
+def test_a_submission_that_follows_a_removal_sees_the_settled_pool(make_app):
+    """The other order: the removal lands just before the submission's first write. The
+    flaw's unspent bonus dot is taken back, and the submission, validating under its own
+    lock, sees a pool that is fully spent and goes through with no flaw."""
+    app = make_app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111')])
+    fiora = _client(app, '111')
+    _flaw(fiora, 1)
+    _allocate(fiora, 'chasse', 2)                 # pool 1: the flaw's dot, unspent
+    flaw_id = _adv(app, coterie_id, 'Adversary')
+    stop = _before_the_first_write(
+        app, lambda: _client(app, STAFF_ID).post(
+            f'/coteries/{SLUG}/advantages/{flaw_id}/remove'))
+
+    fiora.post(f'/coteries/{SLUG}/submit-for-review')
+    stop()
+
+    with app.app_context():
+        c = db.session.get(Coterie, coterie_id)
+        assert (c.creation_state, c.chasse) == ('submitted', 2)
+    assert not _exists(app, flaw_id)
+    assert _pool(app, coterie_id) == 0
+    assert sorted(r[0] for r in _rows(app)) == sorted(
+        [ACTION, 'coterie_formation_submitted'])
