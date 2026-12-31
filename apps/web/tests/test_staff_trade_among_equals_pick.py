@@ -26,6 +26,7 @@ from app.blueprints import spends as spends_module
 from app.db import CharacterDraft, DbAuditLog, DbCharacter, DbSpendRequest, db
 from app.db_service import DBService
 from tests.fake_turso import FakeTurso
+from tests.sheet_editor_helpers import sheet_fields
 
 _TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates')
 _STATIC_DIR = os.path.join(os.path.dirname(__file__), '..', 'app', 'static')
@@ -137,7 +138,7 @@ def _flash_text(client):
 def _posted(app, name=NAME, **form):
     """POST the staff form (a set of animalism unless told otherwise); return (response, flash text)."""
     client = _staff(app)
-    data = {'action': 'set', 'discipline': 'animalism'}
+    data = {'action': 'set', 'discipline': 'animalism', **sheet_fields(app, name)}
     data.update(form)
     resp = client.post(f'/roster/{name}/trade-among-equals-pick', data=data)
     return resp, _flash_text(client)
@@ -367,7 +368,7 @@ def test_bad_or_huge_form_values_are_refused_plainly(data):
     _seed(app)
     before = _raw_now(app)
 
-    resp = _staff(app).post(f'/roster/{NAME}/trade-among-equals-pick', data=data)
+    resp = _staff(app).post(f'/roster/{NAME}/trade-among-equals-pick', data={**data, **sheet_fields(app, NAME)})
 
     assert resp.status_code == 302
     assert _raw_now(app) == before and _audits(app) == []
@@ -377,8 +378,33 @@ def test_a_huge_value_is_not_echoed_back():
     app = _app()
     _seed(app)
     client = _staff(app)
-    client.post(f'/roster/{NAME}/trade-among-equals-pick', data={'action': 'set', 'discipline': 'q' * 5000})
+    client.post(f'/roster/{NAME}/trade-among-equals-pick', data={'action': 'set', 'discipline': 'q' * 5000,
+                                                                    **sheet_fields(app, NAME)})
     assert 'qqqq' not in _flash_text(client)
+
+
+@pytest.mark.parametrize('drop', [('draft_id',), ('reviewed_fingerprint',), ('draft_id', 'reviewed_fingerprint')],
+                         ids='+'.join)
+@pytest.mark.parametrize('action', ['set', 'clear'])
+@pytest.mark.parametrize('has_sheet', [True, False], ids=['sheet', 'no-sheet'])
+def test_a_request_with_a_sheet_field_absent_is_refused_and_writes_nothing(has_sheet, action, drop):
+    """Absent is not empty: a no-sheet page posts draft_id="", so leaving the field out must not match (#644)."""
+    app = _app()
+    if has_sheet:
+        _seed(app, _sheet(loresheet_choices={'Low Clan': {'discipline': 'protean'}}))
+    else:
+        with app.app_context():
+            db.session.add(DbCharacter(character_name=NAME, active=True, status='active'))
+            db.session.commit()
+    before = (_raw_now(app) if has_sheet else None, _audits(app))
+    client = _staff(app)
+    data = {'action': action, 'discipline': 'animalism',
+            **{k: v for k, v in sheet_fields(app, NAME).items() if k not in drop}}
+
+    resp = client.post(f'/roster/{NAME}/trade-among-equals-pick', data=data)
+
+    assert resp.status_code == 409
+    assert (_raw_now(app) if has_sheet else None, _audits(app)) == before
 
 
 def test_an_unknown_character_is_a_404():
@@ -462,9 +488,10 @@ def test_a_save_landing_mid_request_is_not_overwritten(monkeypatch):
     _seed(app)
     _another_save_lands(monkeypatch)
 
-    resp, flash = _posted(app)
+    resp, _flash = _posted(app)
 
-    assert resp.status_code == 302 and 'changed while you were editing' in flash
+    # Refused with a 409 and the editor drawn again (#644): the flash is shown, not left in the session.
+    assert resp.status_code == 409 and 'changed since you opened the editor' in resp.get_data(as_text=True)
     after = _sheet_now(app)
     assert after['note'] == 'someone else' and 'loresheet_choices' not in after
     assert _audits(app) == []
@@ -538,9 +565,9 @@ def test_on_turso_a_save_that_landed_first_is_not_overwritten(tmp_path, monkeypa
     _seed(app)
     _another_save_lands(monkeypatch)
 
-    _resp, flash = _posted(app)
+    resp, _flash = _posted(app)
 
-    assert 'changed while you were editing' in flash
+    assert resp.status_code == 409 and 'changed since you opened the editor' in resp.get_data(as_text=True)
     sheet, audits = _committed(server)
     assert json.loads(sheet)['note'] == 'someone else' and 'loresheet_choices' not in json.loads(sheet)
     assert audits == 0
@@ -637,3 +664,44 @@ def test_on_turso_a_commit_whose_reply_is_lost_is_not_reported_as_nothing_change
     assert 'nothing was changed' not in flash
     sheet, audits = _committed(server)
     assert json.loads(sheet)['loresheet_choices'] == {KEY: {'pick': 0}} and audits == 1
+
+
+# ── the form names the sheet it was drawn from (#644) ──────────────────────
+
+def test_the_pick_forms_carry_the_sheet_they_were_drawn_from():
+    from tests.sheet_editor_helpers import page_fields
+    app = _app()
+    _seed(app, _sheet(loresheet_choices={KEY: {'pick': 1}}))
+    page = _page(app)
+    expected = sheet_fields(app, NAME)
+    assert page_fields(page, 'name="action" value="set"') == expected
+    assert page_fields(page, 'name="action" value="clear"') == expected
+
+
+@pytest.mark.parametrize('action', ['set', 'clear'])
+def test_a_pick_is_refused_when_the_sheet_changed_while_the_editor_was_open(action):
+    app = _app()
+    _seed(app, _sheet(loresheet_choices={KEY: {'pick': 1}}))
+    opened = sheet_fields(app, NAME)           # what the page carried when it was opened
+    with app.app_context():
+        draft = CharacterDraft.query.filter_by(status='approved').one()
+        draft.character_data = json.dumps({**json.loads(draft.character_data), 'note': 'a dot added'})
+        db.session.commit()
+    before = _raw_now(app)
+
+    resp = _staff(app).post(f'/roster/{NAME}/trade-among-equals-pick',
+                            data={'action': action, 'discipline': 'animalism', **opened})
+
+    assert resp.status_code == 409
+    assert 'changed since you opened the editor' in resp.get_data(as_text=True)
+    assert _raw_now(app) == before and _audits(app) == []
+
+
+def test_a_pick_without_the_sheet_it_was_drawn_from_is_refused():
+    app = _app()
+    _seed(app)
+    before = _raw_now(app)
+    resp = _staff(app).post(f'/roster/{NAME}/trade-among-equals-pick',
+                            data={'action': 'set', 'discipline': 'animalism'})
+    assert resp.status_code == 409
+    assert _raw_now(app) == before and _audits(app) == []

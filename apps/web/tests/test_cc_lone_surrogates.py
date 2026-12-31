@@ -15,6 +15,7 @@ from flask import get_flashed_messages
 from app.cc_normalize import scrub_unencodable_text, unencodable_text_problem
 from app.db import CharacterDraft, DbAuditLog, DbCharacter, DbCharacterBackground, db
 from tests.approve_helpers import approve_post
+from tests.sheet_editor_helpers import sheet_fields
 from tests.test_cc_draft_lifecycle import _DEFAULT_DATA, _app, _player_client, _seed_draft, _staff_client
 from tests.test_cc_draft_review_page import _review_page
 from tests.test_cc_draft_review_page import app as review_app  # noqa: F401,F811  (pytest fixture)
@@ -276,7 +277,8 @@ def test_staff_sheet_edit_refuses_a_surrogate(page_app):
     client = _staff(page_app)
     with client:
         res = client.post('/roster/Emmet Brown/edit-sheet', data={
-            'sheet_json': json.dumps({'clan': 'Toreador', 'merits': ['x\ud800']})})
+            'sheet_json': json.dumps({'clan': 'Toreador', 'merits': ['x\ud800']}),
+            **sheet_fields(page_app, 'Emmet Brown')})
         flashed = get_flashed_messages(with_categories=True)
     assert res.status_code == 200
     assert [c for c, _ in flashed] == ['danger']
@@ -296,7 +298,8 @@ def test_sheet_editor_shows_the_stored_text_and_an_unedited_save_is_refused(page
     textarea = html.unescape(re.search(r'<textarea[^>]*name="sheet_json"[^>]*>(.*?)</textarea>',
                                        page, re.S).group(1))
     with client:
-        res = client.post('/roster/Emmet Brown/edit-sheet', data={'sheet_json': textarea})
+        res = client.post('/roster/Emmet Brown/edit-sheet', data={'sheet_json': textarea,
+                                                              **sheet_fields(page_app, 'Emmet Brown')})
         flashed = get_flashed_messages(with_categories=True)
     assert res.status_code == 200
     assert 'cannot be saved' in flashed[0][1]
@@ -319,7 +322,8 @@ def test_a_scrubbed_specialty_cannot_remove_a_different_entry(page_app):
     assert page.count('value="remove"') == 1
     # Only the literal U+FFFD entry goes; the surrogate one stays.
     res = client.post('/roster/Emmet Brown/skill-specialty',
-                      data={'action': 'remove', 'skill': 'athletics', 'specialty': 'Jump\ufffd'})
+                      data={'action': 'remove', 'skill': 'athletics', 'specialty': 'Jump\ufffd',
+                            **sheet_fields(page_app, 'Emmet Brown')})
     assert res.status_code == 302
     with page_app.app_context():
         stored = db.session.get(CharacterDraft, draft_id).character_data

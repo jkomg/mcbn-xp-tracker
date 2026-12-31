@@ -10,6 +10,7 @@ import app as app_module
 from app.db import CharacterDraft, DbAuditLog, DbCharacter, DbSpendRequest, WikiPage, db
 from tests.test_cc_lone_surrogates import _character, _sheet_draft, _staff
 from tests.test_cc_lone_surrogates import page_app  # noqa: F401,F811  (pytest fixture)
+from tests.sheet_editor_helpers import sheet_fields
 from tests.test_plot_scenes_api import (
     CHANNEL, GUILD, ROLE_A, STAFF, _requester, app_ctx,  # noqa: F401
 )
@@ -213,7 +214,8 @@ def _stored(app, draft_id):
 
 
 def _edit(app, action, specialty):
-    return _staff(app).post(_URL, data={'action': action, 'skill': 'athletics', 'specialty': specialty})
+    return _staff(app).post(_URL, data={'action': action, 'skill': 'athletics', 'specialty': specialty,
+                                        **sheet_fields(app, 'Emmet Brown')})
 
 
 def test_add_with_non_string_entries_stored(page_app):  # noqa: F811

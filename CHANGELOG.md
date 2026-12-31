@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **Staff sheet editor: creating a sheet by hand works, and Save no longer overwrites
+  newer changes (Fixes #643, #644).** *#643:* Save on a character with no living sheet
+  raised an `IntegrityError` (the new draft was built with `player_discord_id=None` on a
+  NOT NULL column). It now records the linked player's Discord id, or `''` for a character
+  with no linked player (the convention `characters.player_discord` and the API already
+  use); the new sheet is not a pending draft for anyone. *#644:* the POST looked the
+  approved draft up again and the forms carried nothing to say which sheet they were drawn
+  from, so a dot added (or a newly approved import) while the editor was open was lost on
+  Save, Delete could remove a freshly approved import, and a create could replace a sheet
+  made meanwhile. Every form on `/roster/<name>/edit-sheet` (save, delete, add and remove
+  specialty, record and clear the Trade Among Equals pick) now posts the draft id and a
+  fingerprint of the stored sheet (the `review_fingerprint` helper the approval pages use;
+  "no sheet" has its own marker). A POST for any other sheet, or without the fields, is
+  refused with a **409** and a plain message, and nothing is written. The write itself also
+  names the sheet that was read (a conditional UPDATE or DELETE, like the approval routes),
+  and a create takes the character's write lock and looks again, so a change landing
+  between the check and the write is refused too. A refused Save shows the staff member's
+  text back, with the sheet as stored now beside it, and stays tied to the sheet it came
+  from, so Save is refused again until the editor is reloaded; a refused specialty add
+  keeps the skill and specialty typed. The specialty route also gained the conditional
+  write it lacked (a save landing mid-request was overwritten); the Trade Among Equals
+  route already had one, but it now also checks the page it was drawn from, and its
+  refusal when the sheet changed mid-request is now a **409** page instead of a 302 with a
+  flash message. No schema or migration change. Tests:
+  `tests/test_staff_sheet_editor_races.py` and additions to
+  `tests/test_staff_trade_among_equals_pick.py`.
 - **Deleting a coterie hands its donated backgrounds back whole (Fixes #645).**
   Staff **Delete Coterie** cleared each donated background's `donated_coterie_id`
   but did not cancel the coterie's outstanding blanks, unlike a player withdrawing
