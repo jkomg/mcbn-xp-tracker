@@ -397,13 +397,15 @@ def test_a_rename_carries_the_donation_decisions_with_the_character():
     staff.post(f'/coteries/{SLUG}/donate/{bg_id}/approve')
     staff.post(f'/coteries/{SLUG}/delete')
     before = {r[0]: r[2] for r in _rows(app)}
-    assert before == {'coterie_donation_approved': 'Fiora', 'coterie_deleted': 'Fiora'}
+    assert before == {'coterie_donation_approved': 'Fiora', 'coterie_background_undonated': 'Fiora',
+                      'coterie_deleted': 'Fiora'}
 
     with app.app_context():
         DBService().rename_character('Fiora', 'Fiora Vance')
 
     assert {r[0]: r[2] for r in _rows(app)} == {
-        'coterie_donation_approved': 'Fiora Vance', 'coterie_deleted': 'Fiora'}
+        'coterie_donation_approved': 'Fiora Vance', 'coterie_background_undonated': 'Fiora Vance',
+        'coterie_deleted': 'Fiora'}
 
 
 # ---------------------------------------------------------------------------

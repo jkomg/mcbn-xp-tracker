@@ -18,7 +18,7 @@ from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
 )
 from app.changelog import (
-    DETAILS_ACTION, NOTE_MAX, add_note, detail_changes, stage_sheet_change,
+    DETAILS_ACTION, NOTE_MAX, PUBLIC_BLANK_NOTE, add_note, detail_changes, lock_sheet, stage_sheet_change,
 )
 from app.cc_xp import trade_among_equals_pick, trade_among_equals_pick_options
 from app.db import CharacterDraft, db
@@ -234,7 +234,7 @@ def blank_background():
         details=(
             f'{result["background_name"]}: blanked {result["dots_blanked_now"]} dot(s), '
             f'reason: {BLANK_REASONS[reason]}, release night {result["release_night_number"]}'
-            + (f', note: {note}' if note else '')
+            + (f'{PUBLIC_BLANK_NOTE}{note}' if note else '')
         ),
     )
     flash(
@@ -686,13 +686,14 @@ def edit(name):
         updates['creation_xp'] = creation_xp
 
     if updates:
-        db_service.update_character(name, updates)
         staff = get_staff_user()
         # The entry below names the fields only, staff-only ones included. The changelog
-        # the player reads gets its own, with old and new values of what they can see.
+        # the player reads gets its own, with old and new values. Staged first, so
+        # update_character's commit saves the change and this entry together.
         changed = detail_changes(char, updates)
         if changed:
             db_service.stage_audit_row(staff, DETAILS_ACTION, name, changed)
+        db_service.update_character(name, updates)
         db_service.log_action(
             staff_user=staff,
             action_type='edit_character',
@@ -1206,6 +1207,10 @@ def _trade_pick_panel(sheet_data) -> dict | None:
             'recorded': key is not None and isinstance(choices, dict) and key in choices}
 
 
+_SHEET_REPLACED = ('This sheet was replaced or deleted while you were working on it. Nothing was saved; '
+                   'open the sheet again.')
+
+
 @bp.route('/<name>/edit-sheet', methods=['GET', 'POST'])
 @require_staff
 def edit_sheet(name):
@@ -1245,6 +1250,9 @@ def edit_sheet(name):
 
     if action == 'delete':
         if draft:
+            if not lock_sheet(draft):
+                flash(_SHEET_REPLACED, 'danger')
+                return redirect(url_for('roster.detail', name=name))
             stage_sheet_change(
                 get_staff_user(), 'staff_sheet_delete', char_row.character_name,
                 'Staff deleted living character sheet. It held:',
@@ -1276,11 +1284,9 @@ def edit_sheet(name):
 
     old_json = None
     if draft:
-        # Take the write lock, then read again: the changes listed must be against the
-        # sheet this save replaces, not one a spend approval has just moved on from.
-        db.session.execute(update(CharacterDraft).where(CharacterDraft.id == draft.id)
-                           .values(updated_at=now))
-        db.session.refresh(draft)
+        if not lock_sheet(draft):
+            flash(_SHEET_REPLACED, 'danger')
+            return redirect(url_for('roster.detail', name=name))
         old_json = draft.character_data
         draft.character_data = json.dumps(new_data)
         draft.updated_at = now

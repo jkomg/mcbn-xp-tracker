@@ -18,8 +18,9 @@ from .cc_normalize import scrub_unencodable_text
 
 # What names an entry of a sheet list (a merit, a power, a loresheet dot).
 _NAME_KEYS = ('name', 'loresheet_id', 'id')
-_VALUE_MAX = 160
-_LINE_MAX = 1000
+# A value longer than this is shown shortened, with an ellipsis; every change still has a line.
+_VALUE_MAX = 500
+_LINE_MAX = 3000
 
 
 def _canon(value) -> str:
@@ -37,13 +38,13 @@ def _clip(text: str, limit: int) -> str:
 
 def _label(key) -> str:
     """'bloodPotency' -> 'Blood potency', 'animal_ken' -> 'Animal ken'."""
-    words = re.sub(r'(?<=[a-z0-9])(?=[A-Z])', ' ', str(key)).replace('_', ' ').strip()
+    words = ' '.join(re.sub(r'(?<=[a-z0-9])(?=[A-Z])', ' ', str(key)).replace('_', ' ').split())
     return _clip(words[:1].upper() + words[1:].lower(), 60) if words else '(blank)'
 
 
 def _show(value) -> str:
-    text = f'"{value}"' if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-    return _clip(' '.join(text.split()), _VALUE_MAX)
+    """As JSON: spaces and line breaks stay tell-apart, and the text is always one line."""
+    return _clip(json.dumps(value, ensure_ascii=False), _VALUE_MAX)
 
 
 def _show_pair(old, new) -> tuple[str, str]:
@@ -66,7 +67,7 @@ def _name_key(item) -> str | None:
 
 def _item_name(item) -> str | None:
     key = _name_key(item)
-    return item[key].strip() if key else None
+    return ' '.join(item[key].split()) if key else None
 
 
 def _show_item(item) -> str:
@@ -75,7 +76,7 @@ def _show_item(item) -> str:
     if named_by is None:
         return _show(item)
     rest = [f'{_label(k).lower()} {_show(v)}' for k, v in item.items() if k != named_by and not _is_blank(v)]
-    return _clip(item[named_by].strip(), 80) + (f' ({", ".join(rest)})' if rest else '')
+    return _clip(_item_name(item), 80) + (f' ({", ".join(rest)})' if rest else '')
 
 
 def _diff_lists(old: list, new: list, path: tuple) -> list[str]:
@@ -128,7 +129,7 @@ def _diff(old, new, path: tuple) -> list[str]:
 
 def sheet_changes(old, new) -> list[str]:
     """One line per changed value between two parsed sheets."""
-    return [_clip(' '.join(line.split()), _LINE_MAX)
+    return [_clip(line, _LINE_MAX)
             for line in _diff(scrub_unencodable_text(old), scrub_unencodable_text(new), ())]
 
 

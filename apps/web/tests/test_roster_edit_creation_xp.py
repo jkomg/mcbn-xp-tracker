@@ -24,6 +24,9 @@ class FakeSheets:
     def log_action(self, **kwargs):
         self.logs.append(kwargs)
 
+    def stage_audit_row(self, *args):
+        self.logs.append(args)
+
 
 
 def _app(fake_sheets: FakeSheets):

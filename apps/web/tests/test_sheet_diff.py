@@ -42,6 +42,10 @@ def test_a_line_never_contains_a_line_break():
         {}, {'a\n• b': 1, 'merits': [{'name': 'x\n• y', 'level': 1}]}))
 
 
+def test_a_change_of_spacing_shows():
+    assert sheet_changes({'ambition': 'a  b'}, {'ambition': 'a\nb'}) == ['Ambition: "a  b" → "a\\nb"']
+
+
 def test_a_lone_surrogate_does_not_reach_the_text():
     [line] = sheet_changes({'ambition': '\ud800'}, {'ambition': 'x'})
     line.encode()

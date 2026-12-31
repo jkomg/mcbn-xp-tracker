@@ -1,4 +1,4 @@
-{% set pills = {'sheet': 'blue', 'spend': 'green', 'refund': 'amber', 'warning': 'red', 'note': 'amber'} %}
+{% set pills = {'sheet': 'blue', 'spend': 'green', 'refund': 'amber', 'note': 'amber'} %}
 {% if entries %}
 <ol class="changelog-list">
     {% for e in entries %}
@@ -24,8 +24,8 @@
 <p class="text-muted mb-2">Nothing has been recorded for this sheet yet.</p>
 {% endif %}
 {% if namesake_hidden %}
-<p class="text-muted small mb-1">Some older entries under this name belong to an earlier character and are not shown.</p>
+<p class="text-muted small mb-1">Some older entries under this name may belong to an earlier character and are not shown. Staff can find them in the audit log.</p>
 {% endif %}
 <p class="text-muted small mb-0">
-    Entries can't be edited or deleted. Sheet edits made before this changelog was added show who made them and when, but not what changed.
+    Entries can't be edited or deleted. Some entries from before this changelog was added show who made a change and when, but not what changed.
 </p>

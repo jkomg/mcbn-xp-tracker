@@ -146,6 +146,9 @@ class FakeDb:
         for key, value in updates.items():
             setattr(self.char, key, value)
 
+    def stage_audit_row(self, *_args):
+        pass
+
     def log_action(self, **kwargs):
         self.logs.append(kwargs)
 

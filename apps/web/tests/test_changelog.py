@@ -12,7 +12,7 @@ from flask import session
 
 import app.blueprints.cc_admin as cc_admin_module
 from app import name_match
-from app.changelog import CHANGELOG_ACTIONS, NOTE_MAX, get_changelog, stage_sheet_change
+from app.changelog import CHANGELOG_ACTIONS, NOTE_MAX, PUBLIC_BLANK_NOTE, lock_sheet, get_changelog, stage_sheet_change
 from app.db import CharacterDraft, DbAuditLog, DbCharacter, DbLedgerEntry, db
 from app.db_service import DBService
 from tests.test_roster_blanks_view import app as roster_page_app  # noqa: F401  (pytest fixture)
@@ -92,6 +92,14 @@ def test_the_full_page_and_the_fragment_carry_the_same_entries(app):
     assert '<html' not in _page(app)
 
 
+def test_an_old_private_blanking_note_is_left_out_and_a_new_one_shown(app):
+    _log(app, 'staff_background_blank', 'Herd: blanked 1 dot(s), release night 9, note: secret')
+    _log(app, 'staff_background_blank', f'Fame: blanked 1 dot(s), release night 9{PUBLIC_BLANK_NOTE}hello')
+    page = _page(app)
+    assert 'Herd: blanked 1 dot(s), release night 9' in page and 'secret' not in page
+    assert 'hello' in page
+
+
 def test_text_is_escaped(app):
     _staff(app).post('/roster/Éva/changelog/note', data={'note': '<script>alert(1)</script>'})
     assert '&lt;script&gt;alert(1)' in _page(app) and '<script>alert(1)' not in _page(app)
@@ -122,6 +130,46 @@ def test_deleting_a_sheet_records_what_it_held(app):
     _staff(app).post('/roster/Éva/edit-sheet', data={'action': 'delete'})
     page = _page(app)
     assert 'Sheet deleted by staff' in page and 'Skills › Brawl: removed (was 2)' in page
+
+
+def test_a_status_change_is_listed(app):
+    _staff(app).post('/roster/Éva/set-status', data={'status': 'retired'})
+    assert 'Set status to retired' in _page(app)
+
+
+def test_an_edit_of_a_sheet_replaced_meanwhile_saves_nothing(app, monkeypatch):
+    def replaced_first(draft):
+        db.session.execute(db.update(CharacterDraft).values(status='superseded'))
+        db.session.commit()
+        return lock_sheet(draft)
+    monkeypatch.setattr('app.blueprints.roster.lock_sheet', replaced_first)
+    _staff(app).post('/roster/Éva/edit-sheet', data={'sheet_json': '{}'})
+    with app.app_context():
+        assert json.loads(CharacterDraft.query.one().character_data) == SHEET
+    assert 'Nothing has been recorded' in _page(app)
+
+
+def test_the_entry_is_against_the_sheet_as_it_is_under_the_lock(app, monkeypatch):
+    def changed_first(draft):
+        db.session.execute(db.update(CharacterDraft).values(
+            character_data=json.dumps({**SHEET, 'skills': {'brawl': 3}})))
+        db.session.commit()
+        return lock_sheet(draft)
+    monkeypatch.setattr('app.blueprints.roster.lock_sheet', changed_first)
+    _staff(app).post('/roster/Éva/edit-sheet', data={'sheet_json': json.dumps(SHEET)})
+    assert 'Skills › Brawl: 3 → 2' in _page(app)
+
+
+def test_a_failed_save_leaves_neither_sheet_nor_entry(app, monkeypatch):
+    def fail(*_a):
+        raise RuntimeError('boom')
+    monkeypatch.setattr('app.blueprints.roster.describe_sheet_change', fail)
+    with pytest.raises(RuntimeError):
+        _staff(app).post('/roster/Éva/edit-sheet', data={'sheet_json': '{}'})
+    with app.app_context():
+        db.session.rollback()
+        assert json.loads(CharacterDraft.query.one().character_data) == SHEET
+        assert DbAuditLog.query.count() == 0
 
 
 def test_deleting_the_approved_draft_is_in_the_changelog(app):
@@ -237,6 +285,16 @@ def test_a_new_character_does_not_inherit_a_namesakes_changelog(app):
     _log(app, 'approve_spend', 'new spend', target='Zed', when='20260601 11:00:00')
     page = _page(app, 'Zed')
     assert 'same day' not in page and 'new spend' in page
+
+
+def test_a_name_reused_the_same_day_without_a_deletion_entry(app):
+    # The go-live roster clear and a draft deleted with its character log no 'delete_character'.
+    _log(app, 'approve_spend', 'old owner', target='Zed', when='20260601 08:00:00')
+    _log(app, 'approve_spend', 'new owner', target='Zed', when='20260601 11:00:00')
+    with app.app_context():
+        _seed('Zed', OTHER, date_added='20260601 10:00:00')
+    page = _page(app, 'Zed', _player(app, OTHER))
+    assert 'old owner' not in page and 'new owner' in page
 
 
 def test_a_character_without_a_date_added_shows_everything(app):

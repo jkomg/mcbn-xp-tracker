@@ -1495,7 +1495,7 @@ def import_sheet(name):
 @bp.route('/<name>/changelog')
 @require_character_owner
 def changelog(name):
-    """Everything recorded as changed on the character's sheet, for its player and staff.
+    """The character's sheet changelog (app/changelog.py), for its player and staff.
 
     One route for both, so there is one rule for who sees what. The character pages load
     it into their changelog panel when it is opened (``?fragment=1``), because reading it

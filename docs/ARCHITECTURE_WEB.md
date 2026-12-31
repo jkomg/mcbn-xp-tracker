@@ -26,7 +26,7 @@ Point-in-time snapshot built 2026-07-20 via a full codebase crawl, to guard agai
 
 ## Data models (`apps/web/app/db.py`)
 
-**Critical pattern**: most game-data tables key on `character_name` as a plain `String`, **not a foreign key** to `characters.id` (legacy-Sheets-derived schema). Renaming a character requires updating every one of these tables by string match — done in `DBService.rename_character` (`db_service.py:317-357`), which currently touches: `DbXPClaim`, `DbSpendRequest`, `DbLedgerEntry`, `DbWishListItem`, `DbAuditLog.target_character`. **If you add a new table keyed by `character_name` string, you must add it to `rename_character` too, or renames will silently orphan it.**
+**Critical pattern**: most game-data tables key on `character_name` as a plain `String`, **not a foreign key** to `characters.id` (legacy-Sheets-derived schema). Renaming a character requires updating every one of these tables by string match — done in `DBService.rename_character` (`db_service.py:317-357`), which currently touches: `DbXPClaim`, `DbSpendRequest`, `DbLedgerEntry`, `DbWishListItem`, `DbCharacterBackground`, `DbAuditLog.target_character` (for the action types it lists plus every type in `CHANGELOG_ACTIONS`). **If you add a new table keyed by `character_name` string, you must add it to `rename_character` too, or renames will silently orphan it.**
 
 Newer tables use real FKs to `characters.id`/`coteries.id`: `CoterieMember`, `CoterieAdvantage`, `DbBoon` (creditor/debtor), `SceneRequest`, `DbContactThread`/`Participant`/`Message`, `DbCharacterBackground.donated_coterie_id`, `DbSpendRequest.coterie_id`.
 

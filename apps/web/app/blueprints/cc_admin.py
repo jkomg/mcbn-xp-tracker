@@ -79,7 +79,7 @@ from app.cc_normalize import (  # noqa: F401  (normalize_* re-exported)
     scrub_unencodable_text,
     unencodable_text_problem,
 )
-from app.changelog import stage_sheet_change
+from app.changelog import lock_sheet, stage_sheet_change
 from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows, trade_among_equals_pick
 from app.db import CharacterDraft, CcRestriction, DbCharacter, DbCharacterBackground, db
 from app.name_match import ambiguous_character_names, find_character
@@ -863,6 +863,8 @@ def draft_approve(draft_id):
     new_char = None
     # Blanked dots a lowered rating discarded, for the audit entry below.
     unblanked: list[str] = []
+    # Backgrounds of a character already on the roster whose rating this changes.
+    rerated: list[str] = []
     try:
         # Create or link roster entry (DbCharacter)
         if roster_row is None:
@@ -902,6 +904,8 @@ def draft_approve(draft_id):
                 background_key=bg_key,
             ).first()
             if existing:
+                if existing.dots_total != dots:
+                    rerated.append(f'{existing.background_name} {existing.dots_total} → {dots}')
                 existing.dots_total = dots
                 # A lower rating can no longer hold every outstanding lot. Same
                 # rule as set_character_background, from the same helper.
@@ -911,6 +915,8 @@ def draft_approve(draft_id):
                 existing.updated_by = approval_actor
                 existing.updated_at = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
             else:
+                if new_char is None:
+                    rerated.append(f'{name} added at {dots}')
                 db.session.add(DbCharacterBackground(
                     character_name=roster_row.character_name,
                     background_key=bg_key,
@@ -963,6 +969,8 @@ def draft_approve(draft_id):
         details += f'; {_ingrained_consent_note(consent_to)}'
     if unblanked:
         details += f'; rating reduced blanked dots: {", ".join(unblanked)}'
+    if rerated:
+        details += f'; backgrounds changed: {", ".join(rerated)}'
     if specialty_changes:
         details += f'; staff changed on approval: {"; ".join(specialty_changes)}'
     db_service.log_action(
@@ -1435,7 +1443,7 @@ def draft_delete(draft_id):
     # character staying, is a change to their sheet and goes into the changelog.
     if draft.status == 'approved' and draft.roster_character_id and not also_delete_roster:
         owner = db.session.get(DbCharacter, draft.roster_character_id)
-        if owner:
+        if owner and lock_sheet(draft):
             stage_sheet_change(
                 session.get('staff_user') or session.get('discord_name') or 'staff',
                 'staff_sheet_delete', owner.character_name,

@@ -201,6 +201,7 @@ def test_approval_lowering_a_rating_trims_the_newest_lot_and_is_audited(blank_cl
         assert [(lot.dots, lot.release_night_number) for lot in row.outstanding_blanks] == [(2, 69), (1, 73)]
         assert _audit('cc_draft_approve') == [
             f'Approved character creation draft {draft_id}; rating reduced blanked dots: Mawla -1'
+            '; backgrounds changed: Mawla 4 → 3'
         ]
 
 
@@ -214,7 +215,7 @@ def test_approval_that_changes_no_lot_is_still_audited():
 
     with app.app_context():
         assert DbCharacterBackground.query.one().dots_blanked == 1
-        assert _audit('cc_draft_approve') == [f'Approved character creation draft {draft_id}']
+        assert _audit('cc_draft_approve') == [f'Approved character creation draft {draft_id}; backgrounds changed: Mawla 4 → 3']
 
 
 def test_approving_a_draft_with_backgrounds_creates_them():

@@ -1967,11 +1967,11 @@ def update_character_api(name):
     if 'consent_level' in updates and updates['consent_level'] and updates['consent_level'] not in CONSENT_LEVELS:
         return jsonify({'error': f'Invalid consent_level: {updates["consent_level"]}'}), 400
 
-    db_service.update_character(name, updates)
     requester_name = (data.get('requesterDiscordName') or 'bot').strip()
     changed = detail_changes(char, updates)  # for the changelog the player reads
     if changed:
         db_service.stage_audit_row(requester_name, DETAILS_ACTION, char.character_name, changed)
+    db_service.update_character(name, updates)  # commits both together
     db_service.log_action(
         staff_user=requester_name,
         action_type='edit_character',
