@@ -525,6 +525,23 @@ const scenarios = {
     submit(d); await tick();
     assert.equal(d.requests.length, 1, 'no second request is sent');
   },
+  async with_the_street_map_down_the_reload_message_stays_while_the_page_is_locked() {
+    const message = 'The haven pin may have been saved. Reload the atlas to check.';
+    const d = await boot({ data: 'owner', respond: () => ({ status: 503, json: { error: message, reload: true } }) });
+    d.map.fire('error', { sourceId: 'o', tile: {}, error: { status: 500 } });   // tiles unavailable
+    assert.match($h(d, 'note').textContent, /You can still edit the text or remove a pin/);
+    assert.equal($h(d, 'remove').hidden, false, 'an existing pin is being edited');
+    type(d, $h(d, 'label'), 'Renamed');
+    submit(d);
+    await tick();
+    assert.equal($h(d, 'note').textContent, message, 'not the street map notice');
+    assert.equal($h(d, 'save').disabled, true);
+    assert.equal($h(d, 'remove').disabled, true);
+    d.map.fire('error', { sourceId: 'o', tile: {}, error: { status: 500 } });   // another tile fails
+    type(d, $h(d, 'label'), 'Renamed again');
+    assert.equal($h(d, 'note').textContent, message, 'later updates keep the reload message');
+    assert.equal(d.requests.length, 1);
+  },
   async an_ordinary_503_still_allows_a_retry_and_shows_the_generic_text() {
     const d = await boot({ data: 'owner', respond: () => ({ status: 503, json: { error: HOSTILE } }) });
     streetOk(d);

@@ -264,7 +264,8 @@ def target_character(character_id: int, viewer: Viewer, *, removing: bool = Fals
     """
     if viewer.previewing:
         raise PinError('Player preview is read-only: leave the preview to change a haven pin.', 403)
-    row = db.session.get(DbCharacter, character_id)
+    # populate_existing: always the database's current owner and status, never a cached row.
+    row = db.session.get(DbCharacter, character_id, populate_existing=True)
     if row is None or not (viewer.staff or _owned_by(viewer, row)):
         raise PinError('Character not found.', 404)
     if not character_is_active(row):
@@ -313,46 +314,45 @@ def place_pin(row: DbCharacter, fields: dict, viewer: Viewer) -> tuple[str, DbHa
     Returns ('placed' | 'moved', the pin). The pin and its audit row are one commit.
 
     Two first placements can race: both read "no pin", the unique key lets one in. The
-    other's write fails, and is redone once as a move. That failure is an IntegrityError
-    on SQLite and an OperationalError through the Turso HTTP adapter, which reports every
-    constraint failure as one, so any database error on a first placement is answered by
-    looking again: a pin that is there now makes it a move, and none makes it a failure.
+    other's write fails, and the request is redone once from the top: the pin is looked up
+    again (there is one now, so it is a move) and who owns the character and whether it is
+    active are read again from the database, never from the session's copy. That
+    failure is an IntegrityError on SQLite and an OperationalError through the Turso HTTP
+    adapter, which reports every constraint failure as one, so any database error on a
+    first placement is answered this way. Only a first placement is redone, and only once.
     """
-    pin = pin_of(row.id)
+    character_id = row.id
+    failure = None
     for attempt in (1, 2):
-        now = datetime.utcnow()
-        placing = pin is None
-        if placing:
-            action, audit = 'placed', AUDIT_PLACED
-            pin = DbHavenPin(character_id=row.id, created_at=now)
-            db.session.add(pin)
-        else:
-            action, audit = 'moved', AUDIT_MOVED
-        pin.lat, pin.lng = fields['lat'], fields['lng']
-        pin.label, pin.description = fields['label'], fields['description']
-        pin.updated_at = now
-        _stage_audit(viewer, audit, row, action)
+        placing = False
         try:
+            pin = pin_of(character_id)
+            if attempt == 2:
+                if pin is None:
+                    raise failure        # no pin appeared, so it was no race
+                # Who may write, read again from the database (not the session's copy) as
+                # the last read before the write: the character may have changed hands or
+                # retired since the first check.
+                row = target_character(character_id, viewer)
+            now = datetime.utcnow()
+            placing = pin is None
+            if placing:
+                action, audit = 'placed', AUDIT_PLACED
+                pin = DbHavenPin(character_id=character_id, created_at=now)
+                db.session.add(pin)
+            else:
+                action, audit = 'moved', AUDIT_MOVED
+            pin.lat, pin.lng = fields['lat'], fields['lng']
+            pin.label, pin.description = fields['label'], fields['description']
+            pin.updated_at = now
+            _stage_audit(viewer, audit, row, action)
             db.session.commit()
             return action, pin
         except SQLAlchemyError as exc:
             _rollback()
             if attempt == 2 or not placing or commit_may_have_applied(exc):
                 raise _write_failed(exc, 'write')
-            try:
-                pin = pin_of(row.id)
-            except SQLAlchemyError as again:
-                _rollback()
-                raise _write_failed(again, 'write')
-            if pin is None:
-                raise _write_failed(exc, 'write')
-            # The retry is a move, decided on a fresh read: so is who may make it. The
-            # character may have changed hands or retired since the first check.
-            try:
-                row = target_character(row.id, viewer)
-            except SQLAlchemyError as again:
-                _rollback()
-                raise _write_failed(again, 'write')
+            failure = exc
     raise AssertionError('unreachable')  # pragma: no cover
 
 

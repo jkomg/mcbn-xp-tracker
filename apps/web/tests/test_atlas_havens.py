@@ -53,11 +53,11 @@ def _stub(name, routes):
     return bp
 
 
-def _build_app(*, csrf=False, engine_options=None):
+def _build_app(*, csrf=False, engine_options=None, database='sqlite:///:memory:'):
     app = Flask(__name__, template_folder=str(WEB / 'app' / 'templates'),
                 static_folder=str(WEB / 'app' / 'static'))
     app.config.update(
-        TESTING=True, SQLALCHEMY_DATABASE_URI='sqlite:///:memory:',
+        TESTING=True, SQLALCHEMY_DATABASE_URI=database,
         SQLALCHEMY_TRACK_MODIFICATIONS=False, SECRET_KEY='test', WTF_CSRF_ENABLED=csrf,
         ALLOWED_DISCORD_IDS={STAFF_ID}, WEB_APP_API_WRITE_TOKEN='write-token',
         WEB_APP_API_READ_TOKEN='read-token', WEB_APP_API_TOKEN='legacy-token',
@@ -108,6 +108,15 @@ def _wired(flask_app, monkeypatch):
 @pytest.fixture()
 def app(monkeypatch):
     yield from _wired(_build_app(), monkeypatch)
+
+
+@pytest.fixture()
+def file_app(tmp_path, monkeypatch):
+    """The app on a SQLite file, one connection per use, so a test can change the database
+    from a second connection while the request's own session holds an older view."""
+    path = tmp_path / 'havens.sqlite'
+    yield from _wired(_build_app(database=f'sqlite:///{path}', engine_options={'poolclass': NullPool}),
+                      monkeypatch)
 
 
 @pytest.fixture()
@@ -795,7 +804,8 @@ def test_two_first_placements_that_race_end_as_one_pin_and_a_move(app, monkeypat
 
 def _race_with_a_change_between_attempts(app, monkeypatch, cid, change):
     """The first read says "no pin" (stale), so the insert fails on the unique key; on the
-    reload for the retry, ``change`` runs first (what another request did in between)."""
+    look again for the retry, ``change`` runs first (what another request did in between).
+    ``change`` writes through its own connection, never the request's session."""
     _place(_client(app, OWNER_ID), cid)
     real = atlas_havens.pin_of
     calls = {'n': 0}
@@ -804,36 +814,36 @@ def _race_with_a_change_between_attempts(app, monkeypatch, cid, change):
         calls['n'] += 1
         if calls['n'] == 1:
             return None
+        found = real(character_id)
         change()
-        return real(character_id)
+        return found
 
     monkeypatch.setattr(atlas_havens, 'pin_of', stale_then_changed)
 
 
-def test_a_retry_after_an_ownership_transfer_does_not_let_the_former_owner_move_the_pin(app, monkeypatch):
+def _other_connection_updates(app, cid, **columns):
+    """Another request's committed change, from a separate connection."""
+    sets = ', '.join(f'{name} = :{name}' for name in columns)
+    with app.app_context(), db.engine.begin() as conn:
+        conn.execute(text(f'UPDATE characters SET {sets} WHERE id = :cid'), {**columns, 'cid': cid})
+
+
+def test_a_retry_after_an_ownership_transfer_does_not_let_the_former_owner_move_the_pin(file_app, monkeypatch):
+    app = file_app
     cid = _character(app, 'Aludra')
-
-    def transfer():
-        row = db.session.get(DbCharacter, cid)
-        row.player_discord = OTHER_ID
-        db.session.commit()
-
-    _race_with_a_change_between_attempts(app, monkeypatch, cid, transfer)
+    _race_with_a_change_between_attempts(
+        app, monkeypatch, cid, lambda: _other_connection_updates(app, cid, player_discord=OTHER_ID))
     resp = _place(_client(app, OWNER_ID), cid, label='Hijack', lat=36.2, lng=-86.7)
     assert resp.status_code == 404
     assert _rows(app) == [(cid, SPOT['lat'], SPOT['lng'], SPOT['label'], DESCRIPTION)]
     assert [a[1] for a in _audit(app)] == ['haven_placed']
 
 
-def test_a_retry_after_the_character_retired_does_not_move_its_pin(app, monkeypatch):
+def test_a_retry_after_the_character_retired_does_not_move_its_pin(file_app, monkeypatch):
+    app = file_app
     cid = _character(app, 'Aludra')
-
-    def retire():
-        row = db.session.get(DbCharacter, cid)
-        row.status, row.active = 'retired', False
-        db.session.commit()
-
-    _race_with_a_change_between_attempts(app, monkeypatch, cid, retire)
+    _race_with_a_change_between_attempts(
+        app, monkeypatch, cid, lambda: _other_connection_updates(app, cid, status='retired', active=False))
     resp = _place(_client(app, OWNER_ID), cid, label='Late', lat=36.2, lng=-86.7)
     assert resp.status_code == 409
     assert _rows(app) == [(cid, SPOT['lat'], SPOT['lng'], SPOT['label'], DESCRIPTION)]

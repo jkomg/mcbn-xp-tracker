@@ -897,6 +897,7 @@
   }
 
   // kind names a note that the controls own ('street': why a spot cannot be chosen;
+  // 'reload': the page is locked until it is reloaded, which nothing else may replace;
   // 'placing': the instruction while a tap is awaited), so they can take it back
   // down without ever erasing a result the person has not read yet.
   var noteKind = '';
@@ -1076,6 +1077,14 @@
     if (res.status === 503 && res.body && res.body.reload === true) state.needsReload = true;
   }
 
+  // A failed write's message. When the page is now locked for a reload, that message is the
+  // one thing to read, so the street map notice (which says removal is available) must not
+  // take its place the next time the controls are updated.
+  function sayFailure(res) {
+    lockForReload(res);
+    say(failureText(res), true, state.needsReload ? 'reload' : '');
+  }
+
   function afterWrite(characterId, pin) {
     var places = state.havens.places;
     places.forEach(function (p) { if (p.id === characterId) p.has_pin = !!pin; });
@@ -1117,8 +1126,7 @@
         afterWrite(characterId, res.body.pin);
         say(res.body.action === 'placed' ? 'Haven pin placed.' : 'Haven pin moved.');
       } else {
-        lockForReload(res);
-        say(failureText(res), true);
+        sayFailure(res);
         updateHaven();
       }
     }, function () { say('The server could not be reached. Nothing was saved.', true); updateHaven(); });
@@ -1140,7 +1148,7 @@
       if (res.status === 200 || res.status === 404) {          // 404: already gone
         afterWrite(characterId, null);
         say('Haven pin removed.');
-      } else { lockForReload(res); say(failureText(res), true); updateHaven(); }
+      } else { sayFailure(res); updateHaven(); }
     }, function () { say('The server could not be reached. Nothing was removed.', true); });
   }
 

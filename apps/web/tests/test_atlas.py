@@ -473,6 +473,7 @@ DOM_SCENARIOS = [
     'switching_character_cancels_a_pending_removal',
     'a_refusal_is_shown_as_text_and_changes_nothing',
     'a_maybe_saved_failure_shows_the_servers_message_and_blocks_writes_until_reload',
+    'with_the_street_map_down_the_reload_message_stays_while_the_page_is_locked',
     'an_ordinary_503_still_allows_a_retry_and_shows_the_generic_text',
     'a_network_failure_is_reported_and_keeps_the_form',
     'staff_can_pick_any_active_character',
