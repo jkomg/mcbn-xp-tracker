@@ -169,7 +169,7 @@
             </div>
 
             <!-- Trait name mismatch warning -->
-            {% if sheet_match and not sheet_match.exact and sheet_match.close_matches %}
+            {% if spend.status|lower == 'pending' and sheet_match and not sheet_match.exact and sheet_match.close_matches %}
             <div class="card mb-3 border-warning">
                 <div class="card-header bg-warning bg-opacity-25">
                     <h6 class="mb-0"><i class="bi bi-exclamation-triangle"></i> No exact sheet match for "{{ spend.trait_name }}"</h6>
@@ -195,6 +195,7 @@
             </div>
             {% endif %}
 
+            {% if spend.status|lower == 'pending' %}
             <!-- Approve -->
             <div class="card mb-3 border-success">
                 <div class="card-header bg-success bg-opacity-25">
@@ -244,6 +245,37 @@
                     </form>
                 </div>
             </div>
+            {% elif spend.status|lower == 'approved' %}
+            <!-- Only a pending spend can be approved or denied (#650). An approved one is taken
+                 back with Reverse, which restores the XP and takes the dot off the sheet. -->
+            <div class="card border-warning">
+                <div class="card-header bg-warning bg-opacity-25">
+                    <h6 class="mb-0"><i class="bi bi-arrow-counterclockwise"></i> Approved{% if spend.reviewed_by %} by {{ spend.reviewed_by }}{% endif %}</h6>
+                </div>
+                <div class="card-body">
+                    <p class="small text-muted">This spend is already approved, so it cannot be approved or denied
+                        again. Reverse puts it back in the pending queue, restores the XP and takes the dot off the sheet.</p>
+                    <form method="POST" action="{{ url_for('spends.reverse', row_id=spend.row_index) }}"
+                          onsubmit="return confirm('Reverse this approved spend? This restores the XP and puts it back in the pending queue.');">
+                        <div class="mb-3">
+                            <label for="reverse_notes" class="form-label small">Reason <span class="text-muted">(optional)</span></label>
+                            <textarea class="form-control" id="reverse_notes" name="notes" rows="2"></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-warning w-100 no-spinner">
+                            <i class="bi bi-arrow-counterclockwise"></i> Reverse Spend
+                        </button>
+                    </form>
+                </div>
+            </div>
+            {% else %}
+            <div class="card">
+                <div class="card-body">
+                    <span class="badge {% if spend.status|lower == 'denied' %}bg-danger{% else %}bg-secondary{% endif %}">{{ spend.status or 'No status' }}</span>
+                    {% if spend.reviewed_by %}<span class="text-muted small ms-2">by {{ spend.reviewed_by }}</span>{% endif %}
+                    <p class="small text-muted mt-2 mb-0">This spend has already been decided, so it cannot be approved or denied.</p>
+                </div>
+            </div>
+            {% endif %}
 
         </div>
     </div>

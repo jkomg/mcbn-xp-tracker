@@ -49,13 +49,88 @@
   test holds a character with typed-name dots against each of those callers and shows
   they answer as before. The bot approves nothing (it submits spends and posts the
   player's review result), so no bot output changes. Step 2 (#649, after go-live) asks the
-  player for the choices at purchase and applies the grants on approval. Tests:
-  `tests/test_loresheet_spend_gives_648.py`, through the real player, pending, review,
+  player for the choices at purchase and applies the grants on approval. *Every field is
+  shown:* each effect is rendered from its own catalogue fields (ratings, per-option limits
+  and "exactly" or "up to", optional splits such as the Nictuku haven security, notes and
+  scoped markers, "no teacher needed", specialties outside the one-per-dot limit, amalgam
+  substitutions in the right direction, required powers and staff checks), and a field the
+  page does not know says it could not be looked up instead of being left out. *Who may
+  take the dot:* the loresheet's and the dot's clan restriction, the bloodline requirement
+  (with a warning when the sheet already holds another bloodline loresheet, found through
+  the ruling checker, typed names, ids, Freebies merits and the legacy merit names),
+  restricted and pending statuses, and whether the character's clan matches when the sheet
+  states it, appear above what the dot gives with a "check eligibility" tag on the pending
+  row. The site does not enforce any of this on XP purchases, so it says to check, never
+  that approval is refused. The one-line message after a single approval also carries the
+  dot's rules and notes. Tests: `tests/test_loresheet_spend_gives_648.py`,
+  `tests/test_loresheet_spend_gives_fields_648.py` (a walk over every effect of all 153
+  loresheets) and `tests/test_loresheet_spend_gives_eligibility_648.py`, through the real player, pending, review,
   approve and bulk-approve routes (fixed grant under four spellings, a split, a pick, nested
   picks, an unnamed specialty, play notes only, an unknown name, a dot the catalogue lacks,
   a missing catalogue, a failing lookup, bulk attribution in either order, fifty dots in
   one bulk approval, refresh, escaping of every printed string).
 
+- **Deny is refused unless the spend is pending (Fixes #650).** Staff could press Deny on
+  an already **approved** spend: it became Denied with a cost of 0, so its XP came back
+  (XP is derived from approved spend rows), but the dot stayed on the character's sheet,
+  because only Reverse takes the dot off. `DBService.deny_spend` is now one status-checked
+  `UPDATE ... WHERE status = 'pending'`, like the approval writes, so an approval landing
+  between the route's read and the write cannot be denied either. A refused Deny changes
+  nothing (no status, cost, audit row, Sheets-mirror call or success message) and tells the
+  staff member why; for an approved spend the message points to Reverse on the Spend
+  History page. A spend's own page (`/spends/<id>`) now shows Approve and Deny only while
+  it is pending, a Reverse form when it is approved, and a plain status card otherwise (the
+  pending queue already listed only pending spends, and Spend History already offered
+  Reverse on approved ones). Nothing repairs a spend that was already denied this way:
+  it reads `status = 'Denied'` and `verified_cost = 0` while its dot is on the sheet (the
+  audit log has an `approve_spend` entry and then a `deny_spend` entry for the same
+  character and trait). No schema or migration change. Tests:
+  `tests/test_deny_pending_only_650.py`.
+
+- **Staff sheet editor: creating a sheet by hand works, and Save no longer overwrites
+  newer changes (Fixes #643, #644).** *#643:* Save on a character with no living sheet
+  raised an `IntegrityError` (the new draft was built with `player_discord_id=None` on a
+  NOT NULL column). It now records the linked player's Discord id, or `''` for a character
+  with no linked player (the convention `characters.player_discord` and the API already
+  use); the new sheet is not a pending draft for anyone. *#644:* the POST looked the
+  approved draft up again and the forms carried nothing to say which sheet they were drawn
+  from, so a dot added (or a newly approved import) while the editor was open was lost on
+  Save, Delete could remove a freshly approved import, and a create could replace a sheet
+  made meanwhile. Every form on `/roster/<name>/edit-sheet` (save, delete, add and remove
+  specialty, record and clear the Trade Among Equals pick) now posts the draft id and a
+  fingerprint of the stored sheet (the `review_fingerprint` helper the approval pages use;
+  "no sheet" has its own marker). A POST for any other sheet, or without the fields, is
+  refused with a **409** and a plain message, and nothing is written. The write itself also
+  names the sheet that was read (a conditional UPDATE or DELETE, like the approval routes),
+  and a create takes the character's write lock and looks again, so a change landing
+  between the check and the write is refused too. A refused Save shows the staff member's
+  text back, with the sheet as stored now beside it, and stays tied to the sheet it came
+  from, so Save is refused again until the editor is reloaded; a refused specialty add
+  keeps the skill and specialty typed. The specialty route also gained the conditional
+  write it lacked (a save landing mid-request was overwritten); the Trade Among Equals
+  route already had one, but it now also checks the page it was drawn from, and its
+  refusal when the sheet changed mid-request is now a **409** page instead of a 302 with a
+  flash message. No schema or migration change. Tests:
+  `tests/test_staff_sheet_editor_races.py` and additions to
+  `tests/test_staff_trade_among_equals_pick.py`.
+- **Deleting a coterie hands its donated backgrounds back whole (Fixes #645).**
+  Staff **Delete Coterie** cleared each donated background's `donated_coterie_id`
+  but did not cancel the coterie's outstanding blanks, unlike a player withdrawing
+  a donation (`undonate_background`) or staff removing a member (`remove_member`).
+  A background the coterie had blanked went back to its owner with those dots still
+  blanked (a Haven at 3 dots showed 2 blanked, 1 available) until their release
+  night, with no coterie left to spend them. `delete` now calls
+  `discard_outstanding_blanks` on every donated background, whoever owns it, in the
+  same transaction as the delete and its audit row, so a failure anywhere leaves
+  the coterie, its donations and their blanks exactly as they were. Released lots
+  are history and stay; other coteries are untouched. The `coterie_deleted` audit
+  entry now lists the donations returned and the dots cancelled
+  (`... Donations returned: Haven of Fiora (2 blanked dot(s) cancelled), Contacts of
+  Fiora. 2 blanked dot(s) cancelled in all.`); a coterie with no donations keeps the
+  entry it had. No migration: blank state still lives only in
+  `character_background_blanks`. Coteries deleted before this change are not
+  repaired: a background left blanked by an earlier delete still returns on its
+  normal release night.
 - **Atlas domain borders follow real streets, rivers and the county line (Refs #497,
   #639).** The nine domain outlines were rough hand-drawn polygons that put real
   places in the wrong domain (Crieve Hall showed as Midtown, Glencliff as Antioch,
