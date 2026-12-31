@@ -28,7 +28,7 @@ from sqlalchemy import func
 
 from app.background_owners import (
     BACKGROUND_EXTRAS, FIELDS, Owner, entries, is_a, known_loresheets, link_of, owner_note, owners,
-    ATTACHED, same_spend_owner, set_owner, spend_entries, spend_note, spend_owner_text, split_name,
+    ATTACHED, LOST, made_by_a_named_request, same_spend_owner, set_owner, spend_entries, spend_note, spend_owner_text, split_name,
 )
 from app.character_sheet import (
     INGRAINED_CATEGORY, INGRAINED_SOURCE, _DISCIPLINE_CATEGORIES, _RITUAL_KINDS, _SKILL_CATEGORIES,
@@ -773,15 +773,21 @@ def _take_off_linked(before: dict, after: dict, spend
         if no_catalogue:
             notes.append('The loresheet catalogue is missing on this site, so what this dot gave '
                          'cannot be listed. Check the sheet by hand.')
+        lost = _list(before.get(LOST))
         for grant in grants:
             if grant['kind'] not in ('background', 'merit', 'flaw', 'specialty'):
                 continue
             why = f'from {grant["loresheet"]}'
             wanted = _key(grant['name'])
             fields = ('flaws',) if grant['kind'] == 'flaw' else ('backgrounds', 'merits')
+            ident = f'loresheet:{grant.get("loresheet_id")}:{grant.get("dot")}:{wanted}'
+            if grant['kind'] == 'background' and ident in lost:
+                continue        # lost in play already
             held = [] if grant['kind'] == 'specialty' else [
                 (field, item) for field in fields for item in _named(data.get(field))
-                if _key(item['name']) == wanted or _key(item['name']).startswith(f'{wanted} (')]
+                if (_key(item['name']) == wanted or _key(item['name']).startswith(f'{wanted} ('))
+                # One with a nickname is the player's own, unless it was raised from this.
+                and (item.get('uid') == ident or not (item.get('nickname') or made_by_a_named_request(item)))]
             if len(held) == 1:
                 take(*held[0], grant['level'], why)
             else:

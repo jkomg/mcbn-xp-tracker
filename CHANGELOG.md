@@ -4,8 +4,9 @@
 
 - **Main advantages have nicknames, and what belongs to them says so.** Each Haven, Mask,
   Fame, Mawla, Retainer, Ally, Resources, Contacts and Herd is given a nickname ("Haven (The
-  Loft)"), and each Influence is named by its sphere, from the standard list. A character can
-  have several of each. Additions
+  Loft)"), and each Influence is named by its sphere, from the standard list (one a loresheet gives
+  too). A character can have several of each, though the Backgrounds tracker still keeps one
+  row per background name. Additions
   and flaws (Library, Creepy, Zeroed, Cobbler, Known Corpse, Known Blankbody, ...) are linked
   to the one they are part of, or marked "Disassociated" when they outlive it.
   - **An Ally is one thing**, made of its Effectiveness and its Reliability. Either may be 0.
@@ -17,7 +18,8 @@
     purchase raises or belongs to, or for a new one's nickname. A "Coterie assets" list, in the
     creator and on the sheet page, records what was donated to or purchased for the coterie
     (a record only, for a later coterie asset list; audited as `player_coterie_assets`). It is
-    not on the spend form, and what a predator type or loresheet gave can't be marked.
+    not on the spend form (the sheet page lists merits too, since that is where a bought
+    background is kept), and what a predator type or loresheet gave can't be marked.
   - *Staff:* Edit Sheet's "What Belongs to What" card sets nicknames and links, adds what
     someone provides, and has "lost in play" for each: it takes the advantage and everything
     linked off the sheet, less what staff keep as Disassociated, with no refund. Staff tick

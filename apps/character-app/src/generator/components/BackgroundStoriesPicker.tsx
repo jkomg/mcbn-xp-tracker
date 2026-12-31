@@ -85,10 +85,12 @@ const BackgroundStoriesPicker = ({ character, setCharacter, nextStep }: Backgrou
                                 </Text>
                             ) : null}
                             <BackgroundOwnersPanel
-                                character={character}
-                                onAnswer={(answers) =>
+                                character={{ ...character, background_stories: stories }}
+                                onAnswer={(answers) => {
+                                    // An Influence's name is its write-up's sphere.
+                                    if (answers.background_stories) setStories(answers.background_stories)
                                     setCharacter({ ...character, background_stories: stories, ...answers })
-                                }
+                                }}
                             />
                             {required.map((r) => {
                                 const key = r.group.key

@@ -1452,7 +1452,8 @@ def _with_predator_entries(data: dict, merits: list, flaws: list) -> tuple[list,
     for item in extra:
         target = flaws if item.get('type') == 'flaw' else merits
         level = item.get('level') if type(item.get('level')) is int else 0
-        held = next((i for i, m in enumerate(target) if isinstance(m, dict) and m.get('name') == item['name']), None)
+        held = next((i for i, m in enumerate(target) if isinstance(m, dict) and m.get('name') == item['name']
+                     and not made_by_a_named_request(m)), None)
         if held is None:
             target.append({**item, 'level': level})
         elif (target[held].get('level') if type(target[held].get('level')) is int else 0) < level:

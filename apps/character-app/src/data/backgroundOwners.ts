@@ -19,7 +19,7 @@ import { characterLoresheetEffects } from "./loresheetGrants"
 import { cleanTextDetail, nameWithDetail } from "./MeritFlawDetail"
 import { advancedMeritsAndFlaws, essentialMeritsAndFlaws, getKnownBackgroundNames } from "./MeritsAndFlaws"
 import { getSphere } from "./backgroundStories"
-import { predatorTypeGrants } from "./predatorTypeGrants"
+import { boughtUnderANickname, predatorTypeGrants } from "./predatorTypeGrants"
 
 export const NICKNAME_MAX_LENGTH: number = rules.max_length
 export const DISASSOCIATED: string = rules.disassociated
@@ -93,9 +93,8 @@ export type MainAdvantage = {
 }
 
 const picks = (character: Character): MeritFlaw[] => character.predatorType?.pickedMeritsAndFlaws ?? []
-// One bought later under a nickname of its own (the web app gives it an 8-character id) does
-// not include what the predator type gave under its name.
-const isFirst = (item: MeritFlaw) => item.level > 0 && !/^[0-9a-f]{8}$/.test(item.uid ?? "")
+// Those that include what the predator type gave under their name.
+const isFirst = (item: MeritFlaw) => item.level > 0 && !boughtUnderANickname(item)
 const dotsText = (level: number) => `${level} dot${level === 1 ? "" : "s"}`
 
 /** The character's main advantages, as background_owners.py lists them. */
@@ -172,7 +171,11 @@ export const mainAdvantages = (character: Character): MainAdvantage[] => {
         const main = splitName(grant.name)
         if (!main || grant.level <= 0) continue
         const key = grant.loresheet ? grant.id : keyOf(main.kind, main.base)
-        const nickname = nicknameAnswer(character, key) || main.label || cleanNickname(grant.loresheet)
+        let nickname = nicknameAnswer(character, key) || main.label
+        // The write-up's sphere is about this one if the character has no other.
+        if (!nickname && namedBySphere(main.kind)) {
+            nickname = found.some((o) => o.kind === main.kind) ? "" : nicknameAnswer(character, main.base)
+        } else if (!nickname) nickname = cleanNickname(grant.loresheet)
         found.push({
             key, id: grant.id, kind: main.kind, nickname, items: [],
             name: nickname ? `${keyOf(main.kind, main.base)} (${nickname})` : grant.name,
@@ -229,7 +232,7 @@ export const nicknameProblems = (character: Character): string[] => {
     // Nothing is lost before play: a new sheet that says so is not believed.
     const held = mainAdvantages({ ...character, lost_grants: undefined })
     const problems = held.flatMap((o) =>
-        !o.nickname
+        !o.nickname || (namedBySphere(o.kind) && !getSphere(o.nickname))
             ? [`${o.name} needs a ${namedBySphere(o.kind) ? "sphere" : "nickname"}`]
             : held.filter((x) => x.kind === o.kind && nameKey(x.nickname) === nameKey(o.nickname)).length > 1
               ? [`Two ${o.kind} entries are both called ${o.nickname}`]

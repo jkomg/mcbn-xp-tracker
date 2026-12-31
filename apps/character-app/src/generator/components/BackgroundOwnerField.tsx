@@ -23,16 +23,18 @@ const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").re
 type NicknameInputProps = {
     /** What the answer is kept under (MainAdvantage.key). */
     answerKey: string
+    /** Its MainAdvantage.kind: an Influence is picked from the spheres. */
+    kind: string
     label: string
     saved: string
     onSave: (nickname: string) => void
 }
 
 /** Saves when the player leaves the field: every keystroke would rebuild the sheet. */
-export const NicknameInput = ({ answerKey, label, saved, onSave }: NicknameInputProps) => {
+export const NicknameInput = ({ answerKey, kind, label, saved, onSave }: NicknameInputProps) => {
     const [text, setText] = useState(saved)
     useEffect(() => setText(saved), [saved])
-    if (namedBySphere(answerKey)) {
+    if (namedBySphere(kind)) {
         return (
             <Select
                 data-testid={`nickname-${slug(answerKey)}`}
@@ -116,6 +118,7 @@ const BackgroundOwnerField = ({ character, name, onAnswer }: Props) => {
         return main ? (
             <NicknameInput
                 answerKey={key}
+                kind={main.kind}
                 label={namedBySphere(key) ? `Sphere of this ${key}` : `Nickname for ${key === "Allies" ? "this Ally" : `your ${key}`}`}
                 saved={nicknameAnswer(character, key)}
                 onSave={(nickname) => onAnswer(withNickname(character, key, nickname))}

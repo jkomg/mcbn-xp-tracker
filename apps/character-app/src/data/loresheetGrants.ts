@@ -105,10 +105,13 @@ export type GrantedMeritFlaw = MeritFlaw & { source?: string }
 
 export type GrantedLists = { backgrounds: GrantedMeritFlaw[]; merits: GrantedMeritFlaw[]; flaws: GrantedMeritFlaw[] }
 
-export const loresheetGrantLists = (character: EffectsInput): GrantedLists => {
+export const loresheetGrantLists = (character: EffectsInput & Pick<Character, "lost_grants">): GrantedLists => {
     const lists: GrantedLists = { backgrounds: [], merits: [], flaws: [] }
     for (const grant of characterLoresheetEffects(character).grants) {
         if (grant.kind !== "background" && grant.kind !== "merit" && grant.kind !== "flaw") continue
+        // Lost in play (background_owners.py records it by this id).
+        const id = `loresheet:${grant.loresheet_id}:${grant.dot}:${grant.name.toLowerCase()}`
+        if (character.lost_grants?.includes(id)) continue
         const entry: GrantedMeritFlaw = {
             name: grant.name,
             level: grant.level,
@@ -133,7 +136,7 @@ export const loresheetGrantLists = (character: EffectsInput): GrantedLists => {
 export const listsWithGrants = (
     character: Pick<
         Character,
-        "predatorType" | "age_category" | "backgrounds" | "merits" | "flaws" | "loresheet_purchases" | "loresheet_choices"
+        "predatorType" | "age_category" | "backgrounds" | "merits" | "flaws" | "loresheet_purchases" | "loresheet_choices" | "lost_grants"
     >
 ): GrantedLists => {
     const lists = listsWithPredatorTypeGrants(character)

@@ -158,8 +158,9 @@ const BackgroundOwnersPanel = ({ character, onAnswer }: BackgroundOwnersPanelPro
                         <NicknameInput
                             key={main.key}
                             answerKey={main.key}
+                            kind={main.kind}
                             label={`${main.key.startsWith("loresheet:") ? main.name : main.key}, ${main.dots}`}
-                            saved={namedBySphere(main.key) ? main.nickname : (character.background_nicknames?.[main.key] ?? main.nickname)}
+                            saved={namedBySphere(main.kind) ? main.nickname : (character.background_nicknames?.[main.key] ?? main.nickname)}
                             onSave={(nickname) => onAnswer(withNickname(character, main.key, nickname))}
                         />
                     ))}

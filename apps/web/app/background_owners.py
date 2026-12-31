@@ -342,7 +342,11 @@ def owners(data: Any) -> list[Owner]:
         if not kind or level <= 0:
             continue
         creator = ident if loresheet else _creator_key(base, kind)
-        nickname = _nickname_answer(data, creator) or label or clean_nickname(loresheet)
+        nickname = _nickname_answer(data, creator) or label
+        if not nickname and kind in SPHERED:
+            # The write-up's sphere is about this one if the character has no other.
+            nickname = '' if any(o.kind == kind for o in found) else _nickname_answer(data, base)
+        nickname = nickname or ('' if kind in SPHERED else clean_nickname(loresheet))
         found.append(Owner(ident, f'{_creator_key(base, kind)} ({nickname})' if nickname else text,
                            _dots(level), kind, (), creator, nickname))
     texts = [key(o.name) for o in found]
@@ -364,7 +368,7 @@ def nickname_problems(data: Any) -> list[str]:
     data = {k: v for k, v in data.items() if k != LOST}
     held, problems = owners(data), []
     for owner in held:
-        if not owner.nickname:
+        if not owner.nickname or owner.kind in SPHERED and owner.nickname not in SPHERES:
             problems.append(f'{owner.name} needs a {"sphere" if owner.kind in SPHERED else "nickname"}')
         elif sum(o.kind == owner.kind and key(o.nickname) == key(owner.nickname) for o in held) > 1:
             problems.append(f'Two {owner.kind} entries are both called {owner.nickname}')
@@ -539,6 +543,11 @@ def settle(data: dict) -> None:
             item['coterie'] = said
     # Used up: a later entry of the same name is not what they were about.
     _forget_nicknames(data, {o.key for o in held if o.items and o.key})
+    for owner in held:
+        # No entry to write it on, and the write-up's sphere must not pass to the next one.
+        if owner.nickname and owner.kind in SPHERED and not owner.items:
+            _forget_nicknames(data, {owner.kind})
+            data['background_nicknames'][owner.key] = owner.nickname
     for field in ('background_owners', 'coterie_assets'):
         answers = data.get(field)
         if isinstance(answers, dict):
@@ -857,13 +866,15 @@ def _lose(data: dict, owner: Owner, held: list[Owner], form: Any) -> str:
     """Take a main advantage off the sheet with everything linked to it, less what staff
     ticked to keep, which becomes disassociated. What may belong to another goes if ticked."""
     gone, kept, stays = [], [], []
-    for place, field, item in _unsettled(data, owner, held):
+    # Both lists before anything goes: places are counted on the sheet the page showed.
+    linked, unsettled = _linked_to(data, owner, held), _unsettled(data, owner, held)
+    for place, field, item in unsettled:
         if form.get(f'take-{place}'):
             gone.append(_entry_label(field, item))
             remove_entry(data, field, item)
         else:
             stays.append(_entry_label(field, item))
-    for place, field, item in _linked_to(data, owner, held):
+    for place, field, item in linked:
         if form.get(f'keep-{place}'):
             kept.append(_entry_label(field, item))
             set_owner(item, None)
@@ -871,7 +882,7 @@ def _lose(data: dict, owner: Owner, held: list[Owner], form: Any) -> str:
             gone.append(_entry_label(field, item))
             remove_entry(data, field, item)
     lost = [owner]
-    while lost:
+    for _round in range(len(held) + 5):     # each uncovers at most what the last one stood for
         for one in lost:
             for item in one.items:
                 remove_entry(data, next(f for f, i in entries(data) if i is item), item)

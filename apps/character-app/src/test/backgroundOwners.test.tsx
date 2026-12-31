@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { ReactNode, useState } from "react"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import { Character, characterSchema, MeritFlaw } from "~/data/Character"
@@ -8,10 +8,14 @@ import {
 } from "~/data/backgroundOwners"
 import { listsWithPredatorTypeGrants } from "~/data/predatorTypeGrants"
 import BackgroundOwnerField from "~/generator/components/BackgroundOwnerField"
+import BackgroundStoriesPicker from "~/generator/components/BackgroundStoriesPicker"
+import { listsWithGrants } from "~/data/loresheetGrants"
+import { LORESHEETS } from "~/data/Loresheets"
 import BackgroundOwnersPanel from "~/generator/components/BackgroundOwnersPanel"
 import { addCcPurchase, revalidateCcPurchases } from "~/generator/ccPurchases"
 import { getBasicTestCharacter } from "./testUtils"
 
+const ashfinders = LORESHEETS.find((l) => l.name.includes("Ashfinders"))!
 const entry = (name: string, level = 1, extra: Partial<MeritFlaw> = {}): MeritFlaw => ({
     name, level, type: "merit", summary: "", excludes: [], ...extra,
 })
@@ -135,6 +139,24 @@ describe("what belongs to them", () => {
     })
 })
 
+describe("an Influence from a loresheet", () => {
+    const given = sheet([], { loresheet_purchases: [{ loresheet_id: ashfinders.id, dot: 1 }] } as Partial<Character>)
+    it("needs a sphere too, and is off the sheet once lost", () => {
+        const [owner] = mainAdvantages(given)
+        expect([owner.kind, owner.name]).toEqual(["Influence", "Influence"])
+        expect(nicknameProblems(given)).toEqual(["Influence needs a sphere"])
+        expect(nicknameProblems({ ...given, ...withNickname(given, owner.key, "My pals") })).toEqual([
+            "Influence (My pals) needs a sphere",
+        ])
+        expect(nicknameProblems({ ...given, ...withNickname(given, owner.key, "Media") })).toEqual([])
+        const written = { ...given, background_stories: { Influence: { text: "x", sphere: "Media" } } }
+        expect(labels(written)).toEqual(["Influence (Media), 2 dots"])
+        const names = (c: Character) => listsWithGrants(c).backgrounds.map((b) => b.name)
+        expect(names(given)).toContain("Influence")
+        expect(names({ ...given, lost_grants: [owner.id] })).not.toContain("Influence")
+    })
+})
+
 describe("the creator's fields", () => {
     beforeAll(() => {
         window.matchMedia = vi.fn((query: string) => ({
@@ -176,6 +198,27 @@ describe("the creator's fields", () => {
         pick("owner-creepy", /Disassociated/)
         expect(latest.background_owners).toEqual({ Creepy: "disassociated" })
         expect(screen.queryByTestId("owner-resources")).toBeNull()
+    })
+
+    it("offer the spheres for any Influence, and keep the pick when the write-up is saved", () => {
+        render(
+            <Live start={sheet([entry("Influence")])}>
+                {(character, set) => <BackgroundStoriesPicker character={character} setCharacter={set} nextStep={() => {}} />}
+            </Live>
+        )
+        pick("nickname-influence", "Media")
+        const text = screen.getByTestId("background-story-Influence-text")
+        fireEvent.change(text, { target: { value: "A paper." } })
+        fireEvent.blur(text)
+        expect(latest.background_stories).toEqual({ Influence: { text: "A paper.", sphere: "Media" } })
+        cleanup()
+        render(
+            <Live start={sheet([], { loresheet_purchases: [{ loresheet_id: ashfinders.id, dot: 1 }] } as Partial<Character>)}>
+                {(character, set) => <BackgroundOwnersPanel character={character} onAnswer={set} />}
+            </Live>
+        )
+        fireEvent.click(screen.getByTestId("background-owners").querySelector("input")!)
+        expect(screen.getAllByRole("option", { name: "Underworld", hidden: true }).length).toBeGreaterThan(0)
     })
 
     it("record what an Ally provides and a coterie asset", () => {

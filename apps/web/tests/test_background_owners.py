@@ -889,8 +889,9 @@ def test_an_odd_grant_does_not_break_the_character_page():
 
 def test_the_spend_form_has_the_fields_the_server_reads():
     page = _player(_character(_two_havens())).get(f'/player/{NAME}').get_data(as_text=True)
-    for name in ('nickname', 'belongs_to', 'belongs_to_seen'):
-        assert re.search(rf'<(input|select)[^>]*name="{name}"', page), name
+    for tag, name, ident in (('input', 'nickname', 'nickname'), ('select', 'nickname', 'nickname-choice'),
+                             ('select', 'belongs_to', 'belongs_to'), ('input', 'belongs_to_seen', '')):
+        assert re.search(rf'<{tag}[^>]*name="{name}"' + (f'[^>]*id="{ident}"' if ident else ''), page), ident or name
 
 
 def test_staff_review_says_what_is_not_filled_in_and_what_others_provide():
@@ -956,3 +957,66 @@ def test_the_sphere_in_the_write_up_is_not_given_to_the_next_influence(monkeypat
     after['backgrounds'].append(_item('Influence'))
     assert bo.nickname_problems(after) == ['Influence needs a sphere']
     assert after['background_stories']['Influence']['sphere'] == 'Media'
+
+
+def _loresheet(monkeypatch, name):
+    monkeypatch.setattr(cc_admin, '_read_loresheet_catalog', cache(lambda: ([{
+        'id': 't', 'name': 'T', 'status': 'allowed', 'dots': [
+            {'dot': 1, 'name': 'One', 'effects': [{'kind': 'background', 'name': name, 'level': 1}]}]}], None)))
+    return {'backgrounds': [], 'merits': [], 'flaws': [], 'loresheet_purchases': [{'loresheet_id': 't', 'dot': 1}]}
+
+
+@pytest.mark.parametrize('name', ['Resources', 'Contacts', 'Herd', 'Haven', 'Mask', 'Fame', 'Mawla', 'Retainer'])
+def test_each_generic_background_needs_a_nickname(name):
+    assert bo.nickname_problems({'backgrounds': [_item(name)]}) == [f'{name} needs a nickname']
+
+
+@pytest.mark.parametrize('answers', [
+    {'background_nicknames': {'Influence': 'Astrology'}, 'background_stories': {'Influence': {'text': 'x', 'sphere': 'Media'}}},
+    {'backgrounds': [_item('Influence', nickname='Astrology')]}, {'backgrounds': [_item('Influence (Astrology)')]}])
+def test_an_influence_off_the_list_cannot_be_submitted(answers):
+    assert [p.split(')')[-1].strip() for p in bo.nickname_problems({'backgrounds': [_item('Influence')], **answers})][-1].endswith(
+        'needs a sphere')
+
+
+def test_an_influence_a_loresheet_gave_is_named_by_a_sphere_too(monkeypatch):
+    sheet = _loresheet(monkeypatch, 'Influence')
+    assert bo.nickname_problems(sheet) == ['Influence needs a sphere']      # not named for the loresheet
+    ident = bo.owners(sheet)[0].id
+    assert bo.nickname_problems({**sheet, 'background_nicknames': {ident: 'My pals'}}) == ['Influence (My pals) needs a sphere']
+    # With no other, the write-up's sphere is about this one, and stays its when another arrives.
+    app = _character({**sheet, 'background_stories': {'Influence': {'text': 'x', 'sphere': 'Media'}}})
+    _buy(app, 'Influence', nickname='Police')
+    assert [o.name for o in bo.owners(_sheet_of(app))] == ['Influence (Police)', 'Influence (Media)']
+    both = {**sheet, 'backgrounds': [_item('Influence', 2)], 'background_stories': {'Influence': {'text': 'x', 'sphere': 'Media'}}}
+    assert bo.nickname_problems(both) == ['Influence needs a sphere']
+
+
+def test_both_kinds_of_tick_mean_what_the_page_showed(monkeypatch):
+    app = _roster_app({'backgrounds': [_item('Haven', nickname='A', uid='a'), _item('Haven', nickname='B', uid='b')], 'flaws': [],
+                       'merits': [_item('Library'), _item('Laboratory', belongs_to='a'), _item('Luxury', belongs_to='a')]}, monkeypatch)
+    _posted(app, lose='0', take_2='1', keep_3='1')
+    assert [(i['name'], i['belongs_to']) for i in _sheet_of(app)['merits']] == [('Laboratory', 'disassociated')]
+
+
+@pytest.mark.parametrize('lost', [[], ['loresheet:t:1:haven']])
+def test_reversing_a_loresheet_leaves_the_haven_the_player_bought(lost, monkeypatch):
+    app = _character({**_loresheet(monkeypatch, 'Haven'), 'loresheet_purchases': [], 'lost_grants': lost})
+    _player(app).post(f'/player/{NAME}/spend', data={
+        'spend_category': 'Loresheet', 'trait_name': 'T', 'current_dots': 0, 'new_dots': 1, 'justification': 'why'})
+    _staff(app).post('/spends/1/approve', data={'verified_cost': 3})
+    assert _sheet_of(app)['loresheet_purchases']
+    _buy(app, 'Haven', nickname='Loft')
+    _buy(app, 'Library', belongs_to='Haven (Loft)')
+    assert 'removed (' not in _text(_reverse(app, 1))
+    _burnt_mask(app, 'remove') if 'fingerprint' in _reverse(app, 1).get_data(as_text=True) else None
+    sheet = _sheet_of(app)
+    assert not sheet['loresheet_purchases']
+    assert [i['name'] for i in sheet['merits']] == ['Haven', 'Library'] and _note(sheet, 'Library') == 'on Haven (Loft)'
+
+
+def test_the_wiki_lists_a_bought_haven_apart_from_the_predator_types():
+    from app.character_sheet import _generate_stats_markdown
+    app = _character(_given(('Haven', 2)))
+    _buy(app, 'Haven', nickname='Loft')
+    assert _generate_stats_markdown(_sheet_of(app)).count('Haven') == 2
