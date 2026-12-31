@@ -11,13 +11,72 @@
 </div>
 
 <div class="atlas" id="atlas" data-data-url="{{ data_url }}" data-tiles-url="{{ tiles_url }}"
-     data-glyphs-url="{{ glyphs_base }}" data-icons-url="{{ icons_base }}">
+     data-glyphs-url="{{ glyphs_base }}" data-icons-url="{{ icons_base }}" data-haven-url="{{ haven_url }}">
     <section class="atlas-panel" aria-label="Atlas controls and list">
         <fieldset class="mb-3">
             <legend class="form-label small text-muted mb-1">Layers and legend</legend>
             <div id="atlas-layers"></div>
             <div id="atlas-legend" class="atlas-legend small text-muted" aria-label="Domain colours"></div>
         </fieldset>
+
+        <section class="atlas-haven" id="atlas-haven" aria-labelledby="atlas-haven-title" hidden>
+            <h3 class="h6 text-muted mb-2" id="atlas-haven-title">Haven pin</h3>
+            <p class="small text-muted mb-2" id="atlas-haven-intro">
+                Mark where a character&rsquo;s haven is. Only the character&rsquo;s owner and staff can see it,
+                and only while the character is active. A pin is a note on a map: it grants no Haven dots,
+                territory or other benefit in play.
+            </p>
+            <p class="small mb-2" id="atlas-haven-readonly" hidden>
+                You are previewing as a player, which is read-only for haven pins. Leave the preview to change one.
+            </p>
+            <p class="small mb-2" id="atlas-haven-none" hidden>
+                You have no active character to place a haven pin for.
+            </p>
+            <form id="atlas-haven-form" novalidate hidden>
+                <div class="mb-2">
+                    <label for="atlas-haven-char" class="form-label small mb-1">Character</label>
+                    <select id="atlas-haven-char" class="form-select form-select-sm"></select>
+                </div>
+                <div class="mb-2">
+                    <label for="atlas-haven-label" class="form-label small mb-1">Label</label>
+                    <input type="text" id="atlas-haven-label" class="form-control form-control-sm"
+                           maxlength="80" autocomplete="off" required aria-describedby="atlas-haven-note">
+                </div>
+                <div class="mb-2">
+                    <label for="atlas-haven-desc" class="form-label small mb-1">Short description (optional)</label>
+                    <textarea id="atlas-haven-desc" class="form-control form-control-sm" rows="3"
+                              maxlength="300"></textarea>
+                </div>
+                <fieldset class="mb-2">
+                    <legend class="form-label small mb-1">Where</legend>
+                    <p class="small mb-1" id="atlas-haven-pos" aria-live="polite">No spot chosen yet.</p>
+                    <div class="d-flex gap-2 flex-wrap mb-2">
+                        <button type="button" id="atlas-haven-pick" class="btn btn-sm btn-outline-secondary"
+                                aria-pressed="false">Choose a spot on the map</button>
+                        <button type="button" id="atlas-haven-centre" class="btn btn-sm btn-outline-secondary">
+                            Use the map centre</button>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <label for="atlas-haven-lat" class="form-label small mb-1">Latitude</label>
+                            <input type="text" id="atlas-haven-lat" class="form-control form-control-sm"
+                                   inputmode="decimal" autocomplete="off">
+                        </div>
+                        <div class="col-6">
+                            <label for="atlas-haven-lng" class="form-label small mb-1">Longitude</label>
+                            <input type="text" id="atlas-haven-lng" class="form-control form-control-sm"
+                                   inputmode="decimal" autocomplete="off">
+                        </div>
+                    </div>
+                </fieldset>
+                <div class="d-flex gap-2 flex-wrap">
+                    <button type="submit" id="atlas-haven-save" class="btn btn-sm btn-primary no-spinner">Save haven pin</button>
+                    <button type="button" id="atlas-haven-remove" class="btn btn-sm btn-outline-danger" hidden>
+                        Remove pin</button>
+                </div>
+            </form>
+            <p class="small mt-2 mb-3" id="atlas-haven-note" role="status" aria-live="polite"></p>
+        </section>
 
         <h3 class="h6 text-muted mb-2">List</h3>
         <div id="atlas-list"></div>
@@ -43,6 +102,8 @@
                 <div id="atlas-count" class="visually-hidden" aria-live="polite"></div>
                 <ul id="atlas-results" class="atlas-results" hidden></ul>
                 <div id="atlas-chips" class="atlas-chips" role="group" aria-label="Show one kind of merit"></div>
+                <button type="button" id="atlas-haven-arm" class="atlas-arm" aria-pressed="false" hidden>
+                    Place a haven pin</button>
             </div>
             <div id="atlas-map" role="region" aria-label="Map of Nashville"></div>
             <div id="atlas-detail" class="atlas-card" role="region" aria-labelledby="atlas-detail-title" aria-live="polite" tabindex="-1" hidden></div>

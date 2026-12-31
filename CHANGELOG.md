@@ -28,6 +28,29 @@
   Tests: `tests/test_wiki_character_links.py` (the flag tests fail on the old code) and
   three local e2e specs plus a 390 px check in `phone-width`.
 
+- **Atlas haven pins (Refs #497).** A player can mark where one of their characters'
+  havens is, on the atlas: one pin per character with a label (80 characters) and a
+  short description (300), placed at once, visible only to the owner and staff. A pin
+  grants no Haven dots, territory or other benefit. Staff can place, move and remove
+  a pin for any active character, and remove (not place or move) a retired or deceased
+  character's pin from the staff character page. A character who is not active has no
+  pin on the map, in search or in the list for anyone; the pin is kept and returns if
+  the character is made active again; deleting a character deletes its pin. Placing
+  needs the street map; "Use the map centre" and typed latitude/longitude are the
+  keyboard and phone alternative. The saved point is exactly the one tapped (the
+  fields only show five decimals), and with the street map unavailable the text of an
+  already placed pin can still be edited and saved. A database failure on a write
+  answers a plain 503 and logs only the error's class, never the pin. *Database:* one new table, `haven_pins`, by
+  migration `c4e8a1d7b3f5` (additive `CREATE TABLE`, guarded; no existing table
+  changes). *Records:* each write is audited (`haven_placed`, `haven_moved`,
+  `haven_removed`) in the same commit, with no position, label or description,
+  because the Sheets reconcile copies audit rows; pins themselves are not copied to
+  Sheets. *Deleting a character:* a `before_delete` listener on `DbCharacter`
+  removes the pin on every ORM path; `clear_roster.py`, `generate-test-data.py`,
+  `seed-dev-turso.py` and `seed-local-db.py` clear pins themselves. Writes need
+  an owner or staff session and a CSRF token; staff previewing as a player are
+  read-only. Docs: `docs/ATLAS.md`, `docs/design/ATLAS.md`.
+
 - **Cleanups batch 5: local e2e runner docs and name cap (Refs #601).** Wording, docs
   and test changes only; nothing under `apps/web/app` or `apps/character-app/src`
   changed. `docs/LOCAL_E2E_RUNNER.md` now lists the long-draft-name test (#630) in

@@ -446,6 +446,9 @@ class DBService:
             'bot_scene_request_rejected', 'bot_rumor_create',
             'bot_rumor_approved', 'bot_rumor_rejected',
             'bot_contact_thread_create', 'bot_contact_reply',
+            # Haven pin writes name the character (#497); the pin itself is keyed by
+            # id, so a rename leaves it alone and only its history follows the name.
+            'haven_placed', 'haven_moved', 'haven_removed',
         }
         DbAuditLog.query.filter(
             _rows_of(DbAuditLog.target_character),

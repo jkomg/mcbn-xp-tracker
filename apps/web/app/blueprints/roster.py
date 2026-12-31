@@ -12,6 +12,7 @@ from flask import (
     Response,
 )
 from app import db_service, sheets_sync
+from app.atlas_havens import hidden_pin_for_staff_page
 from app.auth import require_staff, get_staff_user
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.models import (
@@ -448,6 +449,7 @@ def detail(name):
         ledger=ledger,
         consent_descriptions=CONSENT_LEVEL_DESCRIPTIONS,
         consent_baseline=CONSENT_BASELINE,
+        hidden_haven_pin=hidden_pin_for_staff_page(char.character_name),
     )
 
 

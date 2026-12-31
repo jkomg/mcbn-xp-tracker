@@ -267,6 +267,29 @@ def turso_delete_prefixed(base_url: str, token: str, table: str, prefix: str) ->
     return int(rs.get("affected_row_count", 0) or 0)
 
 
+def turso_delete_pins_of_prefixed(base_url: str, token: str, prefix: str) -> int:
+    """Delete the haven pins (#497) of characters whose name starts with prefix.
+
+    haven_pins has no character_name: it is keyed by the character's id, so it cannot
+    go through turso_delete_prefixed. It must run BEFORE the characters are deleted,
+    because afterwards the parents are gone and the pins can no longer be found; a pin
+    left behind would attach to whichever character is later given the same id.
+
+    A database that has no haven_pins table yet cannot hold a pin, so that one error
+    is fine. Any other failure is raised (main() reports it and stops) before the
+    characters are touched.
+    """
+    sql = ("DELETE FROM haven_pins WHERE character_id IN "
+           "(SELECT id FROM characters WHERE substr(character_name, 1, ?) = ?)")
+    try:
+        rs = turso_execute(base_url, token, sql, [len(prefix), prefix])
+    except RuntimeError as exc:
+        if "no such table" in str(exc).lower() and "haven_pins" in str(exc).lower():
+            return 0
+        raise
+    return int(rs.get("affected_row_count", 0) or 0)
+
+
 # ── Prod guard (fail closed) ────────────────────────────────────────────────
 
 PROD_API_HOST = "mcbn.jkomg.us"
@@ -681,6 +704,9 @@ def cleanup_db(creds: dict[str, str]) -> None:
     # foreign key to characters; xp_claims/spend_requests have none, and go first
     # only because it's tidier to remove detail rows before their roster entry.
     for prefix in CLEANUP_PREFIXES:
+        # haven_pins first: it is found through its characters, which go below (#497).
+        count = turso_delete_pins_of_prefixed(base_url, token, prefix)
+        print(f"  haven_pins: deleted {count} row(s) of characters matching prefix {prefix!r}")
         for table in CLEANUP_TABLES:
             count = turso_delete_prefixed(base_url, token, table, prefix)
             print(f"  {table}: deleted {count} row(s) matching prefix {prefix!r}")
@@ -734,7 +760,7 @@ def main() -> None:
         print(f"Prefix for all synthetic records: {PREFIX!r}")
         print(f"Mode: {args.mode}")
         if args.cleanup:
-            print(f"Would DELETE all {'/'.join(CLEANUP_TABLES)} rows with character_name "
+            print(f"Would DELETE all haven_pins of those characters, then {'/'.join(CLEANUP_TABLES)} rows with character_name "
                   f"starting {' or '.join(repr(p) for p in CLEANUP_PREFIXES)} from the target database.")
         else:
             print(f"Would create {args.characters} characters, up to {args.claims} XP claims, "

@@ -233,6 +233,15 @@ you were editing for.
 - **`db_service.rename_character` holds an explicit list of tables keyed by
   `character_name` as a string** (not a foreign key). Adding such a table or
   column without adding it there silently orphans the data on rename.
+- **A haven pin hangs off `characters.id`, and production does not enforce
+  foreign keys.** `DbCharacter` has a `before_delete` listener (`db.py`) that deletes the
+  character's `haven_pins` row, so every ORM delete is covered. A bulk
+  `Query.delete()` on the roster table, or raw SQL, skips it: delete the pin
+  yourself first (`generate-test-data.py`, `seed-dev-turso.py`, `seed-local-db.py`
+  and `scripts/clear_roster.py` do). SQLite reuses a deleted id, so an orphan pin
+  would show up on the next character. Pins are per viewer (`app/atlas_havens.py`);
+  never put coordinates, label or description in an audit row, because the
+  Sheets reconcile copies audit rows. See `docs/ATLAS.md`.
 - **Some domain objects have two representations. Changing one means changing
   both.** Known pairs:
   - Backgrounds: `character_data['backgrounds']` (sheet JSON, XP-gated through
