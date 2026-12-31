@@ -169,6 +169,26 @@ def _writer():
     return atlas_havens.current_viewer()
 
 
+def _bounded_json():
+    """The request's JSON body, or None if it is not JSON; PinError 413 past the limit.
+
+    The limit is enforced on the bytes actually read, not on Content-Length: a request
+    with no length (chunked) or a wrong one is cut off at the limit all the same, and
+    never read whole."""
+    limit = atlas_havens.MAX_BODY_BYTES
+    if (request.content_length or 0) > limit:
+        raise PinError('That request is too large.', 413)
+    raw = request.stream.read(limit + 1)
+    if len(raw) > limit:
+        raise PinError('That request is too large.', 413)
+    if not request.is_json:
+        return None
+    try:
+        return json.loads(raw)
+    except (ValueError, RecursionError):   # not UTF-8, not JSON, or nested absurdly deep
+        return None
+
+
 @bp.route('/atlas/havens/<int:character_id>', methods=['POST'])
 def haven_save(character_id):
     """Place the character's haven pin, or move the one it has. One pin per character."""
@@ -177,9 +197,7 @@ def haven_save(character_id):
         return jsonify({'error': 'login required'}), 401
     try:
         row = atlas_havens.target_character(character_id, viewer)
-        if (request.content_length or 0) > atlas_havens.MAX_BODY_BYTES:
-            raise PinError('That request is too large.', 413)
-        fields = atlas_havens.clean_fields(request.get_json(silent=True), _bounds())
+        fields = atlas_havens.clean_fields(_bounded_json(), _bounds())
         action, pin = atlas_havens.place_pin(row, fields, viewer)
     except PinError as err:
         return _error(err)

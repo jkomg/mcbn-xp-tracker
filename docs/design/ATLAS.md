@@ -1,10 +1,9 @@
 # Atlas design record (#497)
 
-Status: first slice read-only; haven pins **built on branch
-`feat/atlas-haven-pins-497`, not yet merged**. The owner approved the design
-(all eight questions answered with the recommended option, 30 December 2026, on
-the issue) and the new table; the code change waits for the owner's decision
-before it merges. See [Addendum: haven pins](#addendum-haven-pins-built).
+Status: the first slice is read-only; haven pins are built on top of it, in the
+same files. The owner approved the design (all eight questions answered with the
+recommended option, 30 December 2026, on the issue) and the new table. See
+[Addendum: haven pins](#addendum-haven-pins-built).
 Issue: [#497](https://github.com/jkomg/mcbn-xp-tracker/issues/497).
 
 ## Decisions (owner, binding for this slice)

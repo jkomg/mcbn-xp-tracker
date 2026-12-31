@@ -909,6 +909,25 @@
 
   function formatSpot(lat, lng) { return lat.toFixed(5) + ', ' + lng.toFixed(5); }
 
+  // What a coordinate field shows for a number. Display only: the point that is saved is
+  // the exact one in state.draft, never this text.
+  function fieldText(n) { return String(Math.round(n * 1e5) / 1e5); }
+
+  // The spot to send: the exact draft (a tap, the map centre, a loaded pin) unless the
+  // person has since typed something else into the fields, which then wins. A field that
+  // does not hold a number gives { error: ... } and sends nothing.
+  function spotToSave() {
+    var latText = els.havenLat.value.trim(), lngText = els.havenLng.value.trim();
+    var d = state.draft;
+    var shown = d && (latText === fieldText(d.lat) || latText === String(d.lat)) &&
+      (lngText === fieldText(d.lng) || lngText === String(d.lng));
+    if (shown) return { spot: d };
+    var typed = typedSpot();
+    if (typed) return { spot: typed };
+    if (latText || lngText) return { error: 'The latitude and longitude must each be a number.' };
+    return { spot: d };
+  }
+
   function parseCoordinate(text) {
     var t = String(text).trim();
     if (!/^-?\d+(\.\d+)?$/.test(t)) return null;
@@ -942,8 +961,8 @@
       return;
     }
     state.draft = { lat: lat, lng: lng };
-    els.havenLat.value = String(Math.round(lat * 1e5) / 1e5);
-    els.havenLng.value = String(Math.round(lng * 1e5) / 1e5);
+    els.havenLat.value = fieldText(lat);
+    els.havenLng.value = fieldText(lng);
     els.havenLat.removeAttribute('aria-invalid'); els.havenLng.removeAttribute('aria-invalid');
     say('Spot chosen. Save the pin to keep it.');
     setPlacing(false);
@@ -973,8 +992,11 @@
     var choose = canChooseSpot();
     if (!choose && state.placing) setPlacing(false);
     [els.havenPick, els.havenCentre, els.havenLat, els.havenLng].forEach(function (c) { c.disabled = !choose; });
+    // Saving needs a spot and a label, not the street map: a pin already placed keeps its
+    // exact spot, so its text can be edited while the map is down. A new pin has no spot
+    // until one is chosen, which does need the map, so it stays unsaveable.
     var spot = state.draft || typedSpot();
-    els.havenSave.disabled = !(choose && spot && els.havenLabel.value.trim());
+    els.havenSave.disabled = !(write && spot && els.havenLabel.value.trim());
     var pinned = write && places.length && havenPin(selectedCharacter());
     els.havenRemove.hidden = !pinned;
     if (els.havenArm) els.havenArm.hidden = !(write && places.length && root.classList.contains('has-map'));
@@ -984,7 +1006,7 @@
         say(state.street === 'failed'
           ? 'The street map could not be loaded, so a spot cannot be chosen: a pin on a blank background would be guesswork. Try again later. You can still edit the text or remove a pin.'
           : state.street === 'none'
-            ? 'The map could not be drawn here, so a spot cannot be chosen. You can still remove a pin.'
+            ? 'The map could not be drawn here, so a spot cannot be chosen. You can still edit the text or remove a pin.'
             : 'Waiting for the street map to load before a spot can be chosen.', false, 'street');
       }
     } else {
@@ -1069,9 +1091,10 @@
     event.preventDefault();
     var characterId = selectedCharacter();
     var label = els.havenLabel.value.trim();
-    var spot = typedSpot() || state.draft;
+    var chosen = spotToSave(), spot = chosen.spot;
     if (!label) { els.havenLabel.setAttribute('aria-invalid', 'true'); say('Give the pin a label.', true); els.havenLabel.focus(); return; }
     els.havenLabel.removeAttribute('aria-invalid');
+    if (chosen.error) { say(chosen.error, true); return; }
     if (!spot) { say('Choose a spot on the map first.', true); return; }
     if (!inBounds(spot.lat, spot.lng)) { say('That spot is outside the area the atlas covers.', true); return; }
     els.havenSave.disabled = true;

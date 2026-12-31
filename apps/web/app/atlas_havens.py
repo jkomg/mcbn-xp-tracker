@@ -24,16 +24,21 @@ request says about who the character belongs to.
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from datetime import datetime
 
 from flask import session
 from sqlalchemy import or_
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.auth import get_player_discord_id, get_view_as, is_staff
+from app.cc_normalize import unencodable_text_problem
 from app.db import DbCharacter, DbHavenPin, db
+from app.db_errors import commit_may_have_applied
+
+logger = logging.getLogger(__name__)
 
 LABEL_MAX = 80
 DESCRIPTION_MAX = 300
@@ -114,7 +119,11 @@ def _coordinate(value, name: str) -> float:
     # bool is an int in Python; a string is not a number here, whatever it holds.
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise PinError(f'The {name} must be a number.', 400)
-    value = float(value)
+    try:
+        value = float(value)
+    except OverflowError:
+        # A JSON integer past the float range (10**400): not a number we can place.
+        raise PinError(f'The {name} must be a finite number.', 400)
     if not math.isfinite(value):
         raise PinError(f'The {name} must be a finite number.', 400)
     return value
@@ -125,6 +134,11 @@ def _text(value, name: str, limit: int, *, required: bool, multiline: bool) -> s
         return ''
     if not isinstance(value, str):
         raise PinError(f'The {name} must be text.', 400)
+    if unencodable_text_problem(value):
+        # json.loads accepts a lone surrogate; it cannot be written to the database.
+        # Refused, never echoed or rewritten (#555).
+        raise PinError(f'The {name} contains a character that cannot be saved (an unpaired '
+                       'surrogate, often from a bad paste). Remove or retype it.', 400)
     value = value.replace('\r\n', '\n').replace('\r', '\n').strip()
     if required and not value:
         raise PinError(f'The {name} cannot be empty.', 400)
@@ -266,15 +280,46 @@ def _stage_audit(viewer: Viewer, action: str, row: DbCharacter, word: str) -> No
     DBService().stage_audit_row(_actor(viewer), action, row.character_name, word)
 
 
+def _write_failed(exc: SQLAlchemyError, what: str) -> PinError:
+    """The refusal for a database error on a pin write, and a log line that is safe to keep.
+
+    The generic handler logs the exception with its traceback and its bound parameters,
+    which here are the label, description and coordinates, and may page staff on Discord.
+    A pin is private, so it logs only the exception's class names. A commit that may have
+    reached the database (the Turso reply was lost) is not called a failure."""
+    orig = getattr(exc, 'orig', None)
+    logger.warning('haven pin %s failed: %s%s', what, type(exc).__name__,
+                   f' ({type(orig).__name__})' if orig is not None else '')
+    if commit_may_have_applied(exc):
+        return PinError('The haven pin may have been saved. Reload the atlas to check.', 503)
+    if isinstance(exc, IntegrityError):
+        return PinError('The haven pin could not be saved. Try again.', 409)
+    return PinError('The haven pin could not be saved right now. Try again in a minute.', 503)
+
+
+def _rollback() -> None:
+    try:
+        db.session.rollback()
+    except SQLAlchemyError:   # pragma: no cover - the connection is gone; nothing more to do
+        pass
+
+
 def place_pin(row: DbCharacter, fields: dict, viewer: Viewer) -> tuple[str, DbHavenPin]:
     """Create the character's pin, or move the one it has (one pin per character).
 
     Returns ('placed' | 'moved', the pin). The pin and its audit row are one commit.
+
+    Two first placements can race: both read "no pin", the unique key lets one in. The
+    other's write fails, and is redone once as a move. That failure is an IntegrityError
+    on SQLite and an OperationalError through the Turso HTTP adapter, which reports every
+    constraint failure as one, so any database error on a first placement is answered by
+    looking again: a pin that is there now makes it a move, and none makes it a failure.
     """
+    pin = pin_of(row.id)
     for attempt in (1, 2):
-        pin = pin_of(row.id)
         now = datetime.utcnow()
-        if pin is None:
+        placing = pin is None
+        if placing:
             action, audit = 'placed', AUDIT_PLACED
             pin = DbHavenPin(character_id=row.id, created_at=now)
             db.session.add(pin)
@@ -287,11 +332,17 @@ def place_pin(row: DbCharacter, fields: dict, viewer: Viewer) -> tuple[str, DbHa
         try:
             db.session.commit()
             return action, pin
-        except IntegrityError:
-            # Two first placements raced; the unique key let one in. Redo it as a move.
-            db.session.rollback()
-            if attempt == 2:
-                raise PinError('The haven pin could not be saved. Try again.', 409)
+        except SQLAlchemyError as exc:
+            _rollback()
+            if attempt == 2 or not placing or commit_may_have_applied(exc):
+                raise _write_failed(exc, 'write')
+            try:
+                pin = pin_of(row.id)
+            except SQLAlchemyError as again:
+                _rollback()
+                raise _write_failed(again, 'write')
+            if pin is None:
+                raise _write_failed(exc, 'write')
     raise AssertionError('unreachable')  # pragma: no cover
 
 
@@ -301,4 +352,8 @@ def remove_pin(row: DbCharacter, viewer: Viewer) -> None:
         raise PinError('That character has no haven pin.', 404)
     db.session.delete(pin)
     _stage_audit(viewer, AUDIT_REMOVED, row, 'removed')
-    db.session.commit()
+    try:
+        db.session.commit()
+    except SQLAlchemyError as exc:
+        _rollback()
+        raise _write_failed(exc, 'removal')

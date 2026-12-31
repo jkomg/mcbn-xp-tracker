@@ -44,7 +44,7 @@ async function noSidewaysScroll(page: Page, where: string) {
 async function havens(page: Page) {
     const response = await page.request.get("/atlas/data.json")
     expect(response.status()).toBe(200)
-    return (await response.json()).havens as { pins: Array<{ label: string }>; places: Array<{ name?: string }> }
+    return (await response.json()).havens as { pins: Array<{ label: string; lat: number; lng: number }>; places: Array<{ name?: string }> }
 }
 
 async function rosterCharacter(staff: Page, player: Page, template: Parameters<typeof saveDraftCopy>[1], name: string) {
@@ -85,6 +85,9 @@ test("a player places, moves and removes a haven pin on a phone; others never se
     await player.locator("#atlas-haven-lng").fill("-86.7800")
     await player.locator("#atlas-haven-save").click()
     await expect.poll(async () => (await havens(player)).pins.filter((p) => p.label === label).length).toBe(1)
+    // The saved point is the one typed, exactly: a move that kept the old spot would also leave one pin.
+    const moved = (await havens(player)).pins.find((p) => p.label === label)!
+    expect({ lat: moved.lat, lng: moved.lng }).toEqual({ lat: 36.17, lng: -86.78 })
     await noSidewaysScroll(player, "the atlas with the form open")
     for (const id of ["#atlas-haven-save", "#atlas-haven-centre", "#atlas-haven-arm"]) {
         const box = await player.locator(id).boundingBox()

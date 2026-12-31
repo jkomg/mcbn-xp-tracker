@@ -37,7 +37,10 @@
   pin on the map, in search or in the list for anyone; the pin is kept and returns if
   the character is made active again; deleting a character deletes its pin. Placing
   needs the street map; "Use the map centre" and typed latitude/longitude are the
-  keyboard and phone alternative. *Database:* one new table, `haven_pins`, by
+  keyboard and phone alternative. The saved point is exactly the one tapped (the
+  fields only show five decimals), and with the street map unavailable the text of an
+  already placed pin can still be edited and saved. A database failure on a write
+  answers a plain 503 and logs only the error's class, never the pin. *Database:* one new table, `haven_pins`, by
   migration `c4e8a1d7b3f5` (additive `CREATE TABLE`, guarded; no existing table
   changes). *Records:* each write is audited (`haven_placed`, `haven_moved`,
   `haven_removed`) in the same commit, with no position, label or description,

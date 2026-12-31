@@ -7,7 +7,9 @@ session is a Discord login that is not on the staff allowlist. Nothing touches a
 real database: SQLite in memory only.
 """
 
+import io
 import json
+import logging
 import re
 from pathlib import Path
 
@@ -15,6 +17,8 @@ import pytest
 from flask import Blueprint, Flask
 from flask_wtf.csrf import CSRFProtect
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.pool import NullPool
 
 import app as app_module
 import app.blueprints.api as api_module
@@ -30,6 +34,7 @@ from app.blueprints.roster import bp as roster_bp
 from app.db import CharacterDraft, DbAuditLog, DbCharacter, DbHavenPin, db
 from app.db_service import DBService
 from app.sheets_sync import SheetsSyncWorker
+from tests.fake_turso import FakeTurso
 from tests.test_sheets_reconcile_pairing import FakeSheets
 
 WEB = Path(__file__).resolve().parents[1]
@@ -48,7 +53,7 @@ def _stub(name, routes):
     return bp
 
 
-def _build_app(*, csrf=False):
+def _build_app(*, csrf=False, engine_options=None):
     app = Flask(__name__, template_folder=str(WEB / 'app' / 'templates'),
                 static_folder=str(WEB / 'app' / 'static'))
     app.config.update(
@@ -57,6 +62,8 @@ def _build_app(*, csrf=False):
         ALLOWED_DISCORD_IDS={STAFF_ID}, WEB_APP_API_WRITE_TOKEN='write-token',
         WEB_APP_API_READ_TOKEN='read-token', WEB_APP_API_TOKEN='legacy-token',
         BOT_API_REPLAY_PROTECTION_ENABLED=False)
+    if engine_options:
+        app.config['SQLALCHEMY_ENGINE_OPTIONS'] = engine_options
     db.init_app(app)
     CSRFProtect().init_app(app)
     for bp in (_stub('dashboard', [('/login', 'login'), ('/', 'index'), ('/logout', 'logout'),
@@ -87,9 +94,7 @@ def _build_app(*, csrf=False):
     return app
 
 
-@pytest.fixture()
-def app(monkeypatch):
-    flask_app = _build_app()
+def _wired(flask_app, monkeypatch):
     with flask_app.app_context():
         svc = DBService()
         monkeypatch.setattr(app_module, 'db_service', svc)
@@ -98,6 +103,21 @@ def app(monkeypatch):
         monkeypatch.setattr(roster_module, 'sheets_sync', None)
         monkeypatch.setattr(api_module, 'sheets_sync', None)
         yield flask_app
+
+
+@pytest.fixture()
+def app(monkeypatch):
+    yield from _wired(_build_app(), monkeypatch)
+
+
+@pytest.fixture()
+def turso_app(tmp_path, monkeypatch):
+    """The same app on the real Turso HTTP adapter, over the fake Turso server."""
+    fake = FakeTurso(tmp_path / 'turso.sqlite')
+    fake.install(monkeypatch)
+    flask_app = _build_app(engine_options={'creator': fake.connect, 'poolclass': NullPool})
+    flask_app.fake_turso = fake
+    yield from _wired(flask_app, monkeypatch)
 
 
 def _client(app, discord_id=None, *, staff=False, view_as=None):
@@ -585,6 +605,92 @@ def test_a_refused_move_leaves_the_existing_pin_alone_and_does_not_echo_it(app, 
     assert _rows(app) == before
 
 
+def test_a_surrogate_that_cannot_be_stored_is_refused_not_a_500(app):
+    """json.loads accepts a lone surrogate; binding it to the database raises. Reuses the
+    character creator's check (#555) and answers a validation error, echoing nothing."""
+    cid = _character(app, 'Aludra')
+    owner = _client(app, OWNER_ID)
+    for field in ('label', 'description'):
+        body = json.dumps({**SPOT, field: 'Cellar \ud800'})       # the \u escape, in the JSON text
+        resp = owner.post(f'/atlas/havens/{cid}', data=body, content_type='application/json')
+        assert resp.status_code == 400, field
+        assert 'cannot be saved' in resp.get_json()['error'] and field in resp.get_json()['error']
+        assert 'ud800' not in resp.get_data(as_text=True)
+    assert _rows(app) == [] and _audit(app) == []
+
+
+@pytest.mark.parametrize('value', [10 ** 400, -(10 ** 400), 10 ** 309])
+def test_an_integer_too_big_for_a_float_is_a_validation_error_not_a_500(app, value):
+    cid = _character(app, 'Aludra')
+    owner = _client(app, OWNER_ID)
+    for field in ('lat', 'lng'):
+        raw = json.dumps({**SPOT, field: value})       # an exact huge integer in the JSON text
+        resp = owner.post(f'/atlas/havens/{cid}', data=raw, content_type='application/json')
+        assert resp.status_code == 400, field
+        assert 'finite number' in resp.get_json()['error']
+    assert _rows(app) == []
+
+
+class _CountingStream(io.BytesIO):
+    """A request body that records how much of it the app read."""
+    consumed = 0
+
+    def read(self, size=-1):
+        chunk = super().read(size)
+        self.consumed += len(chunk)
+        return chunk
+
+
+def _post_without_a_length(app, monkeypatch, client, cid, payload: bytes):
+    """A body with no Content-Length, as a chunked request arrives (wsgi.input_terminated).
+
+    The test client works out a length for any stream it is given, so the header is
+    stripped on the way into the app and the body replaced by one that counts its reads."""
+    stream = _CountingStream(payload)
+    def without_a_length(environ, start_response):
+        environ.pop('CONTENT_LENGTH', None)
+        environ['wsgi.input'] = stream
+        environ['wsgi.input_terminated'] = True
+        return Flask.wsgi_app(app, environ, start_response)
+
+    monkeypatch.setattr(app, 'wsgi_app', without_a_length)
+    resp = client.post(f'/atlas/havens/{cid}', data=b'x', content_type='application/json')
+    return resp, stream
+
+
+def test_the_body_limit_holds_for_a_request_with_no_content_length(app, monkeypatch):
+    """The old check read Content-Length (absent: 0), then parsed whatever followed."""
+    cid = _character(app, 'Aludra')
+    owner = _client(app, OWNER_ID)
+    big = json.dumps({**SPOT, 'description': 'x' * 200_000}).encode()
+    resp, stream = _post_without_a_length(app, monkeypatch, owner, cid, big)
+    assert resp.status_code == 413 and resp.get_json() == {'error': 'That request is too large.'}
+    assert stream.consumed <= atlas_havens.MAX_BODY_BYTES + 1       # cut off, never read whole
+    assert _rows(app) == []
+    # Just under the limit still works the same way, so the bounded read is not what broke it.
+    small, _ = _post_without_a_length(app, monkeypatch, owner, cid, json.dumps(SPOT).encode())
+    assert small.status_code == 201
+    assert len(_rows(app)) == 1
+
+
+def test_the_body_limit_holds_when_content_length_understates(app):
+    cid = _character(app, 'Aludra')
+    owner = _client(app, OWNER_ID)
+    big = json.dumps({**SPOT, 'description': 'x' * 20_000}).encode()
+    resp = owner.post(f'/atlas/havens/{cid}', data=big, content_type='application/json',
+                      environ_overrides={'CONTENT_LENGTH': '100', 'wsgi.input_terminated': True})
+    assert resp.status_code in (400, 413)        # the server may cut the body short at the stated length
+    assert _rows(app) == []
+
+
+@pytest.mark.parametrize('raw', [b'{"lat": 36.1,', b'\xff\xfe not utf-8', b'[' * 1900 + b']' * 1900])
+def test_a_body_that_is_not_parseable_json_is_a_400(app, raw):
+    cid = _character(app, 'Aludra')
+    resp = _client(app, OWNER_ID).post(f'/atlas/havens/{cid}', data=raw, content_type='application/json')
+    assert resp.status_code == 400 and set(resp.get_json()) == {'error'}
+    assert _rows(app) == []
+
+
 def test_an_oversized_body_is_refused(app):
     cid = _character(app, 'Aludra')
     resp = _place(_client(app, OWNER_ID), cid, description='x' * 10_000)
@@ -942,3 +1048,139 @@ def test_the_save_button_opts_out_of_the_site_wide_submit_spinner():
     page = _client(app, OWNER_ID).get('/atlas/').get_data(as_text=True)
     button = re.search(r'<button[^>]*id="atlas-haven-save"[^>]*>', page).group(0)
     assert 'no-spinner' in button
+
+
+# ---------------------------------------------------------------------------
+# Database failures on a write (Codex review of #638)
+# ---------------------------------------------------------------------------
+
+def _no_app_traceback_handling(app):
+    app.config['PROPAGATE_EXCEPTIONS'] = False
+    app.testing = False
+
+
+def test_a_database_error_on_a_write_is_a_clean_503_that_logs_no_pin_data(app, monkeypatch, caplog):
+    """Anything but an IntegrityError used to reach the generic handler, which logs the
+    exception with its traceback and bound parameters (the label, description and
+    coordinates), and may escalate it to Discord."""
+    _no_app_traceback_handling(app)
+    cid = _character(app, 'Aludra')
+    owner = _client(app, OWNER_ID)
+    real = db.session.commit
+
+    def failing_commit():
+        raise OperationalError('INSERT INTO haven_pins ...', {'label': LABEL, 'lat': 36.1627,
+                                                              'description': DESCRIPTION},
+                               Exception(f'disk I/O error near {LABEL}'))
+
+    monkeypatch.setattr(db.session, 'commit', failing_commit)
+    with caplog.at_level(logging.DEBUG):
+        resp = _place(owner, cid)
+    assert resp.status_code == 503
+    assert set(resp.get_json()) == {'error'}
+    _assert_no_pin_data(resp.get_data(as_text=True))
+    logged = '\n'.join(r.getMessage() for r in caplog.records) + ''.join(
+        str(r.exc_info) + str(r.exc_text) for r in caplog.records)
+    assert 'OperationalError' in logged                      # the class is kept: staff can see what happened
+    for secret in SECRETS:
+        assert secret not in logged
+    assert all(r.exc_info is None for r in caplog.records if r.name == atlas_havens.logger.name)
+    monkeypatch.setattr(db.session, 'commit', real)
+    assert _rows(app) == [] and _audit(app) == []            # rolled back: nothing half-written
+    assert _place(owner, cid).status_code == 201             # and the session is usable again
+
+
+def test_a_database_error_on_a_removal_is_a_clean_503_and_keeps_the_pin(app, monkeypatch, caplog):
+    _no_app_traceback_handling(app)
+    cid = _character(app, 'Aludra')
+    owner = _client(app, OWNER_ID)
+    _place(owner, cid)
+    real = db.session.commit
+
+    def failing_commit():
+        raise OperationalError('DELETE FROM haven_pins WHERE id = :id', {'id': 1}, Exception('boom'))
+
+    monkeypatch.setattr(db.session, 'commit', failing_commit)
+    with caplog.at_level(logging.DEBUG):
+        resp = owner.delete(f'/atlas/havens/{cid}')
+    assert resp.status_code == 503
+    assert all(r.exc_info is None for r in caplog.records if r.name == atlas_havens.logger.name)
+    monkeypatch.setattr(db.session, 'commit', real)
+    assert len(_rows(app)) == 1
+    assert [a[1] for a in _audit(app)] == ['haven_placed']
+
+
+def test_a_commit_that_may_have_applied_is_not_reported_as_a_failure(app, monkeypatch):
+    from app.turso_http import TursoUnavailableError
+    _no_app_traceback_handling(app)
+    cid = _character(app, 'Aludra')
+    lost = TursoUnavailableError('Turso connection error: reset')
+    lost.may_have_applied = True
+
+    def failing_commit():
+        raise OperationalError('COMMIT', {}, lost)
+
+    monkeypatch.setattr(db.session, 'commit', failing_commit)
+    resp = _place(_client(app, OWNER_ID), cid)
+    assert resp.status_code == 503 and 'may have been saved' in resp.get_json()['error']
+
+
+def test_a_failure_that_is_no_race_is_not_retried_into_a_second_write(app, monkeypatch):
+    """A first placement that fails with no pin there afterwards is a failure, not a loop."""
+    _no_app_traceback_handling(app)
+    cid = _character(app, 'Aludra')
+    commits = []
+
+    def failing_commit():
+        commits.append(1)
+        raise OperationalError('INSERT', {}, Exception('boom'))
+
+    monkeypatch.setattr(db.session, 'commit', failing_commit)
+    assert _place(_client(app, OWNER_ID), cid).status_code == 503
+    assert len(commits) == 1
+
+
+def test_two_first_placements_that_race_recover_through_the_turso_adapter(turso_app, monkeypatch):
+    """The Turso HTTP adapter reports a unique-key failure as an OperationalError, not an
+    IntegrityError, so the loser of the race 500'd. The same stale read as the SQLite test
+    above, through the real adapter."""
+    app = turso_app
+    cid = _character(app, 'Aludra')
+    owner = _client(app, OWNER_ID)
+    assert _place(owner, cid).status_code == 201
+
+    # The premise: through this adapter a duplicate is an OperationalError.
+    with app.app_context():
+        db.session.add(DbHavenPin(character_id=cid, lat=36.1, lng=-86.7, label='Second'))
+        with pytest.raises(OperationalError, match='UNIQUE'):
+            db.session.commit()
+        db.session.rollback()
+
+    real = atlas_havens.pin_of
+    calls = {'n': 0}
+
+    def stale_first_read(character_id):
+        calls['n'] += 1
+        return None if calls['n'] == 1 else real(character_id)
+
+    monkeypatch.setattr(atlas_havens, 'pin_of', stale_first_read)
+    _no_app_traceback_handling(app)
+    resp = _place(owner, cid, label='Second', lat=36.2, lng=-86.7)
+    assert resp.status_code == 200 and resp.get_json()['action'] == 'moved'
+    assert calls['n'] == 2                                   # the stale read, then the look again
+    assert _rows(app) == [(cid, 36.2, -86.7, 'Second', DESCRIPTION)]
+    assert [a[1] for a in _audit(app)] == ['haven_placed', 'haven_moved']
+
+
+def test_a_database_error_through_the_turso_adapter_is_a_503_not_a_loop(turso_app, caplog):
+    app = turso_app
+    cid = _character(app, 'Aludra')
+    owner = _client(app, OWNER_ID)
+    _no_app_traceback_handling(app)
+    app.fake_turso.fail_on = lambda sql: 'database is locked' if sql.startswith('INSERT INTO haven_pins') else None
+    with caplog.at_level(logging.DEBUG):
+        resp = _place(owner, cid)
+    assert resp.status_code == 503
+    _assert_no_pin_data(resp.get_data(as_text=True))
+    assert all(r.exc_info is None for r in caplog.records if r.name == atlas_havens.logger.name)
+    assert _rows(app) == []

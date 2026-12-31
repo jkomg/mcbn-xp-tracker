@@ -78,7 +78,8 @@ response from the server.
 
 Each character has at most one pin; saving again moves it. Placing needs the
 street map: if the map tiles did not load, or the browser has no map, the panel
-says placing is unavailable (the list and search still work).
+says placing is unavailable (the list and search still work). A pin that is already
+placed keeps its spot, so its label and description can still be edited and saved then.
 The map only accepts positions inside the Nashville area the atlas covers.
 
 **Retired and deceased characters.** A character who is not active has no pin

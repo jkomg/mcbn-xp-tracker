@@ -74,7 +74,7 @@ async function boot({ webgl = true, data = null, respond = null } = {}) {
     getCanvas() { return this.canvas; }
     getCanvasContainer() { return this.container; }
     getZoom() { return 10; }
-    getCenter() { return { lat: 36.16, lng: -86.78 }; }
+    getCenter() { return this.center || { lat: 36.16, lng: -86.78 }; }
     getSource(id) {
       return { setData: (d) => { (this.sources = this.sources || {})[id] = d; } };
     }
@@ -306,8 +306,9 @@ const scenarios = {
   },
   async without_a_map_a_spot_cannot_be_chosen_but_a_pin_can_be_removed() {
     const d = await boot({ webgl: false, data: 'owner' });
-    for (const id of ['pick', 'centre', 'lat', 'lng', 'save']) assert.equal($h(d, id).disabled, true, id);
-    assert.match($h(d, 'note').textContent, /map could not be drawn/);
+    for (const id of ['pick', 'centre', 'lat', 'lng']) assert.equal($h(d, id).disabled, true, id);
+    assert.match($h(d, 'note').textContent, /map could not be drawn.*edit the text or remove a pin/);
+    assert.equal($h(d, 'save').disabled, false, 'the placed pin keeps its spot, so its text can be saved');
     assert.equal($h(d, 'arm').hidden, true);
     assert.equal($h(d, 'remove').hidden, false);
   },
@@ -377,6 +378,73 @@ const scenarios = {
     assert.deepEqual(sent, { lat: 36.3, lng: -86.6, label: 'Moved', description: '<b>bold</b> & zzmarker' });
     assert.equal($h(d, 'note').textContent, 'Haven pin moved.');
     assert.equal(d.requests.length, 1, 'one request, no drag handling');
+  },
+  async the_saved_spot_is_the_exact_point_chosen_not_the_rounded_field_text() {
+    let id;
+    const d = await boot({ data: 'owner', respond: (req) => ({ status: 201, json: { ok: true, action: 'placed',
+      pin: savedPin(id, 'Bastet', { lat: req.body.lat, lng: req.body.lng, label: req.body.label }) } }) });
+    id = place(d, 'Bastet').id;
+    const sel = $h(d, 'char'); sel.value = String(id); fire(d, sel, 'change');
+    streetOk(d);
+    // A tap: the fields show five decimals, and what is sent is the point itself.
+    $h(d, 'pick').click();
+    spotClick(d, 36.162789123456, -86.781634567891);
+    assert.equal($h(d, 'lat').value, '36.16279');
+    assert.equal($h(d, 'lng').value, '-86.78163');
+    type(d, $h(d, 'label'), 'Cellar');
+    submit(d);
+    await tick();
+    assert.equal(d.requests.length, 1);
+    assert.strictEqual(d.requests[0].body.lat, 36.162789123456);
+    assert.strictEqual(d.requests[0].body.lng, -86.781634567891);
+    // The map centre is saved exactly too.
+    d.map.center = { lat: 36.1700123456789, lng: -86.7500987654321 };
+    $h(d, 'centre').click();
+    assert.equal($h(d, 'lat').value, '36.17001');
+    submit(d);
+    await tick();
+    assert.strictEqual(d.requests[1].body.lat, 36.1700123456789);
+    assert.strictEqual(d.requests[1].body.lng, -86.7500987654321);
+  },
+  async a_coordinate_typed_over_the_chosen_spot_wins_and_junk_sends_nothing() {
+    const d = await boot({ data: 'owner', respond: () => ({ status: 200, json: { ok: true, action: 'moved',
+      pin: savedPin(pinFor(d, 'Aludra').character_id, 'Aludra') } }) });
+    streetOk(d);
+    $h(d, 'centre').click();                                // the centre, 36.16 / -86.78
+    type(d, $h(d, 'lat'), 'abc');
+    submit(d);
+    await tick();
+    assert.equal(d.requests.length, 0, 'text that is not a number is not replaced by the old spot');
+    assert.match($h(d, 'note').textContent, /must each be a number/);
+    type(d, $h(d, 'lat'), '36.2'); type(d, $h(d, 'lng'), '-86.7');
+    submit(d);
+    await tick();
+    assert.equal(d.requests[0].body.lat, 36.2);
+    assert.equal(d.requests[0].body.lng, -86.7);
+  },
+  async with_the_street_map_down_the_text_of_a_placed_pin_can_still_be_saved() {
+    let sent;
+    const d = await boot({ data: 'owner', respond: (req) => {
+      sent = req.body;
+      return { status: 200, json: { ok: true, action: 'moved', pin: savedPin(pinFor(d, 'Aludra').character_id, 'Aludra',
+        { label: sent.label, lat: sent.lat, lng: sent.lng, description: sent.description }) } };
+    } });
+    const before = pinFor(d, 'Aludra');
+    d.map.fire('error', { sourceId: 'o', tile: {}, error: { status: 500 } });
+    assert.equal($h(d, 'pick').disabled, true);
+    assert.match($h(d, 'note').textContent, /You can still edit the text or remove a pin/);
+    type(d, $h(d, 'label'), 'Renamed');
+    assert.equal($h(d, 'save').disabled, false, 'the notice promises text editing, so it must work');
+    submit(d);
+    await tick();
+    assert.equal(d.requests.length, 1);
+    assert.strictEqual(sent.lat, before.lat);
+    assert.strictEqual(sent.lng, before.lng);
+    assert.equal(sent.label, 'Renamed');
+    // A character with no pin has no spot to keep, and the map is needed to choose one.
+    const sel = $h(d, 'char'); sel.value = String(place(d, 'Bastet').id); fire(d, sel, 'change');
+    type(d, $h(d, 'label'), 'Cellar');
+    assert.equal($h(d, 'save').disabled, true);
   },
   async escape_cancels_choosing_a_spot() {
     const d = await boot({ data: 'owner' });
