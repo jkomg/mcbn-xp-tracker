@@ -542,6 +542,48 @@ const scenarios = {
     assert.equal($h(d, 'note').textContent, message, 'later updates keep the reload message');
     assert.equal(d.requests.length, 1);
   },
+  async once_locked_for_a_reload_no_placement_or_edit_control_replaces_the_reload_message() {
+    const message = 'The haven pin may have been saved. Reload the atlas to check.';
+    const d = await boot({ data: 'owner', respond: () => ({ status: 503, json: { error: message, reload: true } }) });
+    streetOk(d);
+    $h(d, 'centre').click();
+    submit(d);
+    await tick();
+    assert.equal($h(d, 'note').textContent, message);
+    assert.equal(d.requests.length, 1);
+    // The spot the page holds (not the field text: this test sets that itself).
+    const snapshot = () => JSON.stringify([$h(d, 'pos').textContent, sourceCoords(d, 'haven-draft')]);
+    const before = snapshot();
+    const still = (what) => {
+      assert.equal($h(d, 'note').textContent, message, what + ': the reload message is still the shown text');
+      assert.ok($h(d, 'note').classList.contains('text-danger'), what);
+      assert.equal(d.requests.length, 1, what + ': no request was sent');
+      assert.equal(snapshot(), before, what + ': the chosen spot is unchanged');
+      assert.equal($h(d, 'save').disabled, true, what);
+      assert.equal($h(d, 'remove').disabled, true, what);
+    };
+    // Every placement and edit control is disabled, and ignores a script-fired event too.
+    for (const id of ['pick', 'centre', 'lat', 'lng', 'label', 'desc', 'char', 'arm']) {
+      assert.equal($h(d, id).disabled, true, id + ' is disabled while locked');
+    }
+    $h(d, 'centre').click(); still('map centre button');
+    $h(d, 'pick').click(); $h(d, 'arm').click(); still('place buttons');
+    d.map.center = { lat: 36.17, lng: -86.79 };
+    $h(d, 'centre').dispatchEvent(new d.window.MouseEvent('click', { bubbles: true })); still('map centre click event');
+    spotClick(d, 36.2, -86.7); still('a map tap');
+    d.window.document.dispatchEvent(new d.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); still('escape');
+    type(d, $h(d, 'label'), 'Edited'); still('label input');
+    type(d, $h(d, 'desc'), 'Edited'); still('description input');
+    type(d, $h(d, 'lat'), '36.19'); type(d, $h(d, 'lng'), '-86.70'); still('coordinate inputs');
+    fire(d, $h(d, 'lat'), 'change'); still('coordinate change');
+    $h(d, 'char').value = $h(d, 'char').options[1].value; fire(d, $h(d, 'char'), 'change'); still('character picker');
+    d.map.fire('error', { sourceId: 'o', tile: {}, error: { status: 500 } }); still('a tile error');
+    streetOk(d); still('the street map coming back');
+    d.map.fire('error', { sourceId: 'o', tile: {}, error: { status: 500 } }); still('another tile error');
+    submit(d); await tick();
+    assert.equal(d.requests.length, 1);
+    assert.match($h(d, 'note').textContent, /Reload the atlas/, 'a submit says to reload');
+  },
   async an_ordinary_503_still_allows_a_retry_and_shows_the_generic_text() {
     const d = await boot({ data: 'owner', respond: () => ({ status: 503, json: { error: HOSTILE } }) });
     streetOk(d);

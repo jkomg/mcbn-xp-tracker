@@ -902,6 +902,9 @@
   // down without ever erasing a result the person has not read yet.
   var noteKind = '';
   function say(message, bad, kind) {
+    // The one place the note is written, so the lock is enforced here and not in every
+    // caller: once the page is locked for a reload, only the reload note may be shown.
+    if (state.needsReload && kind !== 'reload') return;
     els.havenNote.textContent = message || '';
     els.havenNote.classList.toggle('text-danger', !!bad);
     noteKind = message ? (kind || '') : '';
@@ -957,6 +960,7 @@
 
   // Set the form's spot (from a map tap, the map centre, or the typed fields).
   function chooseSpot(lat, lng, fromMap) {
+    if (!canChooseSpot()) return;
     if (state.havens && !inBounds(lat, lng)) {
       say('That spot is outside the area the atlas covers.', true);
       return;
@@ -984,7 +988,11 @@
     else unsay('placing');
   }
 
-  function canChooseSpot() { return !!(state.havens && state.havens.can_write && state.street === 'ok' && map && mapReady); }
+  // Never while the page is locked for a reload: it no longer knows what is stored, so
+  // nothing may edit the form or the placement (see needsReload).
+  function canChooseSpot() {
+    return !!(state.havens && state.havens.can_write && state.street === 'ok' && map && mapReady) && !state.needsReload;
+  }
 
   // Keep the controls in step with the street map and the selected character.
   function updateHaven() {
@@ -993,6 +1001,8 @@
     var choose = canChooseSpot();
     if (!choose && state.placing) setPlacing(false);
     [els.havenPick, els.havenCentre, els.havenLat, els.havenLng].forEach(function (c) { c.disabled = !choose; });
+    // The text fields and the character picker are edits too: frozen while locked.
+    [els.havenLabel, els.havenDesc, els.havenChar].forEach(function (c) { c.disabled = !!state.needsReload; });
     // Saving needs a spot and a label, not the street map: a pin already placed keeps its
     // exact spot, so its text can be edited while the map is down. A new pin has no spot
     // until one is chosen, which does need the map, so it stays unsaveable.
@@ -1003,7 +1013,7 @@
     els.havenRemove.disabled = !!state.needsReload;
     if (els.havenArm) els.havenArm.hidden = !(write && places.length && root.classList.contains('has-map'));
     if (els.havenArm) els.havenArm.disabled = !choose;
-    if (write && places.length && !choose) {
+    if (write && places.length && !choose && !state.needsReload) {
       if (noteKind === '' || noteKind === 'street') {
         say(state.street === 'failed'
           ? 'The street map could not be loaded, so a spot cannot be chosen: a pin on a blank background would be guesswork. Try again later. You can still edit the text or remove a pin.'
@@ -1042,6 +1052,7 @@
 
   // From the card: open this pin in the form.
   function editPin(characterId) {
+    if (state.needsReload) return;
     loadCharacter(characterId);
     els.haven.hidden = false;
     els.havenLabel.focus({ preventScroll: false });
@@ -1108,7 +1119,7 @@
 
   function savePin(event) {
     event.preventDefault();
-    if (state.needsReload) { say('Reload the atlas before changing a pin: the last change may have been saved.', true); return; }
+    if (state.needsReload) { say('Reload the atlas before changing a pin: the last change may have been saved.', true, 'reload'); return; }
     var characterId = selectedCharacter();
     var label = els.havenLabel.value.trim();
     var chosen = spotToSave(), spot = chosen.spot;
@@ -1167,13 +1178,14 @@
     els.havenDesc.setAttribute('maxlength', String(h.limits.description));
     renderPlaces();
     loadCharacter(h.places[0].id);
-    els.havenChar.addEventListener('change', function () { loadCharacter(selectedCharacter()); });
+    els.havenChar.addEventListener('change', function () { if (!state.needsReload) loadCharacter(selectedCharacter()); });
     els.havenForm.addEventListener('submit', savePin);
     els.havenRemove.addEventListener('click', removePin);
-    els.havenLabel.addEventListener('input', updateHaven);
+    els.havenLabel.addEventListener('input', function () { if (!state.needsReload) updateHaven(); });
     ['input', 'change'].forEach(function (type) {
       [els.havenLat, els.havenLng].forEach(function (f) {
         f.addEventListener(type, function () {
+          if (state.needsReload) return;
           var spot = typedSpot();
           if (spot && inBounds(spot.lat, spot.lng)) {
             state.draft = spot; f.removeAttribute('aria-invalid');
@@ -1184,10 +1196,10 @@
         });
       });
     });
-    els.havenPick.addEventListener('click', function () { setPlacing(!state.placing); updateHaven(); });
-    els.havenArm.addEventListener('click', function () { setPlacing(!state.placing); updateHaven(); });
+    els.havenPick.addEventListener('click', function () { if (!state.needsReload) { setPlacing(!state.placing); updateHaven(); } });
+    els.havenArm.addEventListener('click', function () { if (!state.needsReload) { setPlacing(!state.placing); updateHaven(); } });
     els.havenCentre.addEventListener('click', function () {
-      if (!map) return;
+      if (!map || state.needsReload) return;
       var c = map.getCenter();
       chooseSpot(c.lat, c.lng, false);
     });
