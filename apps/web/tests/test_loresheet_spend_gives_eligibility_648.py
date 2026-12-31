@@ -85,16 +85,15 @@ def test_the_bulk_results_page_shows_the_restriction(built, mirror):
     assert "The character's clan is Ventrue, which does NOT match" in page
 
 
-def test_the_flash_after_approval_is_a_warning_that_starts_with_the_restriction(built, mirror):
+def test_the_page_after_approval_is_a_warning_that_starts_with_the_restriction(built, mirror):
     app = _ready('Hesha Ruhadze', 4)
-    client = _staff(app)
-    client.post('/spends/1/approve', data={'verified_cost': '12'})
-    with client.session_transaction() as session:
-        flashed = session['_flashes']
-    (category, message), = [m for m in flashed if m[1].startswith('Loresheet dot Hesha Ruhadze')]
-    assert category == 'warning'
-    assert 'Clan restriction: dot 4 (Blood Cult) is Ministry only' in message
-    assert "which does NOT match" in message and message.index('Ministry only') < message.index('place 3 dots')
+    resp = _staff(app).post('/spends/1/approve', data={'verified_cost': '12'})
+    assert resp.status_code == 200, 'the full page the bulk approval shows, not a flash message'
+    text = _text(resp)
+    assert 'data-state="gives"' in text
+    assert '#e2a53d' in text, 'the attention border: staff have something to check'
+    assert 'Clan restriction: dot 4 (Blood Cult) is Ministry only' in text
+    assert "which does NOT match" in text and text.index('Ministry only') < text.index('place 3 dots')
 
 
 # ── Descendant of Baron Vollgirre: a second bloodline ────────────────────────
@@ -260,7 +259,6 @@ def test_a_dot_that_gives_nothing_but_needs_a_check_does_not_say_approving_is_al
                 assert 'Approving it is' not in found.instruction, (e['name'], d['dot'])
                 assert 'Check the eligibility notes first' in found.instruction, (e['name'], d['dot'])
                 assert found.instruction.startswith('Nothing to add'), (e['name'], d['dot'])
-                assert 'all there is to do' not in found.summary(), (e['name'], d['dot'])
             else:
                 quiet += 1
                 assert 'Approving it is all there is to do' in found.instruction, (e['name'], d['dot'])
@@ -446,17 +444,17 @@ def test_a_stand_in_clan_restriction_is_compared(tmp_path, monkeypatch, mirror):
 
 # ── Size: the reminder still fits ─────────────────────────────────────────────
 
-def test_the_longest_reminder_with_every_warning_still_fits_one_approval_cookie(built, mirror):
+def test_the_longest_dot_with_every_warning_is_the_page_and_the_cookie_stays_small(built, mirror):
     """A Ventrue who already holds another bloodline asking for each real dot: the longest of all."""
     app = _app()
     _seed(app, dict(_SHEET, **_VASANTASENA))
     cat = _catalogue()
     with app.app_context():
-        worst = max((len(dot_gives('Iron Ivan', e['name'], d['dot']).summary()), e['name'], d['dot'])
+        worst = max((len(repr(dot_gives('Iron Ivan', e['name'], d['dot']))), e['name'], d['dot'])
                     for e in cat for d in e['dots'])
-    assert worst[0] < 2500, worst
     _submit(app, 'Loresheet', worst[1], '', worst[2])
     resp = _staff(app).post('/spends/1/approve', data={'verified_cost': str(3 * worst[2])})
+    assert resp.status_code == 200, worst
     assert all(len(c) <= 4093 for c in resp.headers.getlist('Set-Cookie')), worst
 
 

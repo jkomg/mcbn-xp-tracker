@@ -429,6 +429,10 @@ def approve(row_id):
     except SpendApprovalFailed:
         flash(_APPROVAL_FAILED_MESSAGE, 'danger')
         return redirect(url_for('spends.review', row_id=row_id))
+    # What a Loresheet dot gives is read now, straight after the commit, as bulk_approve does:
+    # the sheet holds this dot and no later one, so a once-per-loresheet grant is not shown as
+    # already held (#648).
+    gives = spend_dot_gives(spend)
     # Committed: only now is the Sheets mirror queued.
     if sheets_sync:
         sheets_sync.sync_approve_spend(
@@ -462,7 +466,16 @@ def approve(row_id):
         # The approval stands (XP is charged); only the sheet write found nothing
         # to change, so staff have to look.
         flash(_sheet_not_patched_warning(spend), 'warning')
-    _flash_loresheet_gives(spend)
+    if gives is not None:
+        # The page bulk approval shows, not a flash message: one full rendering of what the
+        # dot gives everywhere, so no shortened version can leave a rule out (#648). It is the
+        # response to the POST, so the flashes above are shown by this render. A browser
+        # refresh re-posts the approval and is refused at the top as already approved.
+        return render_template(
+            'spends/bulk_results.html', single=True,
+            reports=[{'character_name': spend.character_name, 'row_id': spend.row_index,
+                      'gives': gives}],
+        )
     return redirect(url_for('spends.pending'))
 
 
@@ -517,17 +530,6 @@ def deny(row_id):
 
     flash(f'Denied spend for {spend.character_name}.', 'warning')
     return redirect(url_for('spends.pending'))
-
-
-def _flash_loresheet_gives(spend) -> None:
-    """After a Loresheet spend is approved, say again what its dot gives and that the site
-    adds none of it (#648). Display only: nothing is written. One spend, one message; a bulk
-    approval lists its rows on a page instead (bulk_approve), as many messages do not fit in
-    the session cookie."""
-    gives = spend_dot_gives(spend)
-    if gives is None:
-        return
-    flash(gives.summary(), 'warning' if gives.needs_attention else 'info')
 
 
 def _sheet_not_patched_warning(spend) -> str:

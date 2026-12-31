@@ -91,18 +91,6 @@ class Choice:
     text: str
     options: tuple[Option, ...] = ()
 
-    @property
-    def has_nested(self) -> bool:
-        return any(o.choices for o in self.options)
-
-    def flat(self) -> str:
-        """One line for a flash message: the options one level deep (the page shows the rest)."""
-        if not self.options:
-            return self.text
-        shown = ' | '.join(o.label + (f' → {", ".join(o.gives)}' if o.gives else '') for o in self.options)
-        more = ' Each option then has further choices: see the review page.' if self.has_nested else ''
-        return f'{self.text}: {shown}.{more}'
-
 
 @dataclass(frozen=True)
 class DotGives:
@@ -153,27 +141,6 @@ class DotGives:
         return {'gives': ADD_BY_HAND, 'unknown': LOOKUP_FAILED,
                 'banned': 'The catalogue lists this as banned, so it gives nothing here; check '
                           'whether the request should be approved at all.'}[self.state]
-
-    def summary(self) -> str:
-        """One plain-text paragraph for a flash message (the template escapes it)."""
-        parts = [f'Loresheet dot {self.title}.']
-        if self.state == 'unknown':
-            parts.append(f'What it gives could not be looked up ({self.reason}).')
-        if self.eligibility:
-            parts.append('Eligibility: ' + ' '.join(self.eligibility))
-        if self.gives:
-            parts.append('It gives: ' + '; '.join(self.gives) + '.')
-        if self.choices or self.option_choices:
-            said = '; '.join([*self.choices, *(c.flat() for c in self.option_choices)])
-            parts.append(f'Choices nobody has made yet: {said}' + ('' if said.endswith('.') else '.'))
-        if self.notes:
-            # The mechanical rules too (a required power, an amalgam substitute, a staff check)
-            # and the play notes: the review page lists them, and the reminder after approving
-            # must not say less than the page the staff just left (#648).
-            said = '; '.join(self.notes)
-            parts.append(f'Rules and notes (nothing to add to the sheet): {said}' + ('' if said.endswith('.') else '.'))
-        parts.append(self.instruction)
-        return ' '.join(parts)
 
 
 def _title(text: str) -> str:

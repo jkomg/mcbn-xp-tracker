@@ -95,8 +95,9 @@ def test_a_fixed_grant_is_shown_under_the_name_the_player_typed(built, mirror, t
     assert '✎ add by hand' in _pending(app), 'the collapsed row says so before it is opened'
 
     after_approve = _text(_approve(app, row_id=1, cost=12))
-    assert 'Loresheet dot Theo Bell • Bell\'s Circle (dot 4).' in after_approve
-    assert 'It gives: Background: Mawla, 5 dots (Theo, with many drawbacks).' in after_approve
+    assert "Loresheet dot: Theo Bell • Bell's Circle (dot 4)" in after_approve
+    assert 'This dot gives:' in after_approve
+    assert 'Background: Mawla, 5 dots (Theo, with many drawbacks)' in after_approve
     assert ADD_BY_HAND in after_approve
     assert _state(app)['statuses'] == ['Approved']
     assert _sheet(app)['loresheet_purchases'] == [{'loresheet_id': typed, 'dot': 4}]
@@ -120,7 +121,7 @@ def test_a_split_is_shown_as_a_choice_nobody_has_made(built, mirror):
     assert ADD_BY_HAND in page
     assert NOTHING_TO_ADD not in page
     flashed = _text(_approve(app, row_id=1, cost=3))
-    assert 'Choices nobody has made yet: ' in flashed and 'place 3 dots among' in flashed
+    assert 'Choices nobody has made yet' in flashed and 'place 3 dots among' in flashed
     assert ADD_BY_HAND in flashed
 
 
@@ -375,7 +376,7 @@ def _fifty_real_dots():
         for dot in entry['dots']:
             found = dot_gives('', entry['name'], dot['dot'])
             if found.state == 'gives' and dot.get('status') != 'banned':
-                size = len(found.summary())
+                size = len(repr(found))
                 if size > best.get(entry['id'], (0,))[0]:
                     best[entry['id']] = (size, entry['name'], dot['dot'])
     longest = sorted(best.values(), reverse=True)[:50]
@@ -432,15 +433,16 @@ def test_refreshing_the_bulk_result_page_approves_and_charges_nothing_twice(buil
     assert 'Approved 1 spend request' not in _text(again)
 
 
-def test_a_single_approval_of_the_longest_real_reminder_fits_the_cookie(built, mirror):
+def test_a_single_approval_of_the_longest_real_dot_is_the_page_and_the_cookie_stays_small(built, mirror):
     cat = json.load(open(BUILT, encoding='utf-8'))
-    worst = max(((len(dot_gives('', e['name'], d['dot']).summary()), e['name'], d['dot'])
+    worst = max(((len(repr(dot_gives('', e['name'], d['dot']))), e['name'], d['dot'])
                  for e in cat for d in e['dots']))
-    assert worst[0] < 2500, worst
     app = _app()
     _seed(app, _SHEET)
     _submit(app, 'Loresheet', worst[1], '', worst[2])
     resp = _staff(app).post('/spends/1/approve', data={'verified_cost': '3'})
+    assert resp.status_code == 200, 'the full page, not a redirect with a message in the cookie'
+    assert dot_gives(NAME, worst[1], worst[2]).title in _text(resp)
     assert all(len(c) <= 4093 for c in resp.headers.getlist('Set-Cookie'))
 
 
@@ -498,11 +500,14 @@ def test_a_split_and_an_unnamed_specialty_inside_options_are_choices_with_their_
     assert all(o.label in page for ch in found.option_choices for o in ch.options)
 
 
-def test_the_flash_after_one_approval_lists_each_option_label(built, mirror):
+def test_the_page_after_one_approval_lists_each_option_and_its_further_choices(built, mirror):
     app = _ready('Descendant of Count Jocalo', 2)
     text = _text(_approve(app, row_id=1, cost=6))
-    assert 'Options for "Tools of the Trade: three Skills": Insight, Larceny, Persuasion | ' in text
-    assert 'Each option then has further choices: see the review page.' in text
+    assert 'Options for "Tools of the Trade: three Skills"' in text
+    for label in ('Insight, Larceny, Persuasion', 'Larceny, Streetwise, Subterfuge',
+                  'Persuasion, Streetwise, Subterfuge'):
+        assert label in text
+    assert 'Options for "Insight"' in text and 'Insight specialty' in text, 'the nested choices too'
 
 
 def test_a_nested_effect_the_page_cannot_show_is_not_left_out(tmp_path, monkeypatch):

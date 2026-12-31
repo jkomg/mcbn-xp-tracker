@@ -16,12 +16,21 @@
   choice nobody has made: the dots to split, the option to pick, the specialty to name),
   and says plainly that **the site does not add it: approving only charges the XP and
   records the dot, so add it by hand**. It is shown on the pending list (an "add by
-  hand" tag on the row and the detail when opened), on the review page, and again as a
-  message after approving: a single approval flashes one message; a **bulk approval
-  answers with a results page** (each approved Loresheet row with its character, dot and
-  what it gives, in full, nested choices included) because a message per row did not fit
-  the session cookie (50 real dots came to 5,366 bytes, over the 4,093 a browser keeps,
-  so reminders after XP was charged could be lost). Each row's reminder is read the
+  hand" tag on the row and the detail when opened), on the review page, and again after
+  approving, on **one results page**: a bulk approval answers with it (each approved
+  Loresheet row with its character, dot and what it gives, in full, nested choices
+  included) because a message per row did not fit the session cookie (50 real dots came
+  to 5,366 bytes, over the 4,093 a browser keeps, so reminders after XP was charged could
+  be lost), and approving a **single** Loresheet spend answers with the same page
+  (`spends/bulk_results.html` and the `_loresheet_gives.html` partial) with one dot, the
+  success and "sheet not updated" messages above it. An earlier version flashed a
+  one-line summary after a single approval and each review found another rule it left
+  out (the last: the rules inside a pick's options, such as Pure Ventrue Lineage dot 4,
+  Mithras, "-2 dice to resist Dominate from older vampires of Mithras' line"), so the
+  summary is gone (`DotGives.summary()` and `Choice.flat()` removed) and there is one full
+  rendering everywhere. A refresh of that page re-posts the approval and is refused as
+  already approved: nothing is charged or logged twice. A non-Loresheet approval still
+  redirects to the pending list. Each row's reminder is read the
   moment that row is approved, so a once-per-loresheet grant (the Ducheski Retainer) is
   shown with the first dot approved and not repeated or lost; refreshing the page
   re-posts rows that are already Approved and approves nothing twice. A pick shows every
@@ -61,10 +70,11 @@
   restricted and pending statuses, and whether the character's clan matches when the sheet
   states it, appear above what the dot gives with a "check eligibility" tag on the pending
   row. The site does not enforce any of this on XP purchases, so it says to check, never
-  that approval is refused. The one-line message after a single approval also carries the
-  dot's rules and notes. Tests: `tests/test_loresheet_spend_gives_648.py`,
+  that approval is refused. Tests: `tests/test_loresheet_spend_gives_648.py`,
   `tests/test_loresheet_spend_gives_fields_648.py` (a walk over every effect of all 153
-  loresheets) and `tests/test_loresheet_spend_gives_eligibility_648.py`, through the real player, pending, review,
+  loresheets), `tests/test_loresheet_spend_gives_eligibility_648.py` and
+  `tests/test_loresheet_spend_gives_single_648.py` (the page after a single approval,
+  Pure Ventrue Lineage dot 4, refresh, non-Loresheet redirect), through the real player, pending, review,
   approve and bulk-approve routes (fixed grant under four spellings, a split, a pick, nested
   picks, an unnamed specialty, play notes only, an unknown name, a dot the catalogue lacks,
   a missing catalogue, a failing lookup, bulk attribution in either order, fifty dots in

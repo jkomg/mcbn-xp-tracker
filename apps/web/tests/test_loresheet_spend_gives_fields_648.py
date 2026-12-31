@@ -12,6 +12,7 @@ dot in the built catalogue that checks every field a character can receive or th
 it appears in the rendered text, and stand-in effects with a field nobody taught the display.
 The independent fragments below are written out by hand, not taken from the module.
 """
+import html
 import json
 
 import pytest
@@ -69,10 +70,11 @@ def test_an_amalgam_substitute_names_what_is_used_and_where(built, mirror):
 
 # ── The reminder after a single approval says what the review page says (round 6) ──
 
-def test_the_reminder_after_approving_keeps_the_rules_the_review_page_showed(built, mirror):
+def test_the_page_after_approving_keeps_the_rules_the_review_page_showed(built, mirror):
     """Vollgirre dot 2 for a Toreador: the review page lists the amalgam substitute and the
     required Vicissitude power; the flash after approving listed only the pricing and the
-    Dark Secret, so the rules were gone once the request left the queue."""
+    Dark Secret, so the rules were gone once the request left the queue. (Round 7: the page after
+    approving is now the bulk results page itself, so this holds by construction.)"""
     app = _ready('Descendant of Baron Vollgirre', 2, {'clan': 'Toreador'})
     review = _review(app)
     rules = ('Presence substitutes for Dominate or Blood Sorcery in Protean amalgams',
@@ -84,7 +86,7 @@ def test_the_reminder_after_approving_keeps_the_rules_the_review_page_showed(bui
     assert _state(app)['statuses'] == ['Approved']
     for line in rules:
         assert line in flashed, line
-    assert 'Rules and notes (nothing to add to the sheet):' in flashed
+    assert 'Play notes (nothing to add to the sheet)' in flashed
 
 
 def test_the_reminder_keeps_play_notes_on_a_dot_that_adds_nothing(built, mirror):
@@ -96,28 +98,43 @@ def test_the_reminder_keeps_play_notes_on_a_dot_that_adds_nothing(built, mirror)
         assert note in flashed, note
 
 
-def test_a_dot_without_notes_gets_no_rules_line_in_the_reminder(built, mirror):
+def test_a_dot_without_notes_gets_no_notes_block_after_approving(built, mirror):
     found = dot_gives('', 'Theo Bell', 4)
     assert found.state == 'gives' and not found.notes
-    assert 'Rules and notes' not in found.summary()
     app = _ready('Theo Bell', 4)
-    assert 'Rules and notes' not in _text(_approve(app, row_id=1, cost=12))
+    assert 'Play notes' not in _text(_approve(app, row_id=1, cost=12))
 
 
-def test_every_real_dots_reminder_carries_every_note_and_stays_within_the_cookie(built):
+def _every_note(found):
+    """Every rule and play note a dot carries: its own, and those inside the options of its picks."""
+    def walk(choice):
+        for option in choice.options:
+            yield from option.notes
+            for inner in option.choices:
+                yield from walk(inner)
+    yield from found.notes
+    for choice in found.option_choices:
+        yield from walk(choice)
+
+
+def test_the_page_after_approving_carries_every_note_of_every_real_dot(built, mirror):
+    """The partial both the bulk page and the single-approval page render shows the notes inside
+    pick options too (Pure Ventrue Lineage, Mithras: "-2 dice to resist Dominate ...")."""
+    from flask import render_template
     cat = json.load(open(BUILT, encoding='utf-8'))
-    longest = 0
-    checked = 0
-    for entry in cat:
-        for dot in entry['dots']:
-            found = dot_gives('', entry['name'], dot['dot'])
-            summary = found.summary()
-            longest = max(longest, len(summary))
-            for note in found.notes:
-                assert note in summary, (entry['name'], dot['dot'], note)
-                checked += 1
+    app = _app()
+    checked = option_notes = 0
+    with app.test_request_context():
+        for entry in cat:
+            for dot in entry['dots']:
+                found = dot_gives('', entry['name'], dot['dot'])
+                page = html.unescape(render_template('spends/_loresheet_gives.html', gives=found))
+                for note in _every_note(found):
+                    assert note in page, (entry['name'], dot['dot'], note)
+                    checked += 1
+                option_notes += sum(1 for _ in _every_note(found)) - len(found.notes)
     assert checked > 100, checked
-    assert longest < 2500, longest
+    assert option_notes > 0, 'the catalogue has notes inside pick options: the case this guards'
 
 
 @pytest.mark.parametrize('name, dot, discipline, price', [
