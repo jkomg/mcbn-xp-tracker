@@ -484,13 +484,14 @@ def test_additions_of_a_haven_and_a_mask_a_loresheet_gave_are_both_handled(mirro
     page, text = _shown(app)
     assert 'does not say which Haven or Mask these additions belong to' in text
     keys = {label: key for key, label in _boxes(page)}
-    # The Cell is offered once, whole, though the dot gives one of its dots.
-    assert set(keys) == {'Cell 3', 'Library 1', 'Zeroed 1', 'Haven 1 removed (the dot gives Haven 1)',
-                         'Mask 1 removed (the dot gives Mask 1)'}
-    _confirm(app, page, also=list(keys.values()))
+    # The Cell is offered once, by the one dot given; both Havens and Masks could be the dot's.
+    assert set(keys) == {'Library 1', 'Zeroed 1', 'Cell 3 to 2 (the dot gives Cell 1)',
+                         'Haven 1 removed (the dot gives Haven 1)', 'Haven: Loft 1 removed (the dot gives Haven 1)',
+                         'Mask 1 removed (the dot gives Mask 1)', 'Mask: Work 1 removed (the dot gives Mask 1)'}
+    _confirm(app, page, also=[key for label, key in keys.items() if ': ' not in label])
     sheet = _state(app)['sheet']
     assert sheet['backgrounds'] == [{'name': 'Haven: Loft', 'level': 1}]
-    assert sheet['merits'] == [{'name': 'Mask: Work', 'level': 1}]
+    assert sheet['merits'] == [{'name': 'Mask: Work', 'level': 1}, {'name': 'Cell', 'level': 2}]
 
 
 def test_ticking_nothing_leaves_every_addition(mirror):  # noqa: F811
@@ -536,13 +537,14 @@ def test_what_a_loresheet_dot_gives_is_taken_off_only_where_ticked(mirror, monke
 
 def test_a_ticked_loresheet_background_loses_only_the_dots_given(mirror, monkeypatch):  # noqa: F811
     _loresheets(monkeypatch, (1, [{'kind': 'background', 'name': 'Resources', 'level': 1},
-                                  {'kind': 'background', 'name': 'Haven', 'level': 1}]))
+                                  {'kind': 'background', 'name': 'Haven', 'level': 1},
+                                  {'kind': 'merit', 'name': 'Library', 'level': 1}]))
     app = _character({'loresheet_purchases': [{'loresheet_id': 'test-sheet', 'dot': 1}],
                       'backgrounds': [{'name': 'Resources', 'level': 3}], 'merits': [{'name': 'Library', 'level': 1}]})
     _spend(app, 'Loresheet', 'test-sheet', 0, 1)
     page, text = _shown(app)
     # The only Haven was the dot's: its Library is one choice, the Resources another.
-    assert 'Library 1 removed (belongs to Haven)' in text
+    assert 'Library 1 removed (belongs to Haven)' in text and len(_boxes(page)) == 1
     _confirm(app, page, linked='keep', also=[_boxes(page)[0][0]])
     sheet = _state(app)['sheet']
     assert sheet['backgrounds'] == [{'name': 'Resources', 'level': 2}] and len(sheet['merits']) == 1
@@ -561,6 +563,16 @@ def test_two_gifts_of_one_name_are_offered_together_and_an_old_answer_is_not_use
     before = _state(app)
     assert b'changed since this page was opened' in _confirm(app, page).data
     assert _state(app) == before
+
+
+def test_a_given_specialty_is_named_without_claiming_to_have_looked(mirror, monkeypatch):  # noqa: F811
+    _loresheets(monkeypatch, (1, [{'kind': 'specialty', 'skill': 'occult', 'name': 'Noddism'}]))
+    app = _character({'loresheet_purchases': [{'loresheet_id': 'test-sheet', 'dot': 1}], 'skills': {'occult': 1},
+                      'skill_specialties': {'occult': ['Noddism']}})
+    _spend(app, 'Loresheet', 'test-sheet', 0, 1)
+    done = _text(_reverse(app))
+    assert 'also gave the specialty Noddism' in done and 'did not find' not in done
+    assert _state(app)['sheet']['skill_specialties'] == {'occult': ['Noddism']}
 
 
 def test_a_flaw_filed_under_another_background_is_not_the_havens(mirror):  # noqa: F811
@@ -726,7 +738,7 @@ def test_losing_a_mawla_is_a_heads_up_with_the_players_reasons_and_no_box_to_tic
     _spend(app, 'Blood Sorcery Ritual', 'Ward', 0, 1, justification='My mawla shared the cult rite')
     _spend(app, 'Skill', 'Brawl', 1, 2, justification='Fights a lot')
     page, text = _shown(app)
-    assert 'takes away access that earlier purchases may have used' in text
+    assert 'can take away access that earlier purchases may have used' in text
     assert 'Auspex: outside their clan, so a Mawla may have taught it.' in text
     assert 'Reason given: "Taught by Sister Agnes"' in text and 'My mawla shared' in text
     assert 'Fights a lot' not in text and 'Dominate:' not in text

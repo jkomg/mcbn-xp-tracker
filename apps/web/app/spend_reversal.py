@@ -216,7 +216,7 @@ def decision_record(plan: ReversalPlan, decision: ReversalDecision) -> str:
             if labels:
                 parts.append(listed(heading, labels))
     if plan.access:
-        parts.append(listed('Staff were told this takes away access these may have used. What was '
+        parts.append(listed('Staff were told this can take away access these may have used. What was '
                             'learned stays:', plan.access))
     if plan.notes:
         parts.append(listed('Staff were asked to check by hand:', plan.notes))
@@ -288,7 +288,7 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
     access: list[str] = []
     if sheet.after is not None:
         access = _access_lost(sheet.before, sheet.after, spend)
-        # A Mawla can also go because staff tick it below.
+        # A Mawla can also go because staff tick it on the page.
         ticked = _taken(sheet.after, {**came.linked_takes, **came.takes})
         access += [f'If the Mawla is taken off too: {line}'
                    for line in _access_lost(sheet.before, ticked, spend) if line not in access]
@@ -761,6 +761,10 @@ def _came_with(before: dict, after: dict, spend) -> _CameWith:
         notes += [f'This dot came with a choice the site has no record of ({c}). Check by hand '
                   f'whether anything on the sheet came from it.' for c in choices]
 
+    def gives(field: str, item: dict, kind: str, wanted: str) -> bool:
+        return field in {'flaw': ('flaws',), 'merit': ('backgrounds', 'merits')}.get(kind, ()) \
+            and _is_a(item['name'], wanted)
+
     has = {_key(n) for n in _held_backgrounds(_known_loresheets(after)).values()}
     for parent in LINK_PARENTS:
         lost = (_count(before, parent) > _count(after, parent)
@@ -779,6 +783,8 @@ def _came_with(before: dict, after: dict, spend) -> _CameWith:
                          if _key(item.get('background')) in map(_key, LINK_PARENTS)
                          else _key(item['name']).split(' (')[0] in extras)]
         if _count(after, parent) or _key(parent) in has:
+            # What the dot itself gives is offered below, by the dots given.
+            additions = [a for a in additions if not any(gives(a[0], a[1], *g) for g in gave)]
             kept += (parent,) if additions else ()
             for field, item, key in additions:
                 takes[key] = None
@@ -789,15 +795,16 @@ def _came_with(before: dict, after: dict, spend) -> _CameWith:
                 linked.append(f'{shown(item)} removed ({"; ".join([f"belongs to {parent}", *paid(field, item)])})')
 
     for (kind, wanted), (name, dots) in gave.items():
-        fields = {'flaw': ('flaws',), 'merit': ('backgrounds', 'merits')}.get(kind, ())
         given = f'{name}{f" {dots}" if dots else ""}'
-        found = [(field, item, key) for field, item, key in entries if field in fields
-                 and (_key(item['name']) == wanted or _key(item['name']).startswith(f'{wanted} ('))]
-        if not found:
+        found = [(field, item, key) for field, item, key in entries if gives(field, item, kind, wanted)]
+        if kind == 'specialty':
+            notes.append(f'{spend.trait_name} also gave the specialty {given}. Specialties are not '
+                         f'changed here: check it by hand.')
+        elif not found:
             notes.append(f'{spend.trait_name} also gave {given}. The site did not find it on the '
                          f'sheet, so there is nothing to take off: check it by hand.')
         for field, item, key in found:
-            if key in takes or key in linked_takes:
+            if key in linked_takes:
                 continue        # already offered whole, with its Haven, Mask or Fame
             takes[key] = dots or None
             left = _left(item, takes[key])
