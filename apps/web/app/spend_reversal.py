@@ -39,6 +39,7 @@ ACKNOWLEDGEMENT = (
     'I have reviewed the items above. I understand this reversal may leave the sheet breaking '
     'the rules, and I am responsible for correcting it or approving the exception.')
 
+RESTART = 'restart'     # ReversalDecision.fingerprint: show the page afresh, never act
 LOWER = 'lower'     # ReversalDecision.entry: take this purchase's dots off what is left
 
 ADVANTAGE = 'Advantage (Merit/Background)'
@@ -105,9 +106,10 @@ class ReversalPlan(NamedTuple):
 
     @property
     def fingerprint(self) -> str:
-        """Changes when anything staff are asked to agree to does."""
+        """Changes when anything the log says staff were shown or asked does."""
         shown = [self.spend.verified_cost, self.sheet.change, self.missing, self.sheet.held,
-                 self.affects, self.linked, self.access, self.entry]
+                 self.affects, self.linked, self.access, self.entry,
+                 self.notes, self.renamed]
         return hashlib.sha256(json.dumps(shown).encode()).hexdigest()[:20]
 
 
@@ -131,6 +133,8 @@ class ReversalNeedsDecision(Exception):
 
 def decision_problem(plan: ReversalPlan, decision: ReversalDecision) -> str | None:
     """Why `decision` does not settle `plan`: None when it does, '' when none was given."""
+    if decision.fingerprint == RESTART:
+        return ''
     if decision.fingerprint and decision.fingerprint != plan.fingerprint:
         return ('The sheet or the spends changed since this page was opened, so nothing was '
                 'done. Please check the details below again.')
@@ -448,8 +452,8 @@ def _custom_entries(data: dict, spend) -> list[_Entry]:
     the purchase renamed by hand. Taking one changes `data`.
 
     Standard names (from the creator's catalogues) are left out, and so is anything another
-    approved spend bought under that name. Ritual names have no catalogue here, so all are
-    listed. Skills, attributes, Humanity and Blood Potency have fixed names: none.
+    approved spend bought under that name. Ritual names have no catalogue here, so none
+    is known to be standard. Named items are offered only at the level this spend bought. Skills, attributes, Humanity and Blood Potency have fixed names: none.
     """
     category, power = spend.spend_category, _key(spend.power_name)
     others = [row for row in _approved(spend).filter(

@@ -136,6 +136,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="notes" value="{{ notes }}">
     {% if id == 'reverse-lower' %}<input type="hidden" name="entry" value="lower">{% endif %}
+    {% if id == 'reverse-restart' %}<input type="hidden" name="fingerprint" value="restart">{% endif %}
 </form>
 {% endfor %}
 {% endblock %}

@@ -528,6 +528,37 @@ def test_a_renamed_purchase_can_be_picked_from_the_custom_entries(
     assert 'staff picked the entry it is now' in state['audits'][0]
 
 
+def test_a_custom_entry_added_after_the_page_opened_is_shown_not_logged_as_declined(mirror):  # noqa: F811
+    app = _character({'skills': {'firearms': 1}, 'skill_specialties': {}})
+    _spend(app, 'Skill Specialty', 'Firearms', 0, 1, 'Pistols')
+    page, _ = _shown(app)
+    _edit_sheet(app, lambda d: d['skill_specialties'].update(firearms=['Handguns']))
+    before = _state(app)
+    again = _confirm(app, page, missing='refund')
+    assert b'changed since this page was opened' in again.data and b'Handguns (Firearms' in again.data
+    assert _state(app) == before
+
+
+def test_pick_again_only_shows_the_page(mirror):  # noqa: F811
+    app = _character({'skills': {'firearms': 1}})
+    _spend(app, 'New Skill', 'Firearms', 0, 1)      # would reverse at once with no page
+    before = _state(app)
+    page = _staff(app).post('/spends/1/reverse', data={'fingerprint': 'restart'})
+    assert b'id="reverse-confirm"' in page.data and b'changed since' not in page.data
+    assert _state(app) == before
+
+
+def test_a_background_bought_from_a_coterie_says_it_is_not_handed_back(mirror):  # noqa: F811
+    app = _character({'backgrounds': [{'name': 'Resources', 'level': 1}]})
+    with app.app_context():
+        db.session.add(Coterie(id=1, name='The Nightshift', slug='nightshift'))
+        db.session.add(DbCharacterBackground(id=9, character_name=NAME, background_key='resources',
+                                             background_name='Resources', dots_total=1))
+        db.session.commit()
+    _spend(app, ADVANTAGE, 'Resources', 0, 1, coterie_id=1, purchased_background_id=9)
+    assert 'does not hand the background back' in _shown(app)[1]
+
+
 def test_only_what_this_spend_could_have_left_is_offered_and_a_refusal_is_logged(mirror):  # noqa: F811
     app = _character({'rituals': [{'name': 'Ward X', 'level': 5}, {'name': 'Ward Y', 'level': 1}]})
     _spend(app, 'Blood Sorcery Ritual', 'Ward', 0, 1)

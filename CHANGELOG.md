@@ -23,7 +23,8 @@
     and purchases that may have used it, with the reason the player gave.
   - The log keeps the lists shown, the box ticked, the choices and the sheet change.
   - Still refused, with advice: an entry at another level or spelling than was bought, a
-    trait listed twice with neither at the rating bought, and a damaged part of the sheet.
+    trait listed more than once above where this spend started with none at the rating it
+    left, and a damaged part of the sheet.
   - No schema change. Tested on SQLite and `tests/fake_turso.py`, not on real Turso.
 
 - **Atlas domain borders follow real streets, rivers and the county line (Refs #497,
