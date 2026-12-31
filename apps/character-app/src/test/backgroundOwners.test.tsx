@@ -206,7 +206,9 @@ describe("the creator's fields", () => {
                 {(character, set) => <BackgroundStoriesPicker character={character} setCharacter={set} nextStep={() => {}} />}
             </Live>
         )
-        pick("nickname-influence", "Media")
+        // The first list on the page is the nickname's, not the write-up's own.
+        fireEvent.click(screen.getByTestId("nickname-influence"))
+        fireEvent.click(screen.getAllByRole("option", { name: "Media", hidden: true })[0])
         const text = screen.getByTestId("background-story-Influence-text")
         fireEvent.change(text, { target: { value: "A paper." } })
         fireEvent.blur(text)

@@ -14,7 +14,9 @@
     under "Provided by Others" with who provides it, costs no XP, and is never raised,
     donated or counted as the character's.
   - *Players:* the creator asks for the nickname beside each pick and offers it for each
-    addition; a sheet cannot be submitted without them (one a loresheet gives is named for it). The spend form asks which one a
+    addition; a sheet cannot be submitted without them (one a
+    loresheet gives is named for it, except an Influence). No two of a kind can share a
+    nickname, so no two Influences a sphere. The spend form asks which one a
     purchase raises or belongs to, or for a new one's nickname. A "Coterie assets" list, in the
     creator and on the sheet page, records what was donated to or purchased for the coterie
     (a record only, for a later coterie asset list; audited as `player_coterie_assets`). It is

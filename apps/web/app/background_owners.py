@@ -249,6 +249,12 @@ def _first(items: list[dict]) -> list[dict]:
     return [i for i in items if not made_by_a_named_request(i) and _int(i.get('level')) > 0]
 
 
+def _has_nickname(data: dict, item: dict) -> bool:
+    kind, base, label = split_name(item['name'])
+    return bool(clean_nickname(item.get('nickname')) or label
+                or kind and _nickname_answer(data, _creator_key(base, kind)))
+
+
 def _grants(data: dict) -> tuple[list[tuple[str, str, int, str]], dict[int, str]]:
     """``(id, name, level, loresheet)`` of the backgrounds the sheet holds without an entry for
     them, and, by the ``id()`` of an entry that is itself a loresheet's grant, that grant's id."""
@@ -271,8 +277,9 @@ def _grants(data: dict) -> tuple[list[tuple[str, str, int, str]], dict[int, str]
         grants = []
     for grant in grants:
         # Extra dots, on top of what was bought. An imported sheet lists them as an entry,
-        # though: the same name at the same rating is taken to be that entry, until it is
-        # given an id. Raising it gives it the grant's (own_id), so it stays the same one.
+        # though: the same name at the same rating is taken to be that entry, while neither has
+        # a nickname (the creator keeps them apart and names each). Raising or naming it gives
+        # it the grant's id, so it stays the same one.
         if grant.get('kind') != 'background' or not key(grant.get('name')):
             continue
         ident = f'loresheet:{grant.get("loresheet_id")}:{grant.get("dot")}:{key(grant["name"])}'
@@ -280,7 +287,8 @@ def _grants(data: dict) -> tuple[list[tuple[str, str, int, str]], dict[int, str]
             continue
         itself = next((i for i in held if _uid(i) == ident), None) or next(
             (i for i in held if not _uid(i) and id(i) not in listed and key(i['name']) == key(grant['name'])
-             and _int(i.get('level')) == _int(grant.get('level'))), None)
+             and _int(i.get('level')) == _int(grant.get('level'))
+             and not _has_nickname(data, i) and not _nickname_answer(data, ident)), None)
         if itself:
             listed[id(itself)] = ident
         else:
@@ -542,12 +550,12 @@ def settle(data: dict) -> None:
         if said:
             item['coterie'] = said
     # Used up: a later entry of the same name is not what they were about.
-    _forget_nicknames(data, {o.key for o in held if o.items and o.key})
-    for owner in held:
-        # No entry to write it on, and the write-up's sphere must not pass to the next one.
-        if owner.nickname and owner.kind in SPHERED and not owner.items:
-            _forget_nicknames(data, {owner.kind})
-            data['background_nicknames'][owner.key] = owner.nickname
+    # An Influence without an entry: its sphere is kept under its own key, and the write-up's
+    # must not pass to the next one.
+    apart = {o.key: o.nickname for o in held if o.nickname and o.kind in SPHERED and not o.items}
+    _forget_nicknames(data, {o.key for o in held if o.items and o.key} | ({*SPHERED} if apart else set()))
+    if apart:
+        data['background_nicknames'].update(apart)
     for field in ('background_owners', 'coterie_assets'):
         answers = data.get(field)
         if isinstance(answers, dict):
@@ -852,6 +860,8 @@ def remove_entry(data: dict, field: str, item: dict) -> None:
 
 
 def _rename(data: dict, owner: Owner, nickname: str) -> None:
+    if owner.id:
+        _with_id(owner)     # it may be a loresheet's, told by having no nickname (_grants)
     for item in owner.items:
         # "Haven (Loft)" as a name would go on saying Loft.
         if split_name(item['name'])[2]:

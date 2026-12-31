@@ -1020,3 +1020,41 @@ def test_the_wiki_lists_a_bought_haven_apart_from_the_predator_types():
     app = _character(_given(('Haven', 2)))
     _buy(app, 'Haven', nickname='Loft')
     assert _generate_stats_markdown(_sheet_of(app)).count('Haven') == 2
+
+
+def test_the_players_own_haven_is_not_a_loresheets_of_the_same_dots(monkeypatch):
+    sheet = {**_loresheet(monkeypatch, 'Haven'), 'backgrounds': [_item('Haven')], 'merits': [_item('Library')],
+             'background_nicknames': {'Haven': 'Loft', 'loresheet:t:1:haven': 'Den'},
+             'background_owners': {'Library': 'loresheet:t:1:haven'}}
+    assert [o.name for o in bo.owners(sheet)] == ['Haven (Loft)', 'Haven (Den)'] and _note(sheet, 'Library') == 'on Haven (Den)'
+    app = _roster_app(sheet, monkeypatch)
+    _buy(app, 'Haven', 1, 2, belongs_to='Haven (Loft)')
+    assert [o.label for o in bo.owners(_sheet_of(app))] == ['Haven (Loft), 2 dots', 'Haven (Den), 1 dot']
+    _posted(app, lose='0')
+    after = _sheet_of(app)
+    assert [o.name for o in bo.owners(after)] == ['Haven (Den)'] and _note(after, 'Library') == 'on Haven (Den)'
+
+
+def test_naming_an_imported_loresheet_haven_does_not_make_two(monkeypatch):
+    app = _roster_app({**_loresheet(monkeypatch, 'Haven'), 'backgrounds': [_item('Haven')]}, monkeypatch)
+    _posted(app, nick_0='Loft')
+    assert [o.name for o in bo.owners(_sheet_of(app))] == ['Haven (Loft)']
+
+
+def test_influences_from_a_predator_type_and_a_loresheet_keep_their_spheres(monkeypatch):
+    sheet = {**_loresheet(monkeypatch, 'Influence'), 'predator_type_grants': [{'name': 'Influence', 'level': 2}],
+             'background_nicknames': {'Influence': 'Media', 'loresheet:t:1:influence': 'Police'}}
+    bo.settle(sheet)
+    assert [o.name for o in bo.owners(sheet)] == ['Influence (Media)', 'Influence (Police)']
+
+
+def test_reversing_a_loresheet_whose_haven_was_lost_takes_no_other(monkeypatch):
+    app = _character({**_loresheet(monkeypatch, 'Haven'), 'loresheet_purchases': []})
+    _player(app).post(f'/player/{NAME}/spend', data={
+        'spend_category': 'Loresheet', 'trait_name': 'T', 'current_dots': 0, 'new_dots': 1, 'justification': 'why'})
+    _staff(app).post('/spends/1/approve', data={'verified_cost': 3})
+    # One without a nickname could otherwise be the loresheet's.
+    _edit(app, lambda sheet: sheet.update(backgrounds=[_item('Haven')], lost_grants=['loresheet:t:1:haven']))
+    _reverse(app, 1)
+    after = _sheet_of(app)
+    assert not after['loresheet_purchases'] and [i['name'] for i in after['backgrounds']] == ['Haven']
