@@ -166,6 +166,12 @@ class DotGives:
         if self.choices or self.option_choices:
             said = '; '.join([*self.choices, *(c.flat() for c in self.option_choices)])
             parts.append(f'Choices nobody has made yet: {said}' + ('' if said.endswith('.') else '.'))
+        if self.notes:
+            # The mechanical rules too (a required power, an amalgam substitute, a staff check)
+            # and the play notes: the review page lists them, and the reminder after approving
+            # must not say less than the page the staff just left (#648).
+            said = '; '.join(self.notes)
+            parts.append(f'Rules and notes (nothing to add to the sheet): {said}' + ('' if said.endswith('.') else '.'))
         parts.append(self.instruction)
         return ' '.join(parts)
 

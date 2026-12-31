@@ -20,7 +20,7 @@ from app.cc_loresheet_spend_gives import EFFECT_FIELDS, dot_gives
 from tests.test_duplicate_purchase_refusal import _bulk
 from tests.test_loresheet_spend_gives_648 import (  # noqa: F401  (fixtures and helpers)
     BUILT, _approve, _pending, _point_at, _ready, _review, _seed, _shown, _submit, _text, _staff, _app,
-    _SHEET, built, mirror,
+    _SHEET, _state, built, mirror,
 )
 
 
@@ -65,6 +65,59 @@ def test_an_amalgam_substitute_names_what_is_used_and_where(built, mirror):
     page = _review(app)
     assert 'Requires: Vicissitude among the first 2 Protean powers (your second Protean dot)' in page
     assert 'Staff check (Protean): At Protean 4 the dot says to take a power' in page
+
+
+# ── The reminder after a single approval says what the review page says (round 6) ──
+
+def test_the_reminder_after_approving_keeps_the_rules_the_review_page_showed(built, mirror):
+    """Vollgirre dot 2 for a Toreador: the review page lists the amalgam substitute and the
+    required Vicissitude power; the flash after approving listed only the pricing and the
+    Dark Secret, so the rules were gone once the request left the queue."""
+    app = _ready('Descendant of Baron Vollgirre', 2, {'clan': 'Toreador'})
+    review = _review(app)
+    rules = ('Presence substitutes for Dominate or Blood Sorcery in Protean amalgams',
+             'Requires: Vicissitude among the first 2 Protean powers (your second Protean dot)',
+             'Staff check (Protean): At Protean 4 the dot says to take a power')
+    for line in rules:
+        assert line in review, line
+    flashed = _text(_approve(app, row_id=1, cost=6))
+    assert _state(app)['statuses'] == ['Approved']
+    for line in rules:
+        assert line in flashed, line
+    assert 'Rules and notes (nothing to add to the sheet):' in flashed
+
+
+def test_the_reminder_keeps_play_notes_on_a_dot_that_adds_nothing(built, mirror):
+    app = _ready('The Bahari', 5)
+    found = dot_gives('', 'The Bahari', 5)
+    assert found.state == 'nothing' and found.notes
+    flashed = _text(_approve(app, row_id=1, cost=15))
+    for note in found.notes:
+        assert note in flashed, note
+
+
+def test_a_dot_without_notes_gets_no_rules_line_in_the_reminder(built, mirror):
+    found = dot_gives('', 'Theo Bell', 4)
+    assert found.state == 'gives' and not found.notes
+    assert 'Rules and notes' not in found.summary()
+    app = _ready('Theo Bell', 4)
+    assert 'Rules and notes' not in _text(_approve(app, row_id=1, cost=12))
+
+
+def test_every_real_dots_reminder_carries_every_note_and_stays_within_the_cookie(built):
+    cat = json.load(open(BUILT, encoding='utf-8'))
+    longest = 0
+    checked = 0
+    for entry in cat:
+        for dot in entry['dots']:
+            found = dot_gives('', entry['name'], dot['dot'])
+            summary = found.summary()
+            longest = max(longest, len(summary))
+            for note in found.notes:
+                assert note in summary, (entry['name'], dot['dot'], note)
+                checked += 1
+    assert checked > 100, checked
+    assert longest < 2500, longest
 
 
 @pytest.mark.parametrize('name, dot, discipline, price', [
