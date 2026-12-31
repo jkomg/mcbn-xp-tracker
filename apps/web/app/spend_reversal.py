@@ -257,7 +257,18 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
     if sheet.twins:
         lines['twins'] = (f'The sheet has more than one {_trait(spend)}. The one at '
                           f'{sheet.held} would be changed.')
-    if sheet.moved:
+    if entry == LOWER:
+        # `lowered` is only offered at or under where this purchase started, so it always
+        # goes below that. Right after an out-of-order reversal; otherwise it can take a dot
+        # the character was created with, which no XP was charged for.
+        found = 'shows' if _earlier_reversals(spend) else 'does not show'
+        lines['moved'] = (
+            f'{spend.character_name}\'s sheet shows {_trait(spend)} {sheet.held}, not '
+            f'{spend.new_dots} as this purchase left it. Lowering it to {sheet.left} goes below '
+            f'the {spend.current_dots} it was at before this purchase, which can take off a dot '
+            f'from character creation. That is only right if an earlier purchase of it was '
+            f'reversed first. The log {found} an earlier reversal of it.')
+    elif sheet.moved:
         lines['moved'] = (
             f'{spend.character_name}\'s sheet spells this entry differently from the purchase. '
             f'Check it is the same one: {sheet.change}.' if sheet.held == spend.new_dots else

@@ -76,7 +76,7 @@
         {% if plan.sheet.lowered is not none %}
         <div class="mb-3">
             <button type="submit" form="reverse-lower" class="btn btn-outline-secondary">The dot is still there: lower {{ plan.sheet.change }}</button>
-            <div class="small text-muted mt-1">You will see what it changes before anything happens.</div>
+            <div class="small text-muted mt-1">Choose this only if an earlier purchase of {{ item }} was reversed first. It goes below the {{ spend.current_dots }} it was at before this purchase, so otherwise it can take off a dot from character creation. You will see what it changes before anything happens.</div>
         </div>
         <p class="mb-0">If the dot is already gone:</p>
         {% endif %}

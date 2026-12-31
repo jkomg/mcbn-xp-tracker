@@ -151,7 +151,9 @@ def test_after_an_out_of_order_reversal_the_later_dot_is_not_left_behind_for_fre
     assert b'Choose what to do' in _confirm(app, page, 2).data
 
     page = _choose(app, 'lower', 2)
-    assert 'the sheet changes: Firearms 1 to 0' in _text(page)
+    text = _text(page)
+    assert 'the sheet changes: Firearms 1 to 0' in text
+    assert 'The log shows an earlier reversal of it.' in text
     _confirm(app, page, 2, entry='lower', acknowledge='yes')
     state = _state(app)
     assert state['sheet']['skills']['firearms'] == 0 and state['xp_spent'] == 0
@@ -182,6 +184,28 @@ def test_a_rating_lowered_by_hand_never_drops_below_where_the_purchase_started(m
     page, _ = _shown(app)
     _confirm(app, page, acknowledge='yes')
     assert _state(app)['sheet']['backgrounds'] == [{'name': 'Resources', 'level': 1}]
+
+
+def test_lowering_below_where_the_purchase_started_warns_about_creation_dots(mirror):  # noqa: F811
+    """Blood Potency 3 from creation, 4 bought, and the 4 taken off by hand: "still there"
+    would take a creation dot, so staff are told at the choice and must tick the box."""
+    app = _character({'bloodPotency': 3})
+    _spend(app, 'Blood Potency', 'Blood Potency', 3, 4, cost=40)
+    before = _state(app)
+    assert 'below the 3 it was at before this purchase' in _shown(app)[1]
+
+    page = _choose(app, 'lower')
+    text = _text(page)
+    assert 'Lowering it to 2 goes below the 3 it was at before this purchase' in text
+    assert 'can take off a dot from character creation' in text
+    assert 'The log does not show an earlier reversal of it.' in text
+    assert b'Tick the box' in _confirm(app, page, entry='lower').data
+    assert _state(app) == before
+
+    _confirm(app, page, entry='lower', acknowledge='yes')
+    state = _state(app)
+    assert state['sheet']['bloodPotency'] == 2 and state['xp_spent'] == 0
+    assert 'can take off a dot from character creation' in state['audits'][-1]
 
 
 def test_a_trait_listed_twice_is_never_changed_without_saying_which(mirror):  # noqa: F811
