@@ -2,6 +2,84 @@
 
 ## Unreleased
 
+- **Staff are told what a Loresheet dot bought with XP gives, and that they must add it
+  by hand (step 1 of #648; step 2 is #649).** Reported by Brittney. At creation approval
+  a loresheet dot's backgrounds go on the Backgrounds tracker, so Theo Bell dot 4 puts
+  Mawla 5 there. A dot bought with XP after creation does not: the spend patch stores
+  `{loresheet_id: "Theo Bell", dot: 4}` with the name as typed, `held_dots()` matches
+  catalogue ids only (`theo-bell`), approval never applies a dot's grants, and nothing
+  asks the player for a split, pick or unnamed specialty (122 of the 532 non-banned dots
+  in the catalogue give a background, merit, flaw or specialty, and 50 of those need a
+  choice). Nobody was told, so the character simply lacked it. *What changed (display
+  only):* when staff review a Loresheet spend, the page now lists what that dot gives
+  (backgrounds with ratings, merits, flaws, specialties, a Discipline price, and any
+  choice nobody has made: the dots to split, the option to pick, the specialty to name),
+  and says plainly that **the site does not add it: approving only charges the XP and
+  records the dot, so add it by hand**. It is shown on the pending list (an "add by
+  hand" tag on the row and the detail when opened), on the review page, and again after
+  approving, on **one results page**: a bulk approval answers with it (each approved
+  Loresheet row with its character, dot and what it gives, in full, nested choices
+  included) because a message per row did not fit the session cookie (50 real dots came
+  to 5,366 bytes, over the 4,093 a browser keeps, so reminders after XP was charged could
+  be lost), and approving a **single** Loresheet spend answers with the same page
+  (`spends/bulk_results.html` and the `_loresheet_gives.html` partial) with one dot, the
+  success and "sheet not updated" messages above it. An earlier version flashed a
+  one-line summary after a single approval and each review found another rule it left
+  out (the last: the rules inside a pick's options, such as Pure Ventrue Lineage dot 4,
+  Mithras, "-2 dice to resist Dominate from older vampires of Mithras' line"), so the
+  summary is gone (`DotGives.summary()` and `Choice.flat()` removed) and there is one full
+  rendering everywhere. A refresh of that page re-posts the approval and is refused as
+  already approved: nothing is charged or logged twice. A non-Loresheet approval still
+  redirects to the pending list. Each row's reminder is read the
+  moment that row is approved, so a once-per-loresheet grant (the Ducheski Retainer) is
+  shown with the first dot approved and not repeated or lost; refreshing the page
+  re-posts rows that are already Approved and approves nothing twice. A pick shows every
+  option with what it gives and, indented under it, the choices inside it (Descendant of
+  Count Jocalo dot 2: the ten skill sets, each skill's specialty or first dot), not only
+  "choose tools of the trade". The name is identified by the repeat-purchase guard's own
+  matcher (`_identify_loresheet`, #590), so `Theo Bell`, `theo-bell`, `THEO  BELL`,
+  `theo_bell` and a dropped "The" all find the dot; once-per-sheet effects are not shown
+  again when the sheet already holds another dot of the loresheet. *Not knowing is not
+  nothing:* with no readable catalogue, a name it does not know, a dot or an effect kind
+  it cannot read, two catalogue copies that disagree, or a lookup error, the page says the
+  dot's grants **could not be looked up** and to check them, never that it gives nothing;
+  only a dot with play notes alone (or no effects) says there is nothing to add, and a
+  banned dot says so. *Nothing is written:* no sheet entry, no Backgrounds-tracker row,
+  no migration, no Sheets change, and a lookup failure never blocks an approval.
+  *Deliberately not widened:* `held_dots()` and `loresheet_grants()` are unchanged. Their
+  callers are `roster_backgrounds()` (what approval puts on the tracker), the submit-time
+  background write-ups and overflow, loresheet bans, Discipline prices and Mawla
+  (`cc_xp`), flaw links, merit restrictions, required powers and staff power notes, the
+  draft review page and the approval refusals (`effects_unavailable`); recognising typed
+  names there would add backgrounds to the tracker when a character is approved again,
+  make Disciplines cheaper, and start flagging or refusing characters who already hold a
+  typed-name dot, so the wider matching lives only in the new
+  `app/cc_loresheet_spend_gives.py` (the same choice `cc_xp` made with `loose`, #582). A
+  test holds a character with typed-name dots against each of those callers and shows
+  they answer as before. The bot approves nothing (it submits spends and posts the
+  player's review result), so no bot output changes. Step 2 (#649, after go-live) asks the
+  player for the choices at purchase and applies the grants on approval. *Every field is
+  shown:* each effect is rendered from its own catalogue fields (ratings, per-option limits
+  and "exactly" or "up to", optional splits such as the Nictuku haven security, notes and
+  scoped markers, "no teacher needed", specialties outside the one-per-dot limit, amalgam
+  substitutions in the right direction, required powers and staff checks), and a field the
+  page does not know says it could not be looked up instead of being left out. *Who may
+  take the dot:* the loresheet's and the dot's clan restriction, the bloodline requirement
+  (with a warning when the sheet already holds another bloodline loresheet, found through
+  the ruling checker, typed names, ids, Freebies merits and the legacy merit names),
+  restricted and pending statuses, and whether the character's clan matches when the sheet
+  states it, appear above what the dot gives with a "check eligibility" tag on the pending
+  row. The site does not enforce any of this on XP purchases, so it says to check, never
+  that approval is refused. Tests: `tests/test_loresheet_spend_gives_648.py`,
+  `tests/test_loresheet_spend_gives_fields_648.py` (a walk over every effect of all 153
+  loresheets), `tests/test_loresheet_spend_gives_eligibility_648.py` and
+  `tests/test_loresheet_spend_gives_single_648.py` (the page after a single approval,
+  Pure Ventrue Lineage dot 4, refresh, non-Loresheet redirect), through the real player, pending, review,
+  approve and bulk-approve routes (fixed grant under four spellings, a split, a pick, nested
+  picks, an unnamed specialty, play notes only, an unknown name, a dot the catalogue lacks,
+  a missing catalogue, a failing lookup, bulk attribution in either order, fifty dots in
+  one bulk approval, refresh, escaping of every printed string).
+
 - **Deny is refused unless the spend is pending (Fixes #650).** Staff could press Deny on
   an already **approved** spend: it became Denied with a cost of 0, so its XP came back
   (XP is derived from approved spend rows), but the dot stayed on the character's sheet,

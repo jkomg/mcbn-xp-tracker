@@ -88,6 +88,8 @@
         </div>
         {% endif %}
 
+        {% with gives=loresheet_gives %}{% include 'spends/_loresheet_gives.html' %}{% endwith %}
+
         <!-- Cost validation -->
         <div class="card mb-3">
             <div class="card-header py-2">

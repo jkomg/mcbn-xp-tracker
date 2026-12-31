@@ -10,6 +10,7 @@ from flask import (
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
 from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_power_problem
+from app.cc_loresheet_spend_gives import spend_dot_gives
 from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
 from app.db_errors import commit_may_have_applied as _commit_may_have_applied
@@ -107,6 +108,8 @@ def pending():
             # structured Advantage sub-category value (e.g. "Tremere") stored
             # in the same power_name field — see _SUBCATEGORY_ADVANTAGES.
             'power_name_label': subcategory_label_for_trait(spend.trait_name, spend.spend_category),
+            # What a Loresheet dot gives, for staff to add by hand (#648); None for any other spend.
+            'loresheet_gives': spend_dot_gives(spend),
         })
 
     # Oldest-first, matching the design's "sorted oldest-first" note.
@@ -159,6 +162,7 @@ def review(row_id):
         dependents=dependents,
         sheet_match=sheet_match,
         power_name_label=power_name_label,
+        loresheet_gives=spend_dot_gives(spend),
     )
 
 
@@ -425,6 +429,10 @@ def approve(row_id):
     except SpendApprovalFailed:
         flash(_APPROVAL_FAILED_MESSAGE, 'danger')
         return redirect(url_for('spends.review', row_id=row_id))
+    # What a Loresheet dot gives is read now, straight after the commit, as bulk_approve does:
+    # the sheet holds this dot and no later one, so a once-per-loresheet grant is not shown as
+    # already held (#648).
+    gives = spend_dot_gives(spend)
     # Committed: only now is the Sheets mirror queued.
     if sheets_sync:
         sheets_sync.sync_approve_spend(
@@ -458,6 +466,16 @@ def approve(row_id):
         # The approval stands (XP is charged); only the sheet write found nothing
         # to change, so staff have to look.
         flash(_sheet_not_patched_warning(spend), 'warning')
+    if gives is not None:
+        # The page bulk approval shows, not a flash message: one full rendering of what the
+        # dot gives everywhere, so no shortened version can leave a rule out (#648). It is the
+        # response to the POST, so the flashes above are shown by this render. A browser
+        # refresh re-posts the approval and is refused at the top as already approved.
+        return render_template(
+            'spends/bulk_results.html', single=True,
+            reports=[{'character_name': spend.character_name, 'row_id': spend.row_index,
+                      'gives': gives}],
+        )
     return redirect(url_for('spends.pending'))
 
 
@@ -627,6 +645,7 @@ def bulk_approve():
     skipped = []
     unpatched = []
     failed = []
+    loresheet_reports = []
 
     for row_id in row_ids:
         spend = db_service.get_spend_by_row(row_id)
@@ -660,6 +679,13 @@ def bulk_approve():
             continue
         if not sheet_patched:
             unpatched.append(label)
+        # What a Loresheet dot gives is read now, with only the dots approved so far on the
+        # sheet: read after the whole batch, every dot would see the others as already held and
+        # a once-per-loresheet grant would be shown for none of them (#648).
+        gives = spend_dot_gives(spend)
+        if gives is not None:
+            loresheet_reports.append({'character_name': spend.character_name,
+                                      'row_id': spend.row_index, 'gives': gives})
         if sheets_sync:
             sheets_sync.sync_approve_spend(
                 character_name=spend.character_name,
@@ -685,6 +711,10 @@ def bulk_approve():
 
     if approved_count:
         flash(f'Approved {approved_count} spend request{"s" if approved_count != 1 else ""}.', 'success')
+    if loresheet_reports:
+        flash(f'{len(loresheet_reports)} Loresheet dot{"s" if len(loresheet_reports) != 1 else ""} '
+              f'approved: the site adds none of what they give, so add it by hand (listed below).',
+              'warning')
     if unpatched:
         flash(
             f'Approved, but the character sheet was not updated for {len(unpatched)} '
@@ -709,6 +739,12 @@ def bulk_approve():
             'warning',
         )
 
+    if loresheet_reports:
+        # The response to the POST, not a redirect: the flashes above are shown by this very
+        # render, so none reaches the session cookie, which cannot hold a reminder per row.
+        # A browser refresh re-posts the same ids; every row is Approved by then, so it is
+        # skipped above and nothing is approved or charged twice (it redirects, as no row is new).
+        return render_template('spends/bulk_results.html', reports=loresheet_reports)
     return redirect(url_for('spends.pending'))
 
 
