@@ -14,7 +14,8 @@ from app.auth import (
     require_login, require_character_owner, is_staff as check_is_staff,
     get_player_discord_id,
 )
-from app.cc_flaw_links import flaw_parent
+from app.background_owners import (
+    merits_and_backgrounds, owner_note, spend_form_data, spend_owner_choice, spend_owner_text)
 from app.cc_loresheet_effects import purchase_label
 from app.cc_ingrained_powers import (
     CATEGORY as INGRAINED_CATEGORY, ingrained_offer, ingrained_orphan_flags, reconcile_imported_sheet,
@@ -32,7 +33,8 @@ from app.game_calendar import get_calendar
 logger = logging.getLogger(__name__)
 
 bp = Blueprint('player', __name__)
-bp.add_app_template_filter(flaw_parent, 'flaw_parent')  # background a flaw modifies (#264)
+bp.add_app_template_filter(owner_note, 'owner_note')  # which background an entry belongs to
+bp.add_app_template_filter(merits_and_backgrounds, 'merits_and_backgrounds')
 bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
 bp.add_app_template_filter(mystic_powers_display, 'mystic_powers')  # Mystic of the Void picks on the sheets (#545)
 bp.add_app_template_filter(predator_pick_items, 'predator_picks')  # what the predator type let the player pick (#482)
@@ -335,6 +337,7 @@ def character(name):
         current_night=current_night,
         has_approved_draft=has_approved_draft,
         sheet_data=sheet_data,
+        owner_data=spend_form_data(sheet_data),
         pending_sheet_review=pending_sheet_review,
         denied_sheet_review=denied_sheet_review,
         chronicle_tenets=_get_chronicle_tenets(),
@@ -595,6 +598,18 @@ def submit_spend(name):
             flash(f'{trait_name} already has a "{power_name}" specialty.', 'danger')
             return redirect(url_for('player.character', name=name))
 
+    if (spend_category == 'Advantage (Merit/Background)'
+            and trait_name.lower() not in _SUBCATEGORY_ADVANTAGES):
+        # Which Haven a Library is for, or whose Resources: kept in power_name, which no
+        # other advantage uses (background_owners.py).
+        from app.character_sheet import _load_approved_sheet_data
+        owner, problem = spend_owner_choice(
+            _load_approved_sheet_data(name), trait_name, request.form.get('belongs_to', ''))
+        if problem:
+            flash(problem, 'danger')
+            return redirect(url_for('player.character', name=name))
+        power_name = owner or power_name
+
     try:
         current_dots = int(request.form.get('current_dots', 0))
         new_dots = int(request.form.get('new_dots', 1))
@@ -663,18 +678,19 @@ def submit_spend(name):
                 is_in_clan=is_in_clan,
                 justification=justification,
             )
+        for_owner = f' (for {spend_owner_text(power_name)})' if spend_owner_text(power_name) else ''
         db_service.log_action(
             staff_user=f'player:{discord_name}',
             action_type='player_spend_submitted',
             target=name,
-            details=f'{spend_category}: {trait_name} ({current_dots}→{new_dots}) for {xp_cost} XP',
+            details=f'{spend_category}: {trait_name}{for_owner} ({current_dots}→{new_dots}) for {xp_cost} XP',
         )
         if sheets_sync:
             sheets_sync.sync_log_action(
                 staff_user=f'player:{discord_name}',
                 action_type='player_spend_submitted',
                 target=name,
-                details=f'{spend_category}: {trait_name} ({current_dots}→{new_dots}) for {xp_cost} XP',
+                details=f'{spend_category}: {trait_name}{for_owner} ({current_dots}→{new_dots}) for {xp_cost} XP',
             )
         flash(
             f'Spend request submitted: {trait_name} '

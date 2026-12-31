@@ -25,6 +25,10 @@ export const meritFlawSchema = z.object({
   // Set when the draft is saved (backgroundFlawLinks.ts); the web app only
   // trusts it while the sheet still holds that background.
   background: z.string().optional(),
+  // Which background this belongs to, and the id others name this one by. Set by the web
+  // app once a sheet is approved (backgroundOwners.ts); listed so a save keeps them.
+  belongs_to: z.string().optional(),
+  uid: z.string().optional(),
 });
 
 export type MeritFlaw = z.infer<typeof meritFlawSchema>;

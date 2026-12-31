@@ -29,7 +29,7 @@
                         {% if spend.power_name %}
                         <div class="text-muted small mt-1">
                             {% if power_name_label %}
-                            <i class="bi bi-flag"></i> <strong>{{ power_name_label }}:</strong> {{ spend.power_name }}
+                            <i class="bi bi-flag"></i> <strong>{{ power_name_label }}:</strong> {{ spend.power_name|spend_owner or spend.power_name }}
                             {% else %}
                             <i class="bi bi-lightning"></i> {{ spend.power_name }}
                             {% endif %}

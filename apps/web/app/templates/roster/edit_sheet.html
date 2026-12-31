@@ -126,6 +126,36 @@
         </div>
         {% endif %}
 
+        {% if draft and owner_rows %}
+        <div class="card border-secondary mb-3" data-testid="belongs-to-card">
+            <div class="card-header py-2">
+                <small class="text-muted" style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.08em;">
+                    <i class="bi bi-diagram-3"></i> What Belongs to What
+                </small>
+            </div>
+            <div class="card-body" style="font-size:0.85rem;">
+                <form method="POST" action="{{ url_for('roster.set_belongs_to', name=char.character_name) }}" class="d-flex flex-column gap-2">
+                    <input type="hidden" name="sheet" value="{{ sheet_mark }}">
+                    {% for row in owner_rows %}
+                    <div>
+                        <label for="owner-{{ row.place }}" class="mb-1">{{ row.label }}</label>
+                        <select name="owner-{{ row.place }}" id="owner-{{ row.place }}" class="form-select form-select-sm{% if row.open %} border-warning{% endif %}">
+                            {% for value, text in row.options %}
+                            <option value="{{ value }}" {% if value == row.value %}selected{% endif %}>{{ text }}</option>
+                            {% endfor %}
+                        </select>
+                        {% if row.open %}<small class="text-warning">{{ row.open }}</small>{% endif %}
+                    </div>
+                    {% endfor %}
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                        <i class="bi bi-check2"></i> Save
+                    </button>
+                </form>
+                <div class="form-text mt-2">No XP is charged. The change is audited.</div>
+            </div>
+        </div>
+        {% endif %}
+
         {% if draft and trade_pick %}
         <div class="card border-secondary mb-3" data-testid="trade-pick-card">
             <div class="card-header py-2">

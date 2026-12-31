@@ -197,9 +197,11 @@ def predator_pick_items(char_data: Any) -> list[dict]:
                      'type': 'flaw' if item.get('type') == 'flaw' else 'merit',
                      'label': with_detail(item)}
             # The creator's link to the background a flaw modifies (#264); the
-            # sheet pages check it with flaw_parent before showing it.
+            # sheet pages check it (background_owners.py) before showing it.
             if isinstance(item.get('background'), str):
                 entry['background'] = item['background']
+            if 'belongs_to' in item:        # background_owners.py
+                entry['belongs_to'] = item['belongs_to']
             out.append(entry)
     return out
 

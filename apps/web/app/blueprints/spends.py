@@ -10,6 +10,7 @@ from flask import (
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
 from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_power_problem
+from app.background_owners import spend_owner_text
 from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
 from app.db_errors import commit_may_have_applied as _commit_may_have_applied
@@ -23,6 +24,7 @@ from app.character_sheet import (
 )
 
 bp = Blueprint('spends', __name__)
+bp.add_app_template_filter(spend_owner_text, 'spend_owner')
 logger = logging.getLogger(__name__)
 
 _APPROVAL_FAILED_MESSAGE = (
@@ -60,14 +62,16 @@ def _ingrained_blocker(spend) -> str | None:
 
 
 def _power_note(spend) -> str:
-    """`` [power]`` for an Ingrained Discipline spend, so the audit entry names the power.
+    """`` [power]`` for an Ingrained Discipline spend, so the audit entry names the power, or
+    `` (for Haven #2)`` for an advantage that says what it belongs to.
 
     Used in every audit text, the database entry and its Sheets mirror alike, so the
     two carry the same words (#530).
     """
     if spend.spend_category == INGRAINED_CATEGORY and spend.power_name:
         return f' [{spend.power_name[:100]}]'
-    return ''
+    owner = spend_owner_text(spend.power_name) if spend.spend_category == 'Advantage (Merit/Background)' else ''
+    return f' (for {owner})' if owner else ''
 
 
 def _days_waiting(timestamp: str) -> int:
@@ -107,7 +111,8 @@ def pending():
             # Distinguishes a Discipline power_name (e.g. "Auspex 3") from a
             # structured Advantage sub-category value (e.g. "Tremere") stored
             # in the same power_name field — see _SUBCATEGORY_ADVANTAGES.
-            'power_name_label': subcategory_label_for_trait(spend.trait_name, spend.spend_category),
+            'power_name_label': subcategory_label_for_trait(
+        spend.trait_name, spend.spend_category, spend.power_name),
         })
 
     # Oldest-first, matching the design's "sorted oldest-first" note.
@@ -149,7 +154,8 @@ def review(row_id):
     # Distinguishes a Discipline power_name (e.g. "Auspex 3") from a
     # structured Advantage sub-category value (e.g. "Tremere") stored in the
     # same power_name field — see _SUBCATEGORY_ADVANTAGES.
-    power_name_label = subcategory_label_for_trait(spend.trait_name, spend.spend_category)
+    power_name_label = subcategory_label_for_trait(
+        spend.trait_name, spend.spend_category, spend.power_name)
 
     return render_template(
         'spends/review.html',

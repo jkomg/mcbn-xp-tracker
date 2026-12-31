@@ -1,3 +1,4 @@
+{%- from 'player/_owner_note.html' import owner_note -%}
 {# The draft review page below its header, up to the actions: what draws the draft's own data (#598). #}
   {% if schema_outdated %}
   <div class="alert alert-warning py-2 small">
@@ -378,7 +379,7 @@
     <div class="card-body">
       <ul class="mb-0 ps-3">
         {% for b in backgrounds %}
-          <li data-testid="background-row">{{ b|with_detail }} (•{{ b.get('level', '') }})</li>
+          <li data-testid="background-row">{{ b|with_detail }} (•{{ b.get('level', '') }}){{ owner_note(b, char_data) }}</li>
         {% endfor %}
         {% for g in predator_type_grants %}
           <li data-testid="predator-type-grant">{{ g.name }} (•{{ g.level }})
@@ -402,7 +403,7 @@
           <div class="text-muted small mb-1">Merits</div>
           <ul class="mb-0 ps-3">
             {% for m in merits %}
-              <li>{{ m|with_detail }} (•{{ m.get('level', '') }})
+              <li>{{ m|with_detail }} (•{{ m.get('level', '') }}){{ owner_note(m, char_data) }}
                 {%- set flag = ls_check.merit_flags.get(loop.index0) %}
                 {% if flag == 'incompatible' %}<span class="badge bg-warning text-dark">Not open to clan</span>
                 {% elif flag == 'unchecked' %}<span class="badge bg-secondary">Clan not checked</span>{% endif %}
@@ -416,7 +417,7 @@
           <div class="text-muted small mb-1">Flaws</div>
           <ul class="mb-0 ps-3">
             {% for f in flaws %}
-              <li>{{ f|with_detail }} (•{{ f.get('level', '') }})</li>
+              <li>{{ f|with_detail }} (•{{ f.get('level', '') }}){{ owner_note(f, char_data) }}</li>
             {% endfor %}
           </ul>
         </div>

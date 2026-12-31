@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Additions say which background they belong to.** A Library, Creepy or other Haven
+  addition is recorded as part of one specific Haven (Mask and Fame likewise), an ally
+  group's Reliability as part of its Allies, and anything a Mawla, Retainer or Allies came
+  with as theirs. Two Havens that read the same are shown as "Haven #1" and "Haven #2".
+  - *Players:* the creator's Background Stories step asks "Whose is it?" for backgrounds
+    that may have come with someone. The spend form has "Belongs to", required when the
+    character has several Havens. The sheet pages show it after each entry, and now also
+    list backgrounds that were left out of "Merits & Backgrounds".
+  - *Staff:* Edit Sheet has a "What Belongs to What" card. Each change is audited
+    (`staff_sheet_belongs_to`) and costs no XP.
+  - *Existing sheets:* with one Haven the link is worked out. With several it reads "not
+    recorded" until staff set it. Nothing a Mawla, Retainer or Ally came with is assumed.
+  - *Reversals* use the record: what belonged to the removed background is what goes with
+    it, and what belongs to another Haven is left alone.
+  - The spend form no longer keeps the last trait's Current Dots for one not on the sheet.
+  - Links live in the sheet's JSON (`belongs_to`, `uid`, `background_owners`) and the
+    spend's existing `power_name`; no schema change. Not covered: the Discord bot and the
+    wish list do not ask for an owner, and re-importing a sheet replaces its links.
+
 - **Reversing an approved spend is one commit (Refs #589, #600).** The sheet undo was
   saved first, the refund second and the audit entry third, so a failure in between could
   take the dot off the sheet and leave its XP spent. Now all three are saved together or

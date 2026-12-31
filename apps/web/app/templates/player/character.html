@@ -3,6 +3,7 @@
 {% block title %}{{ char.character_name }} — XP{% endblock %}
 
 {% block content %}
+{% from 'player/_owner_note.html' import owner_note %}
 <!-- Character Hero -->
 {% set pct = ((earned_xp / total_xp) * 100)|round|int if total_xp > 0 else 0 %}
 {% set clan_slug = char.clan | lower | replace(' ', '-') if char.clan else '' %}
@@ -129,7 +130,7 @@
 {% set _s = sheet_data.get('skills', {}) %}
 {% set _spec = sheet_data.get('skill_specialties', {}) %}
 {% set _d = sheet_data.get('disciplines', []) %}
-{% set _m = sheet_data.get('merits', []) %}
+{% set _m = sheet_data|merits_and_backgrounds %}
 {% set _f = sheet_data.get('flaws', []) %}
 {% set _pp = sheet_data|predator_picks %}
 {% set _ls = sheet_data.get('loresheet_purchases', []) %}
@@ -229,7 +230,7 @@
                 <div class="sheet-group-label">Merits &amp; Backgrounds</div>
                 {% for m in _m %}
                 <div class="sheet-trait-row">
-                    <span class="sheet-trait-name">{{ m|with_detail }}</span>
+                    <span class="sheet-trait-name">{{ m|with_detail }}{{ owner_note(m, sheet_data) }}</span>
                     <span class="dot-pips">{% set lv=m.get('level',0) %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
                 </div>
                 {% endfor %}
@@ -251,7 +252,7 @@
                 <div class="sheet-group-label mt-2">Flaws</div>
                 {% for f in _f %}
                 <div class="sheet-trait-row">
-                    <span class="sheet-trait-name">{{ f|with_detail }}{% set _fp = f|flaw_parent(sheet_data) %}{% if _fp %}<small class="text-muted ms-1" data-testid="flaw-background">on {{ _fp }}</small>{% endif %}</span>
+                    <span class="sheet-trait-name">{{ f|with_detail }}{{ owner_note(f, sheet_data) }}</span>
                     <span class="dot-pips">{% set lv=f.get('level',0) %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
                 </div>
                 {% endfor %}
@@ -260,7 +261,7 @@
                 <div class="sheet-group-label mt-2">Predator Type Picks</div>
                 {% for p in _pp %}
                 <div class="sheet-trait-row" data-testid="predator-pick">
-                    <span class="sheet-trait-name">{{ p.label }}{% if p.type == 'flaw' %}{% set _pf = p|flaw_parent(sheet_data) %}{% if _pf %}<small class="text-muted ms-1" data-testid="flaw-background">on {{ _pf }}</small>{% endif %}{% endif %}</span>
+                    <span class="sheet-trait-name">{{ p.label }}{{ owner_note(p, sheet_data) }}</span>
                     <span class="dot-pips">{% set lv=p.level or 0 %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
                 </div>
                 {% endfor %}
@@ -722,6 +723,14 @@
                             <input type="text" class="form-control" name="power_name" id="power_name"
                                    placeholder="e.g., Mesmerize, Prowl, Sense the Unseen">
                             <div class="form-text" id="power-name-help">Enter the exact name of the discipline power you are purchasing. This updates your character sheet.</div>
+                        </div>
+
+                        <!-- What this advantage belongs to: filled and shown by JS when the sheet
+                             has more than one possible answer; the server checks the choice. -->
+                        <div class="mb-3 d-none" id="belongs-to-group">
+                            <label for="belongs_to" class="form-label fw-bold">Belongs to</label>
+                            <select class="form-select" name="belongs_to" id="belongs_to" disabled></select>
+                            <div class="form-text">Pick which of your backgrounds this is part of, or came with.</div>
                         </div>
 
                         <!-- Dots Row -->
@@ -1544,6 +1553,34 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // ═══ Living Sheet — pre-fill current dots from imported sheet data ═══
     const SHEET_DATA = {{ sheet_data | tojson if sheet_data else 'null' }};
+    // What each advantage on the sheet belongs to, and what a new one could
+    // (spend_form_data in background_owners.py).
+    const OWNER_DATA = {{ owner_data | tojson }};
+    const belongsToGroup = document.getElementById('belongs-to-group');
+    const belongsToSelect = document.getElementById('belongs_to');
+    const ownerKey = name => name.trim().toLowerCase().replace(/\s+/g, ' ');
+
+    // A Library needs a Haven: ask only when there are several. Anything else may
+    // have come with a Mawla, Retainer or Allies: offer those, but default to none.
+    function updateBelongsTo() {
+        if (!belongsToSelect) return;
+        const trait = ownerKey(traitNameInput ? traitNameInput.value : '');
+        const isAdvantage = spendCategory.value === 'Advantage (Merit/Background)' && trait && !SUBCATEGORY_ADVANTAGES[trait];
+        const kind = OWNER_DATA.parts[trait.split(' (')[0]];
+        let owners = isAdvantage ? OWNER_DATA.owners.filter(o => kind ? o.kind === kind : o.person) : [];
+        if (kind && owners.length < 2) owners = [];
+        const wanted = [kind ? '' : null, ...owners.map(o => o.name)].join('|');
+        if (belongsToSelect.dataset.options !== wanted) {
+            belongsToSelect.dataset.options = wanted;
+            belongsToSelect.replaceChildren(
+                new Option(kind ? `Choose which ${kind}...` : 'My character', ''),
+                ...owners.map(o => new Option(o.label, o.name)));
+        }
+        belongsToSelect.required = !!(kind && owners.length);
+        belongsToSelect.disabled = !owners.length;
+        belongsToGroup.classList.toggle('d-none', !owners.length);
+    }
+    if (belongsToSelect) belongsToSelect.addEventListener('change', autofillCurrentDots);
 
     function lookupCurrentDots(cat, traitName, powerName) {
         if (!SHEET_DATA || !traitName) return null;
@@ -1580,6 +1617,12 @@ document.addEventListener('DOMContentLoaded', function() {
             const lookupName = (trimmedPower && SUBCATEGORY_ADVANTAGES[trimmedTrait.toLowerCase()])
                 ? `${trimmedTrait} (${trimmedPower})`
                 : trimmedTrait;
+            const owned = OWNER_DATA.entries.filter(e => e.name === ownerKey(lookupName));
+            if (owned.length) {
+                const owner = belongsToSelect && !belongsToSelect.disabled ? belongsToSelect.value : '';
+                const e = owned.find(e => owner ? e.owner === owner : e.own);
+                return e ? e.level : 0;
+            }
             const m = merits.find(m => m.name && m.name.toLowerCase() === lookupName.toLowerCase());
             return m ? (m.level || 0) : null;
         }
@@ -1594,6 +1637,12 @@ document.addEventListener('DOMContentLoaded', function() {
         const dots = lookupCurrentDots(cat, trait, power);
         if (dots != null) {
             currentDots.value = dots;
+            currentDots.dataset.autofilled = dots;
+            calcCost();
+        } else if (currentDots.value === currentDots.dataset.autofilled) {
+            // Left over from the last trait, not typed by the player.
+            currentDots.value = 0;
+            delete currentDots.dataset.autofilled;
             calcCost();
         }
     }
@@ -1605,6 +1654,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // power-name-group toggle on every keystroke so it appears/disappears
         // live as the player types "status", not only on blur.
         traitNameInput.addEventListener('input', updateDotConstraints);
+        traitNameInput.addEventListener('input', updateBelongsTo);
         traitNameInput.addEventListener('input', calcCost);
     }
     if (powerNameInput) {
@@ -1620,6 +1670,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     spendCategory.addEventListener('change', function() {
         updateDotConstraints();
+        updateBelongsTo();
         autofillCurrentDots();
         calcCost();
     });

@@ -171,6 +171,10 @@ export const characterSchema = z.object({
     .optional()
     .default({}),
 
+  // Backgrounds that came with a Mawla, Retainer or Allies: {background: owner}
+  // (backgroundOwners.ts). Optional so older sheets load unchanged.
+  background_owners: z.record(z.string(), z.string()).optional(),
+
   notes: z.string().optional().default(""),
 
   // MCbN character creator extensions

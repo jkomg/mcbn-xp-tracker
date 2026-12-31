@@ -13,6 +13,8 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any, NamedTuple
 
+from .background_owners import (record_links, set_owner, spend_entries, spend_owner,
+                                spend_owner_problem, spend_owner_text)
 from .cc_background_stories import predator_type_grants
 from .cc_merit_detail import clean_detail
 from .cc_mystic_of_the_void import mystic_powers_display
@@ -113,7 +115,8 @@ _SUBCATEGORY_ADVANTAGES = {
 }
 
 
-def subcategory_label_for_trait(trait_name: str, spend_category: str | None = None) -> str | None:
+def subcategory_label_for_trait(trait_name: str, spend_category: str | None = None,
+                                power_name: str = '') -> str | None:
     """Return the sub-category label (e.g. 'Faction / Group') for a trigger
 
     trait like 'Status', or None if trait_name isn't one of
@@ -137,7 +140,22 @@ def subcategory_label_for_trait(trait_name: str, spend_category: str | None = No
         return 'Specialty'
     if spend_category != 'Advantage (Merit/Background)':
         return None
-    return _SUBCATEGORY_ADVANTAGES.get((trait_name or '').strip().lower())
+    label = _SUBCATEGORY_ADVANTAGES.get((trait_name or '').strip().lower())
+    # Any other advantage may say there which background it belongs to (background_owners.py).
+    return label or ('Belongs to' if spend_owner_text(power_name) else None)
+
+
+def _spend_advantages(data: dict, trait_name: str, power_name: str) -> list[dict]:
+    """The backgrounds and merits an advantage spend may mean, the sheet's order kept.
+
+    THE one lookup for the stale-rating guard, the name correction and the patch, so they
+    cannot disagree. Entries of the effective name; where a character has the same item for
+    two owners (a Library in each Haven), only those of the owner the spend names.
+    """
+    wanted = _effective_advantage_name(trait_name, power_name).lower()
+    named = [item for field in ('backgrounds', 'merits') for item in _list(data.get(field))
+             if isinstance(item, dict) and str(item.get('name') or '').lower() == wanted]
+    return spend_entries(data, trait_name, power_name, named)
 
 _SHEET_MARKER_START = '<!-- CHARACTER_SHEET -->'
 _SHEET_MARKER_END = '<!-- /CHARACTER_SHEET -->'
@@ -347,15 +365,7 @@ def advantage_sheet_level(character_name: str, trait_name: str, power_name: str 
     data = _load_approved_sheet_data(character_name)
     if data is None:
         return None
-    key = _effective_advantage_name(trait_name, power_name).lower()
-    for array_name in ('backgrounds', 'merits'):
-        items = data.get(array_name)
-        if not isinstance(items, list):
-            continue
-        for item in items:
-            if (item.get('name') or '').lower() == key:
-                return item.get('level')
-    return None
+    return next((item.get('level') for item in _spend_advantages(data, trait_name, power_name)), None)
 
 
 def _existing_rating(data: dict, category: str, trait_name: str, power_name: str) -> int | None:
@@ -380,17 +390,8 @@ def _existing_rating(data: dict, category: str, trait_name: str, power_name: str
         skills = data.get('skills')
         raw = skills.get(_skill_key(skills, trait)) if isinstance(skills, dict) else None
     elif category == 'Advantage (Merit/Background)':
-        key = _effective_advantage_name(trait, power_name).lower()
-        for array_name in ('backgrounds', 'merits'):
-            items = data.get(array_name)
-            if not isinstance(items, list):
-                continue
-            for item in items:
-                if isinstance(item, dict) and (item.get('name') or '').lower() == key:
-                    raw = item.get('level')
-                    break
-            if raw is not None:
-                break
+        raw = next((item['level'] for item in _spend_advantages(data, trait, power_name)
+                    if item.get('level') is not None), None)
     elif category in _VITAL_SHEET_FIELDS:
         raw = data.get(_VITAL_SHEET_FIELDS[category])
     if raw is None or isinstance(raw, bool):
@@ -416,6 +417,18 @@ def spend_staleness_problem(spend) -> str | None:
         return None
     power_name = (getattr(spend, 'power_name', '') or '').strip()
     held = _existing_rating(data, spend.spend_category, spend.trait_name, power_name)
+    if spend.spend_category == 'Advantage (Merit/Background)':
+        problem = spend_owner_problem(data, spend.trait_name, power_name)
+        if problem:
+            return f'{problem}: it is out of date. Deny it and ask the player to submit a new one'
+        if held is None and spend.current_dots and any(
+                _name_key(item.get('name')) == _name_key(spend.trait_name)
+                for field in ('backgrounds', 'merits') for item in _list(data.get(field))
+                if isinstance(item, dict)):
+            # Approving it would add a second one at new_dots for the price of the raise.
+            return (f'{spend.trait_name} on {spend.character_name}\'s sheet belongs to something '
+                    f'else than this request says: it is out of date. Deny it and ask the player '
+                    f'to submit a new one and pick what it belongs to')
     if held is None or held == spend.current_dots:
         return None
     return (
@@ -854,21 +867,21 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
         # — folded into the stored name as "Status (Tremere)", matching the
         # existing informal convention already present in sheet data.
         effective_name = _effective_advantage_name(trait_name, power_name)
-        key = effective_name.lower()
+        # Whatever was worked out from there being one Haven is written down before a
+        # second one can arrive.
+        record_links(data)
+        owner = spend_owner(data, trait_name, power_name)
         # Schema v7+ splits Backgrounds (Status, Resources, Contacts, Haven,
         # etc.) into their own array, separate from Merits — but both use the
         # same entry shape (`type` is always 'merit', it's just stored under
         # a different top-level key). Check both arrays for an existing entry
         # before appending a new one, so raising an existing background
         # doesn't create a stray duplicate in the wrong array.
-        for array_name in ('backgrounds', 'merits'):
-            items = data.get(array_name)
-            if not isinstance(items, list):
-                continue
-            for item in items:
-                if item.get('name', '').lower() == key:
-                    item['level'] = new_dots
-                    return True
+        for item in _spend_advantages(data, trait_name, power_name):
+            item['level'] = new_dots
+            if owner:
+                set_owner(item, owner)
+            return True
         # No existing entry in either array — this is a genuinely new
         # purchase. We can't reliably tell "new Background" from "new Merit"
         # from the trait name alone without duplicating the character-app's
@@ -877,16 +890,20 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
         # unless the caller knows, which it does for a donated-background
         # purchase.
         array_name = 'backgrounds' if known_background else 'merits'
-        data.setdefault(array_name, []).append({
+        entry = {
             'name': effective_name,
             'level': new_dots,
             'summary': '',
             'excludes': [],
             'type': 'merit',
-        })
+        }
+        if owner:
+            set_owner(entry, owner)
+        data.setdefault(array_name, []).append(entry)
         return True
 
     if category == 'Loresheet':
+        record_links(data)      # a dot can grant a second Haven
         purchases = data.setdefault('loresheet_purchases', [])
         # Avoid adding the same loresheet+dot twice (the same matcher as the approval's
         # repeat-purchase guard, #590)
@@ -994,8 +1011,7 @@ def plan_sheet_reversal(spend) -> SheetReversal:
         if _apply_reverse_patch(after, spend.spend_category, spend.trait_name, power_name,
                                 spend.current_dots, spend.new_dots):
             if rated:
-                named = [item for field in ('backgrounds', 'merits') for item in _list(before.get(field))
-                         if isinstance(item, dict) and _name_key(item.get('name')) == _name_key(label)]
+                named = _reversible_advantages(before, spend.trait_name, power_name)
                 return found._replace(after=after, held=spend.new_dots,
                                       twins=spend.spend_category not in _SKILL_CATEGORIES and len(named) > 1,
                                       change=f'{label} {spend.new_dots} to {spend.current_dots}')
@@ -1081,6 +1097,19 @@ class _RatingSlot(NamedTuple):
     put: Any        # put(new) stores a new rating; an advantage at 0 leaves the sheet
 
 
+def _reversible_advantages(data: dict, trait_name: str, power_name: str) -> list[tuple[str, dict]]:
+    """``(field, entry)`` for what an advantage spend being reversed may have bought.
+
+    By the owner the spend named, as the patch found it; by name alone when that finds
+    nothing, since staff may have linked the entry to something else after it was bought.
+    """
+    wanted = _name_key(_effective_advantage_name(trait_name, power_name))
+    named = [(field, item) for field in ('backgrounds', 'merits') for item in _list(data.get(field))
+             if isinstance(item, dict) and _name_key(item.get('name')) == wanted]
+    meant = spend_entries(data, trait_name, power_name, [item for _field, item in named])
+    return [(f, i) for f, i in named if any(i is m for m in meant)] or named
+
+
 def _rating_slots(data: dict, spend, power_name: str) -> list[_RatingSlot]:
     """Every place the sheet rates the trait this spend raised, however it is spelled.
 
@@ -1101,15 +1130,11 @@ def _rating_slots(data: dict, spend, power_name: str) -> list[_RatingSlot]:
         field = _VITAL_SHEET_FIELDS[category]
         return [keyed(data, field)] if data.get(field) is not None else []
     if category == 'Advantage (Merit/Background)':
-        wanted = _name_key(_effective_advantage_name(trait, power_name))
-        slots = []
         for field in ('backgrounds', 'merits'):
-            for item in _sheet_entries(data, field, 'name'):
-                if _name_key(item['name']) == wanted:
-                    slots.append(_RatingSlot(
-                        whole(item.get('level')),
-                        lambda new, item=item, field=field: set_entry_level(data, field, item, new)))
-        return slots
+            _sheet_entries(data, field, 'name')     # raises for a damaged one
+        return [_RatingSlot(whole(item.get('level')),
+                            lambda new, item=item, field=field: set_entry_level(data, field, item, new))
+                for field, item in _reversible_advantages(data, trait, power_name)]
     key_of = _normalize_skill_key if category in _SKILL_CATEGORIES else _name_key
     ratings = _sheet_part(data, 'skills' if category in _SKILL_CATEGORIES else 'attributes', dict)
     return [keyed(ratings, key) for key in ratings if key_of(key) == key_of(trait)]
@@ -1237,19 +1262,10 @@ def _apply_reverse_patch(data: dict, category: str, trait_name: str, power_name:
         return False
 
     if category == 'Advantage (Merit/Background)':
-        effective_name = _effective_advantage_name(trait_name, power_name)
-        key = effective_name.lower()
-        for array_name in ('backgrounds', 'merits'):
-            items = data.get(array_name)
-            if not isinstance(items, list):
-                continue
-            for item in items:
-                if item.get('name', '').lower() == key and item.get('level') == new_dots:
-                    if current_dots == 0:
-                        items.remove(item)
-                    else:
-                        item['level'] = current_dots
-                    return True
+        for field, item in _reversible_advantages(data, trait_name, power_name):
+            if item.get('level') == new_dots:
+                set_entry_level(data, field, item, current_dots)
+                return True
         return False
 
     if category == 'Loresheet':

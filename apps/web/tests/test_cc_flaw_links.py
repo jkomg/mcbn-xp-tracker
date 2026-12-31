@@ -18,7 +18,8 @@ from flask_wtf.csrf import CSRFProtect
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from app.blueprints import coteries as coteries_module  # noqa: E402
-from app.cc_flaw_links import flaw_parent, linked_flaws  # noqa: E402
+from app.background_owners import owner_note  # noqa: E402
+from app.cc_flaw_links import linked_flaws  # noqa: E402
 from app.db import (CharacterDraft, Coterie, CoterieAdvantage,  # noqa: E402
                     CoterieMember, DbCharacter, DbCharacterBackground, db)
 from app.db_service import DBService  # noqa: E402
@@ -109,7 +110,7 @@ def test_a_flaw_picked_at_the_predator_type_is_collected_with_its_detail():
     sheet['predatorType'] = _picks(_flaw('Creepy', background='Haven'), _bg('Retainer', 1))
     out = linked_flaws(sheet)
     assert out['haven'] == [{'name': 'Creepy', 'level': 1, 'label': 'Creepy'}]
-    assert flaw_parent(sheet['predatorType']['pickedMeritsAndFlaws'][0], sheet) == 'Haven'
+    assert owner_note(sheet['predatorType']['pickedMeritsAndFlaws'][0], sheet) == 'on Haven'
 
 
 def test_a_pick_the_sheet_also_holds_is_listed_once_with_the_sheets_entry():
@@ -134,13 +135,14 @@ def test_a_background_a_loresheet_grants_counts_as_held(monkeypatch):
     assert 'haven' in linked_flaws(_sheet([_flaw('Creepy', background='Haven')], backgrounds=[]))
 
 
-def test_flaw_parent_names_the_background_as_the_sheet_spells_it():
+def test_a_flaw_is_noted_on_the_background_the_sheet_holds():
     sheet = _sheet([_flaw('Creepy', background='haven')], backgrounds=[_bg('Haven', 2)])
-    assert flaw_parent(sheet['flaws'][0], sheet) == 'Haven'
-    assert flaw_parent(_flaw('Creepy'), sheet) == ''
-    assert flaw_parent(_flaw('Creepy', background='Mask'), sheet) == ''
-    assert flaw_parent('Creepy', sheet) == ''
-    assert flaw_parent(sheet['flaws'][0], None) == ''
+    assert owner_note(sheet['flaws'][0], sheet) == 'on Haven'
+    assert owner_note(_flaw('Creepy'), sheet) == 'on Haven'     # the only one it can be on
+    assert owner_note(_flaw('Enemy'), sheet) == ''
+    assert owner_note(_flaw('Stalkers', background='Mask'), sheet) == ''
+    assert owner_note('Creepy', sheet) == ''
+    assert owner_note(sheet['flaws'][0], None) == ''
 
 
 # ── The donation flow ────────────────────────────────────────────────────────
@@ -303,7 +305,7 @@ def test_approved_sheet_pages_show_a_linked_flaw_under_its_background():
                      backgrounds=[_bg('Haven', 2)]),
             'clan': 'Toreador', 'predatorType': {'name': 'Alleycat'}}
     for body in _approved_sheet_pages(data):
-        assert body.count('data-testid="flaw-background"') == 1
+        assert body.count('data-testid="owner-note"') == 2     # Creepy and Haunted
         assert 'on Haven</small>' in body
 
 
@@ -317,7 +319,7 @@ def test_approved_sheet_pages_show_a_linked_predator_pick_under_its_background()
     for body in _approved_sheet_pages(data):
         picks = re.findall(r'data-testid="predator-pick">(.*?)</div>', body, flags=re.S)
         assert len(picks) == 4
-        assert [('on Haven</small>' in p) for p in picks] == [True, False, False, False]
+        assert [('on Haven</small>' in p) for p in picks] == [True, True, False, False]
 
 
 # ── A hostile draft cannot break the donation pages ──────────────────────────
@@ -378,7 +380,7 @@ def _mask_sheet(level=2, flaws=None):
 
 def test_a_mask_in_merits_is_a_held_background():
     assert [f['name'] for f in linked_flaws(_mask_sheet())['mask']] == ['Known Corpse']
-    assert flaw_parent(_flaw('Known Corpse', background='Mask'), _mask_sheet()) == 'Mask'
+    assert owner_note(_flaw('Known Corpse', background='Mask'), _mask_sheet()) == 'on Mask'
 
 
 def test_a_mask_in_merits_needs_dots_and_other_merits_never_count():
@@ -448,7 +450,7 @@ def test_the_catalogue_grants_bankers_of_dunsirn_a_mask_staff_place_by_hand(buil
 def test_a_mask_a_loresheet_grants_is_a_held_background(built_catalog):
     sheet = _bankers()
     assert [f['name'] for f in linked_flaws(sheet)['mask']] == ['Known Corpse']
-    assert flaw_parent(sheet['flaws'][0], sheet) == 'Mask'
+    assert owner_note(sheet['flaws'][0], sheet) == 'on Mask'
 
 
 @_needs_catalog

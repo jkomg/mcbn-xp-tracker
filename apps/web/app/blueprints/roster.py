@@ -1,6 +1,7 @@
 """Character roster management routes."""
 
 import csv
+import hashlib
 import io
 import json
 import logging
@@ -13,6 +14,7 @@ from flask import (
 )
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
+from app.background_owners import apply_owner_form, owner_rows
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
@@ -1169,6 +1171,85 @@ def _trade_pick_panel(sheet_data) -> dict | None:
             'recorded': key is not None and isinstance(choices, dict) and key in choices}
 
 
+def _sheet_mark(draft) -> str:
+    """Tells the page's sheet from a later one; the owner form counts places on it."""
+    return hashlib.sha256((draft.character_data or '').encode()).hexdigest() if draft else ''
+
+
+@bp.route('/<name>/belongs-to', methods=['POST'])
+@require_staff
+def set_belongs_to(name):
+    """Staff: record which background each merit, flaw or background belongs to.
+
+    One UPDATE that also names the sheet that was read, so a save landing meanwhile is
+    not overwritten; the audit row is in the same transaction. Log-only: the Sheets
+    mirror carries no sheet JSON. The page's own sheet must still be the one saved,
+    because the form names entries by their place on it.
+    """
+    char_row = find_character(name)
+    if not char_row:
+        abort(404)
+    back = redirect(url_for('roster.edit_sheet', name=name))
+    draft = CharacterDraft.query.filter_by(roster_character_id=char_row.id, status='approved').first()
+    if not draft or not draft.character_data:
+        flash('No living sheet exists for this character yet.', 'danger')
+        return back
+    changed_meanwhile = ('The sheet changed while you were editing; nothing was saved. '
+                         'Check the choices below and save again.')
+    loaded = draft.character_data
+    if request.form.get('sheet') != _sheet_mark(draft):
+        flash(changed_meanwhile, 'danger')
+        return back
+    try:
+        data = json.loads(loaded)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        data = None
+    if not isinstance(data, dict):
+        flash('Living sheet JSON is invalid; fix it in the editor first.', 'danger')
+        return back
+
+    problem, changes = apply_owner_form(data, request.form)
+    if problem:
+        flash(f'{problem} Nothing was saved.', 'danger')
+        return back
+    if not changes:
+        flash('Nothing was changed.', 'info')
+        return back
+    details = 'Staff set what belongs to what: ' + '; '.join(changes)
+    try:
+        result = db.session.execute(
+            update(CharacterDraft)
+            .where(CharacterDraft.id == draft.id,
+                   CharacterDraft.status == 'approved',
+                   CharacterDraft.character_data == loaded)
+            .values(character_data=json.dumps(data), updated_at=datetime.now(timezone.utc))
+        )
+        if result.rowcount != 1:
+            db.session.rollback()
+            flash(changed_meanwhile, 'danger')
+            return back
+        db_service.stage_audit_row(
+            staff_user=get_staff_user(), action_type='staff_sheet_belongs_to',
+            target=char_row.character_name, details=details,
+        )
+        db.session.commit()
+    except Exception as exc:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        if commit_may_have_applied(exc):
+            logger.error('staff_sheet_belongs_to: commit outcome unknown', exc_info=True)
+            flash('Could not confirm the change was saved: the database did not answer. Check the '
+                  'sheet before trying again.', 'warning')
+        else:
+            logger.exception('staff_sheet_belongs_to failed')
+            flash('Could not save the change; nothing was changed. Try again.', 'danger')
+        return back
+    flash(details + '.', 'success')
+    return back
+
+
 @bp.route('/<name>/edit-sheet', methods=['GET', 'POST'])
 @require_staff
 def edit_sheet(name):
@@ -1202,6 +1283,8 @@ def edit_sheet(name):
             sheet_json=sheet_json,
             specialty_rows=_specialty_rows(sheet_data.get('skill_specialties')),
             trade_pick=_trade_pick_panel(sheet_data),
+            owner_rows=owner_rows(sheet_data),
+            sheet_mark=_sheet_mark(draft),
         )
 
     action = request.form.get('action', 'save')

@@ -505,7 +505,7 @@ def test_the_last_haven_under_its_own_label_still_takes_its_additions(mirror):  
     app = _character({**_two_havens('Haven (Loft)', 'x'), 'backgrounds': [{'name': 'Haven (Loft)', 'level': 2}]})
     _spend(app, ADVANTAGE, 'Haven (Loft)', 0, 2)
     page, text = _shown(app)
-    assert 'Creepy 1 removed (belongs to Haven)' in text and _boxes(page) == []
+    assert 'Creepy 1 removed (belongs to Haven (Loft))' in text and _boxes(page) == []
 
 
 def test_a_loresheet_dot_offers_to_take_what_it_granted(mirror, monkeypatch):  # noqa: F811

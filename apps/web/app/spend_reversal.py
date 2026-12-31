@@ -26,6 +26,10 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import func
 
+from app.background_owners import (
+    BACKGROUND_EXTRAS, FIELDS, Owner, entries, is_a, known_loresheets, link_of, owners,
+    spend_owner_text,
+)
 from app.character_sheet import (
     INGRAINED_CATEGORY, INGRAINED_SOURCE, _DISCIPLINE_CATEGORIES, _RITUAL_KINDS, _SKILL_CATEGORIES,
     SheetReversalRefused, _effective_advantage_name, _identify_loresheet, _list,
@@ -60,19 +64,6 @@ POWER_PREREQUISITES: dict[str, tuple[str, ...]] = {
     'Mask of Isolation': ('Mask of a Thousand Faces',),
     'Wrecker': ('Prowess',),
     'Master of Forms': ('Shapechange',),
-}
-
-# What the creator lists under each of these backgrounds, less the background itself and
-# the flaws that stand for having none (MeritsAndFlaws*.ts; a test keeps them in step).
-BACKGROUND_EXTRAS: dict[str, tuple[str, ...]] = {
-    'Haven': (
-        'Hidden Armory', 'Cell', 'Watchmen', 'Luxury', 'Business Establishment', 'Furcus',
-        'Laboratory', 'Library', 'Location', 'Machine Shop', 'Postern', 'Security System',
-        'Surgery', 'Warding', 'Mobile', 'Armored', 'Smugglers Stash', 'Spare Plates',
-        'Holy Ground', 'Shrine', 'Haunted', 'Creepy', 'Compromised', 'Shared', 'On the Rails',
-        'Temperamental'),
-    'Mask': ('Zeroed', 'Cobbler', 'Known Corpse', 'Known Blankbody'),
-    'Fame': ('Influencer', 'Enduring Fame', 'Streamer', 'Banned From...'),
 }
 
 
@@ -319,9 +310,16 @@ def _named(items: Any) -> list[dict]:
     return [i for i in _list(items) if isinstance(i, dict) and _key(i.get('name'))]
 
 
-def _trait(spend) -> str:
+def _sheet_name(spend) -> str:
+    """The name the sheet has the purchase under."""
     return _effective_advantage_name(spend.trait_name, spend.power_name) \
         if spend.spend_category == ADVANTAGE else spend.trait_name
+
+
+def _trait(spend) -> str:
+    """That name, and what the request said it belongs to: "Library (for Haven #2)"."""
+    owner = spend_owner_text(spend.power_name) if spend.spend_category == ADVANTAGE else ''
+    return _sheet_name(spend) + (f' (for {owner})' if owner else '')
 
 
 class _Need(NamedTuple):
@@ -431,7 +429,8 @@ def _approved(spend):
 
 
 def _bought(row) -> str:
-    what = f'{row.power_name} ({row.trait_name})' if row.power_name else row.trait_name
+    what = _trait(row) if row.spend_category == ADVANTAGE or not row.power_name else \
+        f'{row.power_name} ({row.trait_name})'
     return f'{what} {row.current_dots} to {row.new_dots}'
 
 
@@ -499,7 +498,7 @@ def _custom_entries(data: dict, spend) -> list[_Entry]:
     if category == ADVANTAGE:
         from app.blueprints.cc_admin import _read_merit_catalog
         known = {_key(e.get('name')) for e in _read_merit_catalog()[0]} | {
-            _key(_trait(row)) for row in others if row.spend_category == ADVANTAGE}
+            _key(_sheet_name(row)) for row in others if row.spend_category == ADVANTAGE}
         bought = spend.new_dots - spend.current_dots
         for field in ('backgrounds', 'merits'):
             for item in _named(data.get(field)):
@@ -591,7 +590,7 @@ def _access_lost(before: dict, after: dict, spend) -> list[str]:
     Mawla was used for, so each line carries the player's reason from the request.
     """
     from app.cc_merit_detail import _CLAN_DISCIPLINES
-    had, has = _teachers(_known_loresheets(before)), _teachers(_known_loresheets(after))
+    had, has = _teachers(known_loresheets(before)), _teachers(known_loresheets(after))
     if spend.spend_category == ADVANTAGE and _key(spend.trait_name) == 'mawla' and not spend.current_dots:
         had['Mawla'] = None         # also when the entry had been renamed
     lost = {name: opened for name, opened in had.items() if name not in has}
@@ -618,24 +617,9 @@ def _access_lost(before: dict, after: dict, spend) -> list[str]:
 # ── Linked items ─────────────────────────────────────────────────────────────
 
 def _advantage_kind(data: dict, spend) -> str:
-    wanted = _key(_trait(spend))
+    wanted = _key(_sheet_name(spend))
     backgrounds = {_key(b['name']) for b in _named(data.get('backgrounds'))}
-    return 'Background' if wanted in backgrounds or _trait(spend) in BACKGROUND_EXTRAS else 'Merit'
-
-
-def _known_loresheets(data: dict) -> dict:
-    """The sheet with each loresheet a spend bought (stored as typed) under its catalogue id,
-    so the creator's own code can say what it grants. For reading only."""
-    from app.cc_background_stories import _read_catalog
-    ids = {e.get('id') for e in _read_catalog()[0] if isinstance(e, dict)}
-    data = {**data, 'loresheet_purchases': copy.deepcopy(_list(data.get('loresheet_purchases')))}
-    for held in data['loresheet_purchases']:
-        if isinstance(held, dict) and not (
-                isinstance(held.get('loresheet_id'), str) and held['loresheet_id'] in ids):
-            found = _identify_loresheet(str(held.get('loresheet_id') or held.get('name') or ''))
-            if found.entries:
-                held['loresheet_id'] = found.entries[0]['id']
-    return data
+    return 'Background' if wanted in backgrounds or _sheet_name(spend) in BACKGROUND_EXTRAS else 'Merit'
 
 
 def _lost_grants(before: dict, after: dict) -> tuple[list[dict], list[str], bool]:
@@ -647,7 +631,7 @@ def _lost_grants(before: dict, after: dict) -> tuple[list[dict], list[str], bool
     if problem or not entries:
         return [], [], True
     (had, had_open), (have, have_open) = (
-        loresheet_effects(_known_loresheets(d), entries) for d in (before, after))
+        loresheet_effects(known_loresheets(d), entries) for d in (before, after))
 
     def ident(grant):
         return grant['loresheet_id'], grant['kind'], _key(grant['name']), grant['level']
@@ -661,26 +645,22 @@ def _lost_grants(before: dict, after: dict) -> tuple[list[dict], list[str], bool
     return lost, [c for c in had_open if c not in have_open], False
 
 
-def _is_a(name: Any, parent: str) -> bool:
-    """Whether an entry is that background, also with its own label: "Haven (Loft)", "Haven: Loft"."""
-    return re.match(rf'{re.escape(_key(parent))}\s*($|[(:,#\d\u2013-])', _key(name)) is not None
-
-
 def _count(data: dict, parent: str) -> int:
-    return sum(_is_a(item['name'], parent) for field in ('backgrounds', 'merits')
+    return sum(is_a(item['name'], parent) for field in ('backgrounds', 'merits')
                for item in _named(data.get(field)))
 
 
 def _additions(data: dict, parent: str):
-    """``(field, item, key)`` for each merit and flaw of a Haven, Mask or Fame. The sheet says
-    at most which of the three an entry belongs to, never which Haven. The key names the entry
-    by its place among equal ones, so it holds while others are taken off."""
+    """``(field, item, key)`` for each merit and flaw of a Haven, Mask or Fame, but for those
+    recorded as belonging to one the sheet holds. The key names the entry by its place among
+    equal ones, so it holds while others are taken off."""
     extras = {_key(n) for n in BACKGROUND_EXTRAS[parent]}
     seen: Counter = Counter()
-    for field in ('backgrounds', 'merits', 'flaws'):
+    held = owners(data)
+    for field in FIELDS:
         for item in _named(data.get(field)):
             name = _key(item['name'])
-            if _is_a(name, parent):
+            if is_a(name, parent) or link_of(item, data, held).state == 'linked':
                 continue
             if _key(item.get('background')) == _key(parent) or name.split(' (')[0] in extras:
                 same = (field, name, _int(item.get('level')))
@@ -688,14 +668,54 @@ def _additions(data: dict, parent: str):
                 yield field, item, json.dumps([*same, seen[same]])
 
 
+def _take_what_belonged(before: dict, data: dict, take, notes: list[str]) -> None:
+    """Take off `data` everything that belonged to something `before` held and `data` does not,
+    and then what belonged to that."""
+    def gone(owner: Owner, now: list[Owner]) -> bool:
+        if owner.id:
+            return owner.id not in {o.id for o in now}
+        # Nothing has been linked to it by id, so its name was enough to tell it.
+        def plain(o: Owner) -> str:
+            return re.sub(r' #\d+$', '', o.name)
+        return plain(owner) not in {plain(o) for o in now}
+
+    held = owners(before)
+    # Matched by place among equal entries: `data` is a copy of `before` with some taken off.
+    def places(sheet: dict):
+        seen: Counter = Counter()
+        for field, item in entries(sheet):
+            same = json.dumps([field, {k: v for k, v in item.items() if k != 'level'}], sort_keys=True)
+            seen[same] += 1
+            yield (same, seen[same]), field, item
+
+    owner_of = {place: link_of(item, before, held).owner for place, _field, item in places(before)}
+    noted: set = set()
+    changed = True
+    while changed:
+        changed = False
+        now = owners(data)
+        for place, field, item in list(places(data)):
+            owner = owner_of.get(place)
+            if not owner or not gone(owner, now) or place in noted:
+                continue
+            if field == 'picks':
+                noted.add(place)
+                notes.append(f'{item["name"].strip()} was picked with the predator type and belonged '
+                             f'to {owner.name}. It is left alone: check it by hand.')
+                continue
+            take(field, item, None, f'belongs to {owner.name}')
+            changed = True
+            break       # places are counted afresh
+
+
 def _take_off_linked(before: dict, after: dict, spend
                      ) -> tuple[dict, list[str], list[str], list[tuple[str, str]], tuple[str, ...]]:
     """``(sheet, changes, notes, maybe, kept)``: `after` with everything that came with the purchase off it.
 
     A loresheet dot takes the backgrounds, merits and flaws it grants, by the dots granted,
-    where the sheet lists them. A Haven, Mask or Fame that is gone altogether takes its own
-    merits and flaws. Where another one stays, the sheet cannot say whose they are: they are
-    ``maybe``, for staff to tick. Anything granted that cannot be pinned to one entry becomes
+    where the sheet lists them. What is recorded as belonging to something that is gone goes
+    with it. A Haven, Mask or Fame that is gone altogether takes its own merits and flaws.
+    Where another one stays, those with no owner recorded are ``maybe``, for staff to tick. Anything granted that cannot be pinned to one entry becomes
     a note.
     """
     from app.cc_flaw_links import LINK_PARENTS, _held_backgrounds
@@ -744,7 +764,9 @@ def _take_off_linked(before: dict, after: dict, spend
         notes += [f'This dot came with a choice the site has no record of ({c}). Check by hand '
                   f'whether anything on the sheet came from it.' for c in choices]
 
-    had, has = _held_backgrounds(_known_loresheets(before)), _held_backgrounds(_known_loresheets(data))
+    _take_what_belonged(before, data, take, notes)
+
+    had, has = _held_backgrounds(known_loresheets(before)), _held_backgrounds(known_loresheets(data))
     had_names, has_names = {_key(n) for n in had.values()}, {_key(n) for n in has.values()}
     maybe: list[tuple[str, str]] = []
     kept: tuple[str, ...] = ()
@@ -752,7 +774,7 @@ def _take_off_linked(before: dict, after: dict, spend
         lost = (_count(before, parent) > _count(data, parent)
                 or _key(parent) in had_names - has_names
                 # The entry this spend bought had been renamed and is gone.
-                or (spend.spend_category == ADVANTAGE and _is_a(spend.trait_name, parent)
+                or (spend.spend_category == ADVANTAGE and is_a(spend.trait_name, parent)
                     and sum(len(_list(after.get(f))) for f in ('backgrounds', 'merits'))
                     < sum(len(_list(before.get(f))) for f in ('backgrounds', 'merits'))))
         if not lost:
@@ -776,7 +798,7 @@ def _take_off_linked(before: dict, after: dict, spend
 def _tracked(spend):
     if spend.spend_category != ADVANTAGE:
         return []
-    wanted = {_key(spend.trait_name), _key(_trait(spend))}
+    wanted = {_key(spend.trait_name), _key(_sheet_name(spend))}
     return [row for row in DbCharacterBackground.query.filter(
         name_matches(DbCharacterBackground.character_name, spend.character_name))
         if _key(row.background_name) in wanted]
