@@ -240,6 +240,15 @@ def _row_to_ledger(row: DbLedgerEntry) -> LedgerEntry:
     )
 
 
+class DenyRefused(ValueError):
+    """A Deny refused because the spend is not Pending (#650).
+
+    Raised after the session has been rolled back: nothing was written. The message is
+    meant for staff. Only a pending spend can be denied; an approved one has to be
+    reversed, because Reverse is what takes its dot off the sheet.
+    """
+
+
 class ApprovalRefused(ValueError):
     """An approval that must not go ahead, found under the write lock (#577).
 
@@ -1085,14 +1094,39 @@ class DBService:
 
     def deny_spend(self, row_index: int, reviewer: str,
                    notes: str = '') -> None:
-        row = db.session.get(DbSpendRequest, row_index)
-        if not row:
-            raise ValueError(f'Spend request not found: {row_index}')
-        row.status = 'Denied'
-        row.verified_cost = 0
-        row.reviewed_by = reviewer
-        row.review_date = _now_str()
-        row.st_notes = notes
+        """Deny a Pending spend request; raises DenyRefused (a ValueError) for any other status.
+
+        The status is checked in the same statement that sets it (one UPDATE ... WHERE
+        status = 'pending'), so an approval that lands after the caller read the spend
+        cannot be denied: that would give the XP back (it is derived from approved rows)
+        and leave the dot on the sheet (#650). A refused Deny writes nothing.
+        """
+        table = DbSpendRequest.__table__
+        result = db.session.execute(
+            table.update().where(table.c.id == row_index, func.lower(table.c.status) == 'pending')
+            .values(status='Denied', verified_cost=0, reviewed_by=reviewer,
+                    review_date=_now_str(), st_notes=notes)
+        )
+        if result.rowcount != 1:
+            db.session.rollback()
+            # Read again for the wording only; nothing here can change the outcome.
+            row = db.session.get(DbSpendRequest, row_index)
+            if row is None:
+                raise ValueError(f'Spend request not found: {row_index}')
+            db.session.refresh(row)
+            status = (row.status or '').strip().lower()
+            if status == 'denied':
+                raise DenyRefused('This spend request has already been denied.')
+            if status == 'approved':
+                raise DenyRefused(
+                    'This spend request has already been approved, so it cannot be denied. '
+                    'To take it back, use Reverse on the Spend History page: that restores '
+                    'the XP and takes the dot off the sheet.'
+                )
+            raise DenyRefused(
+                f'Only a pending spend request can be denied (this one is '
+                f'{row.status or "of no known status"}).'
+            )
         db.session.commit()
 
     def reverse_spend(self, row_index: int, staff: str, notes: str = '') -> dict:

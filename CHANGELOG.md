@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Deny is refused unless the spend is pending (Fixes #650).** Staff could press Deny on
+  an already **approved** spend: it became Denied with a cost of 0, so its XP came back
+  (XP is derived from approved spend rows), but the dot stayed on the character's sheet,
+  because only Reverse takes the dot off. `DBService.deny_spend` is now one status-checked
+  `UPDATE ... WHERE status = 'pending'`, like the approval writes, so an approval landing
+  between the route's read and the write cannot be denied either. A refused Deny changes
+  nothing (no status, cost, audit row, Sheets-mirror call or success message) and tells the
+  staff member why; for an approved spend the message points to Reverse on the Spend
+  History page. A spend's own page (`/spends/<id>`) now shows Approve and Deny only while
+  it is pending, a Reverse form when it is approved, and a plain status card otherwise (the
+  pending queue already listed only pending spends, and Spend History already offered
+  Reverse on approved ones). Nothing repairs a spend that was already denied this way:
+  it reads `status = 'Denied'` and `verified_cost = 0` while its dot is on the sheet (the
+  audit log has an `approve_spend` entry and then a `deny_spend` entry for the same
+  character and trait). No schema or migration change. Tests:
+  `tests/test_deny_pending_only_650.py`.
+
 - **Staff sheet editor: creating a sheet by hand works, and Save no longer overwrites
   newer changes (Fixes #643, #644).** *#643:* Save on a character with no living sheet
   raised an `IntegrityError` (the new draft was built with `player_discord_id=None` on a

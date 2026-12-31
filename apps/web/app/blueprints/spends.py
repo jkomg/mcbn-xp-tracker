@@ -13,7 +13,7 @@ from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_po
 from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
 from app.db_errors import commit_may_have_applied as _commit_may_have_applied
-from app.db_service import ApprovalRefused
+from app.db_service import ApprovalRefused, DenyRefused
 from app.xp_rules import validate_spend_request
 from app.character_sheet import (
     stage_character_patch, find_trait_sheet_match, subcategory_label_for_trait,
@@ -469,14 +469,18 @@ def deny(row_id):
     if not spend:
         abort(404)
 
-    if spend.status.lower() == 'denied':
-        flash('This spend request has already been denied.', 'warning')
-        return redirect(url_for('spends.pending'))
-
     notes = request.form.get('notes', '')[:1000]
     staff = get_staff_user()
 
-    db_service.deny_spend(row_id, staff, notes)
+    try:
+        # Refused unless the spend is still Pending, decided by the write itself (#650):
+        # nothing is changed, logged or mirrored for a refused Deny.
+        db_service.deny_spend(row_id, staff, notes)
+    except DenyRefused as exc:
+        flash(str(exc), 'warning')
+        return redirect(url_for('spends.review', row_id=row_id))
+    except ValueError:
+        abort(404)      # the spend was deleted since it was read
     db_service.log_action(
         staff_user=staff,
         action_type='deny_spend',
