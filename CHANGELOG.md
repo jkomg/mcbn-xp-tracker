@@ -15,15 +15,17 @@
   clan, age category, sect, PvP consent and creation XP, and deleting a ledger entry records what it was. Entries made
   before this release keep their old wording. A staff deletion of a coterie is recorded for each donor whose background returns.
   *What players could not read before:* staff names on these entries, creation XP
-  changes, and existing entries of the listed types. A note typed when blanking a
+  changes, and existing entries of the listed types, including reasons typed when
+  reversing a spend (that form now says so). A note typed when blanking a
   background before this release was on a form that did not say so and stays hidden from
   the changelog; that form now says the player can read it. *Not in the changelog:*
   requests still waiting for review, denied claims, and changes to staff-only roster
   fields (notes, enemy, channel, player link). An approved spend that found nothing to
   change on the sheet still reads as approved. *Also changed:* a ledger entry can only
   be deleted from the character it belongs to; an approved import, a sheet edit or a
-  sheet deletion commits together with its entry; and saving or deleting a sheet that
-  was replaced meanwhile is refused.
+  sheet deletion commits together with its entry; and in the sheet
+  editor, saving or deleting a sheet that was replaced meanwhile is refused. A roster
+  edit writes a second audit entry, with the values.
   *Names:* the changelog follows a rename, except that a character renamed to a deleted
   one's name loses its entries from before that deletion, and
   a new character does not inherit the entries of a deleted one with the same name.

@@ -176,7 +176,7 @@ def get_changelog(character: DbCharacter) -> tuple[list[dict], bool]:
             details = details.removeprefix(_NOTE_PREFIX)
             summary, changes = details, []
         else:
-            if row.action_type == 'staff_background_blank' and _PRIVATE_BLANK_NOTE in details:
+            if row.action_type == 'staff_background_blank' and PUBLIC_BLANK_NOTE not in details:
                 details = details.split(_PRIVATE_BLANK_NOTE)[0]
             summary, *changes = details.split('\n• ')
         entries.append({'when': _when(row.timestamp), 'who': row.staff_user or 'Unknown',

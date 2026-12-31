@@ -65,7 +65,7 @@
       <form method="POST" action="{{ url_for('spends.reverse', row_id=spend.row_index) }}"
             onsubmit="return confirm('Reverse this approved spend? This restores the XP and puts it back in the pending queue.');">
         <div style="margin-bottom:8px;">
-          <label for="reverse_notes-{{ spend.row_index }}" class="dp-detail-label" style="display:block;margin-bottom:4px;">Reason <span style="text-transform:none;font-weight:400;">(optional)</span></label>
+          <label for="reverse_notes-{{ spend.row_index }}" class="dp-detail-label" style="display:block;margin-bottom:4px;">Reason <span style="text-transform:none;font-weight:400;">(optional, the player can read it in the changelog)</span></label>
           <textarea class="form-control form-control-sm" id="reverse_notes-{{ spend.row_index }}" name="notes" rows="2" style="max-width:420px;"></textarea>
         </div>
         <button type="submit" class="dp-btn" style="color:#e2a53d;border-color:rgba(226,165,61,.4);background:rgba(226,165,61,.1);">Reverse Spend</button>

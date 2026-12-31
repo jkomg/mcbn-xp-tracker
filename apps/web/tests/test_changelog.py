@@ -94,10 +94,10 @@ def test_the_full_page_and_the_fragment_carry_the_same_entries(app):
 
 def test_an_old_private_blanking_note_is_left_out_and_a_new_one_shown(app):
     _log(app, 'staff_background_blank', 'Herd: blanked 1 dot(s), release night 9, note: secret')
-    _log(app, 'staff_background_blank', f'Fame: blanked 1 dot(s), release night 9{PUBLIC_BLANK_NOTE}hello')
+    _log(app, 'staff_background_blank', f'Fame: blanked 1 dot(s), release night 9{PUBLIC_BLANK_NOTE}hello, note: all of it')
     page = _page(app)
     assert 'Herd: blanked 1 dot(s), release night 9' in page and 'secret' not in page
-    assert 'hello' in page
+    assert 'hello, note: all of it' in page
 
 
 def test_text_is_escaped(app):

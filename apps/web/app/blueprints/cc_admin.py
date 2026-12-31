@@ -904,7 +904,7 @@ def draft_approve(draft_id):
                 background_key=bg_key,
             ).first()
             if existing:
-                if existing.dots_total != dots:
+                if new_char is None and existing.dots_total != dots:
                     rerated.append(f'{existing.background_name} {existing.dots_total} → {dots}')
                 existing.dots_total = dots
                 # A lower rating can no longer hold every outstanding lot. Same
