@@ -1536,6 +1536,104 @@ def creation_allocate(slug: str):
     return redirect(url_for('coteries.view', slug=slug))
 
 
+_DOMAIN_RATINGS = ('chasse', 'lien', 'portillon')
+
+
+def _unexplained_pool_spend(coterie: Coterie) -> int:
+    """Dots drained from the creation pool that no trait on the sheet accounts for.
+
+    Allocating to Chasse, Lien or Portillon writes no row: the dots go straight onto
+    the rating and out of the pool, and the schema records how many went into which
+    rating nowhere. So the amount a take-back may return is derived, not stored: what
+    the pool says has been spent (`_creation_budget()['used']`), less every dot an
+    advantage row could explain.
+
+    *Every* non-flaw advantage row is counted as explained, whoever wrote it and
+    whatever its `added_by` says. A staff-added advantage (`add_advantage`, no pool
+    drain) cannot be told apart from a member's by that string: it holds the member's
+    character name, so a character literally named `staff` is indistinguishable from the
+    staff marker, and trusting it let that member's pool advantage be mistaken for free.
+    Nothing but the string separates the two and the schema may not change, so the
+    ambiguous row is resolved the safe way: treated as paid for. The consequence is
+    deliberate and one-sided: a staff-added advantage (or a donated background) reduces
+    what members can take back, never the reverse, so the answer only ever errs low.
+
+    The result is the most that creation can have put into the domain ratings, and it
+    never exceeds what was spent, so returning it dot for dot cannot refill the pool
+    past what the members were given. What it cannot know is which rating those dots
+    went into: staff may have moved them (`update_domain`), so a take-back is bounded
+    by this total and by the chosen rating being above 0, not by that rating's own
+    history.
+    """
+    explained = sum(a.dots for a in coterie.advantages if a.advantage_type != 'flaw')
+    return max(0, _creation_budget(coterie)['used'] - explained)
+
+
+@bp.route('/<slug>/creation/take-back/<rating>', methods=['POST'])
+@require_login
+def creation_take_back(slug: str, rating: str):
+    """Member takes one creation dot back out of Chasse, Lien or Portillon (#653).
+
+    The undo for `creation_allocate` to a domain rating, which leaves no row for
+    `creation_remove` to delete. One dot per request, under the same formation lock and
+    member checks as `creation_remove`, and bounded by `_unexplained_pool_spend`.
+    """
+    if rating not in _DOMAIN_RATINGS:
+        abort(404)
+    coterie = _get_coterie_or_404(slug)
+
+    if not _is_forming(coterie):
+        flash('Cannot edit allocations after sign-off.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+
+    discord_id = get_player_discord_id()
+    member = _get_acting_member(coterie, discord_id)
+    if member is None:
+        abort(403)
+    member_id, actor_name = member.id, member.character.character_name
+
+    # Lock first, then read the rating and the pool: the dot goes back to the pool, so
+    # it must not land after a submission validated a spent pool, or after sign-off,
+    # and a second request for the same dot must see the first one's write.
+    if not _lock_forming(coterie):
+        flash('Cannot edit allocations after sign-off.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+    member = _member_under_lock(coterie, member_id)
+    if member is None:
+        return _refuse(slug, _NOT_A_MEMBER)
+    problem = _acting_problem(member, discord_id)
+    if problem:
+        return _refuse(slug, problem)
+
+    label = rating.title()
+    current = getattr(coterie, rating)
+    if current < 1:
+        return _refuse(slug, f'{label} is 0: there is nothing to take back.', 'warning')
+    if _unexplained_pool_spend(coterie) < 1:
+        return _refuse(
+            slug,
+            f'No creation dot was spent on a domain rating, so none can be returned '
+            f'from {label}: its dots were set by staff, not paid from the pool.',
+            'warning',
+        )
+
+    setattr(coterie, rating, current - 1)
+    _credit_pool(coterie, 1, prefer=member)
+    coterie.updated_at = datetime.now(timezone.utc)
+    # The audit row is staged on the session and committed with the rating and pool
+    # change: one transaction, written once, only on success (every refusal above
+    # rolled back before this point).
+    if not _commit_audited(
+            f'player:{actor_name}', 'coterie_creation_dot_taken_back', coterie.name,
+            f'{actor_name} took a creation dot back from {label}: {label} '
+            f'{current} -> {current - 1}, pool {_creation_budget(coterie)["left"]} '
+            'dot(s) unspent.',
+            f'take a dot back from {label}'):
+        return redirect(url_for('coteries.view', slug=slug))
+    flash(f'Took a dot back from {label} — 1 creation dot returned to the pool.', 'info')
+    return redirect(url_for('coteries.view', slug=slug))
+
+
 @bp.route('/<slug>/creation/flaw', methods=['POST'])
 @require_login
 def creation_flaw(slug: str):
