@@ -54,6 +54,42 @@ _STAFF_KINDS = frozenset({'staffPowerCheck', 'requiresPower', 'amalgamSubstitute
 _KIND_LABEL = {'background': 'Background', 'merit': 'Merit', 'flaw': 'Flaw'}
 
 
+# How deep a catalogue pick may nest before this page gives up and says it cannot show it.
+_MAX_DEPTH = 6
+
+
+class _CannotShow(Exception):
+    """An effect or option this page cannot show: the lookup reports it as unknown."""
+
+
+@dataclass(frozen=True)
+class Option:
+    """One option of a pick: its label as the player sees it, what it adds, and what it asks next."""
+    label: str
+    gives: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+    choices: tuple['Choice', ...] = ()
+
+
+@dataclass(frozen=True)
+class Choice:
+    """A choice nobody has made: ``text`` and, for a pick, every option, nested as the catalogue has them."""
+    text: str
+    options: tuple[Option, ...] = ()
+
+    @property
+    def has_nested(self) -> bool:
+        return any(o.choices for o in self.options)
+
+    def flat(self) -> str:
+        """One line for a flash message: the options one level deep (the page shows the rest)."""
+        if not self.options:
+            return self.text
+        shown = ' | '.join(o.label + (f' → {", ".join(o.gives)}' if o.gives else '') for o in self.options)
+        more = ' Each option then has further choices: see the review page.' if self.has_nested else ''
+        return f'{self.text}: {shown}.{more}'
+
+
 @dataclass(frozen=True)
 class DotGives:
     """The lookup's answer. ``state`` is one of:
@@ -70,6 +106,7 @@ class DotGives:
     dot_name: str = ''
     gives: tuple[str, ...] = ()
     choices: tuple[str, ...] = ()
+    option_choices: tuple[Choice, ...] = ()
     notes: tuple[str, ...] = ()
     reason: str = ''
 
@@ -98,8 +135,9 @@ class DotGives:
             parts.append(f'What it gives could not be looked up ({self.reason}).')
         if self.gives:
             parts.append('It gives: ' + '; '.join(self.gives) + '.')
-        if self.choices:
-            parts.append('Choices nobody has made yet: ' + '; '.join(self.choices) + '.')
+        if self.choices or self.option_choices:
+            parts.append('Choices nobody has made yet: '
+                         + '; '.join([*self.choices, *(c.flat() for c in self.option_choices)]) + '.')
         parts.append(self.instruction)
         return ' '.join(parts)
 
@@ -132,32 +170,72 @@ def effect_line(effect: dict) -> str | None:
     return None
 
 
-def _option_detail(effect: dict) -> str | None:
-    """For an open ``pick``: what each option gives, when any option gives anything."""
-    options = effect.get('options') if isinstance(effect.get('options'), list) else []
-    parts = []
+def _effects_of(effects: Any, depth: int) -> tuple[tuple[str, ...], tuple[str, ...], tuple[Choice, ...]]:
+    """``(gives, notes, choices)`` for the effects inside one option of a pick.
+
+    A nested pick, a split and a specialty the player has not named are choices, shown
+    with their own options; anything else that adds to the sheet is a line. An effect this
+    page does not know raises _CannotShow rather than being left out.
+    """
+    if depth > _MAX_DEPTH or not isinstance(effects, list):
+        raise _CannotShow
+    gives: list[str] = []
+    notes: list[str] = []
+    choices: list[Choice] = []
+    for effect in effects:
+        if not isinstance(effect, dict):
+            raise _CannotShow
+        kind = effect.get('kind')
+        if kind == 'pick':
+            choices.append(_pick_choice(effect, depth + 1))
+        elif kind == 'split':
+            line = _split_choice(effect)
+            if line is None:
+                raise _CannotShow
+            choices.append(Choice(line))
+        elif kind == 'specialty' and not (isinstance(effect.get('name'), str) and effect['name']):
+            skill = effect.get('skill') if isinstance(effect.get('skill'), str) else ''
+            choices.append(Choice(f'name your {_title(skill)} specialty'))
+        elif kind == 'bonus':
+            if isinstance(effect.get('text'), str):
+                notes.append(effect['text'])
+        elif kind == 'discipline':
+            for name in effect.get('disciplines') if isinstance(effect.get('disciplines'), list) else []:
+                line = effect_line({**effect, 'name': name}) if isinstance(name, str) else None
+                if line:
+                    gives.append(line)
+        elif kind in ('background', 'merit', 'flaw', 'specialty'):
+            line = effect_line(effect)
+            if not line:
+                raise _CannotShow
+            gives.append(line)
+        else:
+            raise _CannotShow
+    return tuple(gives), tuple(notes), tuple(choices)
+
+
+def _pick_choice(effect: dict, depth: int = 0) -> Choice:
+    """An open ``pick`` with every option's label, what it gives and the choices inside it."""
+    options = effect.get('options')
+    if not isinstance(options, list):
+        raise _CannotShow
+    prompt = effect.get('prompt') if isinstance(effect.get('prompt'), str) else 'the options'
+    out = []
     for option in options:
         if not isinstance(option, dict) or not isinstance(option.get('label'), str):
-            continue
-        lines = []
-        for sub in option.get('effects') or []:
-            line = effect_line(sub) if isinstance(sub, dict) else None
-            line = line or (_choice_line(sub) if isinstance(sub, dict) else None)
-            if line:
-                lines.append(line)
-        parts.append(f'{option["label"]} → {", ".join(lines)}' if lines else option['label'])
-    prompt = effect.get('prompt') if isinstance(effect.get('prompt'), str) else 'the options'
-    if not parts or not any('→' in p for p in parts):
+            raise _CannotShow
+        gives, notes, choices = _effects_of(option.get('effects') or [], depth)
+        out.append(Option(option['label'], gives, notes, choices))
+    return Choice(f'Options for "{prompt}"', tuple(out))
+
+
+def _split_choice(effect: dict) -> str | None:
+    """``place 3 dots among Allies, Contacts`` for a split, the words loresheet_effects uses."""
+    options = [o for o in effect.get('options') or [] if isinstance(o, str)]
+    total = effect.get('total') if isinstance(effect.get('total'), int) else 0
+    if not options or total < 1:
         return None
-    return f'Options for "{prompt}": ' + ' | '.join(parts)
-
-
-def _choice_line(effect: dict) -> str | None:
-    if effect.get('kind') == 'split':
-        options = [o for o in effect.get('options') or [] if isinstance(o, str)]
-        total = effect.get('total') if isinstance(effect.get('total'), int) else 0
-        return f'{total} dots to place among {", ".join(options)}'
-    return None
+    return f'place {total} dot{"" if total == 1 else "s"} among {", ".join(options)}'
 
 
 def _without(entry: dict, *, any_dot: bool, dot_effects: bool) -> dict:
@@ -192,8 +270,8 @@ def _held_numbers(data: dict | None, entry_ids: set[str], entries: list[dict], f
 
 
 def _read_one(entry: dict, dot: dict, number: int, any_dot_given: bool) -> tuple | None:
-    """``(gives, choices, notes)`` for one catalogue dot, or None when an effect on it is
-    one this module cannot show."""
+    """``(gives, choices, option_choices, notes)`` for one catalogue dot, or None when an
+    effect on it is one this module cannot show."""
     effects = dot.get('effects')
     if not isinstance(effects, list):
         return None
@@ -216,11 +294,13 @@ def _read_one(entry: dict, dot: dict, number: int, any_dot_given: bool) -> tuple
         if line and line not in gives:
             gives.append(line)
     choices = list(open_choices)
+    option_choices: list[Choice] = []
     for effect in effects:
         if effect.get('kind') == 'pick':
-            detail = _option_detail(effect)
-            if detail:
-                choices.append(detail)
+            try:
+                option_choices.append(_pick_choice(effect))
+            except _CannotShow:
+                return None
         elif effect.get('kind') == 'staffPowerCheck' and isinstance(effect.get('text'), str):
             notes.append(f'Staff check: {effect["text"]}')
         elif effect.get('kind') == 'requiresPower':
@@ -229,7 +309,7 @@ def _read_one(entry: dict, dot: dict, number: int, any_dot_given: bool) -> tuple
         elif effect.get('kind') == 'amalgamSubstitute':
             notes.append(f'{_title(str(effect.get("discipline")))} stands in for '
                          f'{" or ".join(_title(str(i)) for i in effect.get("instead") or [])} in an amalgam')
-    return tuple(gives), tuple(choices), tuple(dict.fromkeys(notes))
+    return tuple(gives), tuple(choices), tuple(option_choices), tuple(dict.fromkeys(notes))
 
 
 def dot_gives(character_name: str, trait_name: str, dot: Any) -> DotGives:
@@ -289,11 +369,11 @@ def _dot_gives(character_name: str, typed: str, number: int | None, unknown) -> 
     if any(r[1] != results[0][1] for r in results):
         return unknown(f'the catalogue lists {printed} more than once and the copies differ',
                        loresheet=printed)
-    dot, (gives, choices, notes) = results[0]
+    dot, (gives, choices, option_choices, notes) = results[0]
     name = str(dot.get('name') or '')
-    state = 'gives' if gives or choices else 'nothing'
-    return DotGives(state, typed, number, loresheet=printed, dot_name=name,
-                    gives=gives, choices=choices, notes=notes)
+    state = 'gives' if gives or choices or option_choices else 'nothing'
+    return DotGives(state, typed, number, loresheet=printed, dot_name=name, gives=gives,
+                    choices=choices, option_choices=option_choices, notes=notes)
 
 
 def spend_dot_gives(spend: Any) -> DotGives | None:

@@ -1,5 +1,16 @@
 {# What a Loresheet spend's dot gives, for staff to add by hand (#648). Display only.
    Expects `gives` (cc_loresheet_spend_gives.DotGives). Everything printed is autoescaped. #}
+{% macro choice_item(choice) %}
+<li>{{ choice.text }}{% if choice.options %}:
+  <ul style="margin:2px 0 4px 18px;padding:0;">
+    {% for option in choice.options %}
+    <li>{{ option.label }}{% if option.gives %} → {{ option.gives | join(', ') }}{% endif %}{% for note in option.notes %} <span style="opacity:.75;">(play note: {{ note }})</span>{% endfor %}
+      {% if option.choices %}<ul style="margin:2px 0 4px 18px;padding:0;">{% for inner in option.choices %}{{ choice_item(inner) }}{% endfor %}</ul>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+{% endif %}</li>
+{% endmacro %}
 {% if gives %}
 <div class="loresheet-gives" data-state="{{ gives.state }}"
      style="border:1px solid {{ '#e2a53d' if gives.needs_hand_work else 'rgba(128,128,128,.4)' }};border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;">
@@ -13,10 +24,11 @@
     {% for line in gives.gives %}<li>{{ line }}</li>{% endfor %}
   </ul>
   {% endif %}
-  {% if gives.choices %}
+  {% if gives.choices or gives.option_choices %}
   <div>Choices nobody has made yet (the player is not asked for them):</div>
   <ul style="margin:2px 0 6px 18px;padding:0;">
     {% for line in gives.choices %}<li>{{ line }}</li>{% endfor %}
+    {% for choice in gives.option_choices %}{{ choice_item(choice) }}{% endfor %}
   </ul>
   {% endif %}
   {% if gives.notes %}

@@ -15,6 +15,7 @@ from small stand-in catalogues.
 import html
 import json
 import os
+import re
 
 import pytest
 
@@ -285,7 +286,7 @@ def test_a_once_per_sheet_effect_is_shown_with_the_first_dot_only(tmp_path, monk
 
 # ── Bulk approval ─────────────────────────────────────────────────────────────
 
-def test_bulk_approval_flashes_each_loresheet_dot_with_its_character(built, mirror):
+def test_bulk_approval_lists_each_loresheet_dot_with_its_character(built, mirror):
     app = _app()
     _seed(app, _SHEET)
     _submit(app, 'Loresheet', 'Theo Bell', '', 4)
@@ -298,14 +299,17 @@ def test_bulk_approval_flashes_each_loresheet_dot_with_its_character(built, mirr
 
     text = _text(_bulk(app, 1, 2, 3, 4))
     assert 'Approved 4 spend requests' in text
-    assert f"{NAME}: Loresheet dot Theo Bell • Bell's Circle (dot 4). It gives: Background: Mawla, 5 dots" in text
-    assert f'{NAME}: Loresheet dot The Bahari • Dangerous Reputation (dot 1). {NOTHING_TO_ADD}' in text
-    assert f'{NAME}: Loresheet dot The Imaginary Sheet (dot 2). What it gives could not be looked up' in text
+    assert 'Loresheet dot' in text and 'add it by hand (listed below)' in text
+    assert text.count(NAME) >= 3, 'each row says whose it is'
+    assert "Theo Bell • Bell's Circle (dot 4)" in text
+    assert 'Background: Mawla, 5 dots (Theo, with many drawbacks)' in text
+    assert 'The Bahari • Dangerous Reputation (dot 1)' in text and NOTHING_TO_ADD in text
+    assert 'The Imaginary Sheet (dot 2)' in text and 'could not be looked up' in text
     assert text.count(ADD_BY_HAND) == 1 and text.count(LOOKUP_FAILED) == 1
     assert _state(app)['statuses'] == ['Approved'] * 4
 
 
-def test_a_bulk_approval_flashes_nothing_for_a_refused_loresheet_spend(built, mirror):
+def test_a_bulk_approval_reports_nothing_for_a_refused_loresheet_spend(built, mirror):
     app = _ready('Theo Bell', 4)
     # The dot reaches the sheet some other way before staff get to it: approving would be a
     # repeat purchase, refused, so there is no "now add it by hand" for something not approved.
@@ -318,8 +322,197 @@ def test_a_bulk_approval_flashes_nothing_for_a_refused_loresheet_spend(built, mi
         db.session.commit()
     text = _text(_bulk(app, 1))
     assert 'repeat purchase' in text
-    assert 'Loresheet dot Theo Bell' not in text, 'the flash that follows an approval'
+    assert 'Bulk approval: Loresheet dots' not in text, 'the report that follows an approval'
+    assert 'Loresheet dot Theo Bell' not in text
     assert _state(app)['statuses'] == ['Pending']
+
+
+# ── Bulk approval: attribution, size, refresh ─────────────────────────────────
+
+DUCHESKI = 'Revenant Family: Ducheski'
+RETAINER = 'Background: Retainer, 1 dot (a Weak Mortal revenant with Auspex 1 and Blood Sorcery 1)'
+
+
+def _reports(text):
+    """The report blocks of the results page, in page order: ``[(title, block text)]``."""
+    parts = re.split(r'(?=Loresheet dot: )', text)[1:]
+    return [(re.match(r'Loresheet dot: (.*?)</div>', p).group(1), p) for p in parts]
+
+
+@pytest.mark.parametrize('first, second', [(1, 2), (2, 1)])
+def test_a_once_per_loresheet_grant_is_shown_once_in_a_bulk_approval(built, mirror, first, second):
+    """Read after the whole batch, each dot saw the other as held and neither showed the Retainer."""
+    app = _app()
+    _seed(app, dict(_SHEET, loresheet_purchases=[]))
+    _submit(app, 'Loresheet', DUCHESKI, '', first)
+    _submit(app, 'Loresheet', DUCHESKI, '', second)
+
+    text = _text(_bulk(app, 1, 2))
+
+    reports = _reports(text)
+    assert [t.rsplit('(', 1)[1] for t, _ in reports] == [f'dot {first})', f'dot {second})']
+    assert text.count(RETAINER) == 1, 'the Retainer is added once for the loresheet, not per dot'
+    assert RETAINER in reports[0][1], 'it comes with the dot approved first'
+    assert RETAINER not in reports[1][1]
+    assert _state(app)['statuses'] == ['Approved', 'Approved']
+
+
+def test_the_second_bulk_dot_does_not_repeat_a_grant_when_the_sheet_already_held_the_first(built, mirror):
+    app = _app()
+    _seed(app, dict(_SHEET, loresheet_purchases=[{'loresheet_id': 'revenant-family-ducheski', 'dot': 1}]))
+    _submit(app, 'Loresheet', DUCHESKI, '', 2)
+    text = _text(_bulk(app, 1))
+    assert RETAINER not in text and 'Revenant Family: Ducheski' in text
+
+
+def _fifty_real_dots():
+    """Fifty different real catalogue dots, from fifty loresheets, with the longest reminders."""
+    cat = json.load(open(BUILT, encoding='utf-8'))
+    best = {}
+    for entry in cat:
+        if entry.get('status') == 'banned':
+            continue
+        for dot in entry['dots']:
+            found = dot_gives('', entry['name'], dot['dot'])
+            if found.state == 'gives' and dot.get('status') != 'banned':
+                size = len(found.summary())
+                if size > best.get(entry['id'], (0,))[0]:
+                    best[entry['id']] = (size, entry['name'], dot['dot'])
+    longest = sorted(best.values(), reverse=True)[:50]
+    assert len(longest) == 50, f'only {len(longest)} real loresheets have a dot that gives something'
+    return [(name, number) for _size, name, number in longest]
+
+
+def _set_creation_xp(app, amount):
+    from app.db import DbCharacter
+    with app.app_context():
+        DbCharacter.query.filter_by(character_name=NAME).update({'creation_xp': amount})
+        db.session.commit()
+
+
+def test_fifty_dots_in_one_bulk_approval_all_reach_staff_without_an_oversize_cookie(built, mirror):
+    """A reminder per row in the session cookie came to 4,905 bytes for 50 real dots, over the
+    4,093 a browser keeps: the reminders after the limit were lost once the XP was charged."""
+    dots = _fifty_real_dots()
+    app = _app()
+    _seed(app, dict(_SHEET, loresheet_purchases=[]))
+    _set_creation_xp(app, 100000)
+    for name, number in dots:
+        _submit(app, 'Loresheet', name, '', number)
+
+    resp = _staff(app).post('/spends/bulk-approve', data={'spend_ids': [str(i) for i in range(1, 51)]})
+
+    cookies = resp.headers.getlist('Set-Cookie')
+    assert all(len(c) <= 4093 for c in cookies), [len(c) for c in cookies]
+    assert resp.status_code == 200, 'the report is the page, not a redirect with messages in the cookie'
+    text = _text(resp)
+    assert _state(app)['statuses'] == ['Approved'] * 50
+    assert text.count('class="loresheet-gives"') == 50
+    for name, number in dots:
+        found = dot_gives(NAME, name, number)
+        assert found.title in text, found.title
+    assert 'Approved 50 spend requests' in text
+
+
+def test_refreshing_the_bulk_result_page_approves_and_charges_nothing_twice(built, mirror):
+    app = _app()
+    _seed(app, _SHEET)
+    _submit(app, 'Loresheet', 'Theo Bell', '', 4)
+    client = _staff(app)
+    data = {'spend_ids': ['1']}
+    first = client.post('/spends/bulk-approve', data=data)
+    assert first.status_code == 200
+    after_first = _state(app)
+
+    again = client.post('/spends/bulk-approve', data=data, follow_redirects=True)
+
+    after_again = _state(app)
+    assert after_again == after_first, 'nothing approved, charged, patched or audited a second time'
+    assert after_again['audits'] == 1 and after_again['statuses'] == ['Approved']
+    assert 'Approved 1 spend request' not in _text(again)
+
+
+def test_a_single_approval_of_the_longest_real_reminder_fits_the_cookie(built, mirror):
+    cat = json.load(open(BUILT, encoding='utf-8'))
+    worst = max(((len(dot_gives('', e['name'], d['dot']).summary()), e['name'], d['dot'])
+                 for e in cat for d in e['dots']))
+    assert worst[0] < 2500, worst
+    app = _app()
+    _seed(app, _SHEET)
+    _submit(app, 'Loresheet', worst[1], '', worst[2])
+    resp = _staff(app).post('/spends/1/approve', data={'verified_cost': '3'})
+    assert all(len(c) <= 4093 for c in resp.headers.getlist('Set-Cookie'))
+
+
+# ── Every option of a choice is shown, nested as the catalogue has it ────────
+
+def test_a_pick_inside_a_pick_shows_every_option_and_what_it_asks_next(built, mirror):
+    """Descendant of Count Jocalo dot 2: three Skills from ten sets, each with a specialty or a
+    first dot. The page said only 'choose tools of the trade: three skills'."""
+    found = dot_gives('', 'Descendant of Count Jocalo', 2)
+    assert found.state == 'gives'
+    (choice,) = found.option_choices
+    assert choice.text == 'Options for "Tools of the Trade: three Skills"'
+    assert len(choice.options) == 10
+    assert choice.options[0].label == 'Insight, Larceny, Persuasion'
+    inner = choice.options[0].choices
+    assert [c.text for c in inner] == ['Options for "Insight"', 'Options for "Larceny"', 'Options for "Persuasion"']
+    insight = inner[0].options
+    assert [o.label for o in insight] == ['Insight specialty',
+                                          'Insight \u2022, if you have no dots in it (staff add it)']
+    assert [c.text for c in insight[0].choices] == ['name your Insight specialty']
+
+    app = _ready('Descendant of Count Jocalo', 2)
+    page = _review(app)
+    for label in ('Insight, Larceny, Persuasion', 'Larceny, Streetwise, Subterfuge',
+                  'Persuasion, Streetwise, Subterfuge'):
+        assert label in page
+    assert page.count('Larceny specialty') >= 6 and 'name your Streetwise specialty' in page
+    assert 'Insight \u2022, if you have no dots in it (staff add it)' in page
+    assert ADD_BY_HAND in page and NOTHING_TO_ADD not in page
+
+
+def test_nested_choices_are_an_indented_list(built, mirror):
+    app = _ready('Descendant of Count Jocalo', 2)
+    resp = _staff(app).get('/spends/1')
+    body = resp.data.decode()
+    # Options are a list inside the choice, and each option's own choices a list inside it.
+    assert re.search(r'Options for &#34;Tools of the Trade: three Skills&#34;:\s*<ul[^>]*>\s*<li>Insight, '
+                     r'Larceny, Persuasion\s*<ul[^>]*>\s*<li>Options for &#34;Insight&#34;:\s*<ul', body)
+
+
+def test_a_split_and_an_unnamed_specialty_inside_options_are_choices_with_their_options(built, mirror):
+    # Descendant of Baron Vollgirre dot 1: options that each ask the player to name a specialty.
+    found = dot_gives('', 'Descendant of Baron Vollgirre', 1)
+    nested = [c.text for ch in found.option_choices for o in ch.options for c in o.choices]
+    assert nested and all(t.startswith('name your ') and t.endswith(' specialty') for t in nested), nested
+    # Fiorenza Savona dot 4: an option that asks for six dots among three Backgrounds.
+    found = dot_gives('', 'Fiorenza Savona', 4)
+    nested = [c.text for ch in found.option_choices for o in ch.options for c in o.choices]
+    assert 'place 6 dots among Contacts, Mawla, Resources' in nested
+    app = _ready('Fiorenza Savona', 4)
+    page = _review(app)
+    assert 'place 6 dots among Contacts, Mawla, Resources' in page
+    assert all(o.label in page for ch in found.option_choices for o in ch.options)
+
+
+def test_the_flash_after_one_approval_lists_each_option_label(built, mirror):
+    app = _ready('Descendant of Count Jocalo', 2)
+    text = _text(_approve(app, row_id=1, cost=6))
+    assert 'Options for "Tools of the Trade: three Skills": Insight, Larceny, Persuasion | ' in text
+    assert 'Each option then has further choices: see the review page.' in text
+
+
+def test_a_nested_effect_the_page_cannot_show_is_not_left_out(tmp_path, monkeypatch):
+    path = tmp_path / 'catalogue.json'
+    path.write_text(json.dumps([{
+        'id': 'odd', 'name': 'Odd Sheet', 'source': 'core', 'status': None,
+        'dots': [{'dot': 1, 'name': 'Odd', 'status': None, 'effects': [
+            {'kind': 'pick', 'prompt': 'Pick', 'options': [
+                {'label': 'A', 'effects': [{'kind': 'somethingNew'}]}]}]}]}]), encoding='utf-8')
+    _point_at(monkeypatch, path)
+    found = dot_gives('', 'Odd Sheet', 1)
+    assert found.state == 'unknown' and 'cannot show' in found.reason
 
 
 # ── Everything printed is escaped ─────────────────────────────────────────────

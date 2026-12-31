@@ -17,8 +17,17 @@
   and says plainly that **the site does not add it: approving only charges the XP and
   records the dot, so add it by hand**. It is shown on the pending list (an "add by
   hand" tag on the row and the detail when opened), on the review page, and again as a
-  message after approving, singly or in bulk (one message per approved Loresheet row,
-  with the character's name). The name is identified by the repeat-purchase guard's own
+  message after approving: a single approval flashes one message; a **bulk approval
+  answers with a results page** (each approved Loresheet row with its character, dot and
+  what it gives, in full, nested choices included) because a message per row did not fit
+  the session cookie (50 real dots came to 5,366 bytes, over the 4,093 a browser keeps,
+  so reminders after XP was charged could be lost). Each row's reminder is read the
+  moment that row is approved, so a once-per-loresheet grant (the Ducheski Retainer) is
+  shown with the first dot approved and not repeated or lost; refreshing the page
+  re-posts rows that are already Approved and approves nothing twice. A pick shows every
+  option with what it gives and, indented under it, the choices inside it (Descendant of
+  Count Jocalo dot 2: the ten skill sets, each skill's specialty or first dot), not only
+  "choose tools of the trade". The name is identified by the repeat-purchase guard's own
   matcher (`_identify_loresheet`, #590), so `Theo Bell`, `theo-bell`, `THEO  BELL`,
   `theo_bell` and a dropped "The" all find the dot; once-per-sheet effects are not shown
   again when the sheet already holds another dot of the loresheet. *Not knowing is not
@@ -42,10 +51,10 @@
   player's review result), so no bot output changes. Step 2 (#649, after go-live) asks the
   player for the choices at purchase and applies the grants on approval. Tests:
   `tests/test_loresheet_spend_gives_648.py`, through the real player, pending, review,
-  approve and bulk-approve routes (fixed grant under four spellings, a split, a pick, an
-  unnamed specialty, play notes only, an unknown name, a dot the catalogue lacks, a missing
-  catalogue, a failing lookup, bulk, escaping of every printed string); 13 of the 28 fail
-  on the old routes.
+  approve and bulk-approve routes (fixed grant under four spellings, a split, a pick, nested
+  picks, an unnamed specialty, play notes only, an unknown name, a dot the catalogue lacks,
+  a missing catalogue, a failing lookup, bulk attribution in either order, fifty dots in
+  one bulk approval, refresh, escaping of every printed string).
 
 - **Atlas domain borders follow real streets, rivers and the county line (Refs #497,
   #639).** The nine domain outlines were rough hand-drawn polygons that put real

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{# The result of a bulk approval that included Loresheet dots (#648): what each dot gives, for
+   staff to add by hand. It is the response to the POST rather than a flash message because one
+   reminder per row does not fit in a session cookie once a few dozen rows are approved. Every
+   value printed is autoescaped. Display only: nothing here writes anything. #}
+
+{% block content %}
+<div class="dp-head">
+  <a href="{{ url_for('spends.pending') }}" class="dp-back-link"><span>←</span> XP Spends</a>
+  <div class="dp-back-divider"></div>
+  <h2 style="font-size:19px;">Bulk approval: Loresheet dots</h2>
+  <span class="dp-count-badge">{{ reports | length }} Loresheet dot{{ '' if reports | length == 1 else 's' }}</span>
+</div>
+<p class="dp-subtitle">
+  These spends are approved and their XP charged. The site does not add what a Loresheet dot gives:
+  add each one by hand, using the list below. This page is shown once, so keep it open until you have.
+  Each row links to its review page, which shows the same list.
+</p>
+
+{% for report in reports %}
+<div style="margin-bottom:6px;font-size:13.5px;font-weight:600;">
+  {{ report.character_name }}
+  <a href="{{ url_for('spends.review', row_id=report.row_id) }}" style="font-weight:400;font-size:12px;">review</a>
+</div>
+{% with gives=report.gives %}{% include 'spends/_loresheet_gives.html' %}{% endwith %}
+{% endfor %}
+
+<a href="{{ url_for('spends.pending') }}" class="dp-btn">Back to pending spends</a>
+{% endblock %}
