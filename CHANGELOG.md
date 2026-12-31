@@ -14,8 +14,15 @@
   and pool under it. A flaw's bonus dots are taken back from the pool (its owner's first;
   judged on the pool total like the member route), or the removal is refused, changing
   nothing and writing no audit row, while those dots are spent; a merit or background
-  returns its dots to the member who spent them, capped at what the members were given.
-  One `coterie_creation_advantage_removed` audit row is committed with the change. Two
+  returns its dots to the member who spent them, **only while that member is still an
+  active member of the coterie**, and only up to what the pool leaves unaccounted for
+  (the budget, less the free dots, the other rows and the Chasse/Lien/Portillon
+  ratings). A row whose owner has left the coterie, retired, been renamed or cannot be
+  told apart from another member refunds **nothing**: the dots stay spent, as they did
+  before, because a departed member's own 2 dots left the budget with them while what
+  they spent stayed on the sheet, so refunding it would let the remaining members spend
+  those dots twice. The audit row and the flash say how many dots were not returned and
+  why. One `coterie_creation_advantage_removed` audit row is committed with the change. Two
   staff removing the same row take or return its dots once. A coterie **awaiting
   sign-off (submitted)** refuses the removal with "Send it back to formation first, then
   remove it" (owner ruling): the check is made under the same lock, so a removal that

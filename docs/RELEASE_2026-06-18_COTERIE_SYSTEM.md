@@ -255,8 +255,21 @@ marked row on a **forming** coterie it now follows the member's own undo
 the pool after taking it: a flaw's bonus dots are taken back from the pool (the member
 who took it first), judged on the pool total, or the removal is refused with "its bonus
 dot(s) have already been spent" and nothing changes; a merit or background returns its
-dots to the member who spent them, capped at what the members were given, so a row whose
-owner has since left the coterie cannot mint dots. The change and one
+dots to the member who spent them (`_refundable_creation_dots`), and only (1) while that
+member is still a single, **active** member of the coterie, and (2) up to what is
+unaccounted for: the budget (2 per current member plus flaw bonus), less the free dots,
+less every other non-flaw row, less the Chasse/Lien/Portillon ratings (allocating to a
+rating writes no row, so the ratings are the only record of that spend; a rating staff
+raised by hand only makes the refund smaller). **Departed-owner rule:** if the owner was
+removed from the coterie, retired, renamed, or the name is ambiguous, nothing is
+refunded and the dots stay spent, as before this change. A member who leaves takes their
+own 2 dots out of the budget but whatever they spent stays on the sheet, so refunding
+the rest of the coterie would let it spend those dots twice. A shortfall is reported in
+the flash and the audit row ("N dot(s) returned, M not returned: ..."). The refund only
+ever moves dots from a row back to the free pool, so it can never be larger than what
+the budget leaves unaccounted for. The flaw path only ever takes dots *out* of the pool,
+so it cannot mint either (when the flaw's owner has left, the other members' free dots
+pay it back, or the removal is refused). The change and one
 `coterie_creation_advantage_removed` audit row (staff; the coterie as target; kind, dots,
 owner and outcome, never the name a member typed) are one commit; a refusal, a lost race
 or a failed audit write leaves both unwritten. Two staff removing the same row take its

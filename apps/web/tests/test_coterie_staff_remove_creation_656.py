@@ -546,6 +546,288 @@ def test_whatever_staff_remove_the_pool_never_exceeds_the_dots_given(order):
 
 
 # ---------------------------------------------------------------------------
+# Refunds can never mint a dot: owner still a member, and only what is unaccounted for
+# ---------------------------------------------------------------------------
+
+def _drop_member(app, name):
+    """Staff remove a member from the coterie through the real route."""
+    with app.app_context():
+        member_id = CoterieMember.query.join(
+            CoterieMember.character).filter_by(character_name=name).one().id
+    _client(app, STAFF_ID).post(f'/coteries/{SLUG}/members/{member_id}/remove')
+
+
+def _ledger(app, coterie_id):
+    """(free + spent on rows + domain ratings, budget): the first may never exceed the second."""
+    with app.app_context():
+        c = db.session.get(Coterie, coterie_id)
+        flaws = sum(a.dots for a in c.advantages if a.advantage_type == 'flaw')
+        rows = sum(a.dots for a in c.advantages if a.advantage_type != 'flaw')
+        free = sum(m.free_dots_remaining for m in c.members)
+        return (free + rows + c.chasse + c.lien + c.portillon,
+                2 * len(c.members) + flaws)
+
+
+def test_the_codex_repro_a_departed_owners_merit_cannot_fund_a_second_domain_spend():
+    """Fiora and Marcus give 2 dots each. Fiora buys a 2-dot merit, Marcus puts 2 in
+    Chasse. Staff remove Fiora, then her merit. Marcus must not get 2 dots back and
+    spend them on Lien: that is 4 domain dots against a 2-dot budget."""
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    marcus = _client(app, '222')
+    _allocate(_client(app, '111'), 'merit', 2, name='Haven')
+    _allocate(marcus, 'chasse', 2)
+    _drop_member(app, 'Fiora')
+
+    _client_, response = _staff_remove(app, _adv(app, coterie_id, 'Haven'))
+
+    assert response.status_code == 302
+    assert _by_member(app, coterie_id) == {'Marcus': 0}, 'nothing was refunded'
+    refused = _allocate(marcus, 'lien', 2)
+    assert refused.status_code == 302
+    assert _domains(app, coterie_id) == (2, 0, 0)
+    marcus.post(f'/coteries/{SLUG}/submit-for-review')
+    with app.app_context():
+        c = db.session.get(Coterie, coterie_id)
+        assert c.chasse + c.lien + c.portillon <= 2 * len(c.members)
+    rows = _rows(app, ACTION)
+    assert len(rows) == 1
+    assert rows[0][3] == ('Removed a creation merit (2 dot(s)) added by Fiora: '
+                          '0 dot(s) returned, 2 not returned: Fiora is no longer an '
+                          'active member of the coterie.')
+
+
+def test_an_owner_who_is_still_a_member_gets_exactly_their_dots_back():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    _allocate(_client(app, '111'), 'merit', 2, name='Haven')
+    _allocate(_client(app, '222'), 'chasse', 2)
+    assert _by_member(app, coterie_id) == {'Fiora': 0, 'Marcus': 0}
+
+    _, response = _staff_remove(app, _adv(app, coterie_id, 'Haven'))
+
+    assert _by_member(app, coterie_id) == {'Fiora': 2, 'Marcus': 0}
+    assert _domains(app, coterie_id) == (2, 0, 0)
+    assert _ledger(app, coterie_id) == (4, 4)
+    assert [r[3] for r in _rows(app, ACTION)] == [
+        'Removed a creation merit (2 dot(s)) added by Fiora: 2 dot(s) returned to Fiora.']
+
+
+def test_when_a_different_member_left_the_dots_that_left_with_them_are_not_refunded():
+    """Marcus put 2 into Chasse and then left: Fiora (who is still here) must not be
+    refunded her merit's 2 dots, because the sheet already holds Marcus's 2 in Chasse
+    against a budget of only her own 2."""
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    _allocate(_client(app, '111'), 'merit', 2, name='Haven')
+    _allocate(_client(app, '222'), 'chasse', 2)
+    _drop_member(app, 'Marcus')
+
+    _staff_remove(app, _adv(app, coterie_id, 'Haven'))
+
+    assert _by_member(app, coterie_id) == {'Fiora': 0}
+    assert [r[3] for r in _rows(app, ACTION)] == [
+        'Removed a creation merit (2 dot(s)) added by Fiora: 0 dot(s) returned, 2 not '
+        'returned: the rest is already spent elsewhere on the sheet, so returning it '
+        'would give the coterie more dots than its members were given.']
+
+
+def test_the_refund_is_partial_when_only_some_of_it_is_unaccounted_for():
+    """A 3-dot merit by Fiora, 2 in Chasse by Marcus; Marcus leaves. One dot of budget
+    is left once his 2 are counted, so one dot is refunded."""
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    fiora = _client(app, '111')
+    _flaw(fiora, 1)
+    _allocate(fiora, 'merit', 3, name='Haven')
+    _allocate(_client(app, '222'), 'chasse', 2)
+    _drop_member(app, 'Marcus')
+
+    _staff_remove(app, _adv(app, coterie_id, 'Haven'))
+
+    assert _by_member(app, coterie_id) == {'Fiora': 1}, 'one of the 3 dots comes back'
+    assert _ledger(app, coterie_id) == (3, 3)
+
+
+def test_a_retired_owner_is_not_refunded():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    _allocate(_client(app, '111'), 'merit', 2, name='Haven')
+    with app.app_context():
+        from app.db import DbCharacter
+        char = DbCharacter.query.filter_by(character_name='Fiora').one()
+        char.active, char.status = False, 'retired'
+        db.session.commit()
+
+    _staff_remove(app, _adv(app, coterie_id, 'Haven'))
+
+    assert _by_member(app, coterie_id) == {'Fiora': 0, 'Marcus': 2}
+    assert _ledger(app, coterie_id)[0] <= _ledger(app, coterie_id)[1]
+
+
+def test_a_renamed_owner_is_not_refunded():
+    """The row holds the name it was added under; once the character is renamed nobody
+    matches it, so nobody is refunded."""
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    _allocate(_client(app, '111'), 'merit', 2, name='Haven')
+    with app.app_context():
+        from app.db import DbCharacter
+        DbCharacter.query.filter_by(character_name='Fiora').one().character_name = \
+            'Fiora Vane'
+        db.session.commit()
+
+    _staff_remove(app, _adv(app, coterie_id, 'Haven'))
+
+    assert _by_member(app, coterie_id) == {'Fiora Vane': 0, 'Marcus': 2}
+
+
+def test_a_name_reused_after_a_rename_still_cannot_mint_a_dot():
+    """A new character takes the departed owner's old name and joins. The name is all
+    the row records, so the dots go to that name's holder; the headroom bound still
+    guarantees the coterie never holds more than it was given."""
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    _allocate(_client(app, '111'), 'merit', 2, name='Haven')
+    _allocate(_client(app, '222'), 'chasse', 2)
+    with app.app_context():
+        from app.db import DbCharacter
+        DbCharacter.query.filter_by(character_name='Fiora').one().character_name = \
+            'Fiora Vane'
+        newcomer = DbCharacter(character_name='Fiora', player_discord='333',
+                               active=True, status='active')
+        db.session.add(newcomer)
+        db.session.flush()
+        db.session.add(CoterieMember(coterie_id=coterie_id,
+                                     roster_character_id=newcomer.id,
+                                     free_dots_remaining=2, role='member'))
+        db.session.commit()
+    _drop_member(app, 'Fiora Vane')
+
+    _staff_remove(app, _adv(app, coterie_id, 'Haven'))
+
+    spent, budget = _ledger(app, coterie_id)
+    assert spent <= budget
+
+
+def test_two_removals_in_a_row_each_refund_only_what_is_left_unaccounted_for():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    fiora, marcus = _client(app, '111'), _client(app, '222')
+    _allocate(fiora, 'merit', 1, name='Haven')
+    _allocate(fiora, 'background', 1, name='Contacts')
+    _allocate(marcus, 'chasse', 2)
+    staff = _client(app, STAFF_ID)
+
+    _staff_remove(app, _adv(app, coterie_id, 'Haven'), staff)
+    assert _by_member(app, coterie_id) == {'Fiora': 1, 'Marcus': 0}
+    assert _ledger(app, coterie_id) == (4, 4)
+    _staff_remove(app, _adv(app, coterie_id, 'Contacts'), staff)
+    assert _by_member(app, coterie_id) == {'Fiora': 2, 'Marcus': 0}
+    assert _ledger(app, coterie_id) == (4, 4)
+    assert len(_rows(app, ACTION)) == 2
+
+
+def test_two_removals_after_the_owner_left_refund_nothing_either_time():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    _allocate(_client(app, '111'), 'merit', 1, name='Haven')
+    _allocate(_client(app, '111'), 'background', 1, name='Contacts')
+    _allocate(_client(app, '222'), 'chasse', 2)
+    _drop_member(app, 'Fiora')
+    staff = _client(app, STAFF_ID)
+
+    _staff_remove(app, _adv(app, coterie_id, 'Haven'), staff)
+    _staff_remove(app, _adv(app, coterie_id, 'Contacts'), staff)
+
+    assert _by_member(app, coterie_id) == {'Marcus': 0}
+
+
+def test_a_removal_after_a_take_back_cannot_return_more_than_before():
+    """#655's take-back returns a dot spent on a rating. After staff remove a merit the
+    pool plus the sheet still add up, so no further dot can be taken back than the
+    rating holds, and the ledger never exceeds the budget."""
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    fiora, marcus = _client(app, '111'), _client(app, '222')
+    _allocate(fiora, 'merit', 2, name='Haven')
+    _allocate(marcus, 'chasse', 2)
+    marcus.post(f'/coteries/{SLUG}/creation/take-back/chasse')
+    assert _domains(app, coterie_id) == (1, 0, 0)
+    assert _ledger(app, coterie_id) == (4, 4)
+
+    _staff_remove(app, _adv(app, coterie_id, 'Haven'))
+
+    assert _ledger(app, coterie_id) == (4, 4)
+    assert _by_member(app, coterie_id) == {'Fiora': 2, 'Marcus': 1}
+    taken = 0
+    for _ in range(4):
+        marcus.post(f'/coteries/{SLUG}/creation/take-back/chasse')
+        assert _ledger(app, coterie_id)[0] <= _ledger(app, coterie_id)[1]
+        taken = 1 - _domains(app, coterie_id)[0]
+    assert taken == 1, 'only the one dot left in Chasse can come back'
+    assert _ledger(app, coterie_id) == (4, 4)
+
+
+def test_a_take_back_after_a_departed_owners_removal_cannot_exceed_the_budget():
+    app = _app()
+    coterie_id = _forming_coterie(app, [('Fiora', '111'), ('Marcus', '222')])
+    marcus = _client(app, '222')
+    _allocate(_client(app, '111'), 'merit', 2, name='Haven')
+    _allocate(marcus, 'chasse', 2)
+    _drop_member(app, 'Fiora')
+    _staff_remove(app, _adv(app, coterie_id, 'Haven'))
+
+    for _ in range(4):
+        marcus.post(f'/coteries/{SLUG}/creation/take-back/chasse')
+        assert _ledger(app, coterie_id)[0] <= _ledger(app, coterie_id)[1]
+    _allocate(marcus, 'lien', 2)
+    _allocate(marcus, 'portillon', 2)
+    assert _ledger(app, coterie_id)[0] <= _ledger(app, coterie_id)[1]
+
+
+def _free(app, coterie_id):
+    return sum(_by_member(app, coterie_id).values())
+
+
+@pytest.mark.parametrize('drop', [(), ('Fiora',), ('Marcus',), ('Fiora', 'Marcus'),
+                                  ('Cato',)])
+@pytest.mark.parametrize('order', [('Haven', 'Contacts', 'Flaw'),
+                                   ('Flaw', 'Contacts', 'Haven'),
+                                   ('Contacts', 'Flaw', 'Haven')])
+def test_a_staff_removal_never_makes_free_dots_the_sheet_cannot_pay_for(drop, order):
+    """Invariant. Members leaving can by themselves push the sheet past its budget
+    (their spent dots stay while their 2 go); that is not what staff removal may make
+    worse. So: a removal that puts dots into the pool leaves free dots + dots on rows +
+    domain ratings within 2 per member + flaw dots, and no removal ever raises the total
+    of free dots + dots on rows + ratings."""
+    app = _app()
+    coterie_id = _forming_coterie(
+        app, [('Fiora', '111'), ('Marcus', '222'), ('Cato', '333')])
+    fiora, marcus, cato = (_client(app, d) for d in ('111', '222', '333'))
+    _flaw(cato, 2, name='Flaw')
+    _allocate(fiora, 'merit', 3, name='Haven')
+    _allocate(marcus, 'background', 2, name='Contacts')
+    _allocate(marcus, 'chasse', 2)
+    _allocate(cato, 'lien', 1)
+    spent, budget = _ledger(app, coterie_id)
+    assert spent <= budget
+    ids = {n: _adv(app, coterie_id, n) for n in ('Haven', 'Contacts', 'Flaw')}
+    staff = _client(app, STAFF_ID)
+
+    for leaving in drop:
+        _drop_member(app, leaving)
+    for name in order:
+        spent_before, _ = _ledger(app, coterie_id)
+        free_before = _free(app, coterie_id)
+        _staff_remove(app, ids[name], staff)
+        spent, budget = _ledger(app, coterie_id)
+        assert spent <= spent_before, (drop, order, name)
+        if _free(app, coterie_id) > free_before:
+            assert spent <= budget, (drop, order, name, spent, budget)
+
+
+# ---------------------------------------------------------------------------
 # Races: the pool is read, and the row re-read, under the write lock
 # ---------------------------------------------------------------------------
 

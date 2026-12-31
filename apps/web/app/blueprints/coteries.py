@@ -334,6 +334,59 @@ def _pool_available(coterie: Coterie) -> int:
     return sum(m.free_dots_remaining for m in coterie.members)
 
 
+def _unique_active_member(coterie: Coterie, name: str) -> CoterieMember | None:
+    """The one active member whose character is named exactly `name`, else None.
+
+    A row records its owner only as a character name, so the name is all there is to
+    go on. None for a name that no member holds (the owner left or was renamed), that
+    belongs to a retired or dead character, or that two members hold (a stale name a
+    newer character reused): handing dots to a guess is how a pool grows.
+    """
+    if not name:
+        return None
+    found = [m for m in coterie.members
+             if m.character and m.character.character_name == name]
+    if len(found) != 1 or not found[0].character.active:
+        return None
+    return found[0]
+
+
+def _refundable_creation_dots(coterie: Coterie, adv: CoterieAdvantage,
+                              owner_name: str) -> tuple[int, str]:
+    """How many of a removed creation merit/background's dots can go back, and why not.
+
+    Staff removal may only ever move dots from "spent on this row" back to "free", never
+    create one, so the answer is the smaller of:
+
+    * the row's dots, and zero unless its owner is still a single, active member of the
+      coterie (`_unique_active_member`). Dots a departed member spent stay spent;
+    * the dots the pool leaves unaccounted for: the budget (`total`: 2 per current member
+      plus flaw bonus) less what is free, less every *other* non-flaw row, less the
+      Chasse/Lien/Portillon ratings. Allocating to a rating writes no row, so the ratings
+      are the only record of that spend. It errs low: a rating staff raised by hand makes
+      the answer smaller, never larger.
+
+    Without the second bound the first one is not enough: a member who left takes their
+    own 2 dots out of the total while whatever they spent stays on the sheet, so the
+    members left would be refunded dots that other spends already used.
+
+    Returns `(dots, reason)`; the reason says what held a shortfall back.
+    """
+    dots = adv.dots
+    if _unique_active_member(coterie, owner_name) is None:
+        return 0, f'{owner_name} is no longer an active member of the coterie'
+    others = sum(a.dots for a in coterie.advantages
+                 if a.advantage_type != 'flaw' and a.id != adv.id)
+    ratings = coterie.chasse + coterie.lien + coterie.portillon
+    headroom = _creation_budget(coterie)['total'] - _pool_available(coterie) \
+        - others - ratings
+    refund = max(0, min(dots, headroom))
+    if refund < dots:
+        return refund, ('the rest is already spent elsewhere on the sheet, so returning '
+                        'it would give the coterie more dots than its members were given')
+    return refund, ''
+
+
 def _drain_pool(coterie: Coterie, dots: int,
                 prefer: CoterieMember | None = None) -> bool:
     """Take `dots` out of the shared free-dot pool.
@@ -858,8 +911,12 @@ def _staff_remove_creation_row(coterie: Coterie, adv_id: int):
     * forming + flaw: its bonus dots are taken back from the pool (the owner's first),
       or the removal is refused, changing nothing, while those dots are spent;
     * forming + merit or background: the dots spent on it go back to the member who
-      spent them. They are capped at what the members were given, so a row whose owner
-      has since left the coterie cannot mint dots the pool never had;
+      spent them, and only while that member is still an active member of the coterie
+      (see `_refundable_creation_dots`). A row whose owner has left, retired, been
+      renamed or is ambiguous refunds nothing: the dots stay spent, as they did before
+      this route settled the pool, because they cannot be given to anyone without
+      risking a dot the pool never had. The refund is also capped by what the pool,
+      the other rows and the domain ratings leave unaccounted for;
     * a submitted coterie (awaiting sign-off) refuses the removal, changing nothing:
       staff send it back to formation first, then remove the row. The state is read
       under the lock, so a removal that raced a submission is refused too;
@@ -913,18 +970,17 @@ def _staff_remove_creation_row(coterie: Coterie, adv_id: int):
         outcome = f'{dots} bonus dot(s) taken back from the pool'
         shown = outcome
     else:
-        # The room is read before the row goes: a merit or background is not part
-        # of the budget (only flaws are), so deleting it does not change it.
-        room = max(0, _creation_budget(coterie)['total'] - _pool_available(coterie))
-        returned = min(dots, room)
+        returned, why = _refundable_creation_dots(coterie, adv, added_by)
         if returned:
-            _credit_pool(coterie, returned, prefer=owner)
-        who = owner.character.character_name if owner else 'the pool'
-        outcome = f'{returned} dot(s) returned to {who}'
-        if returned < dots:
-            outcome += (f' ({dots - returned} not returned: {added_by} is no longer '
-                        'in the coterie)')
+            _credit_pool(coterie, returned, prefer=_unique_active_member(coterie, added_by))
+        if returned == dots:
+            outcome = f'{returned} dot(s) returned to {added_by}'
+        else:
+            outcome = (f'{returned} dot(s) returned, {dots - returned} not returned: '
+                       f'{why}')
         shown = f'{returned} creation dot(s) returned'
+        if returned < dots:
+            shown += f', {dots - returned} not returned ({why})'
     db.session.delete(adv)
     coterie.updated_at = datetime.now(timezone.utc)
     if not _commit_audited(
