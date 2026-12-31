@@ -606,7 +606,9 @@ def test_an_unidentified_loresheet_is_refused_naming_what_the_sheet_holds(mirror
 
     text = _text(_approve(app, row_id=1, cost=3))
 
-    assert 'dot 1 of the loresheet "Theo Bell"' in text and 'Theo"' not in text
+    # The refusal sends staff back to the review page, which now also says what it could not
+    # look up for the typed "Theo" (#648): only the refusal's own wording is checked here.
+    assert 'dot 1 of the loresheet "Theo Bell"' in text and 'loresheet "Theo"' not in text
 
 
 def test_the_patch_adds_a_dot_once_whatever_the_spelling(spellings_catalogue):

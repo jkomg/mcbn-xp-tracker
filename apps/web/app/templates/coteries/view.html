@@ -95,6 +95,14 @@
                             {% for i in range(1,6) %}<span class="dot-pip {% if i <= val %}filled{% endif %}"></span>{% endfor %}
                         </div>
                         <small class="text-muted">{{ val }}/5</small>
+                        {% if coterie.creation_state == 'forming' and is_member and val > 0 %}
+                        {# Undo for a creation dot allocated to this rating; the server decides
+                           whether a dot can really go back (see creation_take_back). #}
+                        <form method="POST" action="{{ url_for('coteries.creation_take_back', slug=coterie.slug, rating=label | lower) }}" class="mt-1">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="btn btn-outline-secondary btn-sm py-0 px-2" title="Take a creation dot back out of {{ label }}" aria-label="Take a creation dot back out of {{ label }}">&minus; Take back</button>
+                        </form>
+                        {% endif %}
                     </div>
                     {% endfor %}
                 </div>

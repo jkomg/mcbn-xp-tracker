@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.sheet_editor_helpers import sheet_fields
+
 from app.cc_ceremonies import (
     CEREMONY_PREREQUISITES,
     ceremony_prerequisite_problems,
@@ -29,7 +31,6 @@ from tests.test_cc_draft_lifecycle import _real_player
 from tests.test_roster_skill_specialty_edit import _app as _roster_app
 from tests.test_roster_skill_specialty_edit import _seed as _roster_seed
 from tests.test_roster_skill_specialty_edit import _staff_client as _roster_staff
-from tests.sheet_editor_helpers import edit_sheet_post
 from tests.test_cc_merit_restrictions import (  # noqa: F401  (app is a pytest fixture)
     _draft,
     _put,
@@ -382,7 +383,9 @@ def test_a_staff_edit_of_an_approved_sheet_holding_one_is_not_refused():
     app = _roster_app()
     _roster_seed(app, _held(GIFT))
     new = _held(GIFT, 'Summon Spirit', STONE)
-    res = edit_sheet_post(_roster_staff(app), 'Specialized Sam', {'sheet_json': json.dumps(new)})
+    res = _roster_staff(app).post('/roster/Specialized Sam/edit-sheet',
+                                  data={'sheet_json': json.dumps(new),
+                                        **sheet_fields(app, 'Specialized Sam')})
     assert res.status_code == 302
     with app.app_context():
         draft = CharacterDraft.query.filter_by(character_name='Specialized Sam').one()

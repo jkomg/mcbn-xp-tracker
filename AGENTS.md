@@ -154,6 +154,15 @@ you were editing for.
   renamed to, use `name_is_taken(name)` (see `app/name_match.py`). For a rename the
   check must exclude the character being renamed: `name_is_taken('EVA')` is true
   because of the character named `Eva` itself (`rename_character` already excludes it).
+- **A loresheet dot bought with XP is stored under the name the player typed
+  (`{loresheet_id: "Theo Bell", dot: 4}`), and `held_dots()` / `loresheet_grants()`
+  match exact catalogue ids only. Do not widen them to fix that** (#648): they feed
+  `roster_backgrounds()` (what approval writes to the Backgrounds tracker), the
+  background write-ups, loresheet bans, Discipline prices (`cc_xp`), flaw links, merit
+  restrictions and required powers, so recognising a typed name there writes grants,
+  reprices and refuses characters who already hold the dot. The display for staff
+  (`app/cc_loresheet_spend_gives.py`) does its own wider lookup with
+  `_identify_loresheet`; applying the grants is step 2 (#649).
 - **Turso (libsql) is the production database. Google Sheets is a best-effort
   backup mirror and is never read for primary data.** Any reasoning that treats
   Sheets as a source of truth is wrong.

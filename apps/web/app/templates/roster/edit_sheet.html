@@ -2,6 +2,12 @@
 
 {% block title %}Edit Sheet — {{ char.character_name }}{% endblock %}
 
+{# Every form below names the sheet it was drawn from; the server refuses a POST for any other (#644). #}
+{% macro sheet_fields() -%}
+<input type="hidden" name="draft_id" value="{{ sheet_state.draft_id }}">
+<input type="hidden" name="reviewed_fingerprint" value="{{ sheet_state.reviewed_fingerprint }}">
+{%- endmacro %}
+
 {% block content %}
 <div class="d-flex align-items-center gap-3 mb-4 flex-wrap">
     <a href="{{ url_for('roster.detail', name=char.character_name) }}" class="btn btn-sm btn-outline-secondary">
@@ -31,7 +37,7 @@
             <div class="card-body">
                 <form method="POST" action="{{ url_for('roster.edit_sheet', name=char.character_name) }}">
                     <input type="hidden" name="action" value="save">
-                    <input type="hidden" name="loaded_sheet" value="{{ loaded_sheet }}">
+                    {{ sheet_fields() }}
                     <div class="mb-3">
                         <textarea class="form-control font-monospace"
                                   id="sheet_json" name="sheet_json"
@@ -42,21 +48,21 @@
                             Must be valid JSON starting with <code>{</code>.
                         </div>
                     </div>
-                    {% if stale %}
-                    <p class="text-warning" data-testid="stale-editor">
-                        What you typed is still in the box. Copy what you need, then open the current sheet and make the change there.
-                    </p>
-                    <a href="{{ url_for('roster.edit_sheet', name=char.character_name) }}" class="btn btn-primary" target="_blank" rel="noopener">
-                        Open the current sheet in a new tab
-                    </a>
-                    {% else %}
                     <button type="submit" class="btn btn-primary">
                         <i class="bi bi-floppy"></i> Save Sheet
                     </button>
-                    {% endif %}
                 </form>
             </div>
         </div>
+        {% if current_json is not none %}
+        <details class="card mt-3" open data-testid="current-sheet">
+            <summary class="card-header py-2">The sheet as it is stored now (read-only)</summary>
+            <div class="card-body">
+                <textarea class="form-control font-monospace" rows="14" readonly
+                          style="font-size:0.75rem;resize:vertical;">{{ current_json }}</textarea>
+            </div>
+        </details>
+        {% endif %}
     </div>
 
     <div class="col-lg-4">
@@ -81,14 +87,14 @@
                         <strong>Delete the living sheet?</strong> The player will need to re-import.
                         <form method="POST" action="{{ url_for('roster.edit_sheet', name=char.character_name) }}" class="mt-2">
                             <input type="hidden" name="action" value="delete">
-                            <input type="hidden" name="loaded_sheet" value="{{ loaded_sheet }}">
+                            {{ sheet_fields() }}
                             <button type="submit" class="btn btn-danger btn-sm">Yes, delete it</button>
                         </form>
                     </div>
                 </div>
             </div>
         </div>
-        {% elif not stale %}
+        {% else %}
         <div class="alert alert-secondary">
             No living sheet exists for this character yet. Paste valid JSON above and save to create one.
         </div>
@@ -110,6 +116,7 @@
                             {% if removable %}
                             <form method="POST" action="{{ url_for('roster.edit_skill_specialty', name=char.character_name) }}" class="d-inline">
                                 <input type="hidden" name="action" value="remove">
+                                {{ sheet_fields() }}
                                 <input type="hidden" name="skill" value="{{ skill }}">
                                 <input type="hidden" name="specialty" value="{{ spec }}">
                                 <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2" title="Remove">
@@ -127,8 +134,9 @@
                 {% endif %}
                 <form method="POST" action="{{ url_for('roster.edit_skill_specialty', name=char.character_name) }}" class="d-flex flex-column gap-2">
                     <input type="hidden" name="action" value="add">
-                    <input type="text" name="skill" class="form-control form-control-sm" placeholder="Skill (e.g. Firearms)" required>
-                    <input type="text" name="specialty" class="form-control form-control-sm" placeholder="Specialty (e.g. Quickdraw)" required>
+                    {{ sheet_fields() }}
+                    <input type="text" name="skill" value="{{ typed.skill or '' }}" class="form-control form-control-sm" placeholder="Skill (e.g. Firearms)" required>
+                    <input type="text" name="specialty" value="{{ typed.specialty or '' }}" class="form-control form-control-sm" placeholder="Specialty (e.g. Quickdraw)" required>
                     <button type="submit" class="btn btn-sm btn-outline-secondary">
                         <i class="bi bi-plus"></i> Add Specialty
                     </button>
@@ -161,6 +169,7 @@
                 {% if trade_pick.options %}
                 <form method="POST" action="{{ url_for('roster.set_trade_among_equals_pick', name=char.character_name) }}" class="d-flex flex-column gap-2">
                     <input type="hidden" name="action" value="set">
+                    {{ sheet_fields() }}
                     <select name="discipline" class="form-select form-select-sm" required>
                         {% for option in trade_pick.options %}
                         <option value="{{ option }}" {% if option == trade_pick.current.discipline and trade_pick.current.named %}selected{% endif %}>{{ option|title }}</option>
@@ -176,6 +185,7 @@
                 {% if trade_pick.recorded %}
                 <form method="POST" action="{{ url_for('roster.set_trade_among_equals_pick', name=char.character_name) }}" class="mt-2">
                     <input type="hidden" name="action" value="clear">
+                    {{ sheet_fields() }}
                     <button type="submit" class="btn btn-sm btn-outline-danger">
                         <i class="bi bi-x"></i> Clear pick
                     </button>

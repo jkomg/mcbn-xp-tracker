@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% set item = plan.item %}
+{% set steps = '%s to %s'|format(spend.current_dots, spend.new_dots) %}
+
+{% block content %}
+<div class="d-flex align-items-center gap-3 mb-4 flex-wrap">
+    <a href="{{ url_for('spends.history') }}" class="btn btn-sm btn-outline-secondary">
+        <i class="bi bi-arrow-left"></i> Spend History
+    </a>
+    <h2 class="mb-0">Reverse {{ item }} {{ steps }}</h2>
+</div>
+
+{% macro listing(lines) %}
+<ul class="mb-0">{% for line in lines %}<li class="mb-1">{{ line }}</li>{% endfor %}</ul>
+{% endmacro %}
+{% macro ticks(id, items) %}
+{% for key, label in items %}
+<div class="form-check mb-1">
+    <input class="form-check-input" type="checkbox" name="also" value="{{ key }}" id="{{ id }}-{{ loop.index }}" {{ 'checked' if key in decision.also }}>
+    <label class="form-check-label" style="color:var(--text);" for="{{ id }}-{{ loop.index }}">{{ label }}</label>
+</div>
+{% endfor %}
+{% endmacro %}
+
+<form method="POST" action="{{ url_for('spends.reverse', row_id=spend.row_index) }}" style="max-width:760px;" id="reverse-confirm">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="fingerprint" value="{{ plan.fingerprint }}">
+
+    {% if problem %}
+    <div class="alert alert-danger" role="alert">{{ problem }}</div>
+    {% endif %}
+
+    <p>
+        <strong>{{ spend.character_name }}</strong> paid <strong>{{ spend.verified_cost }} XP</strong> for this.
+        Nothing has changed yet.
+        {% if not plan.missing %}If you go ahead, that XP comes back and the sheet changes: <strong>{{ plan.sheet.change }}</strong>.{% endif %}
+    </p>
+
+    {% if plan.entry %}
+    <input type="hidden" name="entry" value="{{ plan.entry }}">
+    <p>{{ item }} was not found as it was bought. You picked the entry shown in the sheet change above as this purchase.
+        <button type="submit" form="reverse-restart" class="btn btn-sm btn-outline-secondary">Pick again</button></p>
+    {% if plan.earlier %}
+    <p class="mb-1">The log has these reversals of {{ spend.trait_name }}. Check they took off an earlier dot of this same trait:</p>
+    {{ listing(plan.earlier) }}
+    {% endif %}
+    {% endif %}
+
+    {% if spend.justification %}
+    <p>Reason the player gave when buying it: <em>{{ spend.justification }}</em></p>
+    {% endif %}
+
+    {% if plan.missing %}
+    <div class="card mb-3"><div class="card-body">
+        {% if plan.sheet.before is none %}
+        <p><strong>{{ spend.character_name }} has no approved sheet on this site</strong>, so there is nothing to take {{ item }} off. Nothing has changed.</p>
+        {% elif plan.sheet.held %}
+        <p><strong>{{ item }} {{ spend.new_dots }} was not found on this sheet.</strong> The sheet shows {{ item }} {{ plan.sheet.held }}. The dot may have been removed by hand, or an earlier purchase of {{ item }} may have been reversed first. Nothing has changed.</p>
+        {% else %}
+        <p><strong>{{ item }} was not found on this sheet.</strong> It may have been removed by hand, renamed or never added. Nothing has changed.</p>
+        {% endif %}
+        {% if plan.renamed %}
+        <div class="mb-3">
+            <label class="form-label" for="entry">There are custom abilities on this sheet, do you mean one of these?</label>
+            <div class="d-flex gap-2 flex-wrap">
+                <select class="form-select" id="entry" name="entry" form="reverse-pick" required style="max-width:420px;">
+                    <option value="">Choose an entry</option>
+                    {% for key, label in plan.renamed %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                </select>
+                <button type="submit" form="reverse-pick" class="btn btn-outline-secondary">Yes, it is this one</button>
+            </div>
+            <div class="small text-muted mt-1">You will see what it changes before anything happens.</div>
+        </div>
+        <p class="mb-0">If it is none of these:</p>
+        {% endif %}
+        {% if plan.earlier %}
+        <p class="mb-1">The log has these earlier reversals of {{ spend.trait_name }}:</p>
+        {{ listing(plan.earlier) }}
+        {% endif %}
+        {% if plan.sheet.lowered is not none %}
+        <div class="mb-3">
+            <button type="submit" form="reverse-lower" class="btn btn-outline-secondary">The dot is still there: lower {{ plan.sheet.change }}</button>
+            <div class="small text-muted mt-1">Choose this only if an earlier purchase of {{ item }} was reversed first. It goes below the {{ spend.current_dots }} it was at before this purchase, so otherwise it can take off a dot from character creation. You will see what it changes before anything happens.</div>
+        </div>
+        <p class="mb-0">If the dot is already gone:</p>
+        {% endif %}
+        <div class="form-check mt-3">
+            <input class="form-check-input" type="checkbox" name="missing" value="refund" id="missing-refund" required {{ 'checked' if decision.missing == 'refund' and not problem }}>
+            <label class="form-check-label" style="color:var(--text);" for="missing-refund">Refund {{ spend.verified_cost }} XP anyway and leave the sheet as it is.</label>
+        </div>
+    </div></div>
+    {% endif %}
+
+    {% if plan.affects %}
+    <div class="alert alert-warning">
+        <p><strong>This reversal may leave an illegal sheet.</strong>
+        Reversing <strong>{{ item }} {{ steps }}</strong>
+        for <strong>{{ spend.character_name }}</strong> affects:</p>
+        {{ listing(plan.affects) }}
+        <div class="form-check mt-3">
+            <input class="form-check-input" type="checkbox" name="acknowledge" value="yes" id="acknowledge" required {{ 'checked' if decision.acknowledged and not problem }}>
+            <label class="form-check-label" style="color:var(--text);" for="acknowledge">{{ acknowledgement }}</label>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if plan.linked %}
+    <div class="alert alert-warning">
+        <p>This {{ plan.linked_kind }} has {{ 'multiple backgrounds' if plan.linked|length > 1 else 'a background, merit or flaw' }} linked to its acquisition. Reversing this spend will also remove {{ 'the associated backgrounds' if plan.linked|length > 1 else 'it' }}. Proceed?</p>
+        {{ listing(plan.linked) }}
+        <p class="small mt-2 mb-2">The site works this list out from the rules, so check that each one really came with this purchase.</p>
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="radio" name="linked" value="remove" id="linked-remove" required {{ 'checked' if decision.linked == 'remove' }}>
+            <label class="form-check-label" style="color:var(--text);" for="linked-remove">I understand. Remove everything in this list as well.</label>
+        </div>
+        <div class="form-check">
+            <input class="form-check-input" type="radio" name="linked" value="keep" id="linked-keep" required {{ 'checked' if decision.linked == 'keep' }}>
+            <label class="form-check-label" style="color:var(--text);" for="linked-keep">Reverse only {{ item }} and leave these on the sheet. This is recorded.</label>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if plan.granted %}
+    <fieldset class="alert alert-warning">
+        <legend class="fs-6"><strong>This loresheet dot gives entries with these names.</strong> The sheet does not say whether they came from it or were there for another reason. Tick the ones to take off as well. Anything you leave unticked stays as it is.</legend>
+        {{ ticks('granted', plan.granted) }}
+    </fieldset>
+    {% endif %}
+
+    {% if plan.maybe %}
+    <fieldset class="alert alert-warning">
+        <legend class="fs-6"><strong>The sheet does not say which {{ plan.kept_name }} these additions belong to.</strong> Tick the ones that go with the {{ plan.kept_name }} being reversed. Anything you leave unticked stays on the sheet.</legend>
+        {{ ticks('also', plan.maybe) }}
+    </fieldset>
+    {% endif %}
+
+    {% if plan.access %}
+    <div class="alert alert-info">
+        <p><strong>This can take away access that earlier purchases may have used.</strong> What the character has already learned stays on the sheet; whether this reversal is right is your call.</p>
+        {{ listing(plan.access) }}
+    </div>
+    {% endif %}
+
+    {% if plan.notes %}
+    <div class="alert alert-secondary">
+        <p><strong>Check these by hand.</strong> This reversal does not change them.</p>
+        {{ listing(plan.notes) }}
+    </div>
+    {% endif %}
+
+    <div class="mb-3">
+        <label for="notes" class="form-label">Reason (optional, the player can read it in the changelog)</label>
+        <textarea class="form-control" id="notes" name="notes" rows="2" maxlength="1000">{{ notes }}</textarea>
+    </div>
+    <p class="small text-muted">The log records {% if plan.earlier %}this page's lists (apart from the past reversals, which are already in it){% else %}this page's lists{% endif %}, what you chose, your name and the time. The player can read it in the changelog.</p>
+    <button type="submit" class="btn btn-warning" id="reverse-submit">{{ 'Refund %s XP'|format(spend.verified_cost) if plan.missing else 'Reverse and refund %s XP'|format(spend.verified_cost) }}</button>
+    <a href="{{ url_for('spends.history') }}" class="btn btn-outline-secondary">Cancel</a>
+</form>
+{# Separate forms: picking an entry, or starting over, only shows this page again. #}
+{% for id in ('reverse-pick', 'reverse-lower', 'reverse-restart') %}
+<form method="POST" action="{{ url_for('spends.reverse', row_id=spend.row_index) }}" id="{{ id }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="notes" value="{{ notes }}">
+    {% if id == 'reverse-lower' %}<input type="hidden" name="entry" value="lower">{% endif %}
+    {% if id == 'reverse-restart' %}<input type="hidden" name="fingerprint" value="restart">{% endif %}
+</form>
+{% endfor %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // The browser and the server both check this too; the button just shows it.
+    const reason = document.getElementById('notes');
+    reason.addEventListener('input', function () {
+        document.querySelectorAll('#reverse-pick, #reverse-lower, #reverse-restart').forEach(function (other) {
+            other.elements.notes.value = reason.value;
+        });
+    });
+    const form = document.getElementById('reverse-confirm');
+    const button = document.getElementById('reverse-submit');
+    const update = function () { button.disabled = !form.checkValidity(); };
+    form.addEventListener('change', update);
+    update();
+});
+</script>
+{% endblock %}

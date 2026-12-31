@@ -1,13 +1,12 @@
 """Character roster management routes."""
 
 import csv
-import hashlib
 import io
 import json
 import logging
 from datetime import datetime, timezone
 
-from sqlalchemy import update
+from sqlalchemy import delete as sa_delete, update
 from flask import (
     Blueprint, render_template, request, redirect, url_for, flash, abort,
     Response,
@@ -19,11 +18,11 @@ from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
 )
 from app.changelog import (
-    DETAILS_ACTION, NOTE_MAX, PUBLIC_BLANK_NOTE, add_note, detail_changes, lock_sheet, lock_sheetless,
-    stage_sheet_change,
+    DETAILS_ACTION, NOTE_MAX, PUBLIC_BLANK_NOTE, add_note, detail_changes, stage_sheet_change,
 )
 from app.cc_xp import trade_among_equals_pick, trade_among_equals_pick_options
-from app.db import CharacterDraft, db
+from app.blueprints.cc_admin import review_fingerprint
+from app.db import CharacterDraft, DbCharacter, db
 from app.db_errors import commit_may_have_applied
 from app.name_match import find_character, name_is_taken, name_key
 from app.retirement_automation import enqueue_retirement_job
@@ -1217,34 +1216,124 @@ def _trade_pick_panel(sheet_data) -> dict | None:
             'recorded': key is not None and isinstance(choices, dict) and key in choices}
 
 
-_SHEET_REPLACED = ('This sheet was changed, replaced or deleted after you opened it. Nothing was saved; '
-                   'open the sheet again.')
+# The sheet a staff form was drawn from: the draft's id and a fingerprint of its stored
+# JSON (the helper the approval pages use), or '' and a fixed marker when the character had
+# no sheet. Every form on the editor page carries the pair; a POST for any other sheet is
+# refused, before anything is written, with a 409 (#644).
+_NO_SHEET_FINGERPRINT = 'no-sheet'
+_STALE_SHEET = ('The sheet changed since you opened the editor (it was saved, deleted or '
+                'replaced by someone else). Nothing was saved.')
+_STALE_SAVE_ADVICE = (' Your text is kept below, with the sheet as it is stored now under it: '
+                      'copy what you need, reload the editor, and make the change on the current sheet.')
 
 
-def _refused_save(char, json_text):
-    """The editor again with what was typed, which cannot be saved from here: only copied."""
-    db.session.rollback()
-    flash(_SHEET_REPLACED, 'danger')
-    return render_template('roster/edit_sheet.html', char=char, draft=None, sheet_json=json_text,
-                           loaded_sheet='', stale=True)
-
-
-def _sheet_token(draft) -> str:
-    """Which sheet the editor was opened on, and its exact stored text; '' for no sheet.
-
-    The editor posts it back, and a save or delete is refused unless it still matches under
-    the write lock: the whole JSON is replaced, so a page opened before a spend approval or
-    a new import would undo it."""
+def _sheet_state(draft) -> dict:
+    """The hidden-field values for the sheet as it is stored now (see above)."""
     if draft is None:
-        return ''
-    text = (draft.character_data or '').encode('utf-8', 'surrogatepass')
-    return f'{draft.id}:{hashlib.sha256(text).hexdigest()}'
+        return {'draft_id': '', 'reviewed_fingerprint': _NO_SHEET_FINGERPRINT}
+    return {'draft_id': draft.id, 'reviewed_fingerprint': review_fingerprint(draft)}
+
+
+_SHEET_FIELDS = ('draft_id', 'reviewed_fingerprint')
+
+
+def _posted_sheet_state() -> dict:
+    return {key: request.form.get(key, '') for key in _SHEET_FIELDS}
+
+
+def _sheet_is_stale(draft) -> bool:
+    """True unless the form was drawn from exactly the sheet stored now: the same draft id
+    and the same fingerprint. A field that is absent from the POST never matches, whatever
+    its value would have defaulted to: an empty ``draft_id`` is what a no-sheet page posts,
+    so a request that leaves the field out must not pass for one. This is the one place
+    every sheet-editor form (save, delete, specialties, Trade Among Equals) is checked."""
+    if any(key not in request.form for key in _SHEET_FIELDS):
+        return True
+    return _posted_sheet_state() != _sheet_state(draft)
+
+
+def _approved_sheet(char_row):
+    return CharacterDraft.query.filter_by(roster_character_id=char_row.id, status='approved').first()
+
+
+def _render_editor(char, draft, *, sheet_json=None, state=None, status=200, typed=None, current=False):
+    """The edit page. ``sheet_json`` is the textarea's text (the stored JSON unless a refused
+    or invalid save is being shown back), ``state`` the sheet the forms claim to be drawn from
+    (the stored one unless a refused save keeps its own), ``typed`` the specialty fields to
+    keep, and ``current`` shows the sheet as stored now beside a refused save."""
+    # The textarea holds the stored JSON as it is: json.dumps escapes a lone
+    # surrogate as a literal \ud800, which encodes fine, so an unedited save hits
+    # the POST refusal instead of silently storing U+FFFD (#555). Only the
+    # display-only specialties list is scrubbed, and an entry whose stored text
+    # is unencodable gets no Remove form: its hidden inputs would post the
+    # scrubbed text, which could match a different entry.
+    if sheet_json is None:
+        sheet_data = json.loads(draft.character_data) if draft else {}
+        sheet_json = json.dumps(sheet_data, indent=2) if draft else ''
+    else:
+        try:
+            sheet_data = json.loads(draft.character_data) if draft else {}
+        except (json.JSONDecodeError, TypeError, ValueError):
+            sheet_data = {}
+    if not isinstance(sheet_data, dict):
+        sheet_data = {}
+    body = render_template(
+        'roster/edit_sheet.html',
+        char=char,
+        draft=draft,
+        sheet_json=sheet_json,
+        sheet_state=state if state is not None else _sheet_state(draft),
+        current_json=json.dumps(sheet_data, indent=2) if current and draft else None,
+        typed=typed or {},
+        specialty_rows=_specialty_rows(sheet_data.get('skill_specialties')),
+        trade_pick=_trade_pick_panel(sheet_data),
+    )
+    return (body, status) if status != 200 else body
+
+
+def _refuse_stale_sheet(char, char_row, *, sheet_json=None, typed=None):
+    """409: the form was drawn from a sheet that is not the one stored now. Nothing was written.
+
+    A refused save shows the staff member's text back with its form still tied to the sheet it
+    came from, so pressing Save again is refused again until the editor is reloaded. Every
+    other form is drawn again from the sheet as it is stored now. Rolling back first releases
+    any write lock and makes the re-read see what is committed."""
+    db.session.rollback()
+    keep_text = sheet_json is not None
+    flash(_STALE_SHEET + (_STALE_SAVE_ADVICE if keep_text else ''), 'danger')
+    return _render_editor(char, _approved_sheet(char_row), sheet_json=sheet_json, typed=typed,
+                          status=409, state=_posted_sheet_state() if keep_text else None,
+                          current=keep_text)
+
+
+def _lock_character(char_row) -> bool:
+    """Take the write lock on the character's row and re-read what was loaded before it.
+
+    The first write of a create: with no sheet there is no row for a conditional UPDATE to
+    match, so two creates (or a create and an import approval, which also writes the row
+    first) are serialised on the character instead. Same shape as ``_claim`` in
+    ``blueprints/coteries.py``. False when the character no longer exists."""
+    result = db.session.execute(
+        update(DbCharacter).where(DbCharacter.id == char_row.id)
+        .values(character_name=DbCharacter.character_name))
+    if result.rowcount != 1:
+        db.session.rollback()
+        return False
+    db.session.expire_all()
+    return True
 
 
 @bp.route('/<name>/edit-sheet', methods=['GET', 'POST'])
 @require_staff
 def edit_sheet(name):
-    """Staff: view and edit a character's living sheet JSON."""
+    """Staff: view and edit a character's living sheet JSON.
+
+    Every form on the page names the sheet it was drawn from (``_sheet_state``). A POST is
+    refused with a 409 unless that is still the stored sheet, so a save, a delete or a
+    create never lands on a sheet the staff member did not see (#644). The write itself
+    names the loaded text as well, and a create takes the character's write lock and
+    looks again, so a change landing between the check and the write is caught too.
+    """
     char = db_service.get_character(name)
     if not char:
         abort(404)
@@ -1253,88 +1342,82 @@ def edit_sheet(name):
     if not char_row:
         abort(404)
 
-    draft = CharacterDraft.query.filter_by(
-        roster_character_id=char_row.id,
-        status='approved',
-    ).first()
+    draft = _approved_sheet(char_row)
 
     if request.method == 'GET':
-        sheet_data = json.loads(draft.character_data) if draft else {}
-        # The textarea holds the stored JSON as it is: json.dumps escapes a lone
-        # surrogate as a literal \ud800, which encodes fine, so an unedited save hits
-        # the POST refusal instead of silently storing U+FFFD (#555). Only the
-        # display-only specialties list is scrubbed, and an entry whose stored text
-        # is unencodable gets no Remove form: its hidden inputs would post the
-        # scrubbed text, which could match a different entry.
-        sheet_json = json.dumps(sheet_data, indent=2) if draft else ''
-        return render_template(
-            'roster/edit_sheet.html',
-            char=char,
-            draft=draft,
-            sheet_json=sheet_json,
-            loaded_sheet=_sheet_token(draft),
-            specialty_rows=_specialty_rows(sheet_data.get('skill_specialties')),
-            trade_pick=_trade_pick_panel(sheet_data),
-        )
+        return _render_editor(char, draft)
 
+    loaded = draft.character_data if draft else None
+    loaded_name = draft.character_name if draft else None
     action = request.form.get('action', 'save')
-    # As posted, also when the page is shown again after a refusal below: never the
-    # current sheet's, which this editor has not seen.
-    loaded_sheet = request.form.get('loaded_sheet', '')
+    json_text = request.form.get('sheet_json', '').strip()
+    if _sheet_is_stale(draft):
+        return _refuse_stale_sheet(char, char_row, sheet_json=json_text if action != 'delete' else None)
 
     if action == 'delete':
         if draft:
-            if not lock_sheet(draft) or loaded_sheet != _sheet_token(draft):
-                db.session.rollback()
-                flash(_SHEET_REPLACED, 'danger')
-                return redirect(url_for('roster.detail', name=name))
+            # The first write: matches only the sheet the staff member was shown.
+            result = db.session.execute(
+                sa_delete(CharacterDraft).where(
+                    CharacterDraft.id == draft.id,
+                    CharacterDraft.status == 'approved',
+                    CharacterDraft.character_name == loaded_name,
+                    CharacterDraft.character_data == loaded))
+            if result.rowcount != 1:
+                return _refuse_stale_sheet(char, char_row)
+            staff = get_staff_user()
             stage_sheet_change(
-                get_staff_user(), 'staff_sheet_delete', char_row.character_name,
+                staff, 'staff_sheet_delete', char_row.character_name,
                 'Staff deleted living character sheet. It held:',
-                describe_sheet_change(draft.character_data, None),
+                describe_sheet_change(loaded, None),
             )
-            db.session.delete(draft)
             db.session.commit()
             flash('Living sheet deleted. The player can re-import a new one.', 'success')
         else:
             flash('This character has no living sheet; it may already be deleted.', 'warning')
         return redirect(url_for('roster.detail', name=name))
 
-    json_text = request.form.get('sheet_json', '').strip()
+    state = _posted_sheet_state()
     if not json_text:
         flash('Sheet JSON cannot be empty.', 'danger')
-        return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json='',
-                               loaded_sheet=loaded_sheet)
+        return _render_editor(char, draft, sheet_json='', state=state)
 
     try:
         new_data = json.loads(json_text)
     except json.JSONDecodeError as exc:
         flash(f'Invalid JSON: {exc}', 'danger')
-        return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json=json_text,
-                               loaded_sheet=loaded_sheet)
+        return _render_editor(char, draft, sheet_json=json_text, state=state)
 
     bad_text = unencodable_text_problem(new_data)
     if bad_text:
         flash(UNENCODABLE_TEXT_MESSAGE.format(where=bad_text), 'danger')
-        return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json=json_text,
-                               loaded_sheet=loaded_sheet)
+        return _render_editor(char, draft, sheet_json=json_text, state=state)
 
     staff = get_staff_user()
     now = datetime.now(timezone.utc)
 
-    old_json = None
     if draft:
-        if not lock_sheet(draft) or loaded_sheet != _sheet_token(draft):
-            return _refused_save(char, json_text)
-        old_json = draft.character_data
-        draft.character_data = json.dumps(new_data)
-        draft.updated_at = now
-        draft.approved_by = f'staff:{staff} (manual edit)'
+        # The first write: matches only the sheet the staff member was shown.
+        result = db.session.execute(
+            update(CharacterDraft)
+            .where(CharacterDraft.id == draft.id,
+                   CharacterDraft.status == 'approved',
+                   CharacterDraft.character_name == loaded_name,
+                   CharacterDraft.character_data == loaded)
+            .values(character_data=json.dumps(new_data), updated_at=now,
+                    approved_by=f'staff:{staff} (manual edit)'))
+        if result.rowcount != 1:
+            return _refuse_stale_sheet(char, char_row, sheet_json=json_text)
         action_details = 'Staff manually edited living character sheet'
-    elif loaded_sheet or not lock_sheetless(char_row.id):
-        return _refused_save(char, json_text)
     else:
-        draft = CharacterDraft(
+        # No sheet to match: lock the character, then look again for one made meanwhile.
+        if not _lock_character(char_row):
+            abort(404)
+        if _approved_sheet(char_row) is not None:
+            return _refuse_stale_sheet(char, char_row, sheet_json=json_text)
+        # player_discord_id is NOT NULL and a character may have no linked player (#643):
+        # '' is what roster and API code already use for "no player".
+        db.session.add(CharacterDraft(
             player_discord_id=char_row.player_discord or '',
             character_name=char_row.character_name,
             status='approved',
@@ -1342,12 +1425,13 @@ def edit_sheet(name):
             character_data=json.dumps(new_data),
             approved_at=now,
             approved_by=f'staff:{staff} (manual create)',
-        )
-        db.session.add(draft)
+        ))
         action_details = 'Staff manually created living character sheet'
 
+    # `loaded` is the text the conditional write above matched, so the changes listed are
+    # against the sheet that was replaced.
     stage_sheet_change(staff, 'staff_sheet_edit', char_row.character_name, action_details,
-                       describe_sheet_change(old_json, draft.character_data))
+                       describe_sheet_change(loaded, json.dumps(new_data)))
     db.session.commit()
     flash('Character sheet saved.', 'success')
     return redirect(url_for('roster.detail', name=name))
@@ -1366,27 +1450,28 @@ def edit_skill_specialty(name):
     if not char_row:
         abort(404)
 
-    draft = CharacterDraft.query.filter_by(
-        roster_character_id=char_row.id,
-        status='approved',
-    ).first()
-    if not draft or not draft.character_data:
-        flash('No living sheet exists for this character yet.', 'danger')
-        return redirect(url_for('roster.edit_sheet', name=name))
-
+    draft = _approved_sheet(char_row)
+    loaded = draft.character_data if draft else None
+    loaded_name = draft.character_name if draft else None
     action = request.form.get('action', '').strip()
     skill = request.form.get('skill', '').strip()
     raw_specialty = request.form.get('specialty', '')
     specialty = raw_specialty.strip()
 
+    # The form must be drawn from the sheet as stored now (#644); what was typed in the
+    # add form is shown back.
+    if _sheet_is_stale(draft):
+        return _refuse_stale_sheet(
+            db_service.get_character(name), char_row,
+            typed={'skill': skill, 'specialty': raw_specialty} if action == 'add' else None)
+    if not draft or not draft.character_data:
+        flash('No living sheet exists for this character yet.', 'danger')
+        return redirect(url_for('roster.edit_sheet', name=name))
+
     if action not in ('add', 'remove') or not skill or not specialty:
         flash('Skill and specialty name are required.', 'danger')
         return redirect(url_for('roster.edit_sheet', name=name))
 
-    # Read under the write lock, so a change landing meanwhile is added to, not undone.
-    if not lock_sheet(draft):
-        flash(_SHEET_REPLACED, 'danger')
-        return redirect(url_for('roster.edit_sheet', name=name))
     try:
         data = json.loads(draft.character_data)
     except (json.JSONDecodeError, TypeError):
@@ -1427,9 +1512,20 @@ def edit_skill_specialty(name):
         specialties.remove(match)
         details = f'Staff removed specialty "{specialty}" from {skill}'
 
-    draft.character_data = json.dumps(data)
-    draft.updated_at = datetime.now(timezone.utc)
-    db_service.log_action(
+    # One UPDATE that also names the sheet that was read, so a save landing since then is not
+    # overwritten (#644); the audit row is staged in the same transaction.
+    result = db.session.execute(
+        update(CharacterDraft)
+        .where(CharacterDraft.id == draft.id,
+               CharacterDraft.status == 'approved',
+               CharacterDraft.character_name == loaded_name,
+               CharacterDraft.character_data == loaded)
+        .values(character_data=json.dumps(data), updated_at=datetime.now(timezone.utc)))
+    if result.rowcount != 1:
+        return _refuse_stale_sheet(
+            db_service.get_character(name), char_row,
+            typed={'skill': skill, 'specialty': raw_specialty} if action == 'add' else None)
+    db_service.stage_audit_row(
         staff_user=staff,
         action_type='staff_skill_specialty_edit',
         target=name,
@@ -1458,7 +1554,8 @@ def set_trade_among_equals_pick(name):
     unreadable, does not hold Low Clan dot 4, or the Discipline is not one Trade
     Among Equals can price in-clan for this sheet.
 
-    The sheet is read, checked, and written by one UPDATE that also names the
+    The form names the sheet it was drawn from and a POST for any other is refused
+    with a 409 (#644). The sheet is read, checked, and written by one UPDATE that also names the
     sheet that was read, so a save landing meanwhile is not overwritten; the audit
     row is staged in the same transaction. Log-only: the Sheets mirror carries no
     sheet JSON. Clearing returns the sheet to the older rule (the first eligible
@@ -1469,11 +1566,15 @@ def set_trade_among_equals_pick(name):
         abort(404)
     back = redirect(url_for('roster.edit_sheet', name=name))
 
-    draft = CharacterDraft.query.filter_by(roster_character_id=char_row.id, status='approved').first()
+    draft = _approved_sheet(char_row)
+    loaded = draft.character_data if draft else None
+    loaded_name = draft.character_name if draft else None
+    # The form must be drawn from the sheet as stored now (#644).
+    if _sheet_is_stale(draft):
+        return _refuse_stale_sheet(db_service.get_character(name), char_row)
     if not draft or not draft.character_data:
         flash('No living sheet exists for this character yet.', 'danger')
         return back
-    loaded = draft.character_data
     try:
         data = json.loads(loaded)
     except (json.JSONDecodeError, TypeError, ValueError):
@@ -1543,14 +1644,12 @@ def set_trade_among_equals_pick(name):
             update(CharacterDraft)
             .where(CharacterDraft.id == draft.id,
                    CharacterDraft.status == 'approved',
+                   CharacterDraft.character_name == loaded_name,
                    CharacterDraft.character_data == loaded)
             .values(character_data=json.dumps(data), updated_at=now)
         )
         if result.rowcount != 1:
-            db.session.rollback()
-            flash('The sheet changed while you were editing; the pick was not saved. '
-                  'Reload and try again.', 'danger')
-            return back
+            return _refuse_stale_sheet(db_service.get_character(name), char_row)
         db_service.stage_audit_row(
             staff_user=staff, action_type='staff_trade_among_equals_pick',
             target=char_row.character_name, details=details,

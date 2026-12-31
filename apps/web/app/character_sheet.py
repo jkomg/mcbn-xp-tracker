@@ -465,6 +465,11 @@ def already_held_purchase(spend) -> str | None:
     data = _load_approved_sheet_data(spend.character_name)
     if data is None:
         return None
+    return _held_purchase(data, spend)
+
+
+def _held_purchase(data: dict, spend) -> str | None:
+    """already_held_purchase on a sheet already read."""
     category = spend.spend_category
     trait = (spend.trait_name or '').strip()
     power = (getattr(spend, 'power_name', '') or '').strip()
@@ -910,55 +915,264 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
     return False
 
 
-def reverse_character_sheet_patch(spend) -> bool:
-    """Undo an already-applied patch_character_draft() for this spend.
+class SheetReversalRefused(ValueError):
+    """The purchase cannot be taken off the sheet, so its XP must not be refunded.
+    The message is for staff."""
 
-    Only rolls back a field/entry if it still holds exactly the value this
-    spend set — if something else has changed it since (e.g. a later spend
-    raised the same trait further), skips rather than clobbering newer state.
-    Also regenerates the wiki stats section on success. Returns True if the
-    sheet was rolled back, False if there was nothing to safely undo.
-    Errors are logged but never raised — a reversal must not be blocked by this.
+
+class SheetReversal(NamedTuple):
+    """What undoing a spend would do to the sheet. Nothing here has been saved."""
+    draft: Any              # the CharacterDraft to write, None when there is no approved sheet
+    before: dict | None     # the sheet as it is
+    after: dict | None      # the sheet undone; None when the purchase was not found
+    change: str             # that change in words ("Firearms 2 to 1")
+    held: int | None        # the rating the sheet shows, for a rated trait
+    lowered: dict | None    # purchase not found, but the trait still has dots: the sheet with
+                            # this purchase's dots taken off, for staff to choose
+    left: int | None        # the rating `lowered` or a `moved` undo leaves
+    moved: bool = False     # the rating was not the one this purchase left
+    twins: bool = False     # another entry of the same name is on the sheet
+
+
+def plan_sheet_reversal(spend) -> SheetReversal:
+    """What reversing an approved spend does to the sheet, without staging anything.
+
+    - The sheet holds exactly what this spend set: the undo puts back what was there.
+    - A rated trait stands at another rating above where this spend started (a later
+      purchase raised it, or it was edited): the undo takes off the dots this spend
+      bought, never going below where it started. The caller warns staff first.
+    - The purchase is not found (taken off by hand, never written, or there is no
+      approved sheet): ``after`` is None and staff decide. An entry renamed by hand
+      ("Status" made "Status (Tremere)"), or an Ingrained power that lost its mark, is not
+      recognised and counts as not found, so callers must say "not found", never "gone".
+      A trait that still has dots is offered ``lowered``: reversing an earlier purchase of
+      it out of order leaves the later one looking like this, with its dot still there.
+
+    Raises SheetReversalRefused where the site cannot tell what to undo: a named item
+    (power, ritual, loresheet dot, specialty) held in another form, a trait listed more than
+    once above where this spend started with none at the rating it left, or a misshapen part
+    of the sheet.
     """
-    try:
-        return _do_reverse_patch(spend)
-    except Exception as exc:
-        logger.warning('character_sheet reverse-patch failed for %s: %s', spend.character_name, exc)
-        return False
+    from app.name_match import ambiguous_character_names
 
-
-def _do_reverse_patch(spend) -> bool:
-    from app.db import db
-
-    draft = _find_approved_draft(spend.character_name)
+    name = spend.character_name
+    nothing = SheetReversal(None, None, None, '', None, None, None)
+    draft = _find_approved_draft(name)
     if not draft or not draft.character_data:
-        return False
-
-    try:
-        data = json.loads(draft.character_data)
-    except (json.JSONDecodeError, TypeError):
-        return False
-    _merge_cc_specialties(data)
+        if ambiguous_character_names(name):
+            raise SheetReversalRefused(
+                f'Cannot reverse: "{name}" matches more than one character, so the site cannot '
+                f'tell whose sheet to change. Nothing was changed. Tell the developers.')
+        return nothing
 
     power_name = (getattr(spend, 'power_name', '') or '').strip()
+    try:
+        before = json.loads(draft.character_data)
+        if not isinstance(before, dict):
+            raise ValueError('the sheet is not an object')
+    except (ValueError, TypeError) as exc:
+        logger.warning('sheet reversal could not read the sheet of %s', name, exc_info=True)
+        raise SheetReversalRefused(
+            f'Cannot reverse: {name}\'s saved sheet cannot be read at all. Nothing was '
+            f'changed. Tell the developers.') from exc
+    found = nothing._replace(draft=draft, before=before)
     if _spend_text_unencodable(spend, power_name):
-        return False
-    reverted = _apply_reverse_patch(
-        data, spend.spend_category, spend.trait_name, power_name,
-        spend.current_dots, spend.new_dots,
-    )
-    if not reverted:
-        return False
+        return found
 
+    rated = spend.spend_category in _RATED_CATEGORIES
+    label = _effective_advantage_name(spend.trait_name, power_name) if rated else (
+        f'{power_name} ({spend.trait_name})' if power_name else spend.trait_name)
+    remains = False
+    try:
+        try:
+            _merge_cc_specialties(before)
+        except Exception:
+            # Only a specialty needs that list; damage in it is no reason to refuse others.
+            if spend.spend_category == 'Skill Specialty':
+                raise
+        after = json.loads(json.dumps(before))
+        if _apply_reverse_patch(after, spend.spend_category, spend.trait_name, power_name,
+                                spend.current_dots, spend.new_dots):
+            if rated:
+                named = [item for field in ('backgrounds', 'merits') for item in _list(before.get(field))
+                         if isinstance(item, dict) and _name_key(item.get('name')) == _name_key(label)]
+                return found._replace(after=after, held=spend.new_dots,
+                                      twins=spend.spend_category not in _SKILL_CATEGORIES and len(named) > 1,
+                                      change=f'{label} {spend.new_dots} to {spend.current_dots}')
+            dot = f' dot {spend.new_dots}' if spend.spend_category == 'Loresheet' else ''
+            return found._replace(after=after, change=f'{label}{dot} removed')
+        if rated:
+            slots = _rating_slots(after, spend, power_name)
+            raised = [slot for slot in slots if slot.rating > spend.current_dots]
+            bought = spend.new_dots - spend.current_dots
+            if len(raised) == 1:
+                target = max(spend.current_dots, raised[0].rating - bought)
+                raised[0].put(target)
+                return found._replace(after=after, held=raised[0].rating, moved=True, left=target,
+                                      change=f'{label} {raised[0].rating} to {target}')
+            remains = bool(raised)
+            if len(slots) > 1 and not raised:
+                return found._replace(held=max(slot.rating for slot in slots))
+            if len(slots) == 1:
+                held = slots[0].rating
+                target = max(1 if spend.spend_category == 'Attribute' else 0, held - bought)
+                if target < held:
+                    slots[0].put(target)
+                    return found._replace(held=held, lowered=after, left=target,
+                                          change=f'{label} {held} to {target}')
+                return found._replace(held=held)
+        else:
+            remains = _purchase_still_on_sheet(after, spend, power_name)
+    except Exception as exc:
+        logger.warning('sheet reversal could not read %s on the sheet of %s',
+                       spend.trait_name, name, exc_info=True)
+        raise SheetReversalRefused(
+            f'Cannot reverse: the part of {name}\'s sheet that holds {spend.trait_name} '
+            f'({spend.spend_category}) is damaged. Nothing was changed. Repair it on the '
+            f'Edit Sheet page, then reverse again.') from exc
+    if remains:
+        raise SheetReversalRefused(
+            f'Cannot reverse: {name}\'s sheet still shows {spend.trait_name}'
+            f'{f" ({power_name})" if power_name else ""}, but not as this approval left it. '
+            f'Nothing was changed. Take this purchase off the sheet by hand, reverse again, '
+            f'and put back anything the character also holds for another reason.')
+    return found
+
+
+def stage_reversed_sheet(draft, data: dict, name: str) -> None:
+    """Stage a sheet plan_sheet_reversal worked out, and its wiki stats section: no commit."""
     draft.character_data = json.dumps(data)
     draft.updated_at = datetime.now(timezone.utc)
 
-    wiki_page = _find_character_wiki_page(spend.character_name)
+    wiki_page = _find_character_wiki_page(name)
     if wiki_page:
-        _update_wiki_stats_section(wiki_page, data)
+        try:
+            _update_wiki_stats_section(wiki_page, data)
+        except Exception:
+            # Damage elsewhere on the sheet: the page keeps its old stats block (it is
+            # assigned last), which must not block the refund. No database call in there.
+            logger.warning('wiki stats not regenerated for %s', name, exc_info=True)
 
-    db.session.commit()
-    return True
+
+_RATED_CATEGORIES = frozenset({'Attribute', 'Advantage (Merit/Background)', *_SKILL_CATEGORIES,
+                               *_VITAL_SHEET_FIELDS})
+
+
+def _sheet_part(holder: dict, field: str, kind: type):
+    """``holder[field]``, empty when absent. ValueError when it is another type."""
+    value = holder.get(field)
+    if value is not None and not isinstance(value, kind):
+        raise ValueError(f'{field} is not a {kind.__name__}')
+    return value or kind()
+
+
+def _sheet_entries(holder: dict, field: str, *texts: str) -> list:
+    """The list of objects in ``field``. ValueError when an entry is not an object or lacks
+    a text field named in ``texts``."""
+    value = _sheet_part(holder, field, list)
+    for entry in value:
+        if not isinstance(entry, dict) or not all(_is_text(entry.get(t)) for t in texts):
+            raise ValueError(f'{field} holds a damaged entry')
+    return value
+
+
+class _RatingSlot(NamedTuple):
+    rating: int
+    put: Any        # put(new) stores a new rating; an advantage at 0 leaves the sheet
+
+
+def _rating_slots(data: dict, spend, power_name: str) -> list[_RatingSlot]:
+    """Every place the sheet rates the trait this spend raised, however it is spelled.
+
+    ValueError when the part it looks in is misshapen or a rating is not a whole number,
+    so a damaged entry does not pass for a missing one.
+    """
+    category, trait = spend.spend_category, spend.trait_name
+
+    def whole(rating) -> int:
+        if isinstance(rating, bool) or float(rating) != int(float(rating)):
+            raise ValueError('a rating is not a whole number')
+        return int(float(rating))                 # raises for None, 'two', ...
+
+    def keyed(holder, key):
+        return _RatingSlot(whole(holder[key]), lambda new: holder.__setitem__(key, new))
+
+    if category in _VITAL_SHEET_FIELDS:
+        field = _VITAL_SHEET_FIELDS[category]
+        return [keyed(data, field)] if data.get(field) is not None else []
+    if category == 'Advantage (Merit/Background)':
+        wanted = _name_key(_effective_advantage_name(trait, power_name))
+        slots = []
+        for field in ('backgrounds', 'merits'):
+            for item in _sheet_entries(data, field, 'name'):
+                if _name_key(item['name']) == wanted:
+                    slots.append(_RatingSlot(
+                        whole(item.get('level')),
+                        lambda new, item=item, field=field: set_entry_level(data, field, item, new)))
+        return slots
+    key_of = _normalize_skill_key if category in _SKILL_CATEGORIES else _name_key
+    ratings = _sheet_part(data, 'skills' if category in _SKILL_CATEGORIES else 'attributes', dict)
+    return [keyed(ratings, key) for key in ratings if key_of(key) == key_of(trait)]
+
+
+def set_entry_level(data: dict, field: str, item: dict, level: int) -> None:
+    """Give an entry of ``data[field]`` a new level; at 0 it leaves the sheet."""
+    if level > 0:
+        item['level'] = level
+    else:
+        data[field] = [entry for entry in data[field] if entry is not item]
+
+
+def _purchase_still_on_sheet(data: dict, spend, power_name: str) -> bool:
+    """Whether the sheet still holds the named item this spend bought (a power, ritual,
+    loresheet dot or specialty), once the exact undo has found nothing to do.
+
+    Raises ValueError if the part it looks in is misshapen, so a damaged entry does not
+    pass for a missing one.
+    """
+    category, trait = spend.spend_category, spend.trait_name
+
+    if category == 'Skill Specialty':
+        # The creator's two lists are merged into skill_specialties where they are sound.
+        # A name may be blank (a specialty added but not named yet). An imported sheet
+        # has the predator type as plain text, which can hold no specialty.
+        def is_named(entry):
+            return (isinstance(entry, dict) and isinstance(entry.get('skill'), str)
+                    and isinstance(entry.get('name'), str))
+        predator = data.get('predatorType')
+        picks = _sheet_part(predator, 'pickedSpecialties', list) if isinstance(predator, dict) else []
+        if not all(is_named(entry) for entry in _sheet_part(data, 'skillSpecialties', list) + picks):
+            raise ValueError('a creator specialty is damaged')
+        held = _sheet_part(data, 'skill_specialties', dict)
+        if not all(isinstance(names, list) and all(isinstance(n, str) for n in names)
+                   for names in held.values()):
+            raise ValueError('skill_specialties holds a damaged entry')
+        return any(_name_key(n) == _name_key(power_name) for key, names in held.items()
+                   if _normalize_skill_key(key) == _normalize_skill_key(trait) for n in names)
+    if category == INGRAINED_CATEGORY:
+        bought = [p for p in _sheet_entries(data, 'disciplines', 'name')
+                  if p.get('source') == INGRAINED_SOURCE]
+        if not all(_is_text(p.get('discipline')) for p in bought):
+            raise ValueError('an Ingrained power names no Discipline')
+        return any(_name_key(p['name']) == _name_key(power_name)
+                   and _name_key(p['discipline']) == _name_key(trait) for p in bought)
+    if category in _DISCIPLINE_CATEGORIES:
+        _sheet_entries(data, 'disciplines', 'name')
+    elif category in _RITUAL_KINDS:
+        _sheet_entries(data, 'rituals', 'name')
+    elif category == 'Loresheet':
+        found = _identify_loresheet(trait)
+        for lp in _sheet_entries(data, 'loresheet_purchases'):
+            if not (_is_text(lp.get('loresheet_id')) or _is_text(lp.get('name'))):
+                raise ValueError('a loresheet entry has no name')
+            dot = lp.get('dot')
+            if type(dot) is not int and loresheet_purchase_matches(lp, trait, dot, found):
+                raise ValueError('a loresheet dot is not a number')
+    return _held_purchase(data, spend) is not None
+
+
+def _is_text(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
 
 
 def _apply_reverse_patch(data: dict, category: str, trait_name: str, power_name: str,
@@ -1041,7 +1255,7 @@ def _apply_reverse_patch(data: dict, category: str, trait_name: str, power_name:
     if category == 'Loresheet':
         purchases = data.get('loresheet_purchases', [])
         for lp in purchases:
-            if lp.get('dot') == new_dots and lp.get('loresheet_id', '').lower() == trait_name.lower():
+            if lp.get('dot') == new_dots and (lp.get('loresheet_id') or '').lower() == trait_name.lower():
                 purchases.remove(lp)
                 return True
         return False

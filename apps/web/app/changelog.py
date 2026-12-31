@@ -96,17 +96,6 @@ def lock_sheet(draft: CharacterDraft) -> bool:
     return True
 
 
-def lock_sheetless(character_id: int) -> bool:
-    """Take the write lock before giving a character a first living sheet. False: they have
-    one after all (someone else just created or approved it); write nothing."""
-    db.session.execute(update(DbCharacter).where(DbCharacter.id == character_id)
-                       .values(character_name=DbCharacter.character_name))
-    if CharacterDraft.query.filter_by(roster_character_id=character_id, status='approved').count():
-        db.session.rollback()
-        return False
-    return True
-
-
 def stage_sheet_change(staff_user: str, action_type: str, target: str,
                        summary: str, changes: list[str]) -> None:
     """Add the audit entry for a sheet write to the session, listing every change.

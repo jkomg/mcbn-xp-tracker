@@ -9,12 +9,14 @@ from app.db import CharacterDraft, DbAuditLog, db
 from tests.test_api_requester_authz import FakeSheets, _app, _auth
 from tests.test_cc_lone_surrogates import _character, _sheet_draft, _staff
 from tests.test_cc_lone_surrogates import page_app  # noqa: F401,F811  (pytest fixture)
+from tests.sheet_editor_helpers import sheet_fields
 
 _URL = '/roster/Emmet Brown/skill-specialty'
 
 
 def _remove(client, specialty):
-    return client.post(_URL, data={'action': 'remove', 'skill': 'athletics', 'specialty': specialty})
+    return client.post(_URL, data={'action': 'remove', 'skill': 'athletics', 'specialty': specialty,
+                                   **sheet_fields(client.application, 'Emmet Brown')})
 
 
 def _specialties(app, draft_id):
@@ -59,7 +61,8 @@ def test_remove_ambiguous_case_refuses_and_changes_nothing(page_app):  # noqa: F
 
 def test_add_refuses_a_case_insensitive_duplicate(page_app):  # noqa: F811
     draft_id = _seed(page_app, ['Jump'])
-    res = _staff(page_app).post(_URL, data={'action': 'add', 'skill': 'athletics', 'specialty': 'jump'})
+    res = _staff(page_app).post(_URL, data={'action': 'add', 'skill': 'athletics', 'specialty': 'jump',
+                                            **sheet_fields(page_app, 'Emmet Brown')})
     assert res.status_code == 302
     assert _specialties(page_app, draft_id) == ['Jump']
 
@@ -149,11 +152,11 @@ def test_api_spend_error_names_the_spend_request():
 
 
 def test_reverse_patch_backstop_skips_unencodable_spend_text(page_app):  # noqa: F811
-    from app.character_sheet import reverse_character_sheet_patch
+    from app.character_sheet import plan_sheet_reversal
     raw = json.dumps({'skill_specialties': {'athletics': ['Jump\ud800', 'Climb']}})
     draft_id = _sheet_draft(page_app, _character(page_app), 'approved', raw)
     spend = SimpleNamespace(character_name='Emmet Brown', spend_category='Skill Specialty',
                             trait_name='Athletics', power_name='Jump\ud800', new_dots=1, current_dots=0)
     with page_app.app_context():
-        assert reverse_character_sheet_patch(spend) is False
+        assert plan_sheet_reversal(spend).after is None
         assert json.loads(db.session.get(CharacterDraft, draft_id).character_data) == json.loads(raw)

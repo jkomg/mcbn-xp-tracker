@@ -199,8 +199,8 @@ is the pointer in [MANUAL_TEST_PLAN_CHARACTER_CREATION.md](MANUAL_TEST_PLAN_CHAR
   control. **Manual:** text that is not JSON and JSON that is not an object (a stored value no endpoint here can
   write), and the database-outage page.
 - **7.6** needs a database write the app has no endpoint for; **7.13** needs the bot's API token (blanked here) and
-  **7.14** spends made through the bot. **7.11, 7.12 and 7.16** (the staff sheet editor's specialties and the Realm
-  of Darkness import form) could run here and are not yet automated. All **manual**.
+  **7.14** spends made through the bot. **7.11, 7.12, 7.16, 7.17 and 7.18** (the staff sheet editor's specialties, creating a
+  sheet and the stale-page refusals, and the Realm of Darkness import form) could run here and are not yet automated. All **manual**.
 - **10** (background stories): `submit-refusals`, `character-creation-local`. The wizard gate, the server's refusal
   and the happy path; not the sphere picker for Allies, Contacts and Influence.
 - **12** (merit and flaw details): `submit-refusals`. The server's `missing_merit_detail` refusal only.

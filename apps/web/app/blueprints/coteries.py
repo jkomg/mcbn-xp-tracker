@@ -88,6 +88,29 @@ def _claim(model, row_id: int, expected: dict, **values) -> bool:
     return True
 
 
+def _delete_advantage(adv_id: int, coterie_id: int) -> bool:
+    """Delete one advantage row with a conditional DELETE; True only if it matched one.
+
+    The write lock is already held by the caller (`_lock_pool`), so the row it just
+    re-read cannot vanish before this runs. The rowcount is still checked, because
+    an audit row must never be committed for a delete that matched nothing: ORM
+    `session.delete()` on a row someone else already removed only warns and still
+    lets the commit through. False rolls back, undoing any pool credit or take-back
+    already staged, so nothing is written, refunded twice or audited.
+    """
+    table = CoterieAdvantage.__table__
+    result = db.session.execute(
+        table.delete().where(table.c.id == adv_id, table.c.coterie_id == coterie_id))
+    if result.rowcount != 1:
+        db.session.rollback()
+        return False
+    return True
+
+
+_ALREADY_REMOVED = ('That advantage was already removed. Reload to see '
+                    'the current sheet.')
+
+
 def _lock_forming(coterie: Coterie) -> bool:
     """Take the write lock and confirm the coterie is still in formation.
 
@@ -188,8 +211,12 @@ def _refuse(slug: str, message: str, category: str = 'danger'):
 
 
 def _commit_audited(actor: str, action_type: str, target: str,
-                    details: str, what: str) -> bool:
+                    details: str, what: str,
+                    also: tuple[tuple[str, str, str], ...] = ()) -> bool:
     """Commit the pending change and its audit row as one transaction.
+
+    `also` holds further rows for the same commit, as (action type, target, details):
+    entries that belong under a character's name as well as the coterie's.
 
     The audit row is staged on the session, so it lands in the same commit as
     the change it records: both persist or neither does (a failed audit write
@@ -207,6 +234,8 @@ def _commit_audited(actor: str, action_type: str, target: str,
         user is told to check before retrying, never that nothing changed.
     """
     try:
+        for row_type, row_target, row_details in also:
+            db_service.stage_audit_row(actor, row_type, row_target, row_details)
         db_service.stage_audit_row(
             staff_user=actor, action_type=action_type, target=target,
             details=details)
@@ -332,6 +361,59 @@ def _member_by_character_name(coterie: Coterie, name: str) -> CoterieMember | No
 
 def _pool_available(coterie: Coterie) -> int:
     return sum(m.free_dots_remaining for m in coterie.members)
+
+
+def _unique_active_member(coterie: Coterie, name: str) -> CoterieMember | None:
+    """The one active member whose character is named exactly `name`, else None.
+
+    A row records its owner only as a character name, so the name is all there is to
+    go on. None for a name that no member holds (the owner left or was renamed), that
+    belongs to a retired or dead character, or that two members hold (a stale name a
+    newer character reused): handing dots to a guess is how a pool grows.
+    """
+    if not name:
+        return None
+    found = [m for m in coterie.members
+             if m.character and m.character.character_name == name]
+    if len(found) != 1 or not found[0].character.active:
+        return None
+    return found[0]
+
+
+def _refundable_creation_dots(coterie: Coterie, adv: CoterieAdvantage,
+                              owner_name: str) -> tuple[int, str]:
+    """How many of a removed creation merit/background's dots can go back, and why not.
+
+    Staff removal may only ever move dots from "spent on this row" back to "free", never
+    create one, so the answer is the smaller of:
+
+    * the row's dots, and zero unless its owner is still a single, active member of the
+      coterie (`_unique_active_member`). Dots a departed member spent stay spent;
+    * the dots the pool leaves unaccounted for: the budget (`total`: 2 per current member
+      plus flaw bonus) less what is free, less every *other* non-flaw row, less the
+      Chasse/Lien/Portillon ratings. Allocating to a rating writes no row, so the ratings
+      are the only record of that spend. It errs low: a rating staff raised by hand makes
+      the answer smaller, never larger.
+
+    Without the second bound the first one is not enough: a member who left takes their
+    own 2 dots out of the total while whatever they spent stays on the sheet, so the
+    members left would be refunded dots that other spends already used.
+
+    Returns `(dots, reason)`; the reason says what held a shortfall back.
+    """
+    dots = adv.dots
+    if _unique_active_member(coterie, owner_name) is None:
+        return 0, f'{owner_name} is no longer an active member of the coterie'
+    others = sum(a.dots for a in coterie.advantages
+                 if a.advantage_type != 'flaw' and a.id != adv.id)
+    ratings = coterie.chasse + coterie.lien + coterie.portillon
+    headroom = _creation_budget(coterie)['total'] - _pool_available(coterie) \
+        - others - ratings
+    refund = max(0, min(dots, headroom))
+    if refund < dots:
+        return refund, ('the rest is already spent elsewhere on the sheet, so returning '
+                        'it would give the coterie more dots than its members were given')
+    return refund, ''
 
 
 def _drain_pool(coterie: Coterie, dots: int,
@@ -822,12 +904,149 @@ def add_advantage(slug: str):
 @bp.route('/<slug>/advantages/<int:adv_id>/remove', methods=['POST'])
 @require_staff
 def remove_advantage(slug: str, adv_id: int):
+    """Staff delete an advantage row.
+
+    A row made by the formation routes (it carries the creation marker) is part of
+    the creation-dot economy: a flaw credited bonus dots to the pool, a merit or
+    background spent dots from it. While the coterie is forming, deleting one must
+    settle the pool the way the member's own undo does (`creation_remove`), or the
+    sheet drifts from its dots (#656): a removed flaw kept its bonus dots, a removed
+    merit lost the dots spent on it. While the coterie is submitted (awaiting sign-off)
+    it is refused: send it back to formation first. Any other row, and an active
+    coterie, is just deleted, the pool untouched; every such deletion commits one
+    audit row with it (`coterie_advantage_removed`, or
+    `coterie_creation_advantage_removed` for a marked row), both or neither.
+    """
     coterie = _get_coterie_or_404(slug)
     adv = CoterieAdvantage.query.filter_by(id=adv_id, coterie_id=coterie.id).first_or_404()
-    db.session.delete(adv)
+    if adv.notes == _CREATION_MARKER:
+        # The marker is only ever written with the row and no route edits it, so the
+        # unlocked read is enough to choose the path; everything else is re-read
+        # under the lock below.
+        return _staff_remove_creation_row(coterie, adv_id)
+    # Two staff can both load this row before either writes. The lock is taken first
+    # and the row re-read under it, so the second finds it gone and is refused: no
+    # success flash, no second audit row (and the delete itself is checked too).
+    if not _lock_pool(coterie):
+        abort(404)               # the coterie was deleted in the meantime
+    adv = CoterieAdvantage.query.filter_by(id=adv_id, coterie_id=coterie.id).first()
+    if adv is None:
+        return _refuse(slug, _ALREADY_REMOVED, 'warning')
+    name, dots, adv_type, added_by = adv.name, adv.dots, adv.advantage_type, adv.added_by
+    if not _delete_advantage(adv_id, coterie.id):
+        return _refuse(slug, _ALREADY_REMOVED, 'warning')
     coterie.updated_at = datetime.now(timezone.utc)
-    db.session.commit()
-    flash(f'Removed {adv.name} from pool.', 'success')
+    # Audited with the deletion in one commit. The details carry the kind, the dots
+    # and who added it, never the free-text name or notes.
+    if not _commit_audited(
+            _staff_name(), 'coterie_advantage_removed', coterie.name,
+            f'Removed a {adv_type} ({dots} dot(s)) added by {added_by}: '
+            'pool unchanged.',
+            f'remove "{name}"'):
+        return redirect(url_for('coteries.view', slug=slug))
+    flash(f'Removed {name} from pool.', 'success')
+    return redirect(url_for('coteries.view', slug=slug))
+
+
+def _staff_remove_creation_row(coterie: Coterie, adv_id: int):
+    """Staff delete a row made by the formation routes, keeping the pool honest (#656).
+
+    Same write lock and pool rules as `creation_remove`, run as staff:
+
+    * the lock is taken first, and the row, the coterie's state and the pool are all
+      read under it, so a submission, a member spending the pool, or another staff
+      member removing the same row cannot slip between the check and the write;
+    * forming + flaw: its bonus dots are taken back from the pool (the owner's first),
+      or the removal is refused, changing nothing, while those dots are spent;
+    * forming + merit or background: the dots spent on it go back to the member who
+      spent them, and only while that member is still an active member of the coterie
+      (see `_refundable_creation_dots`). A row whose owner has left, retired, been
+      renamed or is ambiguous refunds nothing: the dots stay spent, as they did before
+      this route settled the pool, because they cannot be given to anyone without
+      risking a dot the pool never had. The refund is also capped by what the pool,
+      the other rows and the domain ratings leave unaccounted for;
+    * a submitted coterie (awaiting sign-off) refuses the removal, changing nothing:
+      staff send it back to formation first, then remove the row. The state is read
+      under the lock, so a removal that raced a submission is refused too;
+    * an active coterie is not touched: the row is deleted and the pool left alone,
+      as before, with an audit row saying the pool was unchanged.
+
+    The change and its one audit row are a single commit (`_commit_audited`); a
+    refusal rolls back and writes none.
+    """
+    slug = coterie.slug
+    if not _lock_pool(coterie):
+        abort(404)               # the coterie was deleted in the meantime
+    adv = CoterieAdvantage.query.filter_by(
+        id=adv_id, coterie_id=coterie.id, notes=_CREATION_MARKER).first()
+    if adv is None:
+        return _refuse(slug, _ALREADY_REMOVED, 'warning')
+    name, dots, adv_type = adv.name, adv.dots, adv.advantage_type
+    added_by = adv.added_by
+
+    if coterie.creation_state == 'submitted':
+        # Read under the lock, so a removal that raced a submission is refused too.
+        # A submitted sheet's dots were validated and frozen against its rows; taking
+        # a flaw out now would leave them spent with nothing paying for them, and
+        # nothing re-checks the budget at sign-off.
+        return _refuse(
+            slug,
+            f'Cannot remove "{name}" while {coterie.name} is awaiting sign-off. '
+            'Send it back to formation first, then remove it.',
+        )
+
+    if not _is_forming(coterie):
+        # Not forming (an active coterie): the pool is left as it was, but the
+        # deletion is audited with its own commit like every other creation removal.
+        if not _delete_advantage(adv_id, coterie.id):
+            return _refuse(slug, _ALREADY_REMOVED, 'warning')
+        coterie.updated_at = datetime.now(timezone.utc)
+        if not _commit_audited(
+                _staff_name(), 'coterie_creation_advantage_removed', coterie.name,
+                f'Removed a creation {adv_type} ({dots} dot(s)) added by '
+                f'{added_by}: pool unchanged.',
+                f'remove "{name}"'):
+            return redirect(url_for('coteries.view', slug=slug))
+        flash(f'Removed {name} from pool.', 'success')
+        return redirect(url_for('coteries.view', slug=slug))
+
+    # Whoever took the flaw / spent the dots owns them, as in creation_remove. None
+    # when that member has since left the coterie.
+    owner = _member_by_character_name(coterie, added_by)
+    if adv_type == 'flaw':
+        # Judged on the pool total, not one member's balance: another member's
+        # unspent dots can repay the bonus (see creation_remove).
+        if not _drain_pool(coterie, dots, prefer=owner):
+            return _refuse(
+                slug,
+                f'Cannot remove "{name}" — its bonus dot(s) have already been spent. '
+                'Remove an allocation first.',
+            )
+        outcome = f'{dots} bonus dot(s) taken back from the pool'
+        shown = outcome
+    else:
+        returned, why = _refundable_creation_dots(coterie, adv, added_by)
+        if returned:
+            _credit_pool(coterie, returned, prefer=_unique_active_member(coterie, added_by))
+        if returned == dots:
+            outcome = f'{returned} dot(s) returned to {added_by}'
+        else:
+            outcome = (f'{returned} dot(s) returned, {dots - returned} not returned: '
+                       f'{why}')
+        shown = f'{returned} creation dot(s) returned'
+        if returned < dots:
+            shown += f', {dots - returned} not returned ({why})'
+    # Checked before the audit row is staged; a miss rolls back the pool change above.
+    if not _delete_advantage(adv_id, coterie.id):
+        return _refuse(slug, _ALREADY_REMOVED, 'warning')
+    coterie.updated_at = datetime.now(timezone.utc)
+    if not _commit_audited(
+            _staff_name(), 'coterie_creation_advantage_removed', coterie.name,
+            f'Removed a creation {adv_type} ({dots} dot(s)) added by '
+            f'{added_by}: {outcome}.',
+            f'remove "{name}"'):
+        return redirect(url_for('coteries.view', slug=slug))
+    flash(f'Removed "{name}" — {shown}.', 'success')
     return redirect(url_for('coteries.view', slug=slug))
 
 
@@ -1536,6 +1755,104 @@ def creation_allocate(slug: str):
     return redirect(url_for('coteries.view', slug=slug))
 
 
+_DOMAIN_RATINGS = ('chasse', 'lien', 'portillon')
+
+
+def _unexplained_pool_spend(coterie: Coterie) -> int:
+    """Dots drained from the creation pool that no trait on the sheet accounts for.
+
+    Allocating to Chasse, Lien or Portillon writes no row: the dots go straight onto
+    the rating and out of the pool, and the schema records how many went into which
+    rating nowhere. So the amount a take-back may return is derived, not stored: what
+    the pool says has been spent (`_creation_budget()['used']`), less every dot an
+    advantage row could explain.
+
+    *Every* non-flaw advantage row is counted as explained, whoever wrote it and
+    whatever its `added_by` says. A staff-added advantage (`add_advantage`, no pool
+    drain) cannot be told apart from a member's by that string: it holds the member's
+    character name, so a character literally named `staff` is indistinguishable from the
+    staff marker, and trusting it let that member's pool advantage be mistaken for free.
+    Nothing but the string separates the two and the schema may not change, so the
+    ambiguous row is resolved the safe way: treated as paid for. The consequence is
+    deliberate and one-sided: a staff-added advantage (or a donated background) reduces
+    what members can take back, never the reverse, so the answer only ever errs low.
+
+    The result is the most that creation can have put into the domain ratings, and it
+    never exceeds what was spent, so returning it dot for dot cannot refill the pool
+    past what the members were given. What it cannot know is which rating those dots
+    went into: staff may have moved them (`update_domain`), so a take-back is bounded
+    by this total and by the chosen rating being above 0, not by that rating's own
+    history.
+    """
+    explained = sum(a.dots for a in coterie.advantages if a.advantage_type != 'flaw')
+    return max(0, _creation_budget(coterie)['used'] - explained)
+
+
+@bp.route('/<slug>/creation/take-back/<rating>', methods=['POST'])
+@require_login
+def creation_take_back(slug: str, rating: str):
+    """Member takes one creation dot back out of Chasse, Lien or Portillon (#653).
+
+    The undo for `creation_allocate` to a domain rating, which leaves no row for
+    `creation_remove` to delete. One dot per request, under the same formation lock and
+    member checks as `creation_remove`, and bounded by `_unexplained_pool_spend`.
+    """
+    if rating not in _DOMAIN_RATINGS:
+        abort(404)
+    coterie = _get_coterie_or_404(slug)
+
+    if not _is_forming(coterie):
+        flash('Cannot edit allocations after sign-off.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+
+    discord_id = get_player_discord_id()
+    member = _get_acting_member(coterie, discord_id)
+    if member is None:
+        abort(403)
+    member_id, actor_name = member.id, member.character.character_name
+
+    # Lock first, then read the rating and the pool: the dot goes back to the pool, so
+    # it must not land after a submission validated a spent pool, or after sign-off,
+    # and a second request for the same dot must see the first one's write.
+    if not _lock_forming(coterie):
+        flash('Cannot edit allocations after sign-off.', 'danger')
+        return redirect(url_for('coteries.view', slug=slug))
+    member = _member_under_lock(coterie, member_id)
+    if member is None:
+        return _refuse(slug, _NOT_A_MEMBER)
+    problem = _acting_problem(member, discord_id)
+    if problem:
+        return _refuse(slug, problem)
+
+    label = rating.title()
+    current = getattr(coterie, rating)
+    if current < 1:
+        return _refuse(slug, f'{label} is 0: there is nothing to take back.', 'warning')
+    if _unexplained_pool_spend(coterie) < 1:
+        return _refuse(
+            slug,
+            f'No creation dot was spent on a domain rating, so none can be returned '
+            f'from {label}: its dots were set by staff, not paid from the pool.',
+            'warning',
+        )
+
+    setattr(coterie, rating, current - 1)
+    _credit_pool(coterie, 1, prefer=member)
+    coterie.updated_at = datetime.now(timezone.utc)
+    # The audit row is staged on the session and committed with the rating and pool
+    # change: one transaction, written once, only on success (every refusal above
+    # rolled back before this point).
+    if not _commit_audited(
+            f'player:{actor_name}', 'coterie_creation_dot_taken_back', coterie.name,
+            f'{actor_name} took a creation dot back from {label}: {label} '
+            f'{current} -> {current - 1}, pool {_creation_budget(coterie)["left"]} '
+            'dot(s) unspent.',
+            f'take a dot back from {label}'):
+        return redirect(url_for('coteries.view', slug=slug))
+    flash(f'Took a dot back from {label} — 1 creation dot returned to the pool.', 'info')
+    return redirect(url_for('coteries.view', slug=slug))
+
+
 @bp.route('/<slug>/creation/flaw', methods=['POST'])
 @require_login
 def creation_flaw(slug: str):
@@ -1826,18 +2143,29 @@ def delete(slug: str):
     if not _claim(Coterie, coterie.id, {}, status=Coterie.__table__.c.status):
         flash(f'Coterie "{name}" no longer exists (it was just deleted).', 'warning')
         return redirect(url_for('coteries.index'))
-    # Clear background donation references before deleting. Each donor gets the background
-    # back at full rating, as when a donation is withdrawn, and that belongs in their own
-    # changelog and not only under the coterie's name.
-    for bg in DbCharacterBackground.query.filter_by(donated_coterie_id=coterie.id).all():
+    # Hand every donated background back, as undonate_background and remove_member
+    # do: end the donation and cancel the coterie's outstanding blanks, so each goes
+    # back to its owner at full rating. Clearing donated_coterie_id alone left the
+    # dots blanked on a background nobody could spend from (#645). All of it is in
+    # the delete's transaction (_commit_audited), so nothing is half-done.
+    returned = DbCharacterBackground.query.filter_by(
+        donated_coterie_id=coterie.id,
+    ).order_by(DbCharacterBackground.id).all()
+    returned_names = []
+    donor_rows = []
+    cancelled = 0
+    for bg in returned:
+        bg.donated_coterie_id = None
         dots = db_service.discard_outstanding_blanks(bg)
-        db_service.stage_audit_row(
-            _staff_name(), 'coterie_background_undonated', bg.character_name,
+        cancelled += dots
+        label = f'{bg.background_name} of {bg.character_name}'
+        returned_names.append(
+            f'{label} ({dots} blanked dot(s) cancelled)' if dots else label)
+        # Also under the donor's own name, so it is in their changelog.
+        donor_rows.append((
+            'coterie_background_undonated', bg.character_name,
             f'{bg.background_name} returned: {name} was deleted by staff'
-            + (f'; {dots} blanked dot(s) cancelled' if dots else ''))
-    DbCharacterBackground.query.filter_by(donated_coterie_id=coterie.id).update(
-        {'donated_coterie_id': None}
-    )
+            + (f'; {dots} blanked dot(s) cancelled' if dots else '')))
     DbCharacterBackground.query.filter_by(donation_pending_coterie_id=coterie.id).update(
         {'donation_pending_coterie_id': None}
     )
@@ -1846,10 +2174,15 @@ def delete(slug: str):
     status, creation_state = coterie.status, coterie.creation_state
     member_count = len(coterie.members)
     db.session.delete(coterie)  # cascades members + advantages
+    details = (f'Deleted (status {status}, creation state {creation_state or "none"}, '
+               f'{member_count} member(s)).')
+    if returned_names:
+        details += f' Donations returned: {", ".join(returned_names)}.'
+    if cancelled:
+        details += f' {cancelled} blanked dot(s) cancelled in all.'
     if not _commit_audited(
-            _staff_name(), 'coterie_deleted', name,
-            f'Deleted (status {status}, creation state {creation_state or "none"}, '
-            f'{member_count} member(s)).', f'delete "{name}"'):
+            _staff_name(), 'coterie_deleted', name, details, f'delete "{name}"',
+            also=tuple(donor_rows)):
         return redirect(url_for('coteries.manage', slug=slug))
     flash(f'Coterie "{name}" deleted.', 'success')
     return redirect(url_for('coteries.index'))

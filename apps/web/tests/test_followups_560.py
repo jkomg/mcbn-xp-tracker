@@ -7,9 +7,11 @@ import pytest
 from flask import get_flashed_messages
 
 import app as app_module
+from app.blueprints.spends import NOT_PATCHED_NOTE
 from app.db import CharacterDraft, DbAuditLog, DbCharacter, DbSpendRequest, WikiPage, db
 from tests.test_cc_lone_surrogates import _character, _sheet_draft, _staff
 from tests.test_cc_lone_surrogates import page_app  # noqa: F401,F811  (pytest fixture)
+from tests.sheet_editor_helpers import sheet_fields
 from tests.test_plot_scenes_api import (
     CHANNEL, GUILD, ROLE_A, STAFF, _requester, app_ctx,  # noqa: F401
 )
@@ -72,6 +74,7 @@ def test_approval_that_matches_no_sheet_still_approves_and_warns():
     with app.app_context():
         assert DbSpendRequest.query.get(row_id).status == 'Approved'
         assert app_module.db_service.get_xp_totals('Sheetless Sue')['total_spends'] == 3
+        assert DbAuditLog.query.one().details.endswith(NOT_PATCHED_NOTE)
 
 
 def test_bulk_approval_warns_for_unpatched_spends_only():
@@ -91,6 +94,8 @@ def test_bulk_approval_warns_for_unpatched_spends_only():
     with app.app_context():
         assert DbSpendRequest.query.get(ok_id).status == 'Approved'
         assert DbSpendRequest.query.get(bad_id).status == 'Approved'
+        assert {r.target_character: NOT_PATCHED_NOTE in r.details for r in DbAuditLog.query} == {
+            'Specialized Sam': False, 'Sheetless Sue': True}
 
 
 # --- 2. lone surrogates are refused before any write ------------------------
@@ -213,7 +218,8 @@ def _stored(app, draft_id):
 
 
 def _edit(app, action, specialty):
-    return _staff(app).post(_URL, data={'action': action, 'skill': 'athletics', 'specialty': specialty})
+    return _staff(app).post(_URL, data={'action': action, 'skill': 'athletics', 'specialty': specialty,
+                                        **sheet_fields(app, 'Emmet Brown')})
 
 
 def test_add_with_non_string_entries_stored(page_app):  # noqa: F811
