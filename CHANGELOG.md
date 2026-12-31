@@ -7,18 +7,23 @@
   take the dot off the sheet and leave its XP spent. Now all three are saved together or
   not at all, and the checks run under the write lock, so two staff reversing the same
   spend at once cannot both succeed.
-  - **No refund while the sheet still shows the purchase.** The reversal is refused, and
-    says what to do, if the sheet holds the purchase at a higher rating. It is also
-    refused if the purchase can't be found and the list or rating that would hold it is
-    damaged (wrong type, an entry with no name, an Ingrained power with no Discipline).
-    Before, the XP came back and the dots stayed. If the site does not find the purchase
-    on a sound sheet, the refund goes ahead as before and staff are asked to check. It
-    does not recognise an entry renamed by hand ("Status" made "Status (Tremere)"), an
-    Ingrained power that lost its mark, or a Discipline spend that names no power.
-  - **Order.** A New Skill dot can't be reversed while a later Skill dot or an approved
-    specialty stands on it; the same goes for Discipline purchases filed under different
-    Discipline categories. Other rules that rest on a purchase (an Ingrained power's
-    prerequisites, for example) are still not checked: staff judge those.
+  - **Staff see what a reversal affects, and agree to it, before anything changes.** A new
+    page lists everything that would be left without what it needs: later dots in the same
+    trait, powers above the dots left, amalgams in other Disciplines, rituals, formulae,
+    Ceremonies, specialties, spends filed as depending on it, a background donated to a
+    coterie. Staff tick a box taking responsibility; the reversal then goes ahead. Later
+    dots used to block it outright. Only the dots this spend bought come off, and only the
+    XP it charged comes back.
+  - **Not found on the sheet?** Nothing happens until staff choose. They can refund it
+    anyway, or pick the entry it was renamed to from the sheet's custom ones. Before, the
+    XP came back by itself, also while the sheet still showed the purchase (#600).
+  - **Haven, Mask, Fame and loresheets.** Staff choose whether the merits, flaws and
+    backgrounds that came with it go too, or only the item itself.
+  - **Mawla.** Losing one is a heads-up, not a broken rule: the page lists the Disciplines
+    and purchases that may have used it, with the reason the player gave.
+  - The log keeps the lists shown, the box ticked, the choices and the sheet change.
+  - Still refused, with advice: an entry at another level or spelling than was bought, two
+    entries of one trait, and a damaged part of the sheet.
   - No schema change. Tested on SQLite and `tests/fake_turso.py`, not on real Turso.
 
 - **Atlas domain borders follow real streets, rivers and the county line (Refs #497,

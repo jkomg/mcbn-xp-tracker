@@ -240,13 +240,6 @@ def _row_to_ledger(row: DbLedgerEntry) -> LedgerEntry:
     )
 
 
-# Spend categories that raise one and the same rating on the sheet.
-_SAME_RATING_CATEGORIES = (
-    ('Skill', 'New Skill'),
-    ('Discipline (In-Clan)', 'Discipline (Out-of-Clan)', 'Caitiff Discipline', 'Ghoul Discipline'),
-)
-
-
 class ApprovalRefused(ValueError):
     """An approval that must not go ahead, found under the write lock (#577).
 
@@ -1103,7 +1096,7 @@ class DBService:
         db.session.commit()
 
     def reverse_spend(self, row_index: int, staff: str, audit_details_for,
-                      notes: str = '') -> dict:
+                      notes: str = '', decision=None) -> dict:
         """Stage the reversal of an approved spend: back to Pending, sheet undone, audited.
 
         Everything is staged on the session and NOTHING is committed (#589): the
@@ -1112,15 +1105,21 @@ class DBService:
 
         The first write takes the write lock and every check reads under it, as in
         _approve_ingrained_spend. Raises ValueError, with a message for staff, if the
-        spend isn't found, isn't Approved any more, has an approved dependent that must
-        be reversed first, or is still on the sheet in a form this cannot undo (#600);
-        the caller rolls back.
+        spend isn't found, isn't Approved any more, or is on the sheet in a form this
+        cannot undo (#600); the caller rolls back.
 
-        audit_details_for(spend) words the audit entry. Returns {'spend': the
-        SpendRequest as it was approved, 'sheet_reverted': bool (False: the purchase was
-        not found on the sheet), 'audit_details': the text saved}.
+        `decision` (spend_reversal.ReversalDecision) is what staff answered on the confirm
+        page. When the reversal has consequences it does not settle, nothing is staged and
+        ReversalNeedsDecision is raised with the plan to show; the caller rolls back.
+
+        audit_details_for(spend) words the audit entry; what was shown and answered is
+        added to it. Returns {'spend': the SpendRequest as it was approved, 'plan': the
+        ReversalPlan, 'sheet_reverted': bool, 'audit_details': the text saved}.
         """
-        from app.character_sheet import _normalize_skill_key, stage_sheet_reversal
+        from app.character_sheet import stage_reversed_sheet
+        from app.spend_reversal import (
+            ReversalDecision, ReversalNeedsDecision, decided_sheet, decision_problem,
+            decision_record, plan_reversal)
 
         table = DbSpendRequest.__table__
         locked = db.session.execute(
@@ -1135,59 +1134,17 @@ class DBService:
         if locked.rowcount != 1:
             raise ValueError('Only an approved spend request can be reversed.')
 
-        dependent = DbSpendRequest.query.filter(
-            DbSpendRequest.depends_on == row_index,
-            func.lower(DbSpendRequest.status) == 'approved',
-        ).first()
-        if dependent:
-            raise ValueError(
-                f'{dependent.character_name} / {dependent.trait_name} depends on this '
-                'spend and is already approved — reverse it first.'
-            )
-
-        # Catch sequential purchases of the same trait that were submitted
-        # independently (depends_on is optional in the submission UI) — e.g.
-        # a 1→2 and a later 2→3 both approved with no declared link between
-        # them. Without this, reversing the 1→2 spend would restore its XP
-        # and leave the 2→3 spend approved on top of a purchase that's now
-        # nominally un-approved. 'New Skill' and 'Skill' raise one rating, so a
-        # 0→1 and a 1→2 are in sequence although their categories differ.
-        same_rating = next((group for group in _SAME_RATING_CATEGORIES
-                            if row.spend_category in group), (row.spend_category,))
-        implicit_dependent = DbSpendRequest.query.filter(
-            DbSpendRequest.id != row_index,
-            name_matches(DbSpendRequest.character_name, row.character_name),
-            DbSpendRequest.spend_category.in_(same_rating),
-            name_matches(DbSpendRequest.trait_name, row.trait_name, characters=False),
-            DbSpendRequest.current_dots == row.new_dots,
-            func.lower(DbSpendRequest.status) == 'approved',
-        ).first()
-        if implicit_dependent:
-            raise ValueError(
-                f'{implicit_dependent.character_name} / {implicit_dependent.trait_name} '
-                f'({implicit_dependent.current_dots}→{implicit_dependent.new_dots}) was approved '
-                'assuming this spend already applied — reverse it first.'
-            )
-
-        if row.spend_category in _SAME_RATING_CATEGORIES[0] and row.current_dots == 0:
-            # Compared as the sheet keys a skill, so 'animal_ken' is 'Animal Ken'.
-            skill = _normalize_skill_key(row.trait_name)
-            specialty = next((s for s in DbSpendRequest.query.filter(
-                DbSpendRequest.spend_category == 'Skill Specialty',
-                name_matches(DbSpendRequest.character_name, row.character_name),
-                func.lower(DbSpendRequest.status) == 'approved',
-            ) if _normalize_skill_key(s.trait_name) == skill), None)
-            if specialty:
-                raise ValueError(
-                    f'{specialty.character_name} / {specialty.trait_name} has an approved '
-                    f'"{specialty.power_name}" specialty, which needs this skill — reverse it first.'
-                )
-
         spend = _row_to_spend(row)
-        sheet_reverted = stage_sheet_reversal(spend)
-        details = audit_details_for(spend)
-        if not sheet_reverted:
-            details = f'{details} This purchase was not found on the sheet, which was not changed.'
+        decision = decision or ReversalDecision()
+        plan = plan_reversal(spend, decision.entry)
+        problem = decision_problem(plan, decision)
+        if problem is not None:
+            raise ReversalNeedsDecision(plan, problem)
+
+        sheet = decided_sheet(plan, decision)
+        if sheet is not None:
+            stage_reversed_sheet(plan.sheet.draft, sheet, spend.character_name)
+        details = f'{audit_details_for(spend)}\n{decision_record(plan, decision)}'
 
         row.status = 'Pending'
         row.verified_cost = 0
@@ -1197,7 +1154,8 @@ class DBService:
         self.stage_audit_row(staff_user=staff, action_type='reverse_spend',
                              target=spend.character_name, details=details)
 
-        return {'spend': spend, 'sheet_reverted': sheet_reverted, 'audit_details': details}
+        return {'spend': spend, 'plan': plan, 'sheet_reverted': sheet is not None,
+                'audit_details': details}
 
     def get_spend_dependents(self, row_index: int) -> list[SpendRequest]:
         """Return pending spends that declare they depend on row_index."""

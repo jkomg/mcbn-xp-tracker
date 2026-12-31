@@ -1,0 +1,527 @@
+"""What staff are shown, and must agree to, before a reversal that affects anything else.
+
+Project decisions of 2026-12-31: a purchase the sheet does not show is refunded only when
+staff choose it; a dot under later dots, or one other things need, is reversed once staff
+have seen the list and ticked the box; what came with a background or loresheet is removed
+or left as staff choose; a lost Mawla is a heads-up only; all of it is in the log.
+
+Driven through the real routes, on the real Discipline and loresheet data where it is built.
+"""
+import json
+import re
+from functools import cache
+from pathlib import Path
+
+import pytest
+
+from app import cc_ingrained_powers as ingrained
+from app.blueprints import cc_admin
+from app.db import Coterie, DbCharacterBackground, DbSpendRequest, db
+from app.spend_reversal import (ACKNOWLEDGEMENT, ADVANTAGE, BACKGROUND_EXTRAS,
+                                POWER_PREREQUISITES)
+from tests.test_spend_approval_atomic import (  # noqa: F401  (fixtures)
+    NAME, _app, _catalogue, _seed, mirror,
+)
+from tests.test_spend_reversal_atomic import _confirm, _edit_sheet, _reverse, _state
+
+_DATA = Path(__file__).parents[2] / 'character-app' / 'src' / 'data'
+IN_CLAN = 'Discipline (In-Clan)'
+
+_POWERS = [
+    ('dominate', 'Compel', 1, []), ('dominate', 'Mesmerize', 2, []),
+    ('dominate', 'Submerged Directive', 3, []), ('dominate', 'Rationalize', 4, []),
+    ('auspex', 'Heightened Senses', 1, []),
+    ('auspex', 'Possession', 5, [{'discipline': 'dominate', 'level': 3}]),
+    ('oblivion', 'Ashes to Ashes', 1, []), ('oblivion', 'Shadow Cast', 1, []),
+    ('blood sorcery', 'Corrosive Vitae', 1, []), ('blood sorcery', 'A Taste for Blood', 1, []),
+    ('thin-blood alchemy', 'Far Reach', 1, []),
+]
+
+
+@pytest.fixture(autouse=True)
+def _powers(tmp_path, monkeypatch, _catalogue):  # noqa: F811
+    path = tmp_path / 'powers.json'
+    path.write_text(json.dumps([
+        {'discipline': d, 'name': n, 'level': lv, 'amalgamPrerequisites': a} for d, n, lv, a in _POWERS]))
+    monkeypatch.setattr(ingrained, '_CATALOG_JSON', str(path))
+    ingrained._cached_catalog.cache_clear()
+
+
+def _loresheets(monkeypatch, *dots, name='Test Sheet', problem=None):
+    entries = [{'id': 'test-sheet', 'name': name, 'status': 'allowed', 'dots': [
+        {'dot': n, 'name': f'Dot {n}', 'effects': effects} for n, effects in dots]}]
+    monkeypatch.setattr(cc_admin, '_read_loresheet_catalog',
+                        cache(lambda: ([], problem) if problem else (entries, None)))
+
+
+def _power(name, discipline='dominate', level=1, **more):
+    return {'name': name, 'discipline': discipline, 'level': level, **more}
+
+
+def _spend(app, category, trait, current, new, power='', cost=3, **more):
+    """An approved spend, placed directly; returns its row id."""
+    with app.app_context():
+        row = DbSpendRequest(
+            timestamp='2026-12-30 12:00:00', character_name=NAME, spend_category=category,
+            trait_name=trait, power_name=power, current_dots=current, new_dots=new,
+            xp_cost=cost, status='Approved', verified_cost=cost, reviewed_by='Tester', **more)
+        db.session.add(row)
+        db.session.commit()
+        return row.id
+
+
+def _character(sheet):
+    app = _app()
+    _seed(app, data=sheet)
+    return app
+
+
+def _shown(app, row_id=1):
+    """The confirm page's text for a reversal, which must not have changed anything."""
+    before = _state(app)
+    page = _reverse(app, row_id)
+    assert b'id="reverse-confirm"' in page.data, 'no confirm page'
+    assert _state(app) == before
+    return page, _text(page)
+
+
+def _text(page):
+    return ' '.join(re.sub(r'<[^>]+>', ' ', page.get_data(as_text=True))
+                    .replace('&#39;', "'").replace('&#34;', '"').split())
+
+
+# ── Higher dots in the same trait ────────────────────────────────────────────
+
+def _two_dots(app_sheet=2):
+    app = _character({'skills': {'firearms': app_sheet}})
+    _spend(app, 'New Skill', 'Firearms', 0, 1, cost=3)
+    _spend(app, 'Skill', 'Firearms', 1, 2, cost=6)
+    return app
+
+
+def test_a_dot_under_a_later_one_is_reversed_only_once_acknowledged_and_logged(mirror):  # noqa: F811
+    app = _two_dots()
+    page, text = _shown(app)
+    assert 'This reversal may leave an illegal sheet.' in text and ACKNOWLEDGEMENT in text
+    assert 'Firearms 1 to 2 was bought later with XP' in text
+    assert "sheet shows Firearms 2, not 1" in text and 'Firearms 2 to 1' in text
+
+    before = _state(app)
+    assert b'Tick the box' in _confirm(app, page).data          # the server checks it too
+    assert _state(app) == before
+    mirror.sync_reverse_spend.assert_not_called()
+
+    done = _confirm(app, page, acknowledge='yes')
+    assert b'XP restored' in done.data and b'out of date' in done.data
+    state = _state(app)
+    assert state['sheet']['skills'] == {'firearms': 1}
+    assert state['xp_spent'] == 6                               # its own 3 XP, no more
+    [log] = state['audits']
+    assert 'Firearms 2 to 1' in log and 'Firearms 1 to 2 was bought later' in log
+    assert ACKNOWLEDGEMENT in log and 'Bought by mistake' in log
+    assert mirror.sync_log_action.call_args.kwargs['details'] == log
+
+
+def test_reversing_the_newest_first_needs_no_warning(mirror):  # noqa: F811
+    app = _two_dots()
+    assert b'character sheet rolled back' in _reverse(app, 2).data
+    assert b'character sheet rolled back' in _reverse(app, 1).data
+    state = _state(app)
+    assert state['xp_spent'] == 0 and state['sheet']['skills']['firearms'] == 0
+
+
+def test_after_an_out_of_order_reversal_the_later_dot_is_not_left_behind_for_free(mirror):  # noqa: F811
+    """A (0 to 1) goes from under B (1 to 2), so the sheet shows 1. Reversing B then finds the
+    rating B started from, which looks like a dot already gone, but the dot is B's."""
+    app = _two_dots()
+    page, _ = _shown(app)
+    _confirm(app, page, acknowledge='yes')
+
+    page, text = _shown(app, 2)
+    assert 'The sheet shows Firearms 1' in text and 'lower the sheet: Firearms 1 to 0' in text
+    assert 'The log has these earlier reversals of Firearms' in text
+    assert b'Choose what to do' in _confirm(app, page, 2).data
+
+    _confirm(app, page, 2, missing='lower')
+    state = _state(app)
+    assert state['sheet']['skills']['firearms'] == 0 and state['xp_spent'] == 0
+    assert 'chose to lower the sheet: Firearms 1 to 0' in state['audits'][-1]
+
+
+@pytest.mark.parametrize('category,trait,power,sheet,after', [
+    ('Humanity', 'Humanity', '', {'humanity': 8}, {'humanity': 7}),
+    ('Blood Potency', 'Blood Potency', '', {'bloodPotency': 9}, {'bloodPotency': 8}),
+    ('Attribute', 'Strength', '', {'attributes': {'Strength': 9}}, {'attributes': {'Strength': 8}}),
+    ('Skill', 'Animal Ken', '', {'skills': {'animal ken': 9}}, {'skills': {'animal ken': 8}}),
+    (ADVANTAGE, 'Status', 'Tremere', {'merits': [{'name': 'status (tremere) ', 'level': 9}]},
+     {'merits': [{'name': 'status (tremere) ', 'level': 8}]}),
+])
+def test_every_rated_trait_raised_since_loses_only_what_this_spend_bought(
+        mirror, category, trait, power, sheet, after):  # noqa: F811
+    app = _character(sheet)
+    _spend(app, category, trait, 1, 2, power)
+    page, _ = _shown(app)
+    _confirm(app, page, acknowledge='yes')
+    state = _state(app)
+    assert {k: state['sheet'][k] for k in after} == after and state['xp_spent'] == 0
+
+
+def test_a_rating_lowered_by_hand_never_drops_below_where_the_purchase_started(mirror):  # noqa: F811
+    app = _character({'backgrounds': [{'name': 'Resources', 'level': 2}]})
+    _spend(app, ADVANTAGE, 'Resources', 1, 4)
+    page, _ = _shown(app)
+    _confirm(app, page, acknowledge='yes')
+    assert _state(app)['sheet']['backgrounds'] == [{'name': 'Resources', 'level': 1}]
+
+
+def test_two_entries_of_one_trait_are_refused_not_guessed(mirror):  # noqa: F811
+    app = _character({'backgrounds': [{'name': 'Allies', 'level': 3}], 'merits': [{'name': 'allies', 'level': 2}]})
+    _spend(app, ADVANTAGE, 'Allies', 0, 1)
+    before = _state(app)
+    assert b'Cannot reverse' in _reverse(app).data
+    assert _state(app) == before
+
+
+def test_status_with_another_faction_is_another_line(mirror):  # noqa: F811
+    app = _character({'merits': [{'name': 'Status (Tremere)', 'level': 1}, {'name': 'Status (Anarch)', 'level': 2}]})
+    _spend(app, ADVANTAGE, 'Status', 0, 1, 'Tremere')
+    _spend(app, ADVANTAGE, 'Status', 1, 2, 'Anarch')
+    assert b'character sheet rolled back' in _reverse(app).data
+    assert _state(app)['sheet']['merits'] == [{'name': 'Status (Anarch)', 'level': 2}]
+
+
+def test_a_later_purchase_under_the_full_status_name_is_the_same_line(mirror):  # noqa: F811
+    app = _character({'merits': [{'name': 'Status (Tremere)', 'level': 2}]})
+    _spend(app, ADVANTAGE, 'Status', 0, 1, 'Tremere')
+    _spend(app, ADVANTAGE, 'Status (Tremere)', 1, 2)
+    assert 'Status (Tremere) 1 to 2 was bought later' in _shown(app)[1]
+
+
+# ── What else needs it ───────────────────────────────────────────────────────
+
+def test_powers_above_the_dots_left_and_amalgams_in_other_disciplines_are_listed(mirror):  # noqa: F811
+    app = _character({'clan': 'Malkavian', 'disciplines': [
+        _power('Compel'), _power('Mesmerize', level=2), _power('Submerged Directive', level=3),
+        _power('Heightened Senses', 'auspex'),
+        *[_power(f'Hold {i}', 'auspex') for i in range(3)],
+        _power('Possession', 'auspex', 5)]})
+    _spend(app, IN_CLAN, 'Dominate', 1, 2, 'Mesmerize')
+    _spend(app, IN_CLAN, 'Dominate', 2, 3, 'Submerged Directive')
+    page, text = _shown(app)
+    assert 'Possession (Auspex 5) needs Dominate 3. They would have Dominate 2.' in text
+    assert 'Submerged Directive (Dominate 3) needs Dominate 3. They would have Dominate 2.' in text
+    assert 'Submerged Directive needs Mesmerize. They would no longer have it.' in text
+    assert 'was bought later' not in text, 'listed once, for its level'
+    assert 'needs Auspex' not in text, 'nothing this reversal does not change'
+    _confirm(app, page, acknowledge='yes')
+    names = [p['name'] for p in _state(app)['sheet']['disciplines']]
+    assert 'Mesmerize' not in names and 'Possession' in names
+
+
+def test_a_level_saved_as_the_rating_bought_is_not_read_as_the_powers_level(mirror):  # noqa: F811
+    """A level 1 power bought as the third dot is stored at 3; with two dots left it is fine."""
+    app = _character({'disciplines': [_power('Compel', level=3), _power('Hold'), _power('Mesmerize', level=2)]})
+    _spend(app, IN_CLAN, 'Dominate', 1, 2, 'Mesmerize')
+    assert b'character sheet rolled back' in _reverse(app).data
+
+
+def test_an_ingrained_power_counts_for_its_amalgam_but_not_for_its_level(mirror):  # noqa: F811
+    app = _character({'disciplines': [
+        _power('Compel'), _power('Hold'), _power('Mesmerize', level=3),
+        _power('Rationalize', level=4, source='ingrained'),
+        _power('Possession', 'auspex', 5, source='ingrained')]})
+    _spend(app, IN_CLAN, 'Dominate', 2, 3, 'Mesmerize')
+    text = _shown(app)[1]
+    assert 'Possession (Auspex 5) needs Dominate 3. They would have Dominate 2.' in text
+    assert 'Rationalize' not in text and 'needs Auspex' not in text
+
+
+@pytest.mark.parametrize('discipline,power,sheet,line', [
+    ('Blood Sorcery', 'Corrosive Vitae',
+     {'rituals': [{'name': 'Ward', 'level': 2, 'discipline': 'blood sorcery'}]},
+     'Ward (level 2 ritual) needs Blood Sorcery 2. They would have Blood Sorcery 1.'),
+    ('Thin-Blood Alchemy', 'Far Reach',
+     {'rituals': [{'name': 'Haze', 'level': 2, 'discipline': 'thin-blood alchemy'}]},
+     'Haze (level 2 formula) needs Thin-blood Alchemy 2.'),
+    ('Oblivion', 'Ashes to Ashes', {'ceremonies': [{'name': 'The Gift of False Life', 'level': 2}]},
+     'The Gift of False Life (level 2 ceremony) needs Oblivion 2.'),
+    ('Oblivion', 'Ashes to Ashes', {'ceremonies': [{'name': 'The Gift of False Life', 'level': 1}]},
+     'The Gift of False Life needs Ashes to Ashes. They would no longer have it.'),
+    ('Oblivion', 'Ashes to Ashes',
+     {'rituals': [{'name': 'The Gift of False Life', 'level': 2, 'discipline': 'blood sorcery'}]},
+     'needs Oblivion 2.'),
+])
+def test_rituals_formulae_and_ceremonies_are_listed(mirror, discipline, power, sheet, line):  # noqa: F811
+    key = discipline.lower()
+    app = _character({'disciplines': [_power('Held', key), _power(power, key, 2)], **sheet})
+    _spend(app, IN_CLAN, discipline, 1, 2, power)
+    assert line in _shown(app)[1]
+
+
+@pytest.mark.parametrize('spelling', ['Animal Ken', 'animal_ken', 'Animal  Ken'])
+def test_specialties_a_skill_no_longer_covers_are_listed(mirror, spelling):  # noqa: F811
+    app = _character({'skills': {'animal_ken': 1}, 'skill_specialties': {'animal_ken': ['Dogs']}})
+    _spend(app, 'New Skill', 'Animal Ken', 0, 1)
+    _spend(app, 'Skill Specialty', spelling, 0, 1, 'Dogs')
+    assert 'Animal Ken specialty Dogs needs Animal Ken 1. They would have Animal Ken 0.' in _shown(app)[1]
+    _edit_sheet(app, lambda d: d.pop('skill_specialties'))
+    assert 'specialty Dogs was bought with XP and needs this skill' in _shown(app)[1]
+
+
+def test_a_spend_filed_as_depending_on_it_is_listed(mirror):  # noqa: F811
+    app = _character({'skills': {'firearms': 1}})
+    parent = _spend(app, 'New Skill', 'Firearms', 0, 1)
+    _spend(app, 'Skill', 'Brawl', 1, 2, depends_on=parent)
+    assert 'Brawl 1 to 2 (Iron Ivan) was filed as depending on this purchase.' in _shown(app)[1]
+
+
+def test_a_background_donated_to_a_coterie_is_listed_and_the_tracker_named(mirror):  # noqa: F811
+    app = _character({'backgrounds': [{'name': 'Resources', 'level': 1}]})
+    _spend(app, ADVANTAGE, 'Resources', 0, 1)
+    with app.app_context():
+        coterie = Coterie(name='The Nightshift', slug='nightshift')
+        db.session.add(coterie)
+        db.session.flush()
+        db.session.add(DbCharacterBackground(character_name=NAME, background_key='resources',
+                                             background_name='Resources', dots_total=1,
+                                             donated_coterie_id=coterie.id))
+        db.session.commit()
+    page, text = _shown(app)
+    assert 'Resources is donated to The Nightshift' in text
+    assert 'tracker lists Resources at 1 dot.' in text
+    done = _confirm(app, page, acknowledge='yes')
+    assert b'Check by hand' in done.data
+    with app.app_context():
+        assert DbCharacterBackground.query.one().dots_total == 1
+
+
+# ── The answers belong to the list that was shown ────────────────────────────
+
+def test_an_answer_to_an_older_list_is_not_used(mirror):  # noqa: F811
+    app = _two_dots()
+    page, _ = _shown(app)
+    _spend(app, 'Skill', 'Firearms', 2, 3)
+    _edit_sheet(app, lambda d: d['skills'].update(firearms=3))
+    before = _state(app)
+    again = _confirm(app, page, acknowledge='yes')
+    assert b'changed since this page was opened' in again.data and b'2 to 3 was bought later' in again.data
+    assert _state(app) == before
+    _confirm(app, again, acknowledge='yes')
+    assert _state(app)['sheet']['skills'] == {'firearms': 2}
+
+
+def test_player_text_is_escaped_on_the_confirm_page(mirror):  # noqa: F811
+    app = _character({'skills': {'firearms': 2}, 'skill_specialties': {'firearms': ['<img src=x>', 'b']}})
+    _spend(app, 'Skill', 'Firearms', 1, 2, justification='<script>alert(1)</script>')
+    page = _reverse(app).data
+    assert b'<img src=x>' not in page and b'<script>alert(1)' not in page and b'&lt;img src=x&gt;' in page
+
+
+# ── Linked items ─────────────────────────────────────────────────────────────
+
+_HAVEN = {
+    'backgrounds': [{'name': 'Haven', 'level': 2}, {'name': 'Resources', 'level': 1}],
+    'merits': [{'name': 'Laboratory', 'level': 1}, {'name': 'Bloodhound', 'level': 1}],
+    'flaws': [{'name': 'Creepy', 'level': 1, 'background': 'Haven'}, {'name': 'Haunted', 'level': 1},
+              {'name': 'Stalkers', 'level': 1}],
+}
+
+
+@pytest.mark.parametrize('choice', ['remove', 'keep'])
+def test_a_haven_lost_offers_to_take_its_own_merits_and_flaws(mirror, choice):  # noqa: F811
+    app = _character(_HAVEN)
+    _spend(app, ADVANTAGE, 'Haven', 0, 2)
+    _spend(app, ADVANTAGE, 'Laboratory', 0, 1)
+    page, text = _shown(app)
+    assert ('This Background has multiple backgrounds linked to its acquisition. Reversing this '
+            'spend will also remove the associated backgrounds. Proceed?') in text
+    assert 'Laboratory 1 removed (belongs to Haven; bought with its own XP, which is not refunded here)' in text
+    assert 'Creepy 1 removed' in text and 'Haunted 1 removed' in text
+    assert 'Bloodhound' not in text and 'Stalkers' not in text
+    assert b'Choose what happens' in _confirm(app, page).data
+
+    _confirm(app, page, linked=choice)
+    state = _state(app)
+    names = {i['name'] for f in ('backgrounds', 'merits', 'flaws') for i in state['sheet'][f]}
+    linked = {'Laboratory', 'Creepy', 'Haunted'}
+    assert 'Haven' not in names and {'Resources', 'Bloodhound', 'Stalkers'} <= names
+    assert (names & linked) == (set() if choice == 'remove' else linked)
+    assert ('remove these linked items too' if choice == 'remove' else 'reverse only this purchase') in state['audits'][0]
+    assert 'Creepy 1 removed' in state['audits'][0]
+    assert state['xp_spent'] == 3
+
+
+def test_a_haven_that_only_drops_a_dot_keeps_everything(mirror):  # noqa: F811
+    app = _character(_HAVEN)
+    _spend(app, ADVANTAGE, 'Haven', 1, 2)
+    assert b'character sheet rolled back' in _reverse(app).data
+    assert len(_state(app)['sheet']['flaws']) == 3
+
+
+def test_a_loresheet_dot_offers_to_take_what_it_granted(mirror, monkeypatch):  # noqa: F811
+    _loresheets(monkeypatch, (1, [{'kind': 'background', 'name': 'Allies', 'level': 1}]),
+                (2, [{'kind': 'background', 'name': 'Resources', 'level': 1},
+                     {'kind': 'background', 'name': 'Contacts', 'level': 2},
+                     {'kind': 'flaw', 'name': 'Adversary', 'level': 1}]))
+    app = _character({'loresheet_purchases': [{'loresheet_id': 'test-sheet', 'dot': 1},
+                                              {'loresheet_id': 'Test Sheet', 'dot': 2}],
+                      'backgrounds': [{'name': 'Resources', 'level': 3}, {'name': 'Allies', 'level': 1}],
+                      'flaws': [{'name': 'Adversary', 'level': 1}]})
+    _spend(app, 'Loresheet', 'Test Sheet', 0, 2)
+    page, text = _shown(app)
+    assert 'This Loresheet has multiple backgrounds linked' in text
+    assert 'Resources 3 to 2 (from Test Sheet)' in text and 'Adversary 1 removed (from Test Sheet)' in text
+    assert 'Allies' not in text
+    assert 'also gave Contacts 2. The site did not find it on the sheet' in text
+    _confirm(app, page, linked='remove')
+    sheet = _state(app)['sheet']
+    assert sheet['backgrounds'] == [{'name': 'Resources', 'level': 2}, {'name': 'Allies', 'level': 1}]
+    assert sheet['flaws'] == [] and sheet['loresheet_purchases'] == [{'loresheet_id': 'test-sheet', 'dot': 1}]
+
+
+def test_a_haven_a_loresheet_gave_takes_its_flaws_too(mirror, monkeypatch):  # noqa: F811
+    _loresheets(monkeypatch, (1, [{'kind': 'background', 'name': 'Haven', 'level': 1}]))
+    app = _character({'loresheet_purchases': [{'loresheet_id': 'test-sheet', 'dot': 1}],
+                      'backgrounds': [{'name': 'Haven', 'level': 1}],
+                      'flaws': [{'name': 'Haunted', 'level': 1}]})
+    _spend(app, 'Loresheet', 'test-sheet', 0, 1)
+    page, _ = _shown(app)
+    _confirm(app, page, linked='remove')
+    sheet = _state(app)['sheet']
+    assert sheet['backgrounds'] == [] and sheet['flaws'] == []
+
+
+def test_without_a_loresheet_catalogue_staff_are_told_to_check(mirror, monkeypatch):  # noqa: F811
+    _loresheets(monkeypatch, problem='missing')
+    app = _character({'loresheet_purchases': [{'loresheet_id': 'Test Sheet', 'dot': 1}]})
+    _spend(app, 'Loresheet', 'Test Sheet', 0, 1)
+    assert b'loresheet catalogue is missing' in _reverse(app).data
+    assert _state(app)['sheet']['loresheet_purchases'] == []
+
+
+# ── Renamed by hand ──────────────────────────────────────────────────────────
+
+def _pick(app, page, label, **more):
+    options = dict((text, value.replace('&#34;', '"').replace('&#39;', "'")) for value, text in re.findall(
+        r'<option value="([^"]+)">([^<]+)</option>', page.get_data(as_text=True)))
+    from tests.test_spend_approval_atomic import _staff
+    before = _state(app)
+    chosen = _staff(app).post('/spends/1/reverse', data={'entry': options[label], 'notes': 'n'})
+    assert _state(app) == before, 'picking only shows the page again'
+    return chosen, options[label], options
+
+
+@pytest.mark.parametrize('category,trait,power,sheet,offered,after', [
+    (ADVANTAGE, 'Status', '', {'merits': [{'name': 'Status (Tremere)', 'level': 3}, {'name': 'Bloodhound', 'level': 1}]},
+     ['Status (Tremere) 3'], {'merits': [{'name': 'Status (Tremere)', 'level': 2}, {'name': 'Bloodhound', 'level': 1}]}),
+    ('Skill Specialty', 'Firearms', 'Pistols', {'skills': {'firearms': 1}, 'skill_specialties': {'firearms': ['Handguns'], 'brawl': ['Kicks']}},
+     ['Handguns (Firearms specialty)'], {'skill_specialties': {'firearms': [], 'brawl': ['Kicks']}}),
+    (IN_CLAN, 'Dominate', 'Homebrew', {'disciplines': [_power('My Homebrew'), _power('Compel'), _power('Odd', 'auspex')]},
+     ['My Homebrew (level 1)'], {'disciplines': [_power('Compel'), _power('Odd', 'auspex')]}),
+    ('Ingrained Discipline power', 'Dominate', 'Compel', {'disciplines': [_power('Compel')]},
+     ['Compel (level 1)'], {'disciplines': []}),
+    ('Blood Sorcery Ritual', 'Ward', '', {'rituals': [{'name': 'Ward vs Ghouls', 'level': 1, 'discipline': 'blood sorcery'},
+                                                      {'name': 'Haze', 'level': 1, 'discipline': 'thin-blood alchemy'}]},
+     ['Ward vs Ghouls (level 1)'], {'rituals': [{'name': 'Haze', 'level': 1, 'discipline': 'thin-blood alchemy'}]}),
+    ('Loresheet', 'Test Sheet', '', {'loresheet_purchases': [{'loresheet_id': 'Our own sheet', 'dot': 1}]},
+     ['Our own sheet dot 1'], {'loresheet_purchases': []}),
+])
+def test_a_renamed_purchase_can_be_picked_from_the_custom_entries(
+        mirror, monkeypatch, category, trait, power, sheet, offered, after):  # noqa: F811
+    _loresheets(monkeypatch, (1, []))
+    monkeypatch.setattr(cc_admin, '_read_merit_catalog', cache(lambda: ([{'name': 'Bloodhound'}, {'name': 'Status'}], None)))
+    app = _character(sheet)
+    _spend(app, category, trait, 0, 1, power)
+    page, text = _shown(app)
+    assert 'There are custom abilities on this sheet, do you mean one of these?' in text
+    page, key, options = _pick(app, page, offered[0])
+    assert list(options) == offered
+    assert b'You picked the entry' in page.data
+    assert b'XP restored' in _confirm(app, page, entry=key).data
+    state = _state(app)
+    assert {k: state['sheet'][k] for k in after} == after and state['xp_spent'] == 0
+    assert 'staff picked the entry it is now' in state['audits'][0]
+
+
+def test_a_picked_entry_gets_the_same_warnings(mirror):  # noqa: F811
+    app = _character({'disciplines': [_power('Compel, Ivan style'), _power('Mesmerize', level=2)]})
+    _spend(app, IN_CLAN, 'Dominate', 0, 1, 'Compel')
+    page, key, _ = _pick(app, _shown(app)[0], 'Compel, Ivan style (level 1)')
+    assert 'Mesmerize (Dominate 2) needs Dominate 2. They would have Dominate 1.' in _text(page)
+    before = _state(app)
+    assert b'Tick the box' in _confirm(app, page, entry=key).data
+    assert _state(app) == before
+
+
+def test_an_entry_bought_by_another_spend_is_not_offered_and_a_stale_pick_is_refused(mirror):  # noqa: F811
+    app = _character({'skill_specialties': {'firearms': ['Rifles', 'Handguns']}, 'skills': {'firearms': 3}})
+    _spend(app, 'Skill Specialty', 'Firearms', 0, 1, 'Pistols')
+    _spend(app, 'Skill Specialty', 'Firearms', 0, 1, 'Rifles')
+    page, key, options = _pick(app, _shown(app)[0], 'Handguns (Firearms specialty)')
+    assert len(options) == 1
+    _edit_sheet(app, lambda d: d['skill_specialties'].update(firearms=['Rifles']))
+    before = _state(app)
+    assert b'changed since you picked' in _confirm(app, page, entry=key).data
+    assert _state(app) == before
+
+
+# ── A Mawla, or a loresheet that opens a Discipline: a heads-up only ─────────
+
+def test_losing_a_mawla_is_a_heads_up_with_the_players_reasons_and_no_box_to_tick(mirror):  # noqa: F811
+    app = _character({'clan': 'Ventrue', 'merits': [{'name': 'Mawla', 'level': 1}],
+                      'disciplines': [_power('Heightened Senses', 'auspex'), _power('Compel')]})
+    _spend(app, ADVANTAGE, 'Mawla', 0, 1)
+    _spend(app, 'Discipline (Out-of-Clan)', 'Auspex', 0, 1, 'Heightened Senses',
+           justification='Taught by Sister Agnes')
+    _spend(app, 'Blood Sorcery Ritual', 'Ward', 0, 1, justification='My mawla shared the cult rite')
+    _spend(app, 'Skill', 'Brawl', 1, 2, justification='Fights a lot')
+    page, text = _shown(app)
+    assert 'takes away access that earlier purchases may have used' in text
+    assert 'Auspex: outside their clan, so a Mawla may have taught it.' in text
+    assert 'Reason given: "Taught by Sister Agnes"' in text and 'My mawla shared' in text
+    assert 'Fights a lot' not in text and 'Dominate:' not in text
+    assert 'illegal sheet' not in text and b'name="acknowledge"' not in page.data
+    _confirm(app, page)
+    state = _state(app)
+    assert state['sheet']['merits'] == [] and len(state['sheet']['disciplines']) == 2
+    assert 'What was learned stays' in state['audits'][0]
+
+
+def test_a_mawla_that_only_drops_a_dot_is_still_there(mirror):  # noqa: F811
+    app = _character({'clan': 'Ventrue', 'backgrounds': [{'name': 'Mawla', 'level': 2}],
+                      'disciplines': [_power('Heightened Senses', 'auspex')]})
+    _spend(app, ADVANTAGE, 'Mawla', 1, 2)
+    assert b'character sheet rolled back' in _reverse(app).data
+
+
+def test_a_loresheet_that_opened_a_discipline_is_a_heads_up(mirror, monkeypatch):  # noqa: F811
+    _loresheets(monkeypatch, (1, [{'kind': 'discipline', 'disciplines': ['auspex'], 'price': 'in-clan'}]))
+    app = _character({'clan': 'Ventrue', 'loresheet_purchases': [{'loresheet_id': 'Test Sheet', 'dot': 1}],
+                      'disciplines': [_power('Heightened Senses', 'auspex')]})
+    _spend(app, 'Loresheet', 'Test Sheet', 0, 1)
+    assert 'Auspex: opened by Test Sheet.' in _shown(app)[1]
+
+
+# ── The tables copied from the creator's data ────────────────────────────────
+
+def test_power_prerequisites_match_the_creators_text():
+    source = (_DATA / 'Disciplines.ts').read_text(encoding='utf-8')
+    stated = {}
+    for block in re.split(r'\bname: "', source)[1:]:
+        found = re.search(r"(?:prerequisite: |[Rr]equires )(?!vitae)'?([A-Z][^.()';\"]*)", block)
+        if found:
+            stated[block.split('"')[0]] = tuple(found.group(1).strip().split(' or '))
+    # Lower-case "(requires Mesmerize)" and the like are caught by the same pattern.
+    assert stated == POWER_PREREQUISITES
+
+
+def test_background_extras_match_the_creators_categories():
+    found = {name: set() for name in BACKGROUND_EXTRAS}
+    for file in ('MeritsAndFlawsEssentials.ts', 'MeritsAndFlawsAdvanced.ts'):
+        for block in re.split(r'\n        title: "', (_DATA / file).read_text(encoding='utf-8'))[1:]:
+            title = re.sub(r'^\W+', '', block.split('"')[0])
+            if title in found:
+                found[title] |= set(re.findall(r'\bname: "([^"]+)"', block))
+    for name in found:
+        found[name] -= {name, f'No {name}'}
+    assert found == {name: set(extras) for name, extras in BACKGROUND_EXTRAS.items()}

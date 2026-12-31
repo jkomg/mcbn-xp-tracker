@@ -3,12 +3,13 @@
 Before, the sheet undo was committed first, the refund (XP is derived from approved
 spend rows) second and the audit entry third, so a crash in between could take the dot
 off the sheet and leave its XP spent. And a refund went ahead while the sheet still
-showed the purchase (#600): now that is refused. A purchase not found on the sheet is
-still refunded.
+showed the purchase (#600): now staff are shown it first. What the confirm page lists is
+tested in test_spend_reversal_plan.py.
 
 Driven through the real routes; failures are injected with monkeypatch.
 """
 import json
+import re
 
 import pytest
 from sqlalchemy.exc import OperationalError
@@ -27,6 +28,22 @@ from tests.test_spend_approval_atomic import (  # noqa: F401  (fixtures)
 def _reverse(app, row_id=1, notes='Bought by mistake'):
     return _staff(app).post(f'/spends/{row_id}/reverse', data={'notes': notes},
                             follow_redirects=True)
+
+
+def _confirm(app, page, row_id=1, notes='Bought by mistake', **answers):
+    """Answer the confirm page `page`, as its form would."""
+    fingerprint = re.search(rb'name="fingerprint" value="(\w+)"', page.data).group(1).decode()
+    return _staff(app).post(f'/spends/{row_id}/reverse', follow_redirects=True,
+                            data={'notes': notes, 'fingerprint': fingerprint, **answers})
+
+
+def _refund_missing(app, row_id=1):
+    """Reverse a purchase the sheet does not show: nothing happens until staff choose."""
+    before = _state(app)
+    page = _reverse(app, row_id)
+    assert b'was not found on this sheet' in page.data
+    assert _state(app) == before
+    return _confirm(app, page, row_id, missing='refund')
 
 
 def _state(app):
@@ -209,39 +226,6 @@ def test_a_second_reversal_that_arrives_late_changes_nothing(mirror, monkeypatch
     assert state['rows'] == [('Pending', 0, '', 'first')] and len(state['audits']) == 1
 
 
-@pytest.mark.parametrize('category', ['Skill', 'New Skill'])
-def test_a_dot_a_later_approved_skill_dot_stands_on_is_not_refunded(mirror, category):  # noqa: F811
-    app, _ = _approved_skill()          # New Skill 0→1
-    _later_approved(app, category, 'Firearms', 1, 2)
-    before = _state(app)
-
-    resp = _reverse(app)
-
-    assert b'reverse it first' in resp.data
-    assert _state(app) == before
-
-
-def test_a_later_dot_under_another_discipline_category_blocks_too(mirror):  # noqa: F811
-    app = _app()
-    _seed(app)
-    _later_approved(app, 'Ghoul Discipline', 'Potence', 0, 1, 'Lethal Body')
-    _later_approved(app, 'Discipline (In-Clan)', 'Potence', 1, 2, 'Prowess')
-    before = _state(app)
-    assert b'reverse it first' in _reverse(app).data
-    assert _state(app) == before
-
-
-@pytest.mark.parametrize('spelling', ['Animal Ken', 'animal_ken', 'Animal  Ken'])
-def test_a_skill_with_an_approved_specialty_is_not_reversed_to_nothing(mirror, spelling):  # noqa: F811
-    app = _app()
-    _seed(app, data={'skills': {'animal_ken': 1}})
-    _later_approved(app, 'New Skill', 'Animal Ken', 0, 1)
-    _later_approved(app, 'Skill Specialty', spelling, 0, 1, 'Dogs')
-    before = _state(app)
-    assert b'needs this skill' in _reverse(app).data
-    assert _state(app) == before
-
-
 def test_an_ingrained_power_is_not_mistaken_for_a_later_dot(mirror):  # noqa: F811
     app, _ = _approved_skill()
     _later_approved(app, 'Ingrained Discipline power', 'Firearms', 1, 2, 'Compel')
@@ -256,51 +240,24 @@ def _assert_refused(app, before, words):
     assert _state(app) == before
 
 
-def test_no_refund_while_the_sheet_holds_the_trait_higher(mirror):  # noqa: F811
-    app, _ = _approved_skill()
-    mirror.reset_mock()
-    _edit_sheet(app, lambda d: d['skills'].update(firearms=3))
-    _assert_refused(app, _state(app), b'still shows Firearms')
-    mirror.sync_reverse_spend.assert_not_called()
-    # the way out the message gives: take it off by hand, then reverse again
-    _edit_sheet(app, lambda d: d['skills'].pop('firearms'))
-    assert b'did not find this purchase' in _reverse(app).data
-    state = _state(app)
-    assert state['rows'][0][0] == 'Pending' and state['xp_spent'] == 0
-    assert 'was not found on the sheet' in state['audits'][0]
-
-
-def test_an_advantage_raised_under_its_full_name_is_not_refunded_beneath(mirror):  # noqa: F811
-    """'Status' + Tremere 0→1, then 'Status (Tremere)' 1→2: the names differ, the entry does not."""
-    app = _app()
-    _seed(app, data={'merits': [{'name': 'Status (Tremere)', 'level': 2}], 'backgrounds': []})
-    _later_approved(app, 'Advantage (Merit/Background)', 'Status', 0, 1, 'Tremere')
-    _later_approved(app, 'Advantage (Merit/Background)', 'Status (Tremere)', 1, 2)
-    _assert_refused(app, _state(app), b'still shows Status')
-
-
 @pytest.mark.parametrize('category,trait,power,sheet', [
     ('Discipline (In-Clan)', 'Potence', 'Prowess',
      {'disciplines': [{'name': 'Prowess', 'discipline': 'potence', 'level': 4}]}),
     ('Ingrained Discipline power', 'Dominate', 'Compel',
      {'disciplines': [{'name': 'Compel', 'discipline': 'dominate', 'level': 3, 'source': 'ingrained'}]}),
     ('Blood Sorcery Ritual', 'Ward', '', {'rituals': [{'name': 'Ward', 'level': 4}]}),
-    ('Humanity', 'Humanity', '', {'humanity': 8}),
-    ('Blood Potency', 'Blood Potency', '', {'bloodPotency': 3}),
-    ('Attribute', 'Strength', '', {'attributes': {'Strength': 4}}),
-    ('Advantage (Merit/Background)', 'Resources', '', {'merits': [{'name': 'Resources ', 'level': 1}]}),
     ('Skill Specialty', 'Animal Ken', 'Dogs', {'skill_specialties': {'Animal Ken': ['Dogs ']}}),
     ('Thin-Blood Alchemy Formula', 'Far Reach', '', {'rituals': [{'name': 'Far Reach', 'level': 2}]}),
     ('Loresheet', 'The Bahari', '', {'loresheet_purchases': [{'loresheet_id': 'Bahari', 'dot': 1}]}),
 ])
-def test_each_kind_of_purchase_still_held_is_refused_and_one_already_gone_is_refunded(
+def test_each_kind_of_named_item_held_in_another_form_is_refused_and_one_already_gone_is_refunded(
         mirror, category, trait, power, sheet):  # noqa: F811
     app = _app()
     _seed(app, data=sheet)
     _later_approved(app, category, trait, 0, 1, power)
     _assert_refused(app, _state(app), b'still shows ' + trait.encode())
     _edit_sheet(app, lambda d: d.clear())
-    assert b'did not find this purchase' in _reverse(app).data
+    assert b'sheet was not changed' in _refund_missing(app).data
     assert _state(app)['xp_spent'] == 0
 
 
@@ -368,7 +325,9 @@ def test_a_character_with_no_sheet_can_still_be_refunded(mirror):  # noqa: F811
     _seed(app, draft=False)
     _submit_skill(app)
     _approve(app)
-    assert b'did not find this purchase' in _reverse(app).data
+    page = _reverse(app)
+    assert b'has no approved sheet on this site' in page.data
+    assert b'sheet was not changed' in _confirm(app, page, missing='refund').data
     with app.app_context():
         assert DbSpendRequest.query.one().status == 'Pending'
 
@@ -378,7 +337,7 @@ def test_another_dot_of_the_same_loresheet_does_not_block_a_refund(mirror):  # n
     _seed(app, data={'loresheet_purchases': [{'loresheet_id': 'Bahari', 'dot': 1},
                                              {'name': 'Something imported'}]})
     _later_approved(app, 'Loresheet', 'Bahari', 0, 2)
-    assert b'did not find this purchase' in _reverse(app).data
+    assert b'sheet was not changed' in _refund_missing(app).data
 
 
 @pytest.mark.parametrize('predator', ['Siren', None])
@@ -390,7 +349,7 @@ def test_a_specialty_already_off_an_imported_sheet_is_refunded(mirror, predator)
     app = _app()
     _seed(app, data=sheet)
     _later_approved(app, 'Skill Specialty', 'Firearms', 0, 1, 'Pistols')
-    assert b'did not find this purchase' in _reverse(app).data
+    assert b'sheet was not changed' in _refund_missing(app).data
     assert _state(app)['xp_spent'] == 0
 
 
@@ -398,7 +357,7 @@ def test_a_specialty_not_named_yet_does_not_block_a_refund(mirror):  # noqa: F81
     app = _app()
     _seed(app, data={'skillSpecialties': [{'skill': 'brawl', 'name': ''}]})
     _later_approved(app, 'Skill Specialty', 'Firearms', 0, 1, 'Pistols')
-    assert b'did not find this purchase' in _reverse(app).data
+    assert b'sheet was not changed' in _refund_missing(app).data
 
 
 def test_a_loresheet_entry_with_a_null_id_does_not_block_another(mirror):  # noqa: F811

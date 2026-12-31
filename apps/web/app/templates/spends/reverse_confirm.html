@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% set item = plan.item %}
+{% set steps = '%s to %s'|format(spend.current_dots, spend.new_dots) %}
+
+{% block content %}
+<div class="d-flex align-items-center gap-3 mb-4 flex-wrap">
+    <a href="{{ url_for('spends.history') }}" class="btn btn-sm btn-outline-secondary">
+        <i class="bi bi-arrow-left"></i> Spend History
+    </a>
+    <h2 class="mb-0">Reverse {{ item }} {{ steps }}</h2>
+</div>
+
+{% macro listing(lines) %}
+<ul class="mb-0">{% for line in lines %}<li class="mb-1">{{ line }}</li>{% endfor %}</ul>
+{% endmacro %}
+
+<form method="POST" action="{{ url_for('spends.reverse', row_id=spend.row_index) }}" style="max-width:760px;" id="reverse-confirm">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="fingerprint" value="{{ plan.fingerprint }}">
+
+    {% if problem %}
+    <div class="alert alert-danger" role="alert">{{ problem }}</div>
+    {% endif %}
+
+    <p>
+        <strong>{{ spend.character_name }}</strong> paid <strong>{{ spend.verified_cost }} XP</strong> for this.
+        Nothing has changed yet.
+        {% if not plan.missing %}If you go ahead, that XP comes back and the sheet changes: <strong>{{ plan.sheet.change }}</strong>.{% endif %}
+    </p>
+
+    {% if plan.entry %}
+    <input type="hidden" name="entry" value="{{ plan.entry }}">
+    <p>{{ item }} was not found under that name. You picked the entry shown in the sheet change above as this purchase.
+        <button type="submit" form="reverse-restart" class="btn btn-sm btn-outline-secondary">Pick again</button></p>
+    {% endif %}
+
+    {% if spend.justification %}
+    <p>Reason the player gave when buying it: <em>{{ spend.justification }}</em></p>
+    {% endif %}
+
+    {% if plan.missing %}
+    <div class="card mb-3"><div class="card-body">
+        {% if plan.sheet.before is none %}
+        <p><strong>{{ spend.character_name }} has no approved sheet on this site</strong>, so there is nothing to take {{ item }} off. Nothing has changed.</p>
+        {% elif plan.sheet.lowered is not none %}
+        <p><strong>{{ item }} {{ spend.new_dots }} was not found on this sheet.</strong> The sheet shows {{ item }} {{ plan.sheet.held }}. The dot may have been removed by hand, or an earlier purchase of {{ item }} may have been reversed first. Nothing has changed.</p>
+        {% else %}
+        <p><strong>{{ item }} was not found on this sheet.</strong> It may have been removed by hand, renamed or never added. Nothing has changed.</p>
+        {% endif %}
+        {% if plan.renamed %}
+        <div class="mb-3">
+            <label class="form-label" for="entry">There are custom abilities on this sheet, do you mean one of these?</label>
+            <div class="d-flex gap-2 flex-wrap">
+                <select class="form-select" id="entry" name="entry" form="reverse-pick" required style="max-width:420px;">
+                    <option value="">Choose an entry</option>
+                    {% for key, label in plan.renamed %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                </select>
+                <button type="submit" form="reverse-pick" class="btn btn-outline-secondary">Yes, it is this one</button>
+            </div>
+            <div class="small text-muted mt-1">You will see what it changes before anything happens.</div>
+        </div>
+        <p class="mb-0">If it is none of these:</p>
+        {% endif %}
+        {% if plan.earlier %}
+        <p class="mb-1">The log has these earlier reversals of {{ spend.trait_name }}:</p>
+        {{ listing(plan.earlier) }}
+        {% endif %}
+        <div class="mt-3">
+            {% if plan.sheet.lowered is not none %}
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" name="missing" value="lower" id="missing-lower" required {{ 'checked' if decision.missing == 'lower' }}>
+                <label class="form-check-label" for="missing-lower">Refund {{ spend.verified_cost }} XP and lower the sheet: {{ plan.sheet.change }}. Choose this if the dot this purchase paid for is still there.</label>
+            </div>
+            {% endif %}
+            <div class="form-check">
+                <input class="form-check-input" type="{{ 'radio' if plan.sheet.lowered is not none else 'checkbox' }}" name="missing" value="refund" id="missing-refund" required {{ 'checked' if decision.missing == 'refund' }}>
+                <label class="form-check-label" for="missing-refund">Refund {{ spend.verified_cost }} XP anyway and leave the sheet as it is.</label>
+            </div>
+        </div>
+    </div></div>
+    {% endif %}
+
+    {% if plan.affects %}
+    <div class="alert alert-warning">
+        <p><strong>This reversal may leave an illegal sheet.</strong>
+        {% if plan.missing and plan.sheet.lowered is not none %}Lowering the sheet{% else %}Reversing <strong>{{ item }} {{ steps }}</strong>{% endif %}
+        for <strong>{{ spend.character_name }}</strong> affects:</p>
+        {{ listing(plan.affects) }}
+        <div class="form-check mt-3">
+            <input class="form-check-input" type="checkbox" name="acknowledge" value="yes" id="acknowledge" required {{ 'checked' if decision.acknowledged and not problem }}>
+            <label class="form-check-label" for="acknowledge">{{ acknowledgement }}</label>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if plan.linked %}
+    <div class="alert alert-warning">
+        <p>This {{ plan.linked_kind }} has {{ 'multiple backgrounds' if plan.linked|length > 1 else 'a background, merit or flaw' }} linked to its acquisition. Reversing this spend will also remove {{ 'the associated backgrounds' if plan.linked|length > 1 else 'it' }}. Proceed?</p>
+        {{ listing(plan.linked) }}
+        <p class="small mt-2 mb-2">The site works this list out from the rules, so check that each one really came with this purchase.</p>
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="radio" name="linked" value="remove" id="linked-remove" required {{ 'checked' if decision.linked == 'remove' }}>
+            <label class="form-check-label" for="linked-remove">I understand. Remove everything in this list as well.</label>
+        </div>
+        <div class="form-check">
+            <input class="form-check-input" type="radio" name="linked" value="keep" id="linked-keep" required {{ 'checked' if decision.linked == 'keep' }}>
+            <label class="form-check-label" for="linked-keep">Reverse only {{ item }} and leave these on the sheet. This is recorded.</label>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if plan.access %}
+    <div class="alert alert-info">
+        <p><strong>This takes away access that earlier purchases may have used.</strong> What the character has already learned stays on the sheet; whether this reversal is right is your call.</p>
+        {{ listing(plan.access) }}
+    </div>
+    {% endif %}
+
+    {% if plan.notes %}
+    <div class="alert alert-secondary">
+        <p><strong>Check these by hand.</strong> This reversal does not change them.</p>
+        {{ listing(plan.notes) }}
+    </div>
+    {% endif %}
+
+    <div class="mb-3">
+        <label for="notes" class="form-label">Reason (optional)</label>
+        <textarea class="form-control" id="notes" name="notes" rows="2" maxlength="1000">{{ notes }}</textarea>
+    </div>
+    <p class="small text-muted">The log records this page's lists, what you chose, your name and the time.</p>
+    <button type="submit" class="btn btn-warning">{{ 'Refund %s XP'|format(spend.verified_cost) if plan.missing else 'Reverse and refund %s XP'|format(spend.verified_cost) }}</button>
+    <a href="{{ url_for('spends.history') }}" class="btn btn-outline-secondary">Cancel</a>
+</form>
+{# Separate forms: picking an entry, or starting over, only shows this page again. #}
+{% for id in ('reverse-pick', 'reverse-restart') %}
+<form method="POST" action="{{ url_for('spends.reverse', row_id=spend.row_index) }}" id="{{ id }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="notes" value="{{ notes }}">
+</form>
+{% endfor %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // The browser and the server both check this too; the button just shows it.
+    const reason = document.getElementById('notes');
+    reason.addEventListener('input', function () {
+        document.querySelectorAll('#reverse-pick, #reverse-restart').forEach(function (other) {
+            other.elements.notes.value = reason.value;
+        });
+    });
+    const form = document.getElementById('reverse-confirm');
+    const button = form.querySelector('button[type=submit]');
+    const update = function () { button.disabled = !form.checkValidity(); };
+    form.addEventListener('change', update);
+    update();
+});
+</script>
+{% endblock %}

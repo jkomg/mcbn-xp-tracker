@@ -14,6 +14,7 @@ from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
 from app.db_errors import commit_may_have_applied as _commit_may_have_applied
 from app.db_service import ApprovalRefused
+from app.spend_reversal import ACKNOWLEDGEMENT, ReversalDecision, ReversalNeedsDecision
 from app.xp_rules import validate_spend_request
 from app.character_sheet import (
     stage_character_patch, find_trait_sheet_match, subcategory_label_for_trait,
@@ -385,10 +386,11 @@ def _commit_staged(what, name, unknown_message, failed):
         raise failed(str(exc)) from exc
 
 
-def _reverse_in_one_commit(row_id, staff, notes):
+def _reverse_in_one_commit(row_id, staff, notes, decision=None):
     """Reverse a spend, undo its sheet patch and write the audit row in ONE commit (#589).
 
-    Returns DBService.reverse_spend's result. Raises ValueError (message for staff)
+    Returns DBService.reverse_spend's result. Raises ReversalNeedsDecision when staff have
+    to agree to what it affects first, ValueError (message for staff)
     when the reversal is refused and SpendReversalFailed for any other error, both
     after rolling back: the spend is then still Approved, its XP still charged and the
     sheet untouched. See _commit_staged for a commit whose outcome is unknown.
@@ -401,8 +403,8 @@ def _reverse_in_one_commit(row_id, staff, notes):
         ).strip()
 
     try:
-        result = db_service.reverse_spend(row_id, staff, audit_details_for, notes)
-    except ValueError:
+        result = db_service.reverse_spend(row_id, staff, audit_details_for, notes, decision)
+    except (ValueError, ReversalNeedsDecision):
         db.session.rollback()
         raise
     except Exception as exc:
@@ -574,16 +576,29 @@ def _sheet_not_patched_warning(spend) -> str:
 @bp.route('/<int:row_id>/reverse', methods=['POST'])
 @require_staff
 def reverse(row_id):
-    """Reverse an approved spend request back to Pending, restoring its XP."""
+    """Reverse an approved spend request back to Pending, restoring its XP.
+
+    Where that affects anything else, the first POST changes nothing and shows the confirm
+    page (spends/reverse_confirm.html), whose form posts the answers back here.
+    """
     spend = db_service.get_spend_by_row(row_id)
     if not spend:
         abort(404)
 
-    notes = request.form.get('notes', '')[:1000]
+    form = request.form
+    notes = form.get('notes', '')[:1000]
     staff = get_staff_user()
+    decision = ReversalDecision(
+        fingerprint=form.get('fingerprint', ''), acknowledged=form.get('acknowledge') == 'yes',
+        linked=form.get('linked', ''), missing=form.get('missing', ''),
+        entry=form.get('entry', ''))
 
     try:
-        result = _reverse_in_one_commit(row_id, staff, notes)
+        result = _reverse_in_one_commit(row_id, staff, notes, decision)
+    except ReversalNeedsDecision as needed:
+        return render_template(
+            'spends/reverse_confirm.html', plan=needed.plan, spend=needed.plan.spend,
+            problem=needed.problem, notes=notes, decision=decision, acknowledgement=ACKNOWLEDGEMENT)
     except ValueError as e:
         flash(str(e), 'danger')
         return redirect(url_for('spends.history'))
@@ -609,20 +624,27 @@ def reverse(row_id):
             details=result['audit_details'],
         )
 
+    plan = result['plan']
     if result['sheet_reverted']:
         flash(
             f'Reversed {spend.trait_name} spend for {spend.character_name} — '
             f'XP restored, character sheet rolled back, and it is back in the pending queue.',
             'success',
         )
+        if plan.sheet.moved or plan.missing:
+            flash(
+                f'The sheet now has {plan.sheet.change}, so the request back in the queue is out '
+                f'of date. Deny it, and have the player send a new one if they still want the dot.',
+                'warning',
+            )
     else:
         flash(
-            f'Reversed {spend.trait_name} spend for {spend.character_name} — XP restored '
-            f'and it is back in the pending queue. The site did not find this purchase on '
-            f'the character sheet, so the sheet was not changed. If it is there under '
-            f'another name, please take it off {spend.character_name}\'s sheet by hand.',
+            f'Refunded {spend.trait_name} for {spend.character_name} — XP restored and it is '
+            f'back in the pending queue. The character sheet was not changed.',
             'warning',
         )
+    if plan.notes:
+        flash('Check by hand: ' + ' '.join(plan.notes), 'warning')
     if spend.purchased_background_id:
         flash(
             f'This spend bought {spend.trait_name} from '
