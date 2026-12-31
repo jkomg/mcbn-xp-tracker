@@ -548,6 +548,29 @@ def test_a_ticked_loresheet_background_loses_only_the_dots_given(mirror, monkeyp
     assert sheet['backgrounds'] == [{'name': 'Resources', 'level': 2}] and len(sheet['merits']) == 1
 
 
+def test_two_gifts_of_one_name_are_offered_together_and_an_old_answer_is_not_used(mirror, monkeypatch):  # noqa: F811
+    _loresheets(monkeypatch, (1, [{'kind': 'background', 'name': 'Resources', 'level': 1},
+                                  {'kind': 'background', 'name': 'Resources', 'level': 2}]))
+    sheet = {'loresheet_purchases': [{'loresheet_id': 'test-sheet', 'dot': 1}],
+             'backgrounds': [{'name': 'Resources', 'level': 5}]}
+    app = _character(sheet)
+    _spend(app, 'Loresheet', 'test-sheet', 0, 1)
+    page, _ = _shown(app)
+    assert [label for _k, label in _boxes(page)] == ['Resources 5 to 2 (the dot gives Resources 3)']
+    _edit_sheet(app, lambda data: data['backgrounds'][0].update(level=4))
+    before = _state(app)
+    assert b'changed since this page was opened' in _confirm(app, page).data
+    assert _state(app) == before
+
+
+def test_a_flaw_filed_under_another_background_is_not_the_havens(mirror):  # noqa: F811
+    app = _character({**_HAVEN, 'flaws': [{'name': 'Creepy', 'level': 1, 'background': 'Mask'},
+                                          {'name': 'Haunted', 'level': 1}]})
+    _spend(app, ADVANTAGE, 'Haven', 0, 2)
+    text = _shown(app)[1]
+    assert 'Haunted 1 removed' in text and 'Creepy' not in text
+
+
 def test_lowering_a_haven_not_found_as_bought_offers_its_linked_items_too(mirror):  # noqa: F811
     app = _character({'backgrounds': [{'name': 'Haven', 'level': 1}], 'merits': [{'name': 'Library', 'level': 1}]})
     _spend(app, ADVANTAGE, 'Haven', 1, 2)
