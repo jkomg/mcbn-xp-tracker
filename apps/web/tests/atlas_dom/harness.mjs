@@ -42,7 +42,7 @@ async function boot({ webgl = true, data = null, respond = null } = {}) {
       body: init.body ? JSON.parse(init.body) : null,
     };
     requests.push(req);
-    const r = respond ? respond(req) : { status: 500, json: {} };    // a thrown error is a network failure
+    const r = respond ? await respond(req) : { status: 500, json: {} };    // a thrown error is a network failure
     return { ok: r.status < 400, status: r.status, json: async () => r.json };
   };
 
@@ -583,6 +583,88 @@ const scenarios = {
     submit(d); await tick();
     assert.equal(d.requests.length, 1);
     assert.match($h(d, 'note').textContent, /Reload the atlas/, 'a submit says to reload');
+  },
+  async while_a_write_is_in_flight_nothing_can_switch_the_character_or_lose_a_draft() {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    let id;
+    const d = await boot({ data: 'owner', respond: async (req) => {
+      await gate;
+      if (req.method === 'DELETE') return { status: 200, json: { ok: true } };
+      return { status: 200, json: { ok: true, action: 'moved', pin: savedPin(id, d.data.havens.places.find((p) => p.id === id).name, { label: req.body.label }) } };
+    } });
+    id = Number($h(d, 'char').value);                 // whichever character the form opens on
+    const other = d.data.havens.places.find((p) => p.id !== id);
+    const bastet = String(other.id);
+    streetOk(d);
+    const controls = ['pick', 'centre', 'lat', 'lng', 'label', 'desc', 'char', 'arm', 'save', 'remove'];
+    type(d, $h(d, 'label'), 'Saved for the first');
+    submit(d);
+    assert.equal(d.requests.length, 1);
+    for (const c of controls) assert.equal($h(d, c).disabled, true, c + ' is disabled during the save');
+    assert.equal($h(d, 'note').textContent, 'Saving\u2026', 'a tile error does not replace the note');
+    // A script-fired switch is ignored too, so no draft can be typed over another character.
+    const sel = $h(d, 'char'); sel.value = bastet; fire(d, sel, 'change');
+    assert.equal($h(d, 'label').value, 'Saved for the first', 'the change event did not load the other character');
+    sel.value = String(id);                            // a disabled select cannot change in a browser
+    assert.equal(d.requests.length, 1);
+    submit(d);
+    assert.equal(d.requests.length, 1, 'no second write while one is in flight');
+    release();
+    await tick(); await tick();
+    for (const c of ['pick', 'centre', 'lat', 'lng', 'label', 'desc', 'char', 'arm']) {
+      assert.equal($h(d, c).disabled, false, c + ' is enabled again after the response');
+    }
+    assert.equal($h(d, 'char').value, String(id), 'still the character that was saved');
+    assert.equal($h(d, 'label').value, 'Saved for the first');
+    assert.equal($h(d, 'note').textContent, 'Haven pin moved.');
+    // Now the user can switch and type a draft; a later response for Aludra cannot undo it.
+    sel.value = bastet; fire(d, sel, 'change');
+    type(d, $h(d, 'label'), 'Bastet draft');
+    assert.equal($h(d, 'char').value, bastet);
+    assert.equal($h(d, 'label').value, 'Bastet draft');
+  },
+  async afterwrite_never_replaces_another_characters_draft() {
+    // Defence in depth: even if the character changed some other way before the response,
+    // the form for the other character is left alone.
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    let id;
+    const d = await boot({ data: 'owner', respond: async (req) => {
+      await gate;
+      return { status: 200, json: { ok: true, action: 'moved', pin: savedPin(id, d.data.havens.places.find((p) => p.id === id).name, { label: req.body.label }) } };
+    } });
+    id = Number($h(d, 'char').value);                 // whichever character the form opens on
+    const other = d.data.havens.places.find((p) => p.id !== id);
+    const bastet = String(other.id);
+    streetOk(d);
+    type(d, $h(d, 'label'), 'Aludra text');
+    submit(d);
+    // Bypass the disabled picker the way only a bug could.
+    const sel = $h(d, 'char'); sel.disabled = false; sel.value = bastet;
+    release();
+    await tick(); await tick();
+    assert.equal($h(d, 'char').value, bastet, 'the response did not switch the form back');
+  },
+  async a_failed_or_unreachable_write_enables_the_controls_again() {
+    let reply = { status: 409, json: { error: 'Not active.' } };
+    const d = await boot({ data: 'owner', respond: async () => { await Promise.resolve(); if (reply === null) throw new Error('offline'); return reply; } });
+    streetOk(d);
+    const open = ['pick', 'centre', 'lat', 'lng', 'label', 'desc', 'char', 'arm'];
+    for (const what of ['a refusal', 'a network failure']) {
+      if (what === 'a network failure') reply = null;
+      submit(d);
+      for (const c of open) assert.equal($h(d, c).disabled, true, what + ': ' + c + ' disabled while pending');
+      await tick(); await tick();
+      for (const c of open) assert.equal($h(d, c).disabled, false, what + ': ' + c + ' enabled again');
+      assert.equal($h(d, 'save').disabled, false, what + ': a retry is possible');
+    }
+    // A removal that fails also frees the form.
+    $h(d, 'remove').click(); $h(d, 'remove').click();
+    assert.equal($h(d, 'char').disabled, true);
+    await tick(); await tick();
+    assert.equal($h(d, 'char').disabled, false, 'removal failure: enabled again');
+    assert.equal($h(d, 'remove').disabled, false);
   },
   async an_ordinary_503_still_allows_a_retry_and_shows_the_generic_text() {
     const d = await boot({ data: 'owner', respond: () => ({ status: 503, json: { error: HOSTILE } }) });

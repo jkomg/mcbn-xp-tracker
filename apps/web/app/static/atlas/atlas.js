@@ -988,10 +988,14 @@
     else unsay('placing');
   }
 
-  // Never while the page is locked for a reload: it no longer knows what is stored, so
-  // nothing may edit the form or the placement (see needsReload).
+  // The form and the placement are frozen while the page is locked for a reload (it no
+  // longer knows what is stored) and while a write is in flight (a character switch then
+  // would have its draft replaced when the response arrives). Only the note is exempt:
+  // it is gated on needsReload alone, so "Saving..." and failures can still be shown.
+  function frozen() { return !!(state.needsReload || state.writing); }
+
   function canChooseSpot() {
-    return !!(state.havens && state.havens.can_write && state.street === 'ok' && map && mapReady) && !state.needsReload;
+    return !!(state.havens && state.havens.can_write && state.street === 'ok' && map && mapReady) && !frozen();
   }
 
   // Keep the controls in step with the street map and the selected character.
@@ -1002,18 +1006,18 @@
     if (!choose && state.placing) setPlacing(false);
     [els.havenPick, els.havenCentre, els.havenLat, els.havenLng].forEach(function (c) { c.disabled = !choose; });
     // The text fields and the character picker are edits too: frozen while locked.
-    [els.havenLabel, els.havenDesc, els.havenChar].forEach(function (c) { c.disabled = !!state.needsReload; });
+    [els.havenLabel, els.havenDesc, els.havenChar].forEach(function (c) { c.disabled = frozen(); });
     // Saving needs a spot and a label, not the street map: a pin already placed keeps its
     // exact spot, so its text can be edited while the map is down. A new pin has no spot
     // until one is chosen, which does need the map, so it stays unsaveable.
     var spot = state.draft || typedSpot();
-    els.havenSave.disabled = !(write && spot && els.havenLabel.value.trim()) || !!state.needsReload;
+    els.havenSave.disabled = !(write && spot && els.havenLabel.value.trim()) || frozen();
     var pinned = write && places.length && havenPin(selectedCharacter());
     els.havenRemove.hidden = !pinned;
-    els.havenRemove.disabled = !!state.needsReload;
+    els.havenRemove.disabled = frozen();
     if (els.havenArm) els.havenArm.hidden = !(write && places.length && root.classList.contains('has-map'));
     if (els.havenArm) els.havenArm.disabled = !choose;
-    if (write && places.length && !choose && !state.needsReload) {
+    if (write && places.length && !choose && !frozen()) {
       if (noteKind === '' || noteKind === 'street') {
         say(state.street === 'failed'
           ? 'The street map could not be loaded, so a spot cannot be chosen: a pin on a blank background would be guesswork. Try again later. You can still edit the text or remove a pin.'
@@ -1052,7 +1056,7 @@
 
   // From the card: open this pin in the form.
   function editPin(characterId) {
-    if (state.needsReload) return;
+    if (frozen()) return;
     loadCharacter(characterId);
     els.haven.hidden = false;
     els.havenLabel.focus({ preventScroll: false });
@@ -1103,10 +1107,18 @@
     if (pin) state.havens.pins.push(pin);
     state.havens.pins.sort(function (a, b) { return a.character < b.character ? -1 : a.character > b.character ? 1 : 0; });
     var wasSelected = state.selectedId === 'haven-' + characterId;
+    // The form is only reloaded for the character this write was for, and only if it is
+    // still the selected one: anything else in the form is another character's draft.
+    var current = els.havenChar.value;
     setPinRecords(state.havens.pins);
     renderPlaces();
-    state.draft = pin ? { lat: pin.lat, lng: pin.lng } : null;
-    loadCharacter(characterId);
+    if (current && current !== String(characterId)) {
+      els.havenChar.value = current;
+      updateHaven();
+    } else {
+      state.draft = pin ? { lat: pin.lat, lng: pin.lng } : null;
+      loadCharacter(characterId);
+    }
     pushHavenSources();
     if (pin) {
       var rec = state.byId['haven-' + characterId];
@@ -1117,9 +1129,15 @@
     } else { refresh(); }
   }
 
+  // A write in flight freezes the form (see frozen) until its response, or its failure,
+  // arrives; endWrite runs first on every path, so nothing can leave the form frozen.
+  function beginWrite() { state.writing = true; updateHaven(); }
+  function endWrite() { state.writing = false; }
+
   function savePin(event) {
     event.preventDefault();
     if (state.needsReload) { say('Reload the atlas before changing a pin: the last change may have been saved.', true, 'reload'); return; }
+    if (state.writing) return;
     var characterId = selectedCharacter();
     var label = els.havenLabel.value.trim();
     var chosen = spotToSave(), spot = chosen.spot;
@@ -1128,11 +1146,12 @@
     if (chosen.error) { say(chosen.error, true); return; }
     if (!spot) { say('Choose a spot on the map first.', true); return; }
     if (!inBounds(spot.lat, spot.lng)) { say('That spot is outside the area the atlas covers.', true); return; }
-    els.havenSave.disabled = true;
+    beginWrite();
     say('Saving\u2026');
     request('POST', characterId, {
       lat: spot.lat, lng: spot.lng, label: label, description: els.havenDesc.value.trim()
     }).then(function (res) {
+      endWrite();
       if (res.status === 200 || res.status === 201) {
         afterWrite(characterId, res.body.pin);
         say(res.body.action === 'placed' ? 'Haven pin placed.' : 'Haven pin moved.');
@@ -1140,11 +1159,11 @@
         sayFailure(res);
         updateHaven();
       }
-    }, function () { say('The server could not be reached. Nothing was saved.', true); updateHaven(); });
+    }, function () { endWrite(); say('The server could not be reached. Nothing was saved.', true); updateHaven(); });
   }
 
   function removePin() {
-    if (state.needsReload) return;
+    if (frozen()) return;
     var characterId = selectedCharacter();
     if (state.confirmRemove !== characterId) {
       // Two steps, so a stray tap does not delete a pin.
@@ -1155,12 +1174,14 @@
     }
     state.confirmRemove = null;
     els.havenRemove.textContent = 'Remove pin';
+    beginWrite();
     request('DELETE', characterId).then(function (res) {
+      endWrite();
       if (res.status === 200 || res.status === 404) {          // 404: already gone
         afterWrite(characterId, null);
         say('Haven pin removed.');
       } else { sayFailure(res); updateHaven(); }
-    }, function () { say('The server could not be reached. Nothing was removed.', true); });
+    }, function () { endWrite(); say('The server could not be reached. Nothing was removed.', true); updateHaven(); });
   }
 
   function initHaven() {
@@ -1178,14 +1199,14 @@
     els.havenDesc.setAttribute('maxlength', String(h.limits.description));
     renderPlaces();
     loadCharacter(h.places[0].id);
-    els.havenChar.addEventListener('change', function () { if (!state.needsReload) loadCharacter(selectedCharacter()); });
+    els.havenChar.addEventListener('change', function () { if (!frozen()) loadCharacter(selectedCharacter()); });
     els.havenForm.addEventListener('submit', savePin);
     els.havenRemove.addEventListener('click', removePin);
-    els.havenLabel.addEventListener('input', function () { if (!state.needsReload) updateHaven(); });
+    els.havenLabel.addEventListener('input', function () { if (!frozen()) updateHaven(); });
     ['input', 'change'].forEach(function (type) {
       [els.havenLat, els.havenLng].forEach(function (f) {
         f.addEventListener(type, function () {
-          if (state.needsReload) return;
+          if (frozen()) return;
           var spot = typedSpot();
           if (spot && inBounds(spot.lat, spot.lng)) {
             state.draft = spot; f.removeAttribute('aria-invalid');
@@ -1196,10 +1217,10 @@
         });
       });
     });
-    els.havenPick.addEventListener('click', function () { if (!state.needsReload) { setPlacing(!state.placing); updateHaven(); } });
-    els.havenArm.addEventListener('click', function () { if (!state.needsReload) { setPlacing(!state.placing); updateHaven(); } });
+    els.havenPick.addEventListener('click', function () { if (!frozen()) { setPlacing(!state.placing); updateHaven(); } });
+    els.havenArm.addEventListener('click', function () { if (!frozen()) { setPlacing(!state.placing); updateHaven(); } });
     els.havenCentre.addEventListener('click', function () {
-      if (!map || state.needsReload) return;
+      if (!map || frozen()) return;
       var c = map.getCenter();
       chooseSpot(c.lat, c.lng, false);
     });
