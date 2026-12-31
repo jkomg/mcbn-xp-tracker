@@ -793,6 +793,53 @@ def test_two_first_placements_that_race_end_as_one_pin_and_a_move(app, monkeypat
     assert [a[1] for a in _audit(app)] == ['haven_placed', 'haven_moved']
 
 
+def _race_with_a_change_between_attempts(app, monkeypatch, cid, change):
+    """The first read says "no pin" (stale), so the insert fails on the unique key; on the
+    reload for the retry, ``change`` runs first (what another request did in between)."""
+    _place(_client(app, OWNER_ID), cid)
+    real = atlas_havens.pin_of
+    calls = {'n': 0}
+
+    def stale_then_changed(character_id):
+        calls['n'] += 1
+        if calls['n'] == 1:
+            return None
+        change()
+        return real(character_id)
+
+    monkeypatch.setattr(atlas_havens, 'pin_of', stale_then_changed)
+
+
+def test_a_retry_after_an_ownership_transfer_does_not_let_the_former_owner_move_the_pin(app, monkeypatch):
+    cid = _character(app, 'Aludra')
+
+    def transfer():
+        row = db.session.get(DbCharacter, cid)
+        row.player_discord = OTHER_ID
+        db.session.commit()
+
+    _race_with_a_change_between_attempts(app, monkeypatch, cid, transfer)
+    resp = _place(_client(app, OWNER_ID), cid, label='Hijack', lat=36.2, lng=-86.7)
+    assert resp.status_code == 404
+    assert _rows(app) == [(cid, SPOT['lat'], SPOT['lng'], SPOT['label'], DESCRIPTION)]
+    assert [a[1] for a in _audit(app)] == ['haven_placed']
+
+
+def test_a_retry_after_the_character_retired_does_not_move_its_pin(app, monkeypatch):
+    cid = _character(app, 'Aludra')
+
+    def retire():
+        row = db.session.get(DbCharacter, cid)
+        row.status, row.active = 'retired', False
+        db.session.commit()
+
+    _race_with_a_change_between_attempts(app, monkeypatch, cid, retire)
+    resp = _place(_client(app, OWNER_ID), cid, label='Late', lat=36.2, lng=-86.7)
+    assert resp.status_code == 409
+    assert _rows(app) == [(cid, SPOT['lat'], SPOT['lng'], SPOT['label'], DESCRIPTION)]
+    assert [a[1] for a in _audit(app)] == ['haven_placed']
+
+
 def test_the_database_allows_one_pin_per_character(app):
     from sqlalchemy.exc import IntegrityError
     cid = _character(app, 'Aludra')
@@ -1123,6 +1170,7 @@ def test_a_commit_that_may_have_applied_is_not_reported_as_a_failure(app, monkey
     monkeypatch.setattr(db.session, 'commit', failing_commit)
     resp = _place(_client(app, OWNER_ID), cid)
     assert resp.status_code == 503 and 'may have been saved' in resp.get_json()['error']
+    assert resp.get_json()['reload'] is True     # the page locks itself until it is reloaded
 
 
 def test_a_failure_that_is_no_race_is_not_retried_into_a_second_write(app, monkeypatch):

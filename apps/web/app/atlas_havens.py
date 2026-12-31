@@ -57,10 +57,13 @@ class PinError(Exception):
     """A request the server refuses. ``message`` is safe to show: it never carries
     pin data, not even the existing pin's coordinates or label."""
 
-    def __init__(self, message: str, status: int):
+    def __init__(self, message: str, status: int, *, reload: bool = False):
         super().__init__(message)
         self.message = message
         self.status = status
+        # True when the write may have reached the database: the page must be reloaded
+        # before another write, so a retry cannot overwrite what is really stored.
+        self.reload = reload
 
 
 @dataclass(frozen=True)
@@ -291,7 +294,7 @@ def _write_failed(exc: SQLAlchemyError, what: str) -> PinError:
     logger.warning('haven pin %s failed: %s%s', what, type(exc).__name__,
                    f' ({type(orig).__name__})' if orig is not None else '')
     if commit_may_have_applied(exc):
-        return PinError('The haven pin may have been saved. Reload the atlas to check.', 503)
+        return PinError('The haven pin may have been saved. Reload the atlas to check.', 503, reload=True)
     if isinstance(exc, IntegrityError):
         return PinError('The haven pin could not be saved. Try again.', 409)
     return PinError('The haven pin could not be saved right now. Try again in a minute.', 503)
@@ -343,6 +346,13 @@ def place_pin(row: DbCharacter, fields: dict, viewer: Viewer) -> tuple[str, DbHa
                 raise _write_failed(again, 'write')
             if pin is None:
                 raise _write_failed(exc, 'write')
+            # The retry is a move, decided on a fresh read: so is who may make it. The
+            # character may have changed hands or retired since the first check.
+            try:
+                row = target_character(row.id, viewer)
+            except SQLAlchemyError as again:
+                _rollback()
+                raise _write_failed(again, 'write')
     raise AssertionError('unreachable')  # pragma: no cover
 
 

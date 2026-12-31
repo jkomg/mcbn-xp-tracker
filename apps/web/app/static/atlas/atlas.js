@@ -996,9 +996,10 @@
     // exact spot, so its text can be edited while the map is down. A new pin has no spot
     // until one is chosen, which does need the map, so it stays unsaveable.
     var spot = state.draft || typedSpot();
-    els.havenSave.disabled = !(write && spot && els.havenLabel.value.trim());
+    els.havenSave.disabled = !(write && spot && els.havenLabel.value.trim()) || !!state.needsReload;
     var pinned = write && places.length && havenPin(selectedCharacter());
     els.havenRemove.hidden = !pinned;
+    els.havenRemove.disabled = !!state.needsReload;
     if (els.havenArm) els.havenArm.hidden = !(write && places.length && root.classList.contains('has-map'));
     if (els.havenArm) els.havenArm.disabled = !choose;
     if (write && places.length && !choose) {
@@ -1063,7 +1064,16 @@
   function failureText(res) {
     if (res.status === 401) return 'Your session has ended. Sign in again to change a pin.';
     if (res.body && typeof res.body.error === 'string' && res.status < 500) return res.body.error;
+    // The one server error whose text is shown: the write may have been saved, and the
+    // person must reload before writing again (see needsReload).
+    if (res.status === 503 && res.body && res.body.reload === true && typeof res.body.error === 'string') return res.body.error;
     return 'The pin could not be saved (' + res.status + '). Try again.';
+  }
+
+  // After "may have been saved" the page no longer knows what is stored: no further write
+  // until it is reloaded, or a retry could overwrite a change that did go through.
+  function lockForReload(res) {
+    if (res.status === 503 && res.body && res.body.reload === true) state.needsReload = true;
   }
 
   function afterWrite(characterId, pin) {
@@ -1089,6 +1099,7 @@
 
   function savePin(event) {
     event.preventDefault();
+    if (state.needsReload) { say('Reload the atlas before changing a pin: the last change may have been saved.', true); return; }
     var characterId = selectedCharacter();
     var label = els.havenLabel.value.trim();
     var chosen = spotToSave(), spot = chosen.spot;
@@ -1106,6 +1117,7 @@
         afterWrite(characterId, res.body.pin);
         say(res.body.action === 'placed' ? 'Haven pin placed.' : 'Haven pin moved.');
       } else {
+        lockForReload(res);
         say(failureText(res), true);
         updateHaven();
       }
@@ -1113,6 +1125,7 @@
   }
 
   function removePin() {
+    if (state.needsReload) return;
     var characterId = selectedCharacter();
     if (state.confirmRemove !== characterId) {
       // Two steps, so a stray tap does not delete a pin.
@@ -1127,7 +1140,7 @@
       if (res.status === 200 || res.status === 404) {          // 404: already gone
         afterWrite(characterId, null);
         say('Haven pin removed.');
-      } else { say(failureText(res), true); }
+      } else { lockForReload(res); say(failureText(res), true); updateHaven(); }
     }, function () { say('The server could not be reached. Nothing was removed.', true); });
   }
 

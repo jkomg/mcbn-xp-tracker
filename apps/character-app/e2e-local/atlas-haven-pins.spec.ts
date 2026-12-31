@@ -84,10 +84,14 @@ test("a player places, moves and removes a haven pin on a phone; others never se
     await player.locator("#atlas-haven-lat").fill("36.1700")
     await player.locator("#atlas-haven-lng").fill("-86.7800")
     await player.locator("#atlas-haven-save").click()
-    await expect.poll(async () => (await havens(player)).pins.filter((p) => p.label === label).length).toBe(1)
-    // The saved point is the one typed, exactly: a move that kept the old spot would also leave one pin.
-    const moved = (await havens(player)).pins.find((p) => p.label === label)!
-    expect({ lat: moved.lat, lng: moved.lng }).toEqual({ lat: 36.17, lng: -86.78 })
+    // Wait for the move itself: the pin already exists, so a count of one proves nothing,
+    // and a move that kept the old spot would also leave one pin.
+    await expect
+        .poll(async () => {
+            const pins = (await havens(player)).pins.filter((p) => p.label === label)
+            return { count: pins.length, lat: pins[0]?.lat, lng: pins[0]?.lng }
+        })
+        .toEqual({ count: 1, lat: 36.17, lng: -86.78 })
     await noSidewaysScroll(player, "the atlas with the form open")
     for (const id of ["#atlas-haven-save", "#atlas-haven-centre", "#atlas-haven-arm"]) {
         const box = await player.locator(id).boundingBox()

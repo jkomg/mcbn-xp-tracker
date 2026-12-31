@@ -159,7 +159,10 @@ def data():
 # nothing in the body says who owns anything, and a refusal carries no pin data.
 
 def _error(err: PinError):
-    return jsonify({'error': err.message}), err.status
+    body = {'error': err.message}
+    if err.reload:
+        body['reload'] = True
+    return jsonify(body), err.status
 
 
 def _writer():

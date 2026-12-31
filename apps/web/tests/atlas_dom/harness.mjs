@@ -507,6 +507,33 @@ const scenarios = {
     assert.match($h(d, 'note').textContent, /could not be saved \(500\)/, 'a server error never echoes a body');
     assert.equal(d.document.querySelectorAll('#atlas-haven-note img').length, 0);
   },
+  async a_maybe_saved_failure_shows_the_servers_message_and_blocks_writes_until_reload() {
+    const message = 'The haven pin may have been saved. Reload the atlas to check.';
+    let reply = { status: 503, json: { error: message, reload: true } };
+    const d = await boot({ data: 'owner', respond: () => reply });
+    streetOk(d);
+    $h(d, 'centre').click();
+    submit(d);
+    await tick();
+    assert.equal($h(d, 'note').textContent, message, 'the server text, not "could not be saved (503)"');
+    assert.ok($h(d, 'note').classList.contains('text-danger'));
+    assert.equal($h(d, 'save').disabled, true, 'a retry could overwrite the change that did go through');
+    assert.equal($h(d, 'remove').disabled, true);
+    assert.equal(d.requests.length, 1);
+    type(d, $h(d, 'label'), 'Edited after the failure');
+    assert.equal($h(d, 'save').disabled, true, 'editing the form does not unlock it');
+    submit(d); await tick();
+    assert.equal(d.requests.length, 1, 'no second request is sent');
+  },
+  async an_ordinary_503_still_allows_a_retry_and_shows_the_generic_text() {
+    const d = await boot({ data: 'owner', respond: () => ({ status: 503, json: { error: HOSTILE } }) });
+    streetOk(d);
+    $h(d, 'centre').click();
+    submit(d);
+    await tick();
+    assert.match($h(d, 'note').textContent, /could not be saved \(503\)/);
+    assert.equal($h(d, 'save').disabled, false);
+  },
   async a_network_failure_is_reported_and_keeps_the_form() {
     const d = await boot({ data: 'owner', respond: () => { throw new Error('offline'); } });
     streetOk(d);
