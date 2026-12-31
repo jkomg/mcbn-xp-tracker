@@ -13,7 +13,7 @@ from flask import session
 
 import app.blueprints.cc_admin as cc_admin_module
 from app import name_match
-from app.changelog import CHANGELOG_ACTIONS, NOTE_MAX, PUBLIC_BLANK_NOTE, lock_sheet, get_changelog, stage_sheet_change
+from app.changelog import CHANGELOG_ACTIONS, NOTE_MAX, PUBLIC_BLANK_NOTE, get_changelog, lock_sheet, lock_sheetless, stage_sheet_change
 from app.db import CharacterDraft, DbAuditLog, DbCharacter, DbLedgerEntry, db
 from app.db_service import DBService
 from tests.sheet_editor_helpers import edit_sheet_post, editor_token
@@ -164,6 +164,45 @@ def test_an_editor_opened_before_a_newer_change_is_refused(app, action):
     with app.app_context():
         assert json.loads(CharacterDraft.query.one().character_data) == newer
         assert DbAuditLog.query.count() == 1
+
+
+def test_a_refused_save_shows_what_was_typed_and_offers_no_save(app):
+    staff = _staff(app)
+    token = editor_token(staff, 'Éva')
+    edit_sheet_post(staff, 'Éva', {'sheet_json': '{"humanity": 7}'})
+    page = staff.post('/roster/Éva/edit-sheet', data={
+        'loaded_sheet': token, 'sheet_json': '{"desire": "typed words"}'}).get_data(as_text=True)
+    assert 'typed words' in page and 'data-testid="stale-editor"' in page
+    assert 'Save Sheet' not in page and token not in page and 'No living sheet exists' not in page
+
+
+def test_a_sheet_created_by_someone_else_meanwhile_is_not_doubled(app, monkeypatch):
+    with app.app_context():
+        _seed('Nadia', OTHER, sheet=None)
+
+    def created_first(character_id):
+        db.session.add(CharacterDraft(player_discord_id=OTHER, character_name='Nadia', status='approved',
+                                      roster_character_id=character_id, character_data=json.dumps(SHEET)))
+        db.session.commit()
+        return lock_sheetless(character_id)
+    monkeypatch.setattr('app.blueprints.roster.lock_sheetless', created_first)
+    page = edit_sheet_post(_staff(app), 'Nadia', {'sheet_json': '{"humanity": 1}'}).get_data(as_text=True)
+    assert 'Nothing was saved' in page
+    with app.app_context():
+        assert json.loads(CharacterDraft.query.filter_by(character_name='Nadia').one().character_data) == SHEET
+
+
+def test_a_specialty_is_added_to_the_sheet_as_it_is_under_the_lock(app, monkeypatch):
+    def changed_first(draft):
+        db.session.execute(db.update(CharacterDraft).values(
+            character_data=json.dumps({**SHEET, 'humanity': 5})))
+        db.session.commit()
+        return lock_sheet(draft)
+    monkeypatch.setattr('app.blueprints.roster.lock_sheet', changed_first)
+    _staff(app).post('/roster/Éva/skill-specialty', data={'action': 'add', 'skill': 'Brawl', 'specialty': 'Bite'})
+    with app.app_context():
+        data = json.loads(CharacterDraft.query.one().character_data)
+    assert data['humanity'] == 5 and data['skill_specialties'] == {'brawl': ['Bite']}
 
 
 def test_an_editor_opened_on_a_replaced_or_deleted_sheet_is_refused(app):

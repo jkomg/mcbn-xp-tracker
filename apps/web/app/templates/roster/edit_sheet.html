@@ -42,9 +42,18 @@
                             Must be valid JSON starting with <code>{</code>.
                         </div>
                     </div>
+                    {% if stale %}
+                    <p class="text-warning" data-testid="stale-editor">
+                        What you typed is still in the box. Copy what you need, then open the current sheet and make the change there.
+                    </p>
+                    <a href="{{ url_for('roster.edit_sheet', name=char.character_name) }}" class="btn btn-primary" target="_blank" rel="noopener">
+                        Open the current sheet in a new tab
+                    </a>
+                    {% else %}
                     <button type="submit" class="btn btn-primary">
                         <i class="bi bi-floppy"></i> Save Sheet
                     </button>
+                    {% endif %}
                 </form>
             </div>
         </div>
@@ -79,7 +88,7 @@
                 </div>
             </div>
         </div>
-        {% else %}
+        {% elif not stale %}
         <div class="alert alert-secondary">
             No living sheet exists for this character yet. Paste valid JSON above and save to create one.
         </div>

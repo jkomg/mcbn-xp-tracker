@@ -19,7 +19,8 @@ from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
 )
 from app.changelog import (
-    DETAILS_ACTION, NOTE_MAX, PUBLIC_BLANK_NOTE, add_note, detail_changes, lock_sheet, stage_sheet_change,
+    DETAILS_ACTION, NOTE_MAX, PUBLIC_BLANK_NOTE, add_note, detail_changes, lock_sheet, lock_sheetless,
+    stage_sheet_change,
 )
 from app.cc_xp import trade_among_equals_pick, trade_among_equals_pick_options
 from app.db import CharacterDraft, db
@@ -1220,6 +1221,14 @@ _SHEET_REPLACED = ('This sheet was changed, replaced or deleted after you opened
                    'open the sheet again.')
 
 
+def _refused_save(char, json_text):
+    """The editor again with what was typed, which cannot be saved from here: only copied."""
+    db.session.rollback()
+    flash(_SHEET_REPLACED, 'danger')
+    return render_template('roster/edit_sheet.html', char=char, draft=None, sheet_json=json_text,
+                           loaded_sheet='', stale=True)
+
+
 def _sheet_token(draft) -> str:
     """Which sheet the editor was opened on, and its exact stored text; '' for no sheet.
 
@@ -1287,6 +1296,8 @@ def edit_sheet(name):
             db.session.delete(draft)
             db.session.commit()
             flash('Living sheet deleted. The player can re-import a new one.', 'success')
+        else:
+            flash('This character has no living sheet; it may already be deleted.', 'warning')
         return redirect(url_for('roster.detail', name=name))
 
     json_text = request.form.get('sheet_json', '').strip()
@@ -1314,17 +1325,14 @@ def edit_sheet(name):
     old_json = None
     if draft:
         if not lock_sheet(draft) or loaded_sheet != _sheet_token(draft):
-            db.session.rollback()
-            flash(_SHEET_REPLACED, 'danger')
-            return redirect(url_for('roster.detail', name=name))
+            return _refused_save(char, json_text)
         old_json = draft.character_data
         draft.character_data = json.dumps(new_data)
         draft.updated_at = now
         draft.approved_by = f'staff:{staff} (manual edit)'
         action_details = 'Staff manually edited living character sheet'
-    elif loaded_sheet:
-        flash(_SHEET_REPLACED, 'danger')
-        return redirect(url_for('roster.detail', name=name))
+    elif loaded_sheet or not lock_sheetless(char_row.id):
+        return _refused_save(char, json_text)
     else:
         draft = CharacterDraft(
             player_discord_id=char_row.player_discord or '',
@@ -1375,6 +1383,10 @@ def edit_skill_specialty(name):
         flash('Skill and specialty name are required.', 'danger')
         return redirect(url_for('roster.edit_sheet', name=name))
 
+    # Read under the write lock, so a change landing meanwhile is added to, not undone.
+    if not lock_sheet(draft):
+        flash(_SHEET_REPLACED, 'danger')
+        return redirect(url_for('roster.edit_sheet', name=name))
     try:
         data = json.loads(draft.character_data)
     except (json.JSONDecodeError, TypeError):
