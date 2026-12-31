@@ -217,14 +217,14 @@ def test_a_loresheet_background_only_on_the_tracker_is_named(mirror, monkeypatch
         coterie = Coterie(name='The Pack', slug='the-pack', status='active')
         db.session.add(coterie)
         db.session.flush()
-        for name in ('Mawla', 'Resources'):
+        for name in ('Mawla (Old Friend)', 'Resources'):
             db.session.add(DbCharacterBackground(character_name=NAME, background_name=name,
                                                  background_key=name.lower(), dots_total=3,
                                                  donated_coterie_id=coterie.id))
         db.session.commit()
     page, text = _shown(app)
-    assert 'Mawla is donated to The Pack' in text
-    assert 'The Backgrounds tracker lists Mawla at 3 dots' in text and 'Resources' not in text
+    assert 'Mawla (Old Friend) is donated to The Pack' in text
+    assert 'The Backgrounds tracker lists Mawla (Old Friend) at 3 dots' in text and 'Resources' not in text
     _confirm(app, page, acknowledge='yes')
     assert _state(app)['sheet']['loresheet_purchases'] == []
 

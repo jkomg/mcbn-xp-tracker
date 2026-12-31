@@ -836,7 +836,7 @@ def _tracked(spend, gave: frozenset[str]):
         return []
     return [row for row in DbCharacterBackground.query.filter(
         name_matches(DbCharacterBackground.character_name, spend.character_name))
-        if _key(row.background_name) in wanted]
+        if _key(row.background_name) in wanted or any(_is_a(row.background_name, name) for name in gave)]
 
 
 def _donated(spend, gave: frozenset[str]) -> dict[Any, str]:
