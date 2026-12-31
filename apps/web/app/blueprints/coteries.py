@@ -1827,11 +1827,14 @@ def delete(slug: str):
         flash(f'Coterie "{name}" no longer exists (it was just deleted).', 'warning')
         return redirect(url_for('coteries.index'))
     # Clear background donation references before deleting. Each donor gets the background
-    # back, which belongs in their own changelog and not only under the coterie's name.
-    for bg in DbCharacterBackground.query.filter_by(donated_coterie_id=coterie.id):
+    # back at full rating, as when a donation is withdrawn, and that belongs in their own
+    # changelog and not only under the coterie's name.
+    for bg in DbCharacterBackground.query.filter_by(donated_coterie_id=coterie.id).all():
+        dots = db_service.discard_outstanding_blanks(bg)
         db_service.stage_audit_row(
             _staff_name(), 'coterie_background_undonated', bg.character_name,
-            f'{bg.background_name} returned: {name} was deleted by staff')
+            f'{bg.background_name} returned: {name} was deleted by staff'
+            + (f'; {dots} blanked dot(s) cancelled' if dots else ''))
     DbCharacterBackground.query.filter_by(donated_coterie_id=coterie.id).update(
         {'donated_coterie_id': None}
     )

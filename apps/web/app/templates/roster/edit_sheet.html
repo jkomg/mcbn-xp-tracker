@@ -31,6 +31,7 @@
             <div class="card-body">
                 <form method="POST" action="{{ url_for('roster.edit_sheet', name=char.character_name) }}">
                     <input type="hidden" name="action" value="save">
+                    <input type="hidden" name="loaded_sheet" value="{{ loaded_sheet }}">
                     <div class="mb-3">
                         <textarea class="form-control font-monospace"
                                   id="sheet_json" name="sheet_json"
@@ -71,6 +72,7 @@
                         <strong>Delete the living sheet?</strong> The player will need to re-import.
                         <form method="POST" action="{{ url_for('roster.edit_sheet', name=char.character_name) }}" class="mt-2">
                             <input type="hidden" name="action" value="delete">
+                            <input type="hidden" name="loaded_sheet" value="{{ loaded_sheet }}">
                             <button type="submit" class="btn btn-danger btn-sm">Yes, delete it</button>
                         </form>
                     </div>

@@ -17,6 +17,7 @@ import app as app_module
 from app.blueprints import roster as roster_module
 from app.db import CharacterDraft, DbAuditLog, DbCharacter, db
 from app.db_service import DBService
+from tests.sheet_editor_helpers import edit_sheet_post
 
 _fake_dashboard_bp = Blueprint('dashboard', __name__)
 
@@ -189,8 +190,7 @@ def test_staff_edit_sheet_can_set_an_ingrained_discipline_the_submit_check_would
         'flaws': [{'name': 'Ingrained Discipline', 'level': 0, 'summary': 's',
                    'excludes': [], 'type': 'flaw', 'detail': 'Potence'}],
     }
-    res = _staff_client(app).post('/roster/Specialized Sam/edit-sheet',
-                                  data={'action': 'save', 'sheet_json': json.dumps(edited)})
+    res = edit_sheet_post(_staff_client(app), 'Specialized Sam', {'action': 'save', 'sheet_json': json.dumps(edited)})
     assert res.status_code == 302
     with app.app_context():
         draft = CharacterDraft.query.filter_by(character_name='Specialized Sam', status='approved').first()

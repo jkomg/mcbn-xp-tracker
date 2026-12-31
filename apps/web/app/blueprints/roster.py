@@ -1,6 +1,7 @@
 """Character roster management routes."""
 
 import csv
+import hashlib
 import io
 import json
 import logging
@@ -478,6 +479,11 @@ def add_changelog_note(name):
     return redirect(url_for('roster.detail', name=char_row.character_name, _anchor='changelog'))
 
 
+def _ledger_amounts(awarded: int, spent: int) -> str:
+    """'+5/-0 XP'. Either may be stored negative (an award taken back), which reads '-5/-0 XP'."""
+    return f'{awarded:+d}/{"+" if spent < 0 else "-"}{abs(spent)} XP'
+
+
 @bp.route('/<name>/ledger/add', methods=['POST'])
 @require_staff
 def add_ledger_entry(name):
@@ -516,14 +522,14 @@ def add_ledger_entry(name):
         staff_user=staff,
         action_type='ledger_entry',
         target=name,
-        details=f'Ledger: +{awarded}/-{spent} XP on {date}: {reason}',
+        details=f'Ledger: {_ledger_amounts(awarded, spent)} on {date}: {reason}',
     )
     if sheets_sync:
         sheets_sync.sync_log_action(
             staff_user=staff,
             action_type='ledger_entry',
             target=name,
-            details=f'Ledger: +{awarded}/-{spent} XP on {date}: {reason}',
+            details=f'Ledger: {_ledger_amounts(awarded, spent)} on {date}: {reason}',
         )
     flash(f'Ledger entry added for {name}.', 'success')
     return redirect(url_for('roster.detail', name=name))
@@ -542,7 +548,7 @@ def delete_ledger_entry(name, row_index):
     if entry is None:
         flash('That ledger entry is not on this character; it may already be deleted.', 'danger')
         return redirect(url_for('roster.detail', name=name))
-    details = (f'Deleted ledger entry row {row_index}: +{entry.awarded or 0}/-{entry.spent or 0} XP '
+    details = (f'Deleted ledger entry row {row_index}: {_ledger_amounts(entry.awarded or 0, entry.spent or 0)} '
                f'on {entry.date}: {entry.reason}')
 
     staff = get_staff_user()
@@ -1210,8 +1216,20 @@ def _trade_pick_panel(sheet_data) -> dict | None:
             'recorded': key is not None and isinstance(choices, dict) and key in choices}
 
 
-_SHEET_REPLACED = ('This sheet was replaced or deleted while you were working on it. Nothing was saved; '
+_SHEET_REPLACED = ('This sheet was changed, replaced or deleted after you opened it. Nothing was saved; '
                    'open the sheet again.')
+
+
+def _sheet_token(draft) -> str:
+    """Which sheet the editor was opened on, and its exact stored text; '' for no sheet.
+
+    The editor posts it back, and a save or delete is refused unless it still matches under
+    the write lock: the whole JSON is replaced, so a page opened before a spend approval or
+    a new import would undo it."""
+    if draft is None:
+        return ''
+    text = (draft.character_data or '').encode('utf-8', 'surrogatepass')
+    return f'{draft.id}:{hashlib.sha256(text).hexdigest()}'
 
 
 @bp.route('/<name>/edit-sheet', methods=['GET', 'POST'])
@@ -1245,15 +1263,20 @@ def edit_sheet(name):
             char=char,
             draft=draft,
             sheet_json=sheet_json,
+            loaded_sheet=_sheet_token(draft),
             specialty_rows=_specialty_rows(sheet_data.get('skill_specialties')),
             trade_pick=_trade_pick_panel(sheet_data),
         )
 
     action = request.form.get('action', 'save')
+    # As posted, also when the page is shown again after a refusal below: never the
+    # current sheet's, which this editor has not seen.
+    loaded_sheet = request.form.get('loaded_sheet', '')
 
     if action == 'delete':
         if draft:
-            if not lock_sheet(draft):
+            if not lock_sheet(draft) or loaded_sheet != _sheet_token(draft):
+                db.session.rollback()
                 flash(_SHEET_REPLACED, 'danger')
                 return redirect(url_for('roster.detail', name=name))
             stage_sheet_change(
@@ -1269,25 +1292,29 @@ def edit_sheet(name):
     json_text = request.form.get('sheet_json', '').strip()
     if not json_text:
         flash('Sheet JSON cannot be empty.', 'danger')
-        return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json='')
+        return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json='',
+                               loaded_sheet=loaded_sheet)
 
     try:
         new_data = json.loads(json_text)
     except json.JSONDecodeError as exc:
         flash(f'Invalid JSON: {exc}', 'danger')
-        return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json=json_text)
+        return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json=json_text,
+                               loaded_sheet=loaded_sheet)
 
     bad_text = unencodable_text_problem(new_data)
     if bad_text:
         flash(UNENCODABLE_TEXT_MESSAGE.format(where=bad_text), 'danger')
-        return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json=json_text)
+        return render_template('roster/edit_sheet.html', char=char, draft=draft, sheet_json=json_text,
+                               loaded_sheet=loaded_sheet)
 
     staff = get_staff_user()
     now = datetime.now(timezone.utc)
 
     old_json = None
     if draft:
-        if not lock_sheet(draft):
+        if not lock_sheet(draft) or loaded_sheet != _sheet_token(draft):
+            db.session.rollback()
             flash(_SHEET_REPLACED, 'danger')
             return redirect(url_for('roster.detail', name=name))
         old_json = draft.character_data
@@ -1295,9 +1322,12 @@ def edit_sheet(name):
         draft.updated_at = now
         draft.approved_by = f'staff:{staff} (manual edit)'
         action_details = 'Staff manually edited living character sheet'
+    elif loaded_sheet:
+        flash(_SHEET_REPLACED, 'danger')
+        return redirect(url_for('roster.detail', name=name))
     else:
         draft = CharacterDraft(
-            player_discord_id=None,
+            player_discord_id=char_row.player_discord or '',
             character_name=char_row.character_name,
             status='approved',
             roster_character_id=char_row.id,

@@ -1598,3 +1598,21 @@ def test_an_autosave_with_valid_choices_still_lands_across_a_submit(real_catalog
     assert fired
     assert res.status_code == 200
     assert _saved(lifecycle_app, draft_id) == changed
+
+
+def test_approval_lists_only_the_specialties_staff_changed():
+    """The names are stored in lower case on approval; that alone is not a staff change."""
+    stored = [{'skill': 'firearms', 'name': 'Quick Draw '}, {'skill': 'occult', 'name': 'Rituals'}]
+    for typed, listed in (('Rituals', None), ('Wards', 'wards')):
+        app = _app()
+        draft_id = _seed_draft(app, status='submitted', name='Fiona Vale', character_data=json.dumps(
+            {**_DEFAULT_DATA, 'skillSpecialties': stored}))
+        approve_post(_staff_client(app), f'/cc-admin/drafts/{draft_id}/approve', data={
+            'specialty_0_skill': 'firearms', 'specialty_0_name': 'Quick Draw ',
+            'specialty_1_skill': 'occult', 'specialty_1_name': typed})
+        with app.app_context():
+            details = DbAuditLog.query.filter_by(action_type='cc_draft_approve').one().details
+        if listed is None:
+            assert 'staff changed' not in details
+        else:
+            assert 'staff changed on approval' in details and listed in details and 'uick' not in details

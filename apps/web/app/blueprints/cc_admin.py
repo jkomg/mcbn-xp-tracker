@@ -855,7 +855,12 @@ def draft_approve(draft_id):
         i += 1
     specialty_changes: list[str] = []
     if specialty_overrides:
-        specialty_changes = sheet_changes({'skillSpecialties': char_data.get('skillSpecialties')},
+        # The stored names cleaned up as the posted ones were, so only what staff changed is listed.
+        stored = char_data.get('skillSpecialties')
+        if isinstance(stored, list):
+            stored = [{**s, 'name': s['name'].strip().lower()}
+                      if isinstance(s, dict) and isinstance(s.get('name'), str) else s for s in stored]
+        specialty_changes = sheet_changes({'skillSpecialties': stored},
                                           {'skillSpecialties': specialty_overrides})
         char_data['skillSpecialties'] = specialty_overrides
         draft.character_data = json.dumps(char_data)

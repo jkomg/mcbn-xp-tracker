@@ -6,6 +6,7 @@ asserted is what the player's changelog then says.
 
 import json
 import time
+from pathlib import Path
 
 import pytest
 from flask import session
@@ -15,6 +16,7 @@ from app import name_match
 from app.changelog import CHANGELOG_ACTIONS, NOTE_MAX, PUBLIC_BLANK_NOTE, lock_sheet, get_changelog, stage_sheet_change
 from app.db import CharacterDraft, DbAuditLog, DbCharacter, DbLedgerEntry, db
 from app.db_service import DBService
+from tests.sheet_editor_helpers import edit_sheet_post, editor_token
 from tests.test_roster_blanks_view import app as roster_page_app  # noqa: F401  (pytest fixture)
 
 OWNER, OTHER = '111', '222'
@@ -109,7 +111,7 @@ def test_text_is_escaped(app):
 
 def test_a_staff_sheet_edit_lists_old_and_new_values(app):
     new = {'skills': {'brawl': 4, 'occult': 1}, 'merits': [], 'bloodPotency': 1}
-    res = _staff(app).post('/roster/Éva/edit-sheet', data={'sheet_json': json.dumps(new)})
+    res = edit_sheet_post(_staff(app), 'Éva', {'sheet_json': json.dumps(new)})
     assert res.status_code == 302
     page = _page(app)
     for text in ('Skills › Brawl: 2 → 4', 'Skills › Occult: added 1',
@@ -122,12 +124,12 @@ def test_a_staff_sheet_edit_lists_old_and_new_values(app):
 
 
 def test_a_save_without_changes_says_so(app):
-    _staff(app).post('/roster/Éva/edit-sheet', data={'sheet_json': json.dumps(SHEET)})
+    edit_sheet_post(_staff(app), 'Éva', {'sheet_json': json.dumps(SHEET)})
     assert 'Saved with nothing changed.' in _page(app)
 
 
 def test_deleting_a_sheet_records_what_it_held(app):
-    _staff(app).post('/roster/Éva/edit-sheet', data={'action': 'delete'})
+    edit_sheet_post(_staff(app), 'Éva', {'action': 'delete'})
     page = _page(app)
     assert 'Sheet deleted by staff' in page and 'Skills › Brawl: removed (was 2)' in page
 
@@ -143,21 +145,80 @@ def test_an_edit_of_a_sheet_replaced_meanwhile_saves_nothing(app, monkeypatch):
         db.session.commit()
         return lock_sheet(draft)
     monkeypatch.setattr('app.blueprints.roster.lock_sheet', replaced_first)
-    _staff(app).post('/roster/Éva/edit-sheet', data={'sheet_json': '{}'})
+    edit_sheet_post(_staff(app), 'Éva', {'sheet_json': '{}'})
     with app.app_context():
         assert json.loads(CharacterDraft.query.one().character_data) == SHEET
     assert 'Nothing has been recorded' in _page(app)
 
 
-def test_the_entry_is_against_the_sheet_as_it_is_under_the_lock(app, monkeypatch):
+@pytest.mark.parametrize('action', ['save', 'delete'])
+def test_an_editor_opened_before_a_newer_change_is_refused(app, action):
+    staff = _staff(app)
+    token = editor_token(staff, 'Éva')
+    newer = {**SHEET, 'skills': {'brawl': 3}}
+    edit_sheet_post(staff, 'Éva', {'sheet_json': json.dumps(newer)})
+    for posted in ({'loaded_sheet': token}, {}):    # stale, and a form that sends none
+        res = staff.post('/roster/Éva/edit-sheet', data={
+            'action': action, 'sheet_json': json.dumps(SHEET), **posted}, follow_redirects=True)
+        assert 'Nothing was saved' in res.get_data(as_text=True)
+    with app.app_context():
+        assert json.loads(CharacterDraft.query.one().character_data) == newer
+        assert DbAuditLog.query.count() == 1
+
+
+def test_an_editor_opened_on_a_replaced_or_deleted_sheet_is_refused(app):
+    staff = _staff(app)
+    token = editor_token(staff, 'Éva')
+    with app.app_context():     # a new import with the very same contents
+        old = CharacterDraft.query.one()
+        old.status = 'superseded'
+        db.session.add(CharacterDraft(
+            player_discord_id=OWNER, character_name='Éva', status='approved',
+            roster_character_id=old.roster_character_id, character_data=old.character_data))
+        db.session.commit()
+    stale = {'loaded_sheet': token, 'sheet_json': '{}'}
+    staff.post('/roster/Éva/edit-sheet', data=stale)
+    edit_sheet_post(staff, 'Éva', {'action': 'delete'})
+    staff.post('/roster/Éva/edit-sheet', data=stale)    # must not bring it back either
+    with app.app_context():
+        assert CharacterDraft.query.filter_by(status='approved').count() == 0
+        assert [r.action_type for r in DbAuditLog.query] == ['staff_sheet_delete']
+
+
+def test_a_refused_save_keeps_the_version_the_editor_was_opened_on(app):
+    staff = _staff(app)
+    token = editor_token(staff, 'Éva')
+    field = f'name="loaded_sheet" value="{token}"'
+    page = staff.get('/roster/Éva/edit-sheet').get_data(as_text=True)
+    assert page.count(field) == 2       # the save form and the delete form
+    edit_sheet_post(staff, 'Éva', {'sheet_json': '{"humanity": 7}'})
+    for text in ('', '{broken', json.dumps('\ud800')):
+        page = staff.post('/roster/Éva/edit-sheet', data={'sheet_json': text, 'loaded_sheet': token})
+        assert field in page.get_data(as_text=True)
+
+
+def test_staff_can_create_a_sheet_for_a_character_who_has_none(app):
+    with app.app_context():
+        _seed('Nadia', OTHER, sheet=None)
+        _seed('Unlinked', '', sheet=None)
+    for name in ('Nadia', 'Unlinked'):
+        edit_sheet_post(_staff(app), name, {'sheet_json': json.dumps(SHEET)})
+        assert 'Skills › Brawl: added 2' in _page(app, name, _staff(app))
+    with app.app_context():
+        assert CharacterDraft.query.filter_by(character_name='Nadia').one().player_discord_id == OTHER
+
+
+def test_a_change_landing_just_before_the_lock_is_not_overwritten(app, monkeypatch):
     def changed_first(draft):
         db.session.execute(db.update(CharacterDraft).values(
             character_data=json.dumps({**SHEET, 'skills': {'brawl': 3}})))
         db.session.commit()
         return lock_sheet(draft)
     monkeypatch.setattr('app.blueprints.roster.lock_sheet', changed_first)
-    _staff(app).post('/roster/Éva/edit-sheet', data={'sheet_json': json.dumps(SHEET)})
-    assert 'Skills › Brawl: 3 → 2' in _page(app)
+    edit_sheet_post(_staff(app), 'Éva', {'sheet_json': json.dumps(SHEET)})
+    with app.app_context():
+        assert json.loads(CharacterDraft.query.one().character_data)['skills'] == {'brawl': 3}
+    assert 'Nothing has been recorded' in _page(app)
 
 
 def test_a_failed_save_leaves_neither_sheet_nor_entry(app, monkeypatch):
@@ -165,7 +226,7 @@ def test_a_failed_save_leaves_neither_sheet_nor_entry(app, monkeypatch):
         raise RuntimeError('boom')
     monkeypatch.setattr('app.blueprints.roster.describe_sheet_change', fail)
     with pytest.raises(RuntimeError):
-        _staff(app).post('/roster/Éva/edit-sheet', data={'sheet_json': '{}'})
+        edit_sheet_post(_staff(app), 'Éva', {'sheet_json': '{}'})
     with app.app_context():
         db.session.rollback()
         assert json.loads(CharacterDraft.query.one().character_data) == SHEET
@@ -186,7 +247,7 @@ def test_an_unreadable_old_sheet_is_reported(app):
     with app.app_context():
         CharacterDraft.query.one().character_data = '{broken'
         db.session.commit()
-    _staff(app).post('/roster/Éva/edit-sheet', data={'sheet_json': '{"humanity": 7}'})
+    edit_sheet_post(_staff(app), 'Éva', {'sheet_json': '{"humanity": 7}'})
     assert 'could not be read' in _page(app)
 
 
@@ -213,6 +274,25 @@ def test_a_bot_edit_is_recorded_with_values(app):
     assert res.status_code == 200, res.get_data(as_text=True)
     page = _page(app)
     assert 'Gangrel' in page and 'by bot-st' in page
+
+
+@pytest.mark.parametrize('awarded, spent, text', [
+    (9, 0, '+9/-0 XP'), (-5, 0, '-5/-0 XP'), (0, 4, '+0/-4 XP'), (0, -4, '+0/+4 XP')])
+def test_ledger_amounts_keep_their_sign(app, awarded, spent, text):
+    staff = _staff(app)
+    staff.post('/roster/Éva/ledger/add', data={'date': '2026-01-01', 'awarded': awarded, 'spent': spent, 'reason': 'r'})
+    with app.app_context():
+        entry_id = DbLedgerEntry.query.one().id
+    staff.post(f'/roster/Éva/ledger/{entry_id}/delete')
+    page = _page(app)
+    assert f'Ledger: {text} on' in page and f'row {entry_id}: {text} on' in page
+
+
+def test_forms_whose_notes_the_player_can_read_say_so():
+    root = Path(__file__).parents[1] / 'app' / 'templates'
+    for template, count in {'spends/pending.html': 2, 'spends/review.html': 2, 'spends/history.html': 1,
+                            'claims/review.html': 1, 'claims/pending.html': 1, 'roster/blanks.html': 1}.items():
+        assert (root / template).read_text().count('the player can read it in the changelog') == count, template
 
 
 def test_a_deleted_ledger_entry_says_what_it_was(app):
