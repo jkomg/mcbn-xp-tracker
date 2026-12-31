@@ -15,7 +15,7 @@ from app.auth import (
     get_player_discord_id,
 )
 from app.background_owners import (
-    merits_and_backgrounds, owner_note, spend_form_data, spend_owner_choice, spend_owner_text)
+    merits_and_backgrounds, owner_note, spend_form_data, spend_owner_text)
 from app.cc_loresheet_effects import purchase_label
 from app.cc_ingrained_powers import (
     CATEGORY as INGRAINED_CATEGORY, ingrained_offer, ingrained_orphan_flags, reconcile_imported_sheet,
@@ -602,9 +602,9 @@ def submit_spend(name):
             and trait_name.lower() not in _SUBCATEGORY_ADVANTAGES):
         # Which Haven a Library is for, or whose Resources: kept in power_name, which no
         # other advantage uses (background_owners.py).
-        from app.character_sheet import _load_approved_sheet_data
-        owner, problem = spend_owner_choice(
-            _load_approved_sheet_data(name), trait_name, request.form.get('belongs_to', ''))
+        from app.character_sheet import spend_owner_for
+        owner, problem = spend_owner_for(
+            name, trait_name, request.form.get('belongs_to', ''), request.form.get('belongs_to_seen', ''))
         if problem:
             flash(problem, 'danger')
             return redirect(url_for('player.character', name=name))

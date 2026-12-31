@@ -141,6 +141,8 @@ def test_a_flaw_is_noted_on_the_background_the_sheet_holds():
     assert owner_note(_flaw('Creepy'), sheet) == 'on Haven'     # the only one it can be on
     assert owner_note(_flaw('Enemy'), sheet) == ''
     assert owner_note(_flaw('Stalkers', background='Mask'), sheet) == ''
+    # The catalogue's word on a Haven flaw counts over a stamp that names something else.
+    assert owner_note(_flaw('Creepy', background='Mask'), sheet) == 'on Haven'
     assert owner_note('Creepy', sheet) == ''
     assert owner_note(sheet['flaws'][0], None) == ''
 

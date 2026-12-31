@@ -13,7 +13,8 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any, NamedTuple
 
-from .background_owners import (record_links, set_owner, spend_entries, spend_owner,
+from .background_owners import (creator_says_whose, id_for_new, link_of, own_id, owner_note, record_links,
+                                required_kind, set_owner, spend_entries, spend_owner, spend_owner_choice,
                                 spend_owner_problem, spend_owner_text)
 from .cc_background_stories import predator_type_grants
 from .cc_merit_detail import clean_detail
@@ -421,14 +422,24 @@ def spend_staleness_problem(spend) -> str | None:
         problem = spend_owner_problem(data, spend.trait_name, power_name)
         if problem:
             return f'{problem}: it is out of date. Deny it and ask the player to submit a new one'
+        found = [link_of(item, data).owner
+                 for item in _spend_advantages(data, spend.trait_name, power_name)]
+        if not spend_owner_text(power_name) and required_kind(spend.trait_name) and any(
+                (o is not found[0] and not (o and o.is_(found[0]))) for o in found):
+            # The wish list and the bot do not ask whose.
+            return (f'{spend.character_name} has more than one {spend.trait_name}, and this request '
+                    f'does not say which. Deny it and ask the player to submit a new one from the '
+                    f'spend form, which asks')
         if held is None and spend.current_dots and any(
-                _name_key(item.get('name')) == _name_key(spend.trait_name)
+                _name_key(item.get('name')) == _name_key(
+                    _effective_advantage_name(spend.trait_name, power_name))
                 for field in ('backgrounds', 'merits') for item in _list(data.get(field))
                 if isinstance(item, dict)):
             # Approving it would add a second one at new_dots for the price of the raise.
             return (f'{spend.trait_name} on {spend.character_name}\'s sheet belongs to something '
-                    f'else than this request says: it is out of date. Deny it and ask the player '
-                    f'to submit a new one and pick what it belongs to')
+                    f'else than this request says, or does not say what it belongs to. If it is the '
+                    f'one meant, set that on Edit Sheet under What Belongs to What. Otherwise '
+                    f'deny this and ask the player to submit a new one')
     if held is None or held == spend.current_dots:
         return None
     return (
@@ -878,6 +889,7 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
         # before appending a new one, so raising an existing background
         # doesn't create a stray duplicate in the wrong array.
         for item in _spend_advantages(data, trait_name, power_name):
+            own_id(data, item)
             item['level'] = new_dots
             if owner:
                 set_owner(item, owner)
@@ -897,8 +909,13 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
             'excludes': [],
             'type': 'merit',
         }
-        if owner:
+        # The creator's answers go by name: one about a Retainer's Resources is not about
+        # the character's own.
+        if owner or creator_says_whose(data, effective_name):
             set_owner(entry, owner)
+        uid = id_for_new(data, effective_name)
+        if uid:
+            entry['uid'] = uid
         data.setdefault(array_name, []).append(entry)
         return True
 
@@ -1100,14 +1117,60 @@ class _RatingSlot(NamedTuple):
 def _reversible_advantages(data: dict, trait_name: str, power_name: str) -> list[tuple[str, dict]]:
     """``(field, entry)`` for what an advantage spend being reversed may have bought.
 
-    By the owner the spend named, as the patch found it; by name alone when that finds
-    nothing, since staff may have linked the entry to something else after it was bought.
+    By the owner the spend named, as the patch found it. When that finds nothing, since
+    staff may have linked the entry to something else after it was bought, by name alone:
+    first those that belong to nothing now. `other_owner_warning` tells staff so.
     """
     wanted = _name_key(_effective_advantage_name(trait_name, power_name))
     named = [(field, item) for field in ('backgrounds', 'merits') for item in _list(data.get(field))
              if isinstance(item, dict) and _name_key(item.get('name')) == wanted]
     meant = spend_entries(data, trait_name, power_name, [item for _field, item in named])
-    return [(f, i) for f, i in named if any(i is m for m in meant)] or named
+    return ([(f, i) for f, i in named if any(i is m for m in meant)]
+            or [(f, i) for f, i in named if not link_of(i, data).owner] or named)
+
+
+def reversed_advantage_note(data: dict, spend, held: int | None) -> tuple[str, bool]:
+    """``(what the entry a reversal would change belongs to, whether the spend said so)``."""
+    power_name = (spend.power_name or '').strip()
+    named = [item for _field, item in _reversible_advantages(data, spend.trait_name, power_name)]
+    if not named:
+        return '', True
+    item = next((i for i in named if i.get('level') == held), named[0])
+    return owner_note(item, data), bool(spend_entries(data, spend.trait_name, power_name, [item]))
+
+
+def spend_owner_for(character_name: str, trait_name: str, chosen: str, seen: str = '') -> tuple[str, str]:
+    """``(power_name, problem)`` for the owner picked on the spend form.
+
+    The owner may need an id to be known by later. That is saved to the sheet here, in one
+    UPDATE that also names the sheet that was read, so a save landing meanwhile is kept.
+    """
+    from sqlalchemy import update
+    from app.db import CharacterDraft, db
+
+    draft = _find_approved_draft(character_name)
+    if not draft or not draft.character_data:
+        return '', ''
+    loaded = draft.character_data
+    try:
+        data = json.loads(loaded)
+    except (json.JSONDecodeError, TypeError):
+        return '', ''
+    before = json.dumps(data)
+    power_name, problem = spend_owner_choice(data, trait_name, chosen, seen)
+    after = json.dumps(data)
+    if problem or after == before:
+        return power_name, problem
+    saved = db.session.execute(
+        update(CharacterDraft)
+        .where(CharacterDraft.id == draft.id, CharacterDraft.status == 'approved',
+               CharacterDraft.character_data == loaded)
+        .values(character_data=after))
+    if saved.rowcount != 1:
+        db.session.rollback()
+        return '', 'Your sheet changed meanwhile. Try again; nothing was submitted.'
+    db.session.commit()
+    return power_name, ''
 
 
 def _rating_slots(data: dict, spend, power_name: str) -> list[_RatingSlot]:

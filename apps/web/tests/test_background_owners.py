@@ -232,6 +232,134 @@ def test_reversing_one_haven_s_library_leaves_the_others():
     assert [bo.owner_note(i, sheet) for i in sheet['merits']] == ['on Haven #1']
 
 
+# ── A name like "Haven #2" is only a place on today's sheet ───────────────────
+
+def _edit(app, change):
+    with app.app_context():
+        draft = CharacterDraft.query.one()
+        sheet = json.loads(draft.character_data)
+        change(sheet)
+        draft.character_data = json.dumps(sheet)
+        db.session.commit()
+
+
+def _three_havens():
+    return {'backgrounds': [_item('Haven', 1), _item('Haven', 2), _item('Haven', 3)], 'merits': [], 'flaws': []}
+
+
+def test_a_waiting_request_keeps_its_haven_when_the_numbers_shift():
+    app = _character(_three_havens())
+    _buy(app, 'Library', approve=False, belongs_to='Haven #2')
+    _edit(app, lambda sheet: sheet['backgrounds'].pop(0))
+    _staff(app).post('/spends/1/approve', data={'verified_cost': 3})
+    sheet = _sheet_of(app)
+    assert bo.link_of(sheet['merits'][0], sheet).owner.level == 2
+
+
+def test_a_reversal_finds_its_own_library_when_the_numbers_shift():
+    app = _character(_three_havens())
+    _buy(app, 'Library', belongs_to='Haven #2')
+    _buy(app, 'Library', belongs_to='Haven #3')
+    _edit(app, lambda sheet: sheet['backgrounds'].pop(0))
+    _reverse(app, 1)
+    sheet = _sheet_of(app)
+    assert [bo.link_of(i, sheet).owner.level for i in sheet['merits']] == [3]
+
+
+def test_reversing_a_library_that_is_gone_does_not_quietly_take_another_havens():
+    app = _character(_two_havens())
+    _buy(app, 'Library', belongs_to='Haven #1')
+    _buy(app, 'Library', belongs_to='Haven #2')
+    _edit(app, lambda sheet: sheet['merits'].pop(0))
+    text = _text(_reverse(app, 1))
+    assert 'The sheet has no Library (for Haven #1) now. Its Library 1 (on Haven #2) would be changed instead' in text
+    assert len(_sheet_of(app)['merits']) == 1
+
+
+def test_a_choice_from_an_old_page_is_not_used():
+    app = _character(_three_havens())
+    seen = bo.spend_form_data(_sheet_of(app))['mark']
+    _edit(app, lambda sheet: sheet['backgrounds'].pop(0))
+    assert b'Your sheet changed' in _buy(app, 'Library', belongs_to='Haven #2', belongs_to_seen=seen).data
+    with app.app_context():
+        assert DbSpendRequest.query.count() == 0
+
+
+def test_the_characters_own_resources_are_not_taken_for_the_ones_the_creator_asked_about():
+    app = _character({'backgrounds': [_item('Retainer', 2), _item('Resources', 3)], 'merits': [], 'flaws': [],
+                      'background_owners': {'Resources': 'Retainer'}})
+    _buy(app, 'Resources')
+    _buy(app, 'Resources', 1, 2)
+    sheet = _sheet_of(app)
+    assert (sheet['merits'][0]['level'], bo.owner_note(sheet['merits'][0], sheet)) == (2, '')
+
+
+def test_raising_a_haven_the_predator_type_gave_keeps_what_is_on_it():
+    app = _character({'backgrounds': [], 'merits': [_item('Library')], 'flaws': [],
+                      'predator_type_grants': [{'name': 'Haven', 'level': 1}]})
+    _buy(app, 'Haven', 1, 2)
+    assert _note(_sheet_of(app), 'Library') == 'on Haven'
+
+
+def test_raising_a_haven_a_loresheet_gave_does_not_make_two(monkeypatch):
+    monkeypatch.setattr(cc_admin, '_read_loresheet_catalog', cache(lambda: ([{
+        'id': 't', 'name': 'T', 'status': 'allowed', 'dots': [
+            {'dot': 1, 'name': 'One', 'effects': [{'kind': 'background', 'name': 'Haven', 'level': 1}]}]}], None)))
+    app = _character({'backgrounds': [_item('Haven')], 'merits': [_item('Library')], 'flaws': [],
+                      'loresheet_purchases': [{'loresheet_id': 't', 'dot': 1}]})
+    _buy(app, 'Haven', 1, 2)
+    sheet = _sheet_of(app)
+    assert [o.label for o in bo.owners(sheet)] == ['Haven (2 dots)'] and _note(sheet, 'Library') == 'on Haven'
+
+
+def test_a_library_nobody_placed_is_not_taken_for_the_named_havens():
+    app = _character(_two_havens(merits=[_item('Library')]))
+    _buy(app, 'Library', belongs_to='Haven #2')
+    _buy(app, 'Library', 1, 2, belongs_to='Haven #2')
+    sheet = _sheet_of(app)
+    assert [(i['level'], bo.owner_note(i, sheet)) for i in sheet['merits']] == [
+        (1, 'which Haven? not recorded'), (2, 'on Haven #2')]
+    assert b'set that on Edit Sheet' in _buy(app, 'Library', 1, 2, belongs_to='Haven #1').data
+
+
+def test_a_request_that_cannot_say_which_library_is_refused_when_there_are_two():
+    app = _character(_two_havens())
+    _buy(app, 'Library', belongs_to='Haven #1')
+    _buy(app, 'Library', belongs_to='Haven #2')
+    _buy(app, 'Library', 1, 2, approve=False, belongs_to='Haven #2')
+    with app.app_context():
+        DbSpendRequest.query.filter_by(status='Pending').one().power_name = ''      # as the wish list sends it
+        db.session.commit()
+    page = _staff(app).post('/spends/3/approve', data={'verified_cost': 3}, follow_redirects=True)
+    assert b'does not say which' in page.data
+    assert [i['level'] for i in _sheet_of(app)['merits']] == [1, 1]
+
+
+def test_a_raise_bought_later_is_still_listed_when_only_one_of_them_said_whose():
+    app = _character({'backgrounds': [_item('Haven', 2)], 'merits': [], 'flaws': []})
+    _buy(app, 'Library')
+    with app.app_context():
+        assert DbSpendRequest.query.one().power_name.startswith('For: Haven [')
+        DbSpendRequest.query.one().power_name = ''      # one from before owners were kept
+        db.session.commit()
+    _buy(app, 'Haven (Crypt)')
+    _buy(app, 'Library', 1, 2, belongs_to='Haven')
+    assert 'bought later with XP' in _text(_reverse(app, 1))
+
+
+def test_a_status_without_a_faction_does_not_block_one_with():
+    app = _character({'backgrounds': [_item('Status')], 'merits': [], 'flaws': []})
+    page = _buy(app, 'Status', 1, 2, power_name='Camarilla')
+    assert b'belongs to something else' not in page.data
+    assert _sheet_of(app)['merits'][0]['name'] == 'Status (Camarilla)'
+
+
+@pytest.mark.parametrize('odd', [_item('Resources', '2'), 'Resources', {'name': 'Resources', 'level': None}])
+def test_an_odd_background_does_not_break_the_sheet_pages(odd):
+    from tests.test_cc_merit_detail import _approved_sheet_pages
+    _approved_sheet_pages({'clan': 'Toreador', 'backgrounds': [odd], 'merits': [], 'flaws': []})
+
+
 # ── The staff form ───────────────────────────────────────────────────────────
 
 def _roster_app(sheet, monkeypatch):

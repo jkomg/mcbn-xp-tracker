@@ -28,13 +28,13 @@ from sqlalchemy import func
 
 from app.background_owners import (
     BACKGROUND_EXTRAS, FIELDS, Owner, entries, is_a, known_loresheets, link_of, owners,
-    spend_owner_text,
+    same_spend_owner, spend_owner_text,
 )
 from app.character_sheet import (
     INGRAINED_CATEGORY, INGRAINED_SOURCE, _DISCIPLINE_CATEGORIES, _RITUAL_KINDS, _SKILL_CATEGORIES,
     SheetReversalRefused, _effective_advantage_name, _identify_loresheet, _list,
     loresheet_purchase_matches,
-    _normalize_skill_key, plan_sheet_reversal, set_entry_level,
+    _normalize_skill_key, plan_sheet_reversal, reversed_advantage_note, set_entry_level,
 )
 from app.cc_normalize import scrub_unencodable_text
 from app.db import Coterie, DbCharacterBackground, DbSpendRequest, db
@@ -247,9 +247,15 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
         without_linked, linked, notes, maybe, kept = _take_off_linked(sheet.before, sheet.after, spend)
 
     lines: dict[Any, str] = {}
+    whose, said = (reversed_advantage_note(sheet.before, spend, sheet.held)
+                   if spend.spend_category == ADVANTAGE and sheet.after is not None and not entry
+                   else ('', True))
     if sheet.twins:
         lines['twins'] = (f'The sheet has more than one {_trait(spend)}. The one at '
-                          f'{sheet.held} would be changed.')
+                          f'{sheet.held}{f" ({whose})" if whose else ""} would be changed.')
+    if not said:
+        lines['owner'] = (f'The sheet has no {_trait(spend)} now. Its {_sheet_name(spend)} '
+                          f'{sheet.held}{f" ({whose})" if whose else ""} would be changed instead.')
     if sheet.moved:
         lines['moved'] = (
             f'{spend.character_name}\'s sheet shows {_trait(spend)} {sheet.held}, not '
@@ -446,7 +452,10 @@ def _spends_built_on(spend) -> dict[Any, str]:
     for row in mine.filter(DbSpendRequest.spend_category.in_(line),
                            DbSpendRequest.current_dots >= spend.new_dots):
         # By the sheet's name: Status (Tremere) and Status (Anarch) are two lines.
-        if fold(_trait(row)) != fold(_trait(spend)) and not (
+        same = fold(_sheet_name(row)) == fold(_sheet_name(spend)) and (
+            spend.spend_category != ADVANTAGE
+            or same_spend_owner(spend.trait_name, row.power_name, spend.power_name))
+        if not same and not (
                 loresheet and loresheet_purchase_matches(
                     {'name': row.trait_name, 'dot': 0}, spend.trait_name, 0, loresheet)):
             continue

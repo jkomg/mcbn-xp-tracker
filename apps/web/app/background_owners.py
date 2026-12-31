@@ -22,6 +22,7 @@ still holds. This module reads and changes sheet dicts only; it saves nothing.
 from __future__ import annotations
 
 import copy
+import hashlib
 import re
 import uuid
 from typing import Any, Iterator, NamedTuple
@@ -54,7 +55,9 @@ PEOPLE = ('Mawla', 'Retainer', ALLIES)
 FIELDS = ('backgrounds', 'merits', 'flaws')
 
 # How an advantage spend says whose item it buys, in power_name (which no advantage but
-# Status uses): "For: Haven (Loft)", "For: Haven #2". None means the character's own.
+# Status uses): "For: Haven #2 [1a2b3c4d]". The name is for people; the brackets hold a
+# digest of the owner's id, which is what counts, because "#2" is only a place on today's
+# sheet. None means the character's own.
 SPEND_PREFIX = 'For: '
 
 
@@ -144,25 +147,40 @@ def known_loresheets(data: dict) -> dict:
     return data
 
 
-def _grants(data: dict) -> Iterator[tuple[str, str, int]]:
-    """``(id, name, level)`` of the backgrounds the sheet holds without an entry for them."""
-    held = [(key(i['name']), _int(i.get('level')))
-            for field in ('backgrounds', 'merits') for i in _named(data.get(field))]
-    names = {name for name, _level in held} | {key(i['name']) for i in _picks(data)}
+def _uid(item: dict) -> str:
+    return item['uid'] if isinstance(item.get('uid'), str) else ''
+
+
+def _grants(data: dict) -> tuple[list[tuple[str, str, int]], dict[int, str]]:
+    """``(id, name, level)`` of the backgrounds the sheet holds without an entry for them,
+    and, by the ``id()`` of an entry that is itself a loresheet's grant, that grant's id."""
+    held = [i for field in ('backgrounds', 'merits') for i in _named(data.get(field))]
+    names = {key(i['name']) for i in [*held, *_picks(data)]}
+    apart: list[tuple[str, str, int]] = []
+    listed: dict[int, str] = {}
     for grant in predator_type_grants(data):
         # The sheet's own entry already includes what the predator type gave.
         if grant.get('type') != 'flaw' and key(grant['name']) not in names:
-            yield f'predator:{key(grant["name"])}', grant['name'].strip(), grant['level']
+            apart.append((f'predator:{key(grant["name"])}', grant['name'].strip(), grant['level']))
     try:
         grants = loresheet_grants(known_loresheets(data))
     except (TypeError, ValueError, AttributeError, KeyError):
         grants = []
     for grant in grants:
         # Extra dots, on top of what was bought. An imported sheet lists them as an entry,
-        # though: the same name at the same rating is taken to be that entry.
-        if grant.get('kind') == 'background' and (key(grant.get('name')), _int(grant.get('level'))) not in held:
-            yield (f'loresheet:{grant.get("loresheet_id")}:{grant.get("dot")}:{key(grant["name"])}',
-                   grant['name'].strip(), _int(grant.get('level')))
+        # though: the same name at the same rating is taken to be that entry, until it is
+        # given an id. Raising it gives it the grant's (own_id), so it stays the same one.
+        if grant.get('kind') != 'background' or not key(grant.get('name')):
+            continue
+        ident = f'loresheet:{grant.get("loresheet_id")}:{grant.get("dot")}:{key(grant["name"])}'
+        itself = next((i for i in held if _uid(i) == ident), None) or next(
+            (i for i in held if not _uid(i) and id(i) not in listed and key(i['name']) == key(grant['name'])
+             and _int(i.get('level')) == _int(grant.get('level'))), None)
+        if itself:
+            listed[id(itself)] = ident
+        else:
+            apart.append((ident, grant['name'].strip(), _int(grant.get('level'))))
+    return apart, listed
 
 
 def owners(data: Any) -> list[Owner]:
@@ -173,15 +191,15 @@ def owners(data: Any) -> list[Owner]:
     found: list[Owner] = []
     held = [i for field in ('backgrounds', 'merits') for i in _named(data.get(field))]
     names = {key(i['name']) for i in held}
+    apart, listed = _grants(data)
     held += [i for i in _picks(data) if i.get('type') != 'flaw' and key(i['name']) not in names]
     for item in held:
         kind = owner_kind(item['name'])
         # The sheet pages list backgrounds under merits too, so one entry can be seen twice.
         if kind and _int(item.get('level')) > 0 and not any(o.item is item for o in found):
-            uid = item.get('uid')
-            found.append(Owner(uid if isinstance(uid, str) else '', with_detail(item).strip(),
+            found.append(Owner(_uid(item) or listed.get(id(item), ''), with_detail(item).strip(),
                                item['level'], kind, item))
-    for ident, name, level in _grants(data):
+    for ident, name, level in apart:
         kind = owner_kind(name)
         if kind and level > 0:
             found.append(Owner(ident, name, level, kind, None))
@@ -274,15 +292,41 @@ def owner_note(item: Any, data: Any) -> str:
 
 def merits_and_backgrounds(data: dict) -> list:
     """What the sheet pages list together: the creator keeps backgrounds apart from merits."""
-    return [*_list(data.get('merits')), *_list(data.get('backgrounds'))]
+    both = [i for field in ('merits', 'backgrounds') for i in _list(data.get(field)) if isinstance(i, dict)]
+    # A sheet is client-authored: a level that is no number shows as no dots.
+    return [i if _int(i.get('level')) == i.get('level') else {**i, 'level': 0} for i in both]
 
 
 def _with_id(owner: Owner) -> str:
     """The owner's id, given to its entry now if it has none."""
-    if not owner.id:
-        owner.item['uid'] = uuid.uuid4().hex[:12]
-        return owner.item['uid']
-    return owner.id
+    if owner.item is None:
+        return owner.id
+    if not owner.id or _uid(owner.item) != owner.id:
+        owner.item['uid'] = owner.id or uuid.uuid4().hex[:12]
+    return owner.item['uid']
+
+
+def own_id(data: dict, item: dict) -> None:
+    """Before its rating changes, give an entry the id of the grant it is told from by it."""
+    itself = next((o for o in owners(data) if o.item is item), None)
+    if itself and itself.id:
+        _with_id(itself)
+
+
+def id_for_new(data: dict, name: str) -> str:
+    """The id an entry about to be added needs, or ''. It takes the place of a background of
+    its name that the predator type gave, so it takes over that one's id, and with it what is
+    linked to it. A loresheet's stays apart, so the new one gets an id of its own."""
+    granted = [o.id for o in owners(data) if o.item is None and o.id.endswith(f':{key(name)}')]
+    if not granted:
+        return ''
+    return next((i for i in granted if i.startswith('predator:')), uuid.uuid4().hex[:12])
+
+
+def creator_says_whose(data: dict, name: str) -> bool:
+    """Whether the creator holds an answer under this name, for an entry already there."""
+    creator = data.get('background_owners')
+    return isinstance(creator, dict) and bool(creator.get(name))
 
 
 def set_owner(item: dict, owner: Owner | None) -> None:
@@ -327,14 +371,39 @@ def in_a_circle(data: dict) -> bool:
 
 def spend_owner_text(power_name: Any) -> str:
     """What an advantage spend's power_name says it is for ("Haven #2"), or ''."""
+    return _spend_owner_parts(power_name)[0]
+
+
+def _spend_owner_parts(power_name: Any) -> tuple[str, str]:
+    """``(name, tag)`` from a spend's power_name; the tag is '' where it carries none."""
     text = power_name.strip() if isinstance(power_name, str) else ''
-    return text[len(SPEND_PREFIX):].strip() if text.startswith(SPEND_PREFIX) else ''
+    if not text.startswith(SPEND_PREFIX):
+        return '', ''
+    text = text[len(SPEND_PREFIX):].strip()
+    tagged = re.fullmatch(r'(.+) \[([0-9a-f]{8})\]', text)
+    return (tagged[1], tagged[2]) if tagged else (text, '')
+
+
+def _tag(ident: str) -> str:
+    return hashlib.sha256(ident.encode('utf-8', 'replace')).hexdigest()[:8]
+
+
+def same_spend_owner(trait_name: str, one: Any, other: Any) -> bool:
+    """Whether two advantage spends for one trait may be for the same owner's."""
+    (name, tag), (name2, tag2) = _spend_owner_parts(one), _spend_owner_parts(other)
+    if tag and tag2:
+        return tag == tag2
+    if name and name2:
+        return key(name) == key(name2)
+    # One does not say. A Library is always some Haven's; other things are the character's own.
+    return name == name2 or bool(required_kind(trait_name))
 
 
 def spend_owner(data: dict, trait_name: str, power_name: Any) -> Owner | None:
     """The owner an advantage spend names, if it is on the sheet and can own the item."""
-    wanted = key(spend_owner_text(power_name))
-    match = [o for o in possible_owners(trait_name, data) if key(o.name) == wanted] if wanted else []
+    name, tag = _spend_owner_parts(power_name)
+    match = [o for o in possible_owners(trait_name, data)
+             if (o.id and _tag(o.id) == tag if tag else key(o.name) == key(name))] if name else []
     return match[0] if len(match) == 1 else None
 
 
@@ -343,30 +412,45 @@ def spend_owner_problem(data: dict, trait_name: str, power_name: Any) -> str:
     wanted = spend_owner_text(power_name)
     if not wanted or spend_owner(data, trait_name, power_name):
         return ''
-    return f'{trait_name} was to belong to {wanted}, which is not on the sheet under that name'
+    return f'{trait_name} was to belong to {wanted}, which is not on the sheet now'
 
 
-def spend_owner_choice(data: Any, trait_name: str, chosen: str) -> tuple[str, str]:
-    """``(power_name, problem)`` for the owner a player picked on the spend form ('' for none)."""
+def owners_mark(held: list[Owner]) -> str:
+    """Changes when the choices a page offered do."""
+    return _tag('|'.join(o.label for o in held))
+
+
+def spend_owner_choice(data: Any, trait_name: str, chosen: str, seen: str = '') -> tuple[str, str]:
+    """``(power_name, problem)`` for the owner a player picked on the spend form ('' for none).
+    ``seen`` is the page's owners_mark. May give the owner its ``uid`` in `data`."""
     if not isinstance(data, dict):
         return '', ''
     chosen = ' '.join((chosen or '').split())
-    if not chosen:
-        if required_kind(trait_name) and len(possible_owners(trait_name, data)) > 1:
+    if chosen and seen and seen != owners_mark(owners(data)):
+        return '', 'Your sheet changed since you opened the page. Pick again; nothing was submitted.'
+    if chosen:
+        problem = spend_owner_problem(data, trait_name, SPEND_PREFIX + chosen)
+        if problem:
+            return '', f'{problem}. Pick again; nothing was submitted.'
+        owner = spend_owner(data, trait_name, SPEND_PREFIX + chosen)
+    else:
+        possible = possible_owners(trait_name, data) if required_kind(trait_name) else []
+        if len(possible) > 1:
             return '', f'Choose which {required_kind(trait_name)} this {trait_name} belongs to.'
+        # The one it can be: said now, in case there are two by the time it is approved.
+        owner = possible[0] if possible else None
+    if not owner:
         return '', ''
-    power_name = SPEND_PREFIX + chosen
-    problem = spend_owner_problem(data, trait_name, power_name)
-    if problem or len(power_name) > 100:
-        return '', f'{problem or "That owner has too long a name"}. Pick again; nothing was submitted.'
-    return power_name, ''
+    # Cut to the column's 100 characters: the tag is what finds it.
+    return f'{SPEND_PREFIX}{owner.name[:80].strip()} [{_tag(_with_id(owner))}]', ''
 
 
 def spend_entries(data: dict, trait_name: str, power_name: Any, named: list[dict]) -> list[dict]:
     """Of the entries that have the spend's name, those that are the one it buys.
 
-    With an owner named, those that belong to it, or whose owner is not recorded. Without
-    one, what belongs to a Mawla, Retainer or Ally is not the character's own and is left out.
+    With an owner named, those that belong to it; one whose owner is not recorded is not
+    taken to be. Without one, what belongs to a Mawla, Retainer or Ally is not the
+    character's own and is left out.
     """
     held = owners(data)
     owner = spend_owner(data, trait_name, power_name)
@@ -374,8 +458,7 @@ def spend_entries(data: dict, trait_name: str, power_name: Any, named: list[dict
     for item in named:
         link = link_of(item, data, held)
         if owner:
-            fits = owner.is_(link.owner) or (
-                link.state in ('several', 'lost') and bool(required_kind(item)))
+            fits = owner.is_(link.owner)
         else:
             fits = link.owner is None or link.owner.kind not in PEOPLE or bool(required_kind(item))
         if fits:
@@ -386,7 +469,7 @@ def spend_entries(data: dict, trait_name: str, power_name: Any, named: list[dict
 def spend_form_data(data: Any) -> dict:
     """What the spend form's script needs to offer "Belongs to" and prefill the dots."""
     if not isinstance(data, dict):
-        return {'owners': [], 'parts': {}, 'entries': []}
+        return {'mark': '', 'owners': [], 'parts': {}, 'entries': []}
     held = owners(data)
     parts = {key(extra): parent for parent, extras in BACKGROUND_EXTRAS.items() for extra in extras}
     parts.update({key(name): kind for name, kind in _PARTS.items()})
@@ -397,7 +480,8 @@ def spend_form_data(data: Any) -> dict:
             listed.append({'name': key(item['name']), 'level': _int(item.get('level')),
                            'owner': owner.name if owner else '',
                            'own': not owner or owner.kind not in PEOPLE or bool(required_kind(item))})
-    return {'owners': [{'name': o.name, 'label': o.label, 'kind': o.kind, 'person': o.kind in PEOPLE}
+    return {'mark': owners_mark(held),
+            'owners': [{'name': o.name, 'label': o.label, 'kind': o.kind, 'person': o.kind in PEOPLE}
                        for o in held], 'parts': parts, 'entries': listed}
 
 

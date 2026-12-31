@@ -188,7 +188,7 @@ def test_a_trait_listed_twice_is_never_changed_without_saying_which(mirror):  # 
     app = _character({'backgrounds': [{'name': 'Allies', 'level': 1}], 'merits': [{'name': 'allies', 'level': 2}]})
     _spend(app, ADVANTAGE, 'Allies', 0, 1)
     page, text = _shown(app)
-    assert 'more than one Allies. The one at 1 would be changed.' in text
+    assert 'more than one Allies. The one at 1 (#1) would be changed.' in text
     _confirm(app, page, acknowledge='yes')
     sheet = _state(app)['sheet']
     assert sheet['backgrounds'] == [] and sheet['merits'] == [{'name': 'allies', 'level': 2}]
