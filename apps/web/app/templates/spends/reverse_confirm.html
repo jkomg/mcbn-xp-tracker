@@ -69,12 +69,12 @@
             {% if plan.sheet.lowered is not none %}
             <div class="form-check mb-2">
                 <input class="form-check-input" type="radio" name="missing" value="lower" id="missing-lower" required {{ 'checked' if decision.missing == 'lower' }}>
-                <label class="form-check-label" for="missing-lower">Refund {{ spend.verified_cost }} XP and lower the sheet: {{ plan.sheet.change }}. Choose this if the dot this purchase paid for is still there.</label>
+                <label class="form-check-label" style="color:var(--text);" for="missing-lower">Refund {{ spend.verified_cost }} XP and lower the sheet: {{ plan.sheet.change }}. Choose this if the dot this purchase paid for is still there.</label>
             </div>
             {% endif %}
             <div class="form-check">
                 <input class="form-check-input" type="{{ 'radio' if plan.sheet.lowered is not none else 'checkbox' }}" name="missing" value="refund" id="missing-refund" required {{ 'checked' if decision.missing == 'refund' }}>
-                <label class="form-check-label" for="missing-refund">Refund {{ spend.verified_cost }} XP anyway and leave the sheet as it is.</label>
+                <label class="form-check-label" style="color:var(--text);" for="missing-refund">Refund {{ spend.verified_cost }} XP anyway and leave the sheet as it is.</label>
             </div>
         </div>
     </div></div>
@@ -88,7 +88,7 @@
         {{ listing(plan.affects) }}
         <div class="form-check mt-3">
             <input class="form-check-input" type="checkbox" name="acknowledge" value="yes" id="acknowledge" required {{ 'checked' if decision.acknowledged and not problem }}>
-            <label class="form-check-label" for="acknowledge">{{ acknowledgement }}</label>
+            <label class="form-check-label" style="color:var(--text);" for="acknowledge">{{ acknowledgement }}</label>
         </div>
     </div>
     {% endif %}
@@ -100,11 +100,11 @@
         <p class="small mt-2 mb-2">The site works this list out from the rules, so check that each one really came with this purchase.</p>
         <div class="form-check mb-2">
             <input class="form-check-input" type="radio" name="linked" value="remove" id="linked-remove" required {{ 'checked' if decision.linked == 'remove' }}>
-            <label class="form-check-label" for="linked-remove">I understand. Remove everything in this list as well.</label>
+            <label class="form-check-label" style="color:var(--text);" for="linked-remove">I understand. Remove everything in this list as well.</label>
         </div>
         <div class="form-check">
             <input class="form-check-input" type="radio" name="linked" value="keep" id="linked-keep" required {{ 'checked' if decision.linked == 'keep' }}>
-            <label class="form-check-label" for="linked-keep">Reverse only {{ item }} and leave these on the sheet. This is recorded.</label>
+            <label class="form-check-label" style="color:var(--text);" for="linked-keep">Reverse only {{ item }} and leave these on the sheet. This is recorded.</label>
         </div>
     </div>
     {% endif %}
@@ -128,7 +128,7 @@
         <textarea class="form-control" id="notes" name="notes" rows="2" maxlength="1000">{{ notes }}</textarea>
     </div>
     <p class="small text-muted">The log records this page's lists, what you chose, your name and the time.</p>
-    <button type="submit" class="btn btn-warning">{{ 'Refund %s XP'|format(spend.verified_cost) if plan.missing else 'Reverse and refund %s XP'|format(spend.verified_cost) }}</button>
+    <button type="submit" class="btn btn-warning" id="reverse-submit">{{ 'Refund %s XP'|format(spend.verified_cost) if plan.missing else 'Reverse and refund %s XP'|format(spend.verified_cost) }}</button>
     <a href="{{ url_for('spends.history') }}" class="btn btn-outline-secondary">Cancel</a>
 </form>
 {# Separate forms: picking an entry, or starting over, only shows this page again. #}
@@ -151,7 +151,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
     const form = document.getElementById('reverse-confirm');
-    const button = form.querySelector('button[type=submit]');
+    const button = document.getElementById('reverse-submit');
     const update = function () { button.disabled = !form.checkValidity(); };
     form.addEventListener('change', update);
     update();
