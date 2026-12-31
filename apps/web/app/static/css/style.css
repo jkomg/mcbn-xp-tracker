@@ -3013,3 +3013,17 @@ a.dp-row:hover, .dp-row.is-clickable:hover { background: rgba(255,255,255,.03); 
   border: 1px solid rgba(62,207,126,.4);
   color: var(--status-green);
 }
+
+/* ── Sheet changelog (templates/changelog) ─────────────────────────────── */
+.changelog-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
+.changelog-panel > summary { padding: 12px 18px; cursor: pointer; }
+.changelog-audience { margin-left: 8px; font-size: 12px; color: var(--text-muted); }
+.changelog-body { padding: 4px 18px 16px; font-size: 13px; }
+.changelog-body .changelog-entries { max-height: 480px; overflow-y: auto; }
+.changelog-list { list-style: none; padding: 0; margin: 0 0 12px; }
+.changelog-list > li { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.changelog-list ul { margin: 4px 0 0; padding-left: 20px; }
+.changelog-list details > summary { cursor: pointer; margin-top: 4px; color: var(--text-muted); }
+.changelog-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; color: var(--text-muted); }
+.changelog-text { margin-top: 4px; white-space: pre-line; overflow-wrap: anywhere; }
+.changelog-list li li { overflow-wrap: anywhere; }

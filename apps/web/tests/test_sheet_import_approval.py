@@ -287,7 +287,18 @@ def test_import_without_the_flaw_approves_as_before_and_is_audited():
     assert res.status_code == 302
     assert _status(app, review_id) == 'approved'
     details = _audit_details(app)
-    assert details == [f'Approved sheet import {review_id}']
+    assert details == [f'Approved sheet import {review_id}. It held:\n• Clan: added "Toreador"']
+
+
+def test_the_audit_entry_lists_what_the_import_changed():
+    app = _app()
+    char_id = _seed_character(app)
+    _seed_approved(app, char_id)
+    review_id = _seed_sheet_review(app, char_id)
+    _approve_import(app, review_id)
+    assert _audit_details(app) == [
+        f'Approved sheet import {review_id}. Changed from the sheet it replaced:\n'
+        '• Clan: "Old Data" → "Toreador"']
 
 
 def test_import_review_offers_the_consent_box_only_with_the_flaw():

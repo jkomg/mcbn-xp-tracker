@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Every character has a sheet changelog.** An expandable panel on the staff roster
+  page, the player's character page and the full sheet lists what happened to the sheet:
+  staff edits with old and new values, approved imports, spends, reversals, refunds, XP
+  adjustments, background changes and storyteller notes. The panel says who can read it:
+  the character's player and all staff. Staff can add a note; nothing edits or deletes an
+  entry. *Where it comes from:* the existing `audit_log`, through an allowlist
+  (`CHANGELOG_ACTIONS` in `app/changelog.py`), so there is no schema or migration change,
+  and an action type nobody listed stays staff-only. *What is recorded that was not:* the
+  staff sheet editor, sheet deletion and import approval now list every changed value
+  (they said only that something changed), a roster edit records old and new values of the
+  fields a player can see, and deleting a ledger entry records what it was. Entries made
+  before this release keep their old wording. *Names:* the changelog follows a rename, and
+  a new character does not inherit the entries of a deleted one with the same name.
+  `reverse_spend` entries now follow a rename too; they were left under the old name.
+
 - **Atlas domain borders follow real streets, rivers and the county line (Refs #497,
   #639).** The nine domain outlines were rough hand-drawn polygons that put real
   places in the wrong domain (Crieve Hall showed as Midtown, Glencliff as Antioch,

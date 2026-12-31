@@ -38,6 +38,8 @@ Blueprints never touch `Db*` ORM classes directly for core game data — everyth
 
 **Universal write pattern**: DB mutation → `db_service.log_action(...)` (audit trail) → `sheets_sync.sync_*(...)` if configured (best-effort mirror), roughly in that order within the same request. When adding a new mutation route, match this triple, not just the DB write.
 
+**Sheet changelog** (`app/changelog.py`, `/player/<name>/changelog`): the part of `audit_log` a character's player and staff can read, chosen by the `CHANGELOG_ACTIONS` allowlist. Two consequences for a new mutation route: if it changes a character's sheet, add its action type there or the change is missing from the changelog; and **a player reads the `details` of every type on that list**, so never put staff-only text in them. A write that replaces the whole sheet JSON uses `stage_sheet_change` with `describe_sheet_change` (`app/sheet_diff.py`), which lists each changed value and commits with the sheet.
+
 ## Sheets mirror (`app/sheets.py` + `app/sheets_sync.py`)
 
 One worksheet tab per entity (`TAB_ROSTER`, `TAB_SPEND_REQUESTS`, `TAB_WISH_LIST_ITEMS`, etc., `sheets.py:85-91`), each with a `*_HEADERS` list. `SheetsSyncWorker` (`sheets_sync.py`) is the runtime mirror orchestrator:

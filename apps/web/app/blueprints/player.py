@@ -19,6 +19,7 @@ from app.cc_loresheet_effects import purchase_label
 from app.cc_ingrained_powers import (
     CATEGORY as INGRAINED_CATEGORY, ingrained_offer, ingrained_orphan_flags, reconcile_imported_sheet,
 )
+from app.changelog import get_changelog
 from app.cc_xp import trade_among_equals_spend_discipline
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.cc_merit_detail import predator_pick_items, with_detail
@@ -1489,6 +1490,22 @@ def import_sheet(name):
 
     flash(flash_msg, 'success')
     return redirect(url_for('player.character', name=name))
+
+
+@bp.route('/<name>/changelog')
+@require_character_owner
+def changelog(name):
+    """Everything recorded as changed on the character's sheet, for its player and staff.
+
+    One route for both, so there is one rule for who sees what. The character pages load
+    it into their changelog panel when it is opened (``?fragment=1``), because reading it
+    scans the audit log; without JavaScript the panel links here."""
+    char_row = find_character(name)
+    if not char_row:
+        abort(404)
+    entries, namesake_hidden = get_changelog(char_row)
+    template = 'changelog/_entries.html' if request.args.get('fragment') else 'player/changelog.html'
+    return render_template(template, char=char_row, entries=entries, namesake_hidden=namesake_hidden)
 
 
 @bp.route('/<name>/sheet')

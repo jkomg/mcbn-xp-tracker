@@ -171,6 +171,10 @@
 </div>
 {% endif %}
 
+<!-- ═══ Changelog (its player sees the same list) ═══ -->
+{% set can_add_note = true %}
+{% include "changelog/_panel.html" %}
+
 <!-- ═══ Spend History ═══ -->
 <div class="dp-section-label" style="margin-bottom:8px;">Spend History</div>
 {% if spends %}

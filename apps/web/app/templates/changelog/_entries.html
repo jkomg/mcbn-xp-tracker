@@ -1,0 +1,31 @@
+{% set pills = {'sheet': 'blue', 'spend': 'green', 'refund': 'amber', 'warning': 'red', 'note': 'amber'} %}
+{% if entries %}
+<ol class="changelog-list">
+    {% for e in entries %}
+    <li>
+        <div class="changelog-meta">
+            <span class="dp-pill dp-pill--{{ pills.get(e.kind, 'neutral') }}">{{ e.label }}</span>
+            <span>{{ e.when }}</span>
+            <span>by {{ e.who }}</span>
+        </div>
+        <div class="changelog-text">{{ e.summary }}</div>
+        {% if e.changes|length > 8 %}
+        <details>
+            <summary>Show all {{ e.changes|length }} changes</summary>
+            <ul>{% for c in e.changes %}<li>{{ c }}</li>{% endfor %}</ul>
+        </details>
+        {% elif e.changes %}
+        <ul>{% for c in e.changes %}<li>{{ c }}</li>{% endfor %}</ul>
+        {% endif %}
+    </li>
+    {% endfor %}
+</ol>
+{% else %}
+<p class="text-muted mb-2">Nothing has been recorded for this sheet yet.</p>
+{% endif %}
+{% if namesake_hidden %}
+<p class="text-muted small mb-1">Some older entries under this name belong to an earlier character and are not shown.</p>
+{% endif %}
+<p class="text-muted small mb-0">
+    Entries can't be edited or deleted. Sheet edits made before this changelog was added show who made them and when, but not what changed.
+</p>

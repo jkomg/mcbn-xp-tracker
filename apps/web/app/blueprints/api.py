@@ -20,6 +20,7 @@ from app import db_service, sheets_sync, limiter
 from app.game_calendar import calendar_state
 from app.name_match import find_character, name_is_taken, name_matches
 from app.auth import is_allowed_discord_user
+from app.changelog import DETAILS_ACTION, detail_changes
 from app.cc_normalize import scrub_unencodable_text, unencodable_text_problem
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.retirement_automation import (
@@ -1968,6 +1969,9 @@ def update_character_api(name):
 
     db_service.update_character(name, updates)
     requester_name = (data.get('requesterDiscordName') or 'bot').strip()
+    changed = detail_changes(char, updates)  # for the changelog the player reads
+    if changed:
+        db_service.stage_audit_row(requester_name, DETAILS_ACTION, char.character_name, changed)
     db_service.log_action(
         staff_user=requester_name,
         action_type='edit_character',
