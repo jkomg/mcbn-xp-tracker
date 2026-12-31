@@ -598,18 +598,6 @@ def submit_spend(name):
             flash(f'{trait_name} already has a "{power_name}" specialty.', 'danger')
             return redirect(url_for('player.character', name=name))
 
-    if (spend_category == 'Advantage (Merit/Background)'
-            and trait_name.lower() not in _SUBCATEGORY_ADVANTAGES):
-        # Which Haven a Library is for, or whose Resources: kept in power_name, which no
-        # other advantage uses (background_owners.py).
-        from app.character_sheet import spend_owner_for
-        owner, problem = spend_owner_for(
-            name, trait_name, request.form.get('belongs_to', ''), request.form.get('belongs_to_seen', ''))
-        if problem:
-            flash(problem, 'danger')
-            return redirect(url_for('player.character', name=name))
-        power_name = owner or power_name
-
     try:
         current_dots = int(request.form.get('current_dots', 0))
         new_dots = int(request.form.get('new_dots', 1))
@@ -653,6 +641,18 @@ def submit_spend(name):
     if current_dots < 0 or new_dots < 0 or new_dots > 10:
         flash('Dot ratings must be between 0 and 10.', 'danger')
         return redirect(url_for('player.character', name=name))
+
+    if (spend_category == 'Advantage (Merit/Background)'
+            and trait_name.lower() not in _SUBCATEGORY_ADVANTAGES):
+        # Which Haven a Library is for, or whose Resources: kept in power_name, which no
+        # other advantage uses (background_owners.py). Last, since it may save an id to the sheet.
+        from app.character_sheet import spend_owner_for
+        owner, problem = spend_owner_for(
+            name, trait_name, request.form.get('belongs_to', ''), request.form.get('belongs_to_seen', ''))
+        if problem:
+            flash(problem, 'danger')
+            return redirect(url_for('player.character', name=name))
+        power_name = owner or power_name
 
     try:
         discord_name = session.get('discord_name', 'unknown')

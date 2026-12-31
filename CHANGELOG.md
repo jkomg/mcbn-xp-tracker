@@ -21,7 +21,9 @@
   - Links live in the sheet's JSON (`belongs_to`, `uid`, `background_owners`) and the
     spend's existing `power_name`; no schema change. Not covered: the Discord bot and the
     wish list do not ask for an owner (a new Library then reads "not recorded", and a raise
-    is refused when there are two), and re-importing a sheet replaces its links.
+    is refused when there are two), and re-importing a sheet drops its links
+    and refuses requests that were waiting on them. In the creator a second Haven can only
+    come from a loresheet, and staff say what belongs to which.
 
 - **Reversing an approved spend is one commit (Refs #589, #600).** The sheet undo was
   saved first, the refund second and the audit entry third, so a failure in between could

@@ -266,14 +266,74 @@ def test_a_reversal_finds_its_own_library_when_the_numbers_shift():
     assert [bo.link_of(i, sheet).owner.level for i in sheet['merits']] == [3]
 
 
-def test_reversing_a_library_that_is_gone_does_not_quietly_take_another_havens():
+def _gone(sheet, *places):
+    for field, place in places:
+        sheet[field].pop(place)
+
+
+@pytest.mark.parametrize('left', [[('merits', 1)], [('merits', 1), ('backgrounds', 1)]])
+def test_a_library_that_is_gone_is_refunded_without_touching_another_havens(left):
     app = _character(_two_havens())
     _buy(app, 'Library', belongs_to='Haven #1')
     _buy(app, 'Library', belongs_to='Haven #2')
-    _edit(app, lambda sheet: sheet['merits'].pop(0))
-    text = _text(_reverse(app, 1))
-    assert 'The sheet has no Library (for Haven #1) now. Its Library 1 (on Haven #2) would be changed instead' in text
-    assert len(_sheet_of(app)['merits']) == 1
+    _edit(app, lambda sheet: _gone(sheet, *left))
+    before = _sheet_of(app)
+    page = _reverse(app, 2).get_data(as_text=True)
+    with app.app_context():
+        assert db.session.get(DbSpendRequest, 2).status == 'Approved'      # staff are asked first
+    mark = re.search(r'name="fingerprint" value="(\w+)"', page).group(1)
+    _staff(app).post('/spends/2/reverse', data={'fingerprint': mark, 'missing': 'refund', 'acknowledged': '1'})
+    assert _sheet_of(app) == before
+    with app.app_context():
+        assert db.session.get(DbSpendRequest, 2).status != 'Approved'
+
+
+def test_reversing_a_haven_then_its_library_leaves_the_other_havens():
+    app = _character({'backgrounds': [_item('Haven')], 'merits': [], 'flaws': []})
+    _buy(app, 'Haven (Crypt)')
+    _buy(app, 'Library', belongs_to='Haven (Crypt)')
+    _buy(app, 'Library', belongs_to='Haven')
+    mark = re.search(r'name="fingerprint" value="(\w+)"', _reverse(app, 1).get_data(as_text=True)).group(1)
+    _staff(app).post('/spends/1/reverse', data={'fingerprint': mark, 'linked': 'remove', 'acknowledged': '1'})
+    _reverse(app, 2)
+    sheet = _sheet_of(app)
+    assert [bo.owner_note(i, sheet) for i in sheet['merits']] == ['on Haven']
+    with app.app_context():
+        assert db.session.get(DbSpendRequest, 2).status == 'Approved'
+
+
+def test_an_orphaned_library_is_still_the_one_its_purchase_bought():
+    app = _character(_two_havens())
+    _buy(app, 'Library', belongs_to='Haven #1')
+    _buy(app, 'Library', belongs_to='Haven #2')
+    _edit(app, lambda sheet: _gone(sheet, ('backgrounds', 1)))
+    _reverse(app, 2)
+    sheet = _sheet_of(app)
+    assert [bo.owner_note(i, sheet) for i in sheet['merits']] == ['on Haven']
+
+
+def test_the_characters_own_resources_survive_reversing_a_gone_retainers():
+    app = _character({'backgrounds': [_item('Retainer')], 'merits': [], 'flaws': []})
+    _buy(app, 'Resources')
+    _buy(app, 'Resources', belongs_to='Retainer')
+    _edit(app, lambda sheet: _gone(sheet, ('merits', 1), ('backgrounds', 0)))
+    _reverse(app, 2)
+    assert [i['name'] for i in _sheet_of(app)['merits']] == ['Resources']
+
+
+def test_after_a_new_import_staff_are_told_the_library_may_be_another():
+    app = _character(_two_havens())
+    _buy(app, 'Library', belongs_to='Haven #2')
+    _edit(app, lambda sheet: sheet.update(_two_havens(merits=[_item('Library')])))
+    assert ('The sheet has no Library (for Haven #2) now. Its Library 1 (which Haven? not recorded) '
+            'would be changed instead') in _text(_reverse(app, 1))
+
+
+def test_a_refused_request_saves_no_id_to_the_sheet():
+    app = _character(_two_havens())
+    before = _sheet_of(app)
+    _buy(app, 'Library', belongs_to='Haven #2', justification='')
+    assert _sheet_of(app) == before
 
 
 def test_a_choice_from_an_old_page_is_not_used():

@@ -422,10 +422,8 @@ def spend_staleness_problem(spend) -> str | None:
         problem = spend_owner_problem(data, spend.trait_name, power_name)
         if problem:
             return f'{problem}: it is out of date. Deny it and ask the player to submit a new one'
-        found = [link_of(item, data).owner
-                 for item in _spend_advantages(data, spend.trait_name, power_name)]
-        if not spend_owner_text(power_name) and required_kind(spend.trait_name) and any(
-                (o is not found[0] and not (o and o.is_(found[0]))) for o in found):
+        found = _spend_advantages(data, spend.trait_name, power_name)
+        if not spend_owner_text(power_name) and required_kind(spend.trait_name) and len(found) > 1:
             # The wish list and the bot do not ask whose.
             return (f'{spend.character_name} has more than one {spend.trait_name}, and this request '
                     f'does not say which. Deny it and ask the player to submit a new one from the '
@@ -1117,16 +1115,18 @@ class _RatingSlot(NamedTuple):
 def _reversible_advantages(data: dict, trait_name: str, power_name: str) -> list[tuple[str, dict]]:
     """``(field, entry)`` for what an advantage spend being reversed may have bought.
 
-    By the owner the spend named, as the patch found it. When that finds nothing, since
-    staff may have linked the entry to something else after it was bought, by name alone:
-    first those that belong to nothing now. `other_owner_warning` tells staff so.
+    By the owner the spend named, as the patch found it. When that finds nothing, a Haven's
+    addition nobody has said whose it is may be the one (the sheet was imported again), and
+    staff are told so (reversed_advantage_note). One recorded as another's never is: then
+    the purchase is not on the sheet, and staff can refund it alone.
     """
     wanted = _name_key(_effective_advantage_name(trait_name, power_name))
     named = [(field, item) for field in ('backgrounds', 'merits') for item in _list(data.get(field))
              if isinstance(item, dict) and _name_key(item.get('name')) == wanted]
     meant = spend_entries(data, trait_name, power_name, [item for _field, item in named])
     return ([(f, i) for f, i in named if any(i is m for m in meant)]
-            or [(f, i) for f, i in named if not link_of(i, data).owner] or named)
+            or [(f, i) for f, i in named if required_kind(i) and 'belongs_to' not in i
+                and not link_of(i, data).owner])
 
 
 def reversed_advantage_note(data: dict, spend, held: int | None) -> tuple[str, bool]:

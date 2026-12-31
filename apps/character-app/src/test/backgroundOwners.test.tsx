@@ -72,6 +72,7 @@ describe("links recorded by the web app", () => {
         expect(ownerNote(loaded, loaded.backgrounds[2])).toBe("on Haven #2")
         expect(loaded.backgrounds.slice(0, 2).map((haven) => ownerNote(loaded, haven))).toEqual(["#1", "#2"])
         expect(ownerNote(loaded, entry("Library", 1, { belongs_to: "gone" }))).toBe("")
+        expect(ownerNote(loaded, entry("Creepy", 1, { background: "Haven" }))).toBe("which Haven? not recorded")
         expect(ownerNote(loaded, entry("Creepy", 1, { background: "Haven", belongs_to: "" }))).toBe("")
     })
 })

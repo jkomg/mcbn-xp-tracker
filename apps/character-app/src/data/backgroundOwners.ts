@@ -103,6 +103,9 @@ const belongsNote = (character: Character, item: MeritFlaw): string => {
         return name ? word(name) : ""
     }
     if (item.belongs_to === undefined && item.background && heldBackgroundNames(character).has(item.background)) {
+        const parent = nameKey(item.background)
+        const several = held.filter((entry) => nameKey(entry.name).split(/[(:#]/)[0].trim() === parent)
+        if (several.length > 1) return `which ${item.background}? not recorded`
         return word(item.background)
     }
     return ""

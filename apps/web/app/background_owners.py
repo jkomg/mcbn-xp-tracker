@@ -412,7 +412,7 @@ def spend_owner_problem(data: dict, trait_name: str, power_name: Any) -> str:
     wanted = spend_owner_text(power_name)
     if not wanted or spend_owner(data, trait_name, power_name):
         return ''
-    return f'{trait_name} was to belong to {wanted}, which is not on the sheet now'
+    return f'{trait_name} was to belong to {wanted}, which is not on the sheet now, or was imported again since'
 
 
 def owners_mark(held: list[Owner]) -> str:
@@ -449,16 +449,19 @@ def spend_entries(data: dict, trait_name: str, power_name: Any, named: list[dict
     """Of the entries that have the spend's name, those that are the one it buys.
 
     With an owner named, those that belong to it; one whose owner is not recorded is not
-    taken to be. Without one, what belongs to a Mawla, Retainer or Ally is not the
+    taken to be, and one that belonged to an owner now gone still is that owner's. Without one, what belongs to a Mawla, Retainer or Ally is not the
     character's own and is left out.
     """
     held = owners(data)
-    owner = spend_owner(data, trait_name, power_name)
+    owner, (says, tag) = spend_owner(data, trait_name, power_name), _spend_owner_parts(power_name)
     out = []
     for item in named:
         link = link_of(item, data, held)
         if owner:
             fits = owner.is_(link.owner)
+        elif says:
+            recorded = item.get('belongs_to')
+            fits = isinstance(recorded, str) and bool(tag) and _tag(recorded) == tag
         else:
             fits = link.owner is None or link.owner.kind not in PEOPLE or bool(required_kind(item))
         if fits:
