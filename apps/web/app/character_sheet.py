@@ -1065,7 +1065,8 @@ def plan_sheet_reversal(spend) -> SheetReversal:
     label = _effective_advantage_name(spend.trait_name, power_name) if rated else (
         f'{power_name} ({spend.trait_name})' if power_name else spend.trait_name)
     if look(label):     # named as the sheet has it: the other of the two, if the purchase became that
-        label = next((n for n in (look(i.get('name')) for _field, i in entries(before)) if n), label)
+        names = [n for n in (look(i.get('name')) for _field, i in entries(before)) if n]
+        label = next(iter(names), label) if look(label) not in names else label
     remains = False
     try:
         try:

@@ -4,7 +4,7 @@ import json
 import pytest
 
 from app.cc_xp import purchase_rows
-from app.character_sheet import _with_predator_entries
+from app.character_sheet import _with_predator_entries, plan_sheet_reversal
 from app.db import DbSpendRequest, DbWishListItem, db
 from app.looks import request_problem
 from tests.test_background_owners import _roster_app
@@ -89,6 +89,20 @@ def test_reversing_both_out_of_order_leaves_no_free_beautiful(monkeypatch):
     assert b'Beautiful 2 to 0' in page.data
     _confirm(app, page, 2, entry='lower', acknowledge='yes')
     assert _merits(app) == [] and _state(app)['statuses'] == ['Pending', 'Pending']
+
+
+@pytest.mark.parametrize('flip', [False, True])
+@pytest.mark.parametrize('trait, current, new, left, says', [
+    ('Stunning', 0, 4, 'Beautiful', 'Stunning 4 to 0'), ('Stunning', 2, 4, 'Beautiful', 'Stunning 4 to 2'),
+    ('Beautiful', 0, 2, 'Stunning', 'Beautiful 2 to 0')])
+def test_an_older_sheet_holding_both_loses_only_the_one_reversed(trait, current, new, left, says, flip, monkeypatch):
+    both = [_look('Beautiful', 2), _look('Stunning', 4)]
+    app = _roster_app(_sheet(*(both[::-1] if flip else both)), monkeypatch)
+    _spend(app, ADVANTAGE, trait, current, new)
+    with app.app_context():
+        assert plan_sheet_reversal(DbSpendRequest.query.one()).change == says
+    _staff(app).post('/spends/1/reverse', data={'notes': 'n'})
+    assert [name for name, _level in _merits(app)] == [left]
 
 
 @pytest.mark.parametrize('merits', [5, [5], [{'name': 5, 'level': 2}], None])

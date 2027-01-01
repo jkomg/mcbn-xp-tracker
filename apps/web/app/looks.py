@@ -62,9 +62,9 @@ def entry_fields(name: str) -> dict:
 
 def level_down(data: dict, item: dict, level: int) -> int:
     """Make a Stunning that loses dots Beautiful again; returns the level its entry should have,
-    0 where the predator type gives Beautiful and no entry is needed."""
+    0 where the sheet has a Beautiful already: a Siren's, or one an older approval left there."""
     if look(item.get('name')) == STUNNING and 0 < level < _DOTS[STUNNING]:
-        if _from_predator_type(data):
+        if _from_predator_type(data) or _entries(data, BEAUTIFUL):
             return 0
         item.update(entry_fields(BEAUTIFUL))
     return level
