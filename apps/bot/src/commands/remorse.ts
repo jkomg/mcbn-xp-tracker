@@ -62,8 +62,15 @@ async function executeSaved(interaction: ChatInputCommandInteraction, ctx: Comma
 }
 
 async function executeUnbound(interaction: ChatInputCommandInteraction, _ctx: CommandContext): Promise<void> {
-  const humanity = interaction.options.getInteger('humanity', true);
-  const stains = interaction.options.getInteger('stains', true);
+  const humanity = interaction.options.getInteger('humanity');
+  const stains = interaction.options.getInteger('stains');
+  if (humanity == null || stains == null) {
+    await interaction.reply({
+      content: 'Choose a roster character to use saved resources, or provide both Humanity and Stains for an anonymous Remorse roll.',
+      ephemeral: true,
+    });
+    return;
+  }
   const character = interaction.options.getString('character') ?? undefined;
   const notes = interaction.options.getString('notes') ?? undefined;
 

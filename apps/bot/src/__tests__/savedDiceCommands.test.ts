@@ -61,3 +61,27 @@ it('persists a selected Willpower reroll and displays its server dice', async ()
   const fields = editReply.mock.calls.at(-1)?.[0].embeds[0].toJSON().fields;
   expect(JSON.stringify(fields)).toContain('1 superficial Willpower damage saved');
 });
+
+it.each([
+  [null, null],
+  [7, null],
+  [null, 2],
+])('explains missing anonymous Remorse inputs (Humanity %s, Stains %s)', async (humanity, stains) => {
+  const reply = vi.fn();
+  const interaction = {
+    options: {
+      getString: () => null,
+      getInteger: (name: string, required = false) => {
+        const value = name === 'humanity' ? humanity : stains;
+        if (required && value === null) throw new Error(`Required option ${name} is missing`);
+        return value;
+      },
+    },
+    reply,
+  };
+  await remorse(interaction as never, {} as never);
+  expect(reply).toHaveBeenCalledWith({
+    content: 'Choose a roster character to use saved resources, or provide both Humanity and Stains for an anonymous Remorse roll.',
+    ephemeral: true,
+  });
+});
