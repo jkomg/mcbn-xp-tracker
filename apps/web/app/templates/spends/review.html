@@ -256,7 +256,7 @@
                     <p class="small text-muted">This spend is already approved, so it cannot be approved or denied
                         again. Reverse puts it back in the pending queue, restores the XP and takes the dot off the sheet.</p>
                     <form method="POST" action="{{ url_for('spends.reverse', row_id=spend.row_index) }}"
-                          onsubmit="return confirm('Reverse this approved spend? This restores the XP and puts it back in the pending queue.');">
+                          onsubmit="return confirm('Reverse this approved spend? This restores the XP and puts it back in the pending queue. If it affects anything else, you will be shown that first and nothing changes until you confirm.');">
                         <div class="mb-3">
                             <label for="reverse_notes" class="form-label small">Reason <span class="text-muted">(optional)</span></label>
                             <textarea class="form-control" id="reverse_notes" name="notes" rows="2"></textarea>

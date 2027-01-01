@@ -58,7 +58,14 @@
       <span title="{{ entry.target_character }}">{{ entry.target_character }}</span>
       {% endif %}
     </div>
+    {% if '\n' in (entry.details or '') %}
+    <details class="dp-cell-muted" style="flex:1 1 260px;min-width:0;white-space:normal;">
+      <summary style="cursor:pointer;">{{ entry.details.split('\n')[0] }}</summary>
+      <div style="white-space:pre-line;overflow-wrap:anywhere;margin-top:6px;">{{ entry.details.split('\n')[1:]|join('\n') }}</div>
+    </details>
+    {% else %}
     <div class="dp-cell-muted" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{ entry.details }}">{{ entry.details }}</div>
+    {% endif %}
   </div>
   {% endfor %}
   <div class="dp-empty" id="no-match-empty" style="display:none;">

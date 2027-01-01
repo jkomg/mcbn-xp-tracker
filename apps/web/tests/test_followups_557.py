@@ -152,11 +152,11 @@ def test_api_spend_error_names_the_spend_request():
 
 
 def test_reverse_patch_backstop_skips_unencodable_spend_text(page_app):  # noqa: F811
-    from app.character_sheet import reverse_character_sheet_patch
+    from app.character_sheet import plan_sheet_reversal
     raw = json.dumps({'skill_specialties': {'athletics': ['Jump\ud800', 'Climb']}})
     draft_id = _sheet_draft(page_app, _character(page_app), 'approved', raw)
     spend = SimpleNamespace(character_name='Emmet Brown', spend_category='Skill Specialty',
                             trait_name='Athletics', power_name='Jump\ud800', new_dots=1, current_dots=0)
     with page_app.app_context():
-        assert reverse_character_sheet_patch(spend) is False
+        assert plan_sheet_reversal(spend).after is None
         assert json.loads(db.session.get(CharacterDraft, draft_id).character_data) == json.loads(raw)

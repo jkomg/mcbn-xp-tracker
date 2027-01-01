@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- **Reversing an approved spend is one commit (Refs #589, #600).** The sheet undo was
+  saved first, the refund second and the audit entry third, so a failure in between could
+  take the dot off the sheet and leave its XP spent. Now all three are saved together or
+  not at all, and the checks run under the write lock, so two staff reversing the same
+  spend at once cannot both succeed.
+  - **Staff see what a reversal affects, and agree to it, before anything changes.** A new
+    page lists everything that would be left without what it needs: later dots in the same
+    trait, powers above the dots left, amalgams in other Disciplines, rituals, formulae,
+    Ceremonies, specialties, spends filed as depending on it, a background donated to a
+    coterie. Staff tick a box taking responsibility; the reversal then goes ahead. Later
+    dots used to block it outright. Only the dots this spend bought come off, and only the
+    XP it charged comes back.
+  - **Not found on the sheet?** Nothing happens until staff choose. They can refund it
+    anyway, or pick the entry it was renamed to from the sheet's custom ones. Before, the
+    XP came back by itself, also while the sheet still showed the purchase (#600).
+  - **"The dot is still there"** lowers a trait below where the purchase started. That is
+    right after an out-of-order reversal, but otherwise can take a character-creation dot,
+    so staff are told so at the choice, must tick the box, and the log keeps it. Past
+    reversals of the trait are listed for staff to judge.
+  - A background a loresheet dot gave is also looked for on the Backgrounds tracker, where
+    staff may have added it (#648), and named if it is there or donated to a coterie.
+  - **Haven, Mask, Fame and loresheets.** Staff choose whether the merits and flaws that
+    came with a Haven, Mask or Fame go too, or only the item itself. Where the sheet cannot
+    say (another Haven stays, or an entry has the name of something a loresheet dot gives)
+    staff tick the ones that go, and nothing is ticked for them.
+  - **Mawla.** Losing one is a heads-up, not a broken rule: the page lists the Disciplines
+    and purchases that may have used it, with the reason the player gave.
+  - The log keeps the lists shown, the box ticked, the choices and the sheet change. An
+    entry of several lines opens in full on the Audit Log page, on a phone too.
+  - Still refused, with advice: an entry at another level or spelling than was bought, a
+    trait listed more than once above where this spend started with none at the rating it
+    left, and a damaged part of the sheet.
+  - No schema change. Tested on SQLite and `tests/fake_turso.py`, not on real Turso.
+
 - **Staff removing a creation flaw, merit or background while a coterie is forming now
   settles the creation dots (Fixes #656).** Found by the review of #655, not caused by
   it. While forming, a member's flaw gives bonus dots and a merit or background spends
