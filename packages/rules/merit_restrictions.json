@@ -1,5 +1,5 @@
 {
-  "_comment": "Default restrictions on merits and flaws at character creation (#485), applied when staff have set nothing for an item. Staff override or lift any of them in CC Admin > Merit & Flaw Restrictions; a staff row for an item replaces its default entirely, and 'allow' lifts one. Kinds: 'ban' (not selectable, refused at submit), 'cap' (at most `cap` dots chosen at creation, refused at submit), 'flag' (allowed, shown to staff on the review page). A cap and a ban bound what the player CHOOSES (Freebies, Starting XP, predator-type picks); what a predator type or loresheet dot grants outright is exempt, and flags show for granted items too. Names must match the merit/flaw catalogue exactly (a character-app test checks that, and that every item in the catalogue's Cult category is flagged). Read by the creator (apps/character-app/src/data/meritRestrictions.ts) and by apps/web/app/cc_merit_restrictions.py.",
+  "_comment": "Default restrictions on merits and flaws at character creation (#485), applied when staff have set nothing for an item. Staff override or lift any of them in CC Admin > Merit & Flaw Restrictions; a staff row for an item replaces its default entirely, and 'allow' lifts one. Kinds: 'ban' (not selectable, refused at submit), 'cap' (at most `cap` dots chosen at creation, refused at submit), 'flag' (allowed, shown to staff, who tick that they checked it before approving). A cap and a ban bound what the player CHOOSES (Freebies, Starting XP, predator-type picks); what a predator type or loresheet dot grants outright is exempt, and flags show for granted items too. Names must match the merit/flaw catalogue exactly (a character-app test checks that, and that every item in the catalogue's Cult category is flagged). Read by the creator (apps/character-app/src/data/meritRestrictions.ts) and by apps/web/app/cc_merit_restrictions.py.",
   "defaults": [
     {
       "names": ["Object of Power"],
@@ -35,5 +35,25 @@
       "kind": "flag",
       "reason": "Cult merit or flaw: staff confirm the cult and its faction with the player."
     }
-  ]
+  ],
+  "cult_loresheets": {
+    "_comment": "Loresheets, by catalogue id, that staff are asked to check before approving, like the flagged merits above. Never a ban. The list is a storyteller ruling (2026-12-31): organized cults and religions, not houses or lineages.",
+    "reason": "Cult loresheet: check its restrictions with the player. A missing faction does not rule it out.",
+    "ids": [
+      "bahari",
+      "cainite-heresy",
+      "cult-of-mithras",
+      "church-of-set",
+      "cult-of-shalim",
+      "gehenna-cults",
+      "servitor-of-irad",
+      "child-of-the-angel-michael",
+      "ashfinders",
+      "meneleans",
+      "one-true-way",
+      "blood-asceticism",
+      "spear-of-orthia",
+      "starfall-ranch"
+    ]
+  }
 }

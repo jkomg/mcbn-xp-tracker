@@ -171,6 +171,16 @@ export const characterSchema = z.object({
     .optional()
     .default({}),
 
+  // Nicknames of main advantages, what each addition belongs to, what an Ally, Retainer or
+  // Mawla provides, and coterie assets (backgroundOwners.ts). Optional so older sheets load
+  // unchanged.
+  background_nicknames: z.record(z.string(), z.string()).optional(),
+  background_owners: z.record(z.string(), z.string()).optional(),
+  attached_backgrounds: meritFlawSchema.array().optional(),
+  coterie_assets: z.record(z.string(), z.string()).optional(),
+  // What a predator type or loresheet gave and play took away, by id; only the web app writes it.
+  lost_grants: z.string().array().optional(),
+
   notes: z.string().optional().default(""),
 
   // MCbN character creator extensions

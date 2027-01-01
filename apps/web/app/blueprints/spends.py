@@ -7,23 +7,29 @@ from datetime import datetime, timezone
 from flask import (
     Blueprint, render_template, request, redirect, url_for, flash, abort
 )
-from app import db_service, sheets_sync
+from app import db_service, restriction_check, sheets_sync
 from app.auth import require_staff, get_staff_user
 from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_power_problem
+from app.background_owners import spend_note, spend_owner_text
 from app.cc_loresheet_spend_gives import spend_dot_gives
+from app.cc_merit_restrictions import effective_rules as merit_rules
 from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
 from app.db_errors import commit_may_have_applied as _commit_may_have_applied
 from app.db_service import ApprovalRefused, DenyRefused
+from app.mystic_spend import is_mystic_spend
 from app.spend_reversal import ACKNOWLEDGEMENT, ReversalDecision, ReversalNeedsDecision
 from app.xp_rules import validate_spend_request
 from app.character_sheet import (
     stage_character_patch, find_trait_sheet_match, subcategory_label_for_trait,
     character_has_specialty, spend_advantage_sheet_level, spend_staleness_problem, priced_spend_category,
-    already_held_purchase,
+    already_held_purchase, looks_request_problem,
+    mystic_notes,
+    mystic_request,
 )
 
 bp = Blueprint('spends', __name__)
+bp.add_app_template_filter(spend_owner_text, 'spend_owner')
 logger = logging.getLogger(__name__)
 
 _APPROVAL_FAILED_MESSAGE = (
@@ -61,14 +67,18 @@ def _ingrained_blocker(spend) -> str | None:
 
 
 def _power_note(spend) -> str:
-    """`` [power]`` for an Ingrained Discipline spend, so the audit entry names the power.
+    """`` [power]`` for an Ingrained Discipline spend, so the audit entry names the power, or
+    `` (for Haven (Loft))`` for an advantage that says what it belongs to.
 
     Used in every audit text, the database entry and its Sheets mirror alike, so the
     two carry the same words (#530).
     """
     if spend.spend_category == INGRAINED_CATEGORY and spend.power_name:
         return f' [{spend.power_name[:100]}]'
-    return ''
+    if spend.power_name and is_mystic_spend(spend.spend_category, spend.trait_name):
+        return f' [{spend.power_name[:100]}]'
+    return spend_note(spend.trait_name, spend.power_name) \
+        if spend.spend_category == 'Advantage (Merit/Background)' else ''
 
 
 def _days_waiting(timestamp: str) -> int:
@@ -88,6 +98,7 @@ def pending():
     spends = db_service.get_pending_spends()
     dashboard_data = {c['character_name'].lower(): c for c in db_service.get_dashboard_data()}
     by_row = {s.row_index: s for s in spends}
+    rules = merit_rules()
 
     rows = []
     for spend in spends:
@@ -108,9 +119,12 @@ def pending():
             # Distinguishes a Discipline power_name (e.g. "Auspex 3") from a
             # structured Advantage sub-category value (e.g. "Tremere") stored
             # in the same power_name field — see _SUBCATEGORY_ADVANTAGES.
-            'power_name_label': subcategory_label_for_trait(spend.trait_name, spend.spend_category),
+            'power_name_label': subcategory_label_for_trait(
+                spend.trait_name, spend.spend_category, spend.power_name),
             # What a Loresheet dot gives, for staff to add by hand (#648); None for any other spend.
             'loresheet_gives': spend_dot_gives(spend),
+            'restriction_checks': restriction_check.spend_checks(
+                spend.spend_category, spend.trait_name, *_close_names(sheet_match), rules=rules),
         })
 
     # Oldest-first, matching the design's "sorted oldest-first" note.
@@ -152,7 +166,8 @@ def review(row_id):
     # Distinguishes a Discipline power_name (e.g. "Auspex 3") from a
     # structured Advantage sub-category value (e.g. "Tremere") stored in the
     # same power_name field — see _SUBCATEGORY_ADVANTAGES.
-    power_name_label = subcategory_label_for_trait(spend.trait_name, spend.spend_category)
+    power_name_label = subcategory_label_for_trait(
+        spend.trait_name, spend.spend_category, spend.power_name)
 
     return render_template(
         'spends/review.html',
@@ -164,7 +179,15 @@ def review(row_id):
         sheet_match=sheet_match,
         power_name_label=power_name_label,
         loresheet_gives=spend_dot_gives(spend),
+        mystic_notes=mystic_notes(spend),
+        restriction_checks=restriction_check.spend_checks(
+            spend.spend_category, spend.trait_name, *_close_names(sheet_match)),
     )
+
+
+def _close_names(sheet_match) -> list[str]:
+    """The names staff are offered in place of the one typed."""
+    return [m['name'] for m in sheet_match['close_matches']] if sheet_match and not sheet_match['exact'] else []
 
 
 class SpendApprovalFailed(Exception):
@@ -237,6 +260,10 @@ def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
                 'dependency not yet approved',
             ), verified_cost
 
+    looks = looks_request_problem(name, spend.spend_category, spend.trait_name, spend.current_dots, spend.new_dots)
+    if looks:
+        return _Problem(f'Cannot approve — {looks}. Deny it and ask the player to submit a new one.', looks), verified_cost
+
     # A request made from a rating the sheet no longer holds would overwrite later
     # progress and charge for the wrong step (the same trait approved in between).
     stale = spend_staleness_problem(spend)
@@ -257,6 +284,14 @@ def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
                 'Cannot approve — its price changed while it was being approved.',
                 'price changed',
             ), verified_cost
+
+    # The clan, the number of powers and whether each can still be chosen, as at creation:
+    # the sheet may have changed since the request was made.
+    _trait, _powers, mystic = mystic_request(name, spend.spend_category, spend.trait_name, spend.power_name,
+                                             spend.current_dots, spend.new_dots, approving=True)
+    if mystic:
+        return _Problem(f'Cannot approve — {mystic}. If it cannot go ahead, deny it so the player can choose again.',
+                        mystic), verified_cost
 
     # A Discipline power, ritual or formula, or loresheet dot the sheet already holds is
     # never bought twice (#590, owner ruling on #528 Q23). Read live, like the specialty
@@ -467,6 +502,16 @@ def approve(row_id):
         flash(problem.single, 'danger')
         return redirect(url_for('spends.review', row_id=row_id))
 
+    checks = restriction_check.spend_checks(spend.spend_category, spend.trait_name)
+    unchecked = restriction_check.refusal(checks, request.form)
+    if unchecked:
+        flash(unchecked, 'danger')
+        return redirect(url_for('spends.review', row_id=row_id))
+    if not checks and request.form.get(restriction_check.FIELD) == '1':
+        # Ticked for a name that was offered and not chosen: the tick is still on record.
+        checks = [{'name': spend.trait_name}]
+    checked = f'{restriction_check.note(checks)}. ' if checks else ''
+
     notes = request.form.get('notes', '')[:1000]
     staff = get_staff_user()
 
@@ -477,7 +522,7 @@ def approve(row_id):
             lambda locked: (
                 f'Approved spend: {locked.trait_name}{rename_note}{_power_note(locked)} '
                 f'({locked.current_dots}→{locked.new_dots}) '
-                f'for {verified_cost} XP. {notes}'
+                f'for {verified_cost} XP. {checked}{notes}'
             ).strip(),
         )
     except ValueError as exc:
@@ -513,7 +558,7 @@ def approve(row_id):
             details=(
                 f'Approved spend: {spend.trait_name}{_power_note(spend)} '
                 f'({spend.current_dots}→{spend.new_dots}) '
-                f'for {verified_cost} XP. {notes}'
+                f'for {verified_cost} XP. {checked}{notes}'
             ).strip() + ('' if sheet_patched else NOT_PATCHED_NOTE),
         )
 
@@ -600,6 +645,20 @@ def _sheet_not_patched_warning(spend) -> str:
     )
 
 
+# Where a reversal was started: what its form posts as `back`, and the page that is.
+_BACK_TO = {'sheet': ('roster.edit_sheet', 'Edit Sheet'), 'audit': ('roster.xp_audit', 'XP Audit')}
+
+
+def _reversal_origin(spend) -> tuple[str, str, str]:
+    """(`back`, its address, its name) of the page to return to; Spend History unless another
+    was named."""
+    back = request.form.get('back', '')
+    if back in _BACK_TO:
+        endpoint, label = _BACK_TO[back]
+        return back, url_for(endpoint, name=spend.character_name), label
+    return '', url_for('spends.history'), 'Spend History'
+
+
 @bp.route('/<int:row_id>/reverse', methods=['POST'])
 @require_staff
 def reverse(row_id):
@@ -613,6 +672,7 @@ def reverse(row_id):
         abort(404)
 
     form = request.form
+    back, back_url, back_label = _reversal_origin(spend)
     notes = form.get('notes', '')[:1000]
     staff = get_staff_user()
     decision = ReversalDecision(
@@ -625,13 +685,14 @@ def reverse(row_id):
     except ReversalNeedsDecision as needed:
         return render_template(
             'spends/reverse_confirm.html', plan=needed.plan, spend=needed.plan.spend,
-            problem=needed.problem, notes=notes, decision=decision, acknowledgement=ACKNOWLEDGEMENT)
+            problem=needed.problem, notes=notes, decision=decision, acknowledgement=ACKNOWLEDGEMENT,
+            back=back, back_url=back_url, back_label=back_label)
     except ValueError as e:
         flash(str(e), 'danger')
-        return redirect(url_for('spends.history'))
+        return redirect(back_url)
     except SpendReversalFailed:
         flash(_REVERSAL_FAILED_MESSAGE, 'danger')
-        return redirect(url_for('spends.history'))
+        return redirect(back_url)
 
     # Committed: only now is the Sheets mirror queued.
     spend = result['spend']
@@ -688,7 +749,7 @@ def reverse(row_id):
             f'domain/pool state manually.',
             'warning',
         )
-    return redirect(url_for('spends.history'))
+    return redirect(back_url)
 
 
 @bp.route('/bulk-approve', methods=['POST'])
@@ -729,6 +790,11 @@ def bulk_approve():
         problem, verified_cost = _approval_problem(spend, None, bulk=True)
         if problem:
             skipped.append(f'{label} ({problem.bulk})' if problem.bulk else label)
+            continue
+
+        # The tick is given on the request's own page, one request at a time.
+        if restriction_check.spend_checks(spend.spend_category, spend.trait_name):
+            skipped.append(f'{label} (needs its restrictions checked)')
             continue
 
         try:

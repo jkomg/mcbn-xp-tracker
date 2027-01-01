@@ -235,6 +235,8 @@ test("builds a neonate through every step and submits for review", async ({ page
     await page
         .getByTestId("background-story-Resources-text")
         .fill("Night-shift pharmacy work and a small inheritance.")
+    await page.getByTestId("nickname-resources").fill("Night pharmacy")
+    await page.getByTestId("nickname-resources").blur()
     await page.getByTestId("background-stories-confirm-button").click()
 
     // ── Review & submit ─────────────────────────────────────────────────────
@@ -530,6 +532,59 @@ test("spends Starting XP on Disciplines and backgrounds, and keeps them when goi
         .toEqual([
             { kind: "discipline", discipline: "presence", name: "Awe" },
             { kind: "specialty", skill: "brawl", name: "grappling" },
+        ])
+})
+
+test("asks for a nickname by each main advantage, and what belongs to it", async ({ page }) => {
+    const capture: SubmitCapture = { submitted: false, draftBody: null }
+    await stubCharacterCreatorApi(page, capture)
+    await page.goto("/create")
+    await walkNeonateToStartingXp(page, CHARACTER_NAME)
+    await page.getByText("Freebies", { exact: true }).first().click()
+
+    // Creepy was taken with no Haven to be part of.
+    await expect(page.getByTestId("owner-creepy")).toHaveValue("")
+    await page.getByTestId("merit-haven-level-1-button").click()
+    await page.getByTestId("nickname-haven").fill("The Loft")
+    await page.getByTestId("nickname-haven").blur()
+    await expect(page.getByTestId("owner-creepy")).toHaveValue("Haven (The Loft)")
+    await page.getByTestId("owner-creepy").scrollIntoViewIfNeeded()
+    await page.screenshot({ path: test.info().outputPath("freebies.png") })
+    await page.getByTestId("merits-confirm-button").click()
+
+    // Bought with Starting XP: the nickname is asked for there too, and picks are kept.
+    await page.getByTestId("starting-xp-advantages-tab").click()
+    await page.getByTestId("starting-xp-advantage-search").fill("allies: rel")
+    await page.getByTestId("starting-xp-buy-allies-reliability-1").click()
+    await page.getByTestId("nickname-allies").fill("Dee at the DMV")
+    await page.getByTestId("nickname-allies").blur()
+    await page.screenshot({ path: test.info().outputPath("starting-xp.png") })
+    await page.getByTestId("starting-xp-continue-button").click()
+
+    const panel = page.getByTestId("background-owners")
+    await expect(panel.getByTestId("nickname-haven")).toHaveValue("The Loft")
+    await expect(panel.getByTestId("nickname-allies")).toHaveValue("Dee at the DMV")
+    await page.getByTestId("provided-name").click()
+    await page.getByRole("option", { name: "Contacts", exact: true }).click()
+    await page.getByTestId("provided-add").click()
+    await expect(page.getByTestId("provided-backgrounds")).toContainText("from Allies (Dee at the DMV)")
+    await page.getByLabel(/^Haven/).filter({ visible: true }).last().check()
+    await page.screenshot({ path: test.info().outputPath("panel.png") })
+
+    // Without a nickname it cannot be submitted.
+    await panel.getByTestId("nickname-haven").fill("")
+    await page.getByTestId("background-stories-confirm-button").click()
+    await expect(page.getByTestId("final-nickname-problems")).toContainText("Haven needs a nickname")
+    await expect(page.getByTestId("final-submit-button")).toBeDisabled()
+    await expect
+        .poll(() => {
+            const saved = (capture.draftBody as { character_data?: Record<string, unknown> } | null)?.character_data
+            return [saved?.background_nicknames, saved?.coterie_assets, saved?.attached_backgrounds]
+        }, { timeout: 15_000 })
+        .toMatchObject([
+            { Haven: "", Allies: "Dee at the DMV" },
+            { Haven: "donated" },
+            [{ name: "Contacts", belongs_to: "Allies" }],
         ])
 })
 

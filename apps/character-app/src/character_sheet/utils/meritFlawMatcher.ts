@@ -109,12 +109,12 @@ const meritFlawModifierRules: Array<{
 
 /**
  * Merits and flaws that can modify a roll: bought, picked through the
- * predator type, and granted by loresheets (#479). A granted Stunning replaces
+ * predator type, and granted by loresheets (#479). Stunning replaces
  * Beautiful (GRANT_UPGRADES), and each name counts once.
  */
 const getCharacterMeritsAndFlaws = (character: Character): MeritFlaw[] => {
     const granted = loresheetGrantLists(character)
-    const replaced = supersededByGrants(granted.merits)
+    const replaced = supersededByGrants([...character.merits, ...granted.merits])
     const seen = new Set<string>()
     return [
         ...character.merits,

@@ -92,7 +92,11 @@ export const excludesOf = (name: string): string[] => {
  */
 export const GRANT_UPGRADES: Readonly<Record<string, readonly string[]>> = { Stunning: ["Beautiful"] }
 
-/** Names a loresheet grant has replaced, for displays to hide. */
+/**
+ * Names a greater merit has replaced, for displays to hide. Starting XP and XP
+ * requests upgrade the same way: the Stunning they buy takes Beautiful's place
+ * (ruling of 2027-01-01), which for a Siren's Beautiful only a display can do.
+ */
 export const supersededByGrants = (granted: readonly { name: string }[]): Set<string> =>
     new Set(granted.flatMap((g) => GRANT_UPGRADES[g.name] ?? []))
 
@@ -101,14 +105,29 @@ const grantSummary = (grant: LoresheetGrant) =>
 
 /** The backgrounds, merits and flaws loresheet dots grant, as sheet entries. */
 /** A sheet entry for display, with where it came from when a loresheet granted it. */
-export type GrantedMeritFlaw = MeritFlaw & { source?: string }
+export type GrantedMeritFlaw = MeritFlaw & { source?: string; grant_id?: string }
 
 export type GrantedLists = { backgrounds: GrantedMeritFlaw[]; merits: GrantedMeritFlaw[]; flaws: GrantedMeritFlaw[] }
 
-export const loresheetGrantLists = (character: EffectsInput): GrantedLists => {
+/**
+ * Each grant with its id, as background_owners.loresheet_ids has it: a dot that gives two of
+ * one name ends the second's in ":2".
+ */
+export const withGrantIds = <G extends { loresheet_id: string; dot: number; name: string }>(grants: G[]) => {
+    const seen: Record<string, number> = {}
+    return grants.map((grant) => {
+        const id = `loresheet:${grant.loresheet_id}:${grant.dot}:${grant.name.trim().toLowerCase()}`
+        seen[id] = (seen[id] ?? 0) + 1
+        return { grant, id: seen[id] === 1 ? id : `${id}:${seen[id]}` }
+    })
+}
+
+export const loresheetGrantLists = (character: EffectsInput & Pick<Character, "lost_grants">): GrantedLists => {
     const lists: GrantedLists = { backgrounds: [], merits: [], flaws: [] }
-    for (const grant of characterLoresheetEffects(character).grants) {
+    for (const { grant, id } of withGrantIds(characterLoresheetEffects(character).grants)) {
         if (grant.kind !== "background" && grant.kind !== "merit" && grant.kind !== "flaw") continue
+        // Staff took it off (background_owners.py records it by this id).
+        if (character.lost_grants?.includes(id)) continue
         const entry: GrantedMeritFlaw = {
             name: grant.name,
             level: grant.level,
@@ -116,6 +135,7 @@ export const loresheetGrantLists = (character: EffectsInput): GrantedLists => {
             // A granted Stunning excludes Beautiful like a bought one (loresheetClashes.ts).
             excludes: grant.kind === "background" ? [] : excludesOf(grant.name),
             type: grant.kind === "flaw" ? "flaw" : "merit",
+            grant_id: id,
             source: `${grant.loresheet} • ${grant.dot_name}${grant.by_hand ? " (staff add by hand)" : ""}`,
         }
         const list = grant.kind === "flaw" ? lists.flaws : grant.kind === "background" ? lists.backgrounds : lists.merits
@@ -133,12 +153,12 @@ export const loresheetGrantLists = (character: EffectsInput): GrantedLists => {
 export const listsWithGrants = (
     character: Pick<
         Character,
-        "predatorType" | "age_category" | "backgrounds" | "merits" | "flaws" | "loresheet_purchases" | "loresheet_choices"
+        "predatorType" | "age_category" | "backgrounds" | "merits" | "flaws" | "loresheet_purchases" | "loresheet_choices" | "lost_grants"
     >
 ): GrantedLists => {
     const lists = listsWithPredatorTypeGrants(character)
     const granted = loresheetGrantLists(character)
-    const replaced = supersededByGrants(granted.merits)
+    const replaced = supersededByGrants([...lists.merits, ...granted.merits])
     return {
         backgrounds: [...lists.backgrounds, ...granted.backgrounds],
         merits: [...lists.merits.filter((m) => !replaced.has(m.name)), ...granted.merits],

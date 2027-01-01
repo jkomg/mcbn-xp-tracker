@@ -382,8 +382,27 @@ class DBService:
         row = find_character(name)
         if not row:
             raise ValueError(f'Character not found: {name}')
-        db.session.delete(row)
+        self.stage_character_delete(row)
         db.session.commit()
+
+    def stage_character_delete(self, row) -> None:
+        """Delete a character's row, and any coterie invitations to them, without committing.
+
+        Ask ``delete_refusal`` first: the database refuses to delete a coterie's member.
+        """
+        for invitation in list(row.coterie_invitations):    # answered or not, they mean nothing now
+            db.session.delete(invitation)
+        db.session.delete(row)
+
+    def delete_refusal(self, row) -> str | None:
+        """Why this character can't be deleted yet: they are in a coterie. None when they can.
+
+        Kept short: the bot shows staff only the start of a refusal.
+        """
+        coteries = ' and '.join(sorted(m.coterie.name for m in row.coterie_memberships))
+        return coteries and (
+            f'{row.character_name} is still in {coteries}, so they were NOT deleted. Remove them on the '
+            'coterie\'s Manage page first; backgrounds they donated leave with them.') or None
 
     def rename_character(self, old_name: str, new_name: str) -> None:
         """Rename a character and update all related records atomically."""
@@ -1211,7 +1230,9 @@ class DBService:
         Raises ValueError if the cost calculation fails, or if a fixed-trait
         vital's current_dots contradicts the character sheet.
         """
-        from app.character_sheet import character_vital_rating, priced_spend_category
+        from app.character_sheet import (
+            character_vital_rating, held_loresheet_dot, looks_request_problem, mystic_request, priced_spend_category,
+        )
         from app.xp_rules import calculate_xp_cost
 
         # Fixed-trait vitals (Humanity, Blood Potency) are stored on the sheet
@@ -1242,6 +1263,21 @@ class DBService:
             current_dots = 0
             trait_name = canonical_discipline_name(trait_name)
             power_name = canonical_power_name(trait_name, power_name)
+
+        # The form, the wish list and the bot all come through here, so the clan and the
+        # powers are checked once for the three.
+        trait_name, power_name, problem = mystic_request(
+            character_name, spend_category, trait_name, power_name, current_dots, new_dots)
+        if problem:
+            raise ValueError(f'{problem}. Its powers are chosen on the spend request form, on the character page')
+
+        problem = looks_request_problem(character_name, spend_category, trait_name, current_dots, new_dots)
+        if problem:
+            raise ValueError(problem)
+        # Approval refuses it too (#590); saying so here saves the player the wait.
+        held = held_loresheet_dot(character_name, trait_name, new_dots) if spend_category == 'Loresheet' else None
+        if held:
+            raise ValueError(f'{character_name} already has {held} on the sheet')
 
         # Trade Among Equals prices its one Discipline in-clan (#480).
         xp_cost = calculate_xp_cost(

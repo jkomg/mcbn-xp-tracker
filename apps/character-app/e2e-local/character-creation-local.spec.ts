@@ -33,6 +33,8 @@ test("a neonate goes from the wizard through staff approval to the roster", asyn
     await page
         .getByTestId("background-story-Resources-text")
         .fill("Night-shift pharmacy work and a small inheritance.")
+    await page.getByTestId("nickname-resources").fill("Night pharmacy")
+    await page.getByTestId("nickname-resources").blur()
     await page.getByTestId("background-stories-confirm-button").click()
     await expect(page.getByTestId("final-character-name")).toHaveText(characterName)
     await page.getByTestId("final-submit-button").click()

@@ -3,6 +3,7 @@
 {% block title %}{{ char.character_name }} — XP{% endblock %}
 
 {% block content %}
+{% from 'player/_advantages.html' import advantages %}
 <!-- Character Hero -->
 {% set pct = ((earned_xp / total_xp) * 100)|round|int if total_xp > 0 else 0 %}
 {% set clan_slug = char.clan | lower | replace(' ', '-') if char.clan else '' %}
@@ -129,10 +130,6 @@
 {% set _s = sheet_data.get('skills', {}) %}
 {% set _spec = sheet_data.get('skill_specialties', {}) %}
 {% set _d = sheet_data.get('disciplines', []) %}
-{% set _m = sheet_data.get('merits', []) %}
-{% set _f = sheet_data.get('flaws', []) %}
-{% set _pp = sheet_data|predator_picks %}
-{% set _ls = sheet_data.get('loresheet_purchases', []) %}
 {% set _r = sheet_data.get('rituals', []) %}
 {% set _bp = sheet_data.get('bloodPotency', 0) %}
 {% set _hum = sheet_data.get('humanity', 0) %}
@@ -223,48 +220,9 @@
             </div>
             {% endif %}
             {# Merits, Loresheets & Flaws #}
-            {% if _m or _f or _ls or _pp %}
+            {% if advantage_sections %}
             <div class="col-md-4">
-                {% if _m %}
-                <div class="sheet-group-label">Merits &amp; Backgrounds</div>
-                {% for m in _m %}
-                <div class="sheet-trait-row">
-                    <span class="sheet-trait-name">{{ m|with_detail }}</span>
-                    <span class="dot-pips">{% set lv=m.get('level',0) %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
-                </div>
-                {% endfor %}
-                {% set _mp = sheet_data|mystic_powers %}
-                {% if _mp %}
-                <div class="small text-muted mt-1" data-testid="mystic-sheet-powers">Mystic of the Void powers: {{ _mp|join(', ') }}</div>
-                {% endif %}
-                {% endif %}
-                {% if _ls %}
-                <div class="sheet-group-label {% if _m %}mt-2{% endif %}">Loresheets</div>
-                {% for ls in _ls %}
-                <div class="sheet-trait-row">
-                    <span class="sheet-trait-name">{{ ls|loresheet_label }}</span>
-                    <span class="dot-pips">{% set lv=ls.get('dot',0) %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
-                </div>
-                {% endfor %}
-                {% endif %}
-                {% if _f %}
-                <div class="sheet-group-label mt-2">Flaws</div>
-                {% for f in _f %}
-                <div class="sheet-trait-row">
-                    <span class="sheet-trait-name">{{ f|with_detail }}{% set _fp = f|flaw_parent(sheet_data) %}{% if _fp %}<small class="text-muted ms-1" data-testid="flaw-background">on {{ _fp }}</small>{% endif %}</span>
-                    <span class="dot-pips">{% set lv=f.get('level',0) %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
-                </div>
-                {% endfor %}
-                {% endif %}
-                {% if _pp %}
-                <div class="sheet-group-label mt-2">Predator Type Picks</div>
-                {% for p in _pp %}
-                <div class="sheet-trait-row" data-testid="predator-pick">
-                    <span class="sheet-trait-name">{{ p.label }}{% if p.type == 'flaw' %}{% set _pf = p|flaw_parent(sheet_data) %}{% if _pf %}<small class="text-muted ms-1" data-testid="flaw-background">on {{ _pf }}</small>{% endif %}{% endif %}</span>
-                    <span class="dot-pips">{% set lv=p.level or 0 %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
-                </div>
-                {% endfor %}
-                {% endif %}
+                {{ advantages(advantage_sections, sheet_data) }}
             </div>
             {% endif %}
             {# Rituals #}
@@ -688,9 +646,10 @@
                     <i class="bi bi-chevron-down float-end"></i>
                 </h5>
             </div>
-            <div class="collapse" id="spend-form">
+            <div class="collapse{{ ' show' if wish }}" id="spend-form">
                 <div class="card-body">
                     <form method="POST" action="{{ url_for('player.submit_spend', name=char.character_name) }}">
+                        {% if wish %}<input type="hidden" name="wish" value="{{ wish.id }}">{% endif %}
 
                         <!-- Category -->
                         <div class="mb-3">
@@ -724,6 +683,33 @@
                             <div class="form-text" id="power-name-help">Enter the exact name of the discipline power you are purchasing. This updates your character sheet.</div>
                         </div>
 
+                        <!-- What an addition belongs to, or which main advantage (Haven, Mask,
+                             Allies...) this raises: filled and shown by JS; the server checks it. -->
+                        <div class="mb-3 d-none" id="belongs-to-group">
+                            <label for="belongs_to" class="form-label fw-bold" id="belongs-to-label">Belongs to</label>
+                            <select class="form-select" name="belongs_to" id="belongs_to" disabled></select>
+                            <input type="hidden" name="belongs_to_seen" value="{{ owner_data.mark }}">
+                            <div class="form-text" id="belongs-to-help"></div>
+                        </div>
+                        <div class="mb-3 d-none" id="nickname-group">
+                            <label for="nickname" class="form-label fw-bold">Nickname</label>
+                            <input type="text" class="form-control" name="nickname" id="nickname"
+                                   maxlength="{{ owner_data.nickname_max }}" placeholder="e.g., The Loft, Capone's crew" disabled>
+                            <select class="form-select d-none" name="nickname" id="nickname-choice" aria-label="Sphere" disabled></select>
+                            <div class="text-danger small d-none" id="nickname-missing" role="alert">This is missing, so nothing was sent. Fill it in, then submit again.</div>
+                            <div class="form-text" id="nickname-help">Your name for it. Anything you add to it later is linked to this name.</div>
+                        </div>
+
+                        <!-- Mystic of the Void: the Oblivion powers it counts as known, one at one
+                             dot and three at two. Filled and shown by JS; the server checks them. -->
+                        <div class="mb-3 d-none" id="mystic-group">
+                            <div class="form-label fw-bold" id="mystic-label">Oblivion powers</div>
+                            {% for n in range(3) %}
+                            <select class="form-select mb-2" name="mystic_power" aria-label="Oblivion power {{ n + 1 }}" disabled></select>
+                            {% endfor %}
+                            <div class="form-text" id="mystic-help"></div>
+                        </div>
+
                         <!-- Dots Row -->
                         <div class="row mb-3">
                             <div class="col-6">
@@ -735,14 +721,6 @@
                                 <label for="new_dots" class="form-label fw-bold">New Dots</label>
                                 <input type="number" class="form-control" name="new_dots" id="new_dots"
                                        min="1" max="5" value="1" required>
-                            </div>
-                        </div>
-
-                        <!-- In-Clan checkbox (hidden unless Discipline) -->
-                        <div class="mb-3 d-none" id="in-clan-group">
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="is_in_clan" id="is_in_clan" value="1">
-                                <label class="form-check-label" for="is_in_clan">This is an In-Clan Discipline</label>
                             </div>
                         </div>
 
@@ -1045,12 +1023,6 @@
                         <div class="form-text" id="wl-power-name-help">Required to update your character sheet when converted to a spend request.</div>
                     </div>
                 </div>
-                <div class="mt-1 d-none" id="wl-in-clan-group">
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="is_in_clan" id="wl-is-in-clan" value="1">
-                        <label class="form-check-label small" for="wl-is-in-clan">This is an In-Clan Discipline</label>
-                    </div>
-                </div>
                 <div class="row g-2 mt-1">
                     <div class="col-12">
                         <label class="form-label small fw-bold mb-1">Notes <span class="text-muted fw-normal">(optional)</span></label>
@@ -1306,7 +1278,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const spendCategory = document.getElementById('spend_category');
     const currentDots = document.getElementById('current_dots');
     const newDots = document.getElementById('new_dots');
-    const inClanGroup = document.getElementById('in-clan-group');
     const powerNameGroup = document.getElementById('power-name-group');
     const powerNameInput = document.getElementById('power_name');
     const powerNameLabel = document.getElementById('power-name-label');
@@ -1443,16 +1414,7 @@ document.addEventListener('DOMContentLoaded', function() {
             newDots.disabled = false;
         }
 
-        // Show/hide In-Clan checkbox (not applicable for Ghoul Discipline)
         const isDiscipline = cat === 'Discipline (In-Clan)' || cat === 'Discipline (Out-of-Clan)' || cat === 'Caitiff Discipline';
-        if (inClanGroup) {
-            if (isDiscipline) {
-                inClanGroup.classList.remove('d-none');
-            } else {
-                inClanGroup.classList.add('d-none');
-            }
-        }
-
         // Show Power Name field for all discipline categories (including Ghoul).
         // Separately, some Advantages (see SUBCATEGORY_ADVANTAGES below, mirrors
         // _SUBCATEGORY_ADVANTAGES in character_sheet.py) require a sub-category/
@@ -1547,6 +1509,104 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // ═══ Living Sheet — pre-fill current dots from imported sheet data ═══
     const SHEET_DATA = {{ sheet_data | tojson if sheet_data else 'null' }};
+    // What each advantage on the sheet belongs to, and what a new one could
+    // (spend_form_data in background_owners.py).
+    const OWNER_DATA = {{ owner_data | tojson }};
+    const belongsToGroup = document.getElementById('belongs-to-group');
+    const belongsToSelect = document.getElementById('belongs_to');
+    const nicknameGroup = document.getElementById('nickname-group');
+    const nicknameInput = document.getElementById('nickname');
+    const nicknameChoice = document.getElementById('nickname-choice');
+    const nicknameMissing = document.getElementById('nickname-missing');
+    const ownerKey = name => name.trim().toLowerCase().replace(/\s+/g, ' ');
+
+    // A Library belongs to a Haven, or to none any more: ask whose. A Haven, Mask or
+    // Ally is one the sheet has, or a new one that needs a nickname.
+    function updateBelongsTo() {
+        if (!belongsToSelect) return;
+        const trait = ownerKey(traitNameInput ? traitNameInput.value : '');
+        const isAdvantage = OWNER_DATA.sheet && spendCategory.value === 'Advantage (Merit/Background)';
+        const main = isAdvantage ? OWNER_DATA.mains[trait] : undefined;
+        const part = isAdvantage && !main ? OWNER_DATA.parts[trait.split(' (')[0]] : undefined;
+        const owners = OWNER_DATA.owners.filter(o => o.kind === (main || part));
+        const shown = !!(main ? owners.length : part);
+        const wanted = [main || '', part || ''].join('|');
+        if (belongsToSelect.dataset.options !== wanted) {
+            belongsToSelect.dataset.options = wanted;
+            belongsToSelect.replaceChildren(
+                ...(main ? [new Option('A new one', '')] :
+                    owners.length === 1 ? [] : [new Option(owners.length ? `Choose which ${part}...` : `No ${part} yet`, '')]),
+                ...owners.map(o => new Option(o.label, o.name)),
+                ...(part ? [new Option('Disassociated (not part of any now)', 'disassociated')] : []));
+            document.getElementById('belongs-to-label').textContent = main ? 'Which one' : 'Belongs to';
+            document.getElementById('belongs-to-help').textContent = main
+                ? 'Pick the one this raises, or a new one.'
+                : `Pick the ${part} this is part of. Disassociated is for something saved or taken from one you no longer have.`;
+        }
+        belongsToSelect.required = !!(part && owners.length);
+        belongsToSelect.disabled = !shown;
+        belongsToGroup.classList.toggle('d-none', !shown);
+        const isNew = !!main && !belongsToSelect.value;
+        // An Influence is named by its sphere, from the list.
+        const choices = isNew ? OWNER_DATA.choices[main] : undefined;
+        if (choices && !nicknameChoice.options.length) {
+            nicknameChoice.replaceChildren(new Option('Pick its sphere...', ''), ...choices.map(c => new Option(c, c)));
+        }
+        nicknameChoice.disabled = !choices;
+        nicknameChoice.required = !!choices;
+        nicknameChoice.classList.toggle('d-none', !choices);
+        nicknameInput.disabled = !isNew || !!choices;
+        nicknameInput.required = isNew && !choices;
+        nicknameInput.classList.toggle('d-none', !!choices);
+        document.querySelector('#nickname-group label').textContent = choices ? 'Sphere' : 'Nickname';
+        document.getElementById('nickname-help').classList.toggle('d-none', !!choices);
+        nicknameGroup.classList.toggle('d-none', !isNew);
+        if (!isNew) nicknameMissing.classList.add('d-none');
+    }
+    // The browser's own pop-up about a required field is easy to miss.
+    [nicknameInput, nicknameChoice].forEach(field => {
+        field.addEventListener('invalid', () => nicknameMissing.classList.remove('d-none'));
+        field.addEventListener('input', () => nicknameMissing.classList.add('d-none'));
+    });
+    // Mystic of the Void 1 and 2 are two advantages, and a character holds one of them
+    // (mystic_form_data in mystic_spend.py; the server checks the same rules).
+    const MYSTIC_DATA = {{ mystic_data | tojson }};
+    const mysticGroup = document.getElementById('mystic-group');
+    const mysticSelects = [...mysticGroup.querySelectorAll('select')];
+    const mysticMatch = () => spendCategory.value === 'Advantage (Merit/Background)' && traitNameInput
+        ? /^mystic\s+of\s+the\s+void(?:\s*\(?([12])\)?)?$/i.exec(traitNameInput.value.trim()) : null;
+    function updateMystic() {
+        const match = mysticMatch();
+        mysticGroup.classList.toggle('d-none', !match);
+        if (match) newDots.max = MYSTIC_DATA.two ? 2 : 1;
+        const needed = !match ? 0 : parseInt(newDots.value) === 2 ? 3 : 1;
+        mysticSelects.forEach((select, i) => {
+            const used = i < needed && MYSTIC_DATA.powers.length > 0;
+            if (used && !select.options.length) {
+                select.replaceChildren(new Option('Choose a power...', ''),
+                    ...MYSTIC_DATA.powers.map(([name, level]) => new Option(`${name} (level ${level})`, name)));
+            }
+            select.disabled = select.hidden = !used;
+            select.required = used;
+        });
+        // The same power cannot be chosen twice.
+        const chosen = mysticSelects.filter(s => !s.disabled).map(s => s.value);
+        mysticSelects.forEach((select, i) => [...select.options].forEach(o => {
+            o.disabled = !!o.value && chosen.some((value, j) => j !== i && value === o.value);
+        }));
+        document.getElementById('mystic-help').textContent = (MYSTIC_DATA.powers.length
+            ? 'Mystic of the Void 1 is one power. Mystic of the Void 2 is three, and replaces 1. They count as known for Ceremony prerequisites.'
+            : MYSTIC_DATA.none_left ? 'There is no Oblivion power left that you could choose, so you cannot take this now.'
+            : 'You have no Oblivion dots, so there is no power to choose. Staff will look at this request.')
+            + (MYSTIC_DATA.two ? '' : ' Two dots is for Hecata and Lasombra only.');
+    }
+    mysticSelects.forEach(select => select.addEventListener('change', updateMystic));
+    newDots.addEventListener('input', updateMystic);
+
+    if (belongsToSelect) belongsToSelect.addEventListener('change', function() {
+        updateBelongsTo();
+        autofillCurrentDots();
+    });
 
     function lookupCurrentDots(cat, traitName, powerName) {
         if (!SHEET_DATA || !traitName) return null;
@@ -1580,13 +1640,38 @@ document.addEventListener('DOMContentLoaded', function() {
             // sub-category/faction is given, look up the folded sheet name
             // (e.g. "Status (Tremere)") instead of the bare trait name — the
             // bare name is a different sheet entry (or none at all).
-            const lookupName = (trimmedPower && SUBCATEGORY_ADVANTAGES[trimmedTrait.toLowerCase()])
+            const lookupName = mysticMatch() ? 'Mystic of the Void'
+                : (trimmedPower && SUBCATEGORY_ADVANTAGES[trimmedTrait.toLowerCase()])
                 ? `${trimmedTrait} (${trimmedPower})`
                 : trimmedTrait;
-            const m = merits.find(m => m.name && m.name.toLowerCase() === lookupName.toLowerCase());
+            if (belongsToSelect && !belongsToSelect.disabled) {
+                const e = OWNER_DATA.entries.find(e => e.name === ownerKey(lookupName) && e.owner === belongsToSelect.value);
+                return e ? e.level : 0;
+            }
+            const named = name => merits.find(m => m.name && m.name.trim().toLowerCase() === name);
+            let m = named(lookupName.toLowerCase());
+            if (!m && isStunning()) {       // Beautiful's dots count toward it (looks.py); a Siren's has no entry
+                m = named('beautiful') || (SHEET_DATA.predator_type_grants || []).find(
+                    g => g && g.name === 'Beautiful' && ![].concat(SHEET_DATA.lost_grants).includes('predator:beautiful'));
+            }
             return m ? (m.level || 0) : null;
         }
         return null;
+    }
+
+    // Each comes at one rating only: Beautiful is 2 dots and Stunning 4 (looks.py).
+    const isStunning = () => traitNameInput.value.trim().toLowerCase() === 'stunning';
+    const fixedDots = () => spendCategory.value !== 'Advantage (Merit/Background)' || !traitNameInput ? null
+        : isStunning() ? 4 : traitNameInput.value.trim().toLowerCase() === 'beautiful' ? 2 : null;
+
+    // One more than the current dots, until the player asks for more than that themselves.
+    function raiseNewDots() {
+        if (newDots.disabled) return;
+        const next = fixedDots() || (parseInt(currentDots.value) || 0) + 1;      // 1 where current is fixed at 0
+        if (newDots.value !== (newDots.dataset.autofilled || '1') && parseInt(newDots.value) >= next) return;
+        newDots.value = Math.min(next, parseInt(newDots.max));
+        newDots.dataset.autofilled = newDots.value;
+        updateMystic();
     }
 
     const traitNameInput = document.getElementById('trait_name');
@@ -1597,6 +1682,17 @@ document.addEventListener('DOMContentLoaded', function() {
         const dots = lookupCurrentDots(cat, trait, power);
         if (dots != null) {
             currentDots.value = dots;
+            currentDots.dataset.autofilled = dots;
+            raiseNewDots();
+            calcCost();
+        } else if (currentDots.value === currentDots.dataset.autofilled) {
+            // Left over from the last trait, not typed by the player.
+            currentDots.value = 0;
+            delete currentDots.dataset.autofilled;
+            raiseNewDots();
+            calcCost();
+        } else {
+            raiseNewDots();
             calcCost();
         }
     }
@@ -1608,6 +1704,15 @@ document.addEventListener('DOMContentLoaded', function() {
         // power-name-group toggle on every keystroke so it appears/disappears
         // live as the player types "status", not only on blur.
         traitNameInput.addEventListener('input', updateDotConstraints);
+        traitNameInput.addEventListener('input', updateBelongsTo);
+        traitNameInput.addEventListener('input', function() {
+            const match = mysticMatch();
+            if (match && match[1]) {
+                newDots.value = match[1];
+                delete newDots.dataset.autofilled;
+            }
+            updateMystic();
+        });
         traitNameInput.addEventListener('input', calcCost);
     }
     if (powerNameInput) {
@@ -1623,11 +1728,28 @@ document.addEventListener('DOMContentLoaded', function() {
 
     spendCategory.addEventListener('change', function() {
         updateDotConstraints();
+        updateBelongsTo();
+        updateMystic();
         autofillCurrentDots();
+        raiseNewDots();
         calcCost();
     });
+    currentDots.addEventListener('input', raiseNewDots);
     currentDots.addEventListener('input', calcCost);
     newDots.addEventListener('input', calcCost);
+
+    // Sent here from the wish list: fill in what the item says, and ask for the rest.
+    const WISH = {{ wish | tojson }};
+    if (WISH) {
+        spendCategory.value = WISH.spend_category;
+        spendCategory.dispatchEvent(new Event('change'));
+        traitNameInput.value = WISH.trait_name;
+        traitNameInput.dispatchEvent(new Event('input'));
+        autofillCurrentDots();
+        newDots.value = fixedDots() || WISH.new_dots;
+        newDots.dispatchEvent(new Event('input'));
+        document.getElementById('justification').value = WISH.justification;
+    }
 
 });
 
@@ -1683,7 +1805,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const wlPowerNameLabel = document.getElementById('wl-power-name-label');
     const wlPowerNameSublabel = document.getElementById('wl-power-name-sublabel');
     const wlPowerNameHelp = document.getElementById('wl-power-name-help');
-    const wlInClanGroup = document.getElementById('wl-in-clan-group');
 
     // Advantages (Merit/Background) that require a sub-category/faction value
     // in the shared power_name field. Mirrors _SUBCATEGORY_ADVANTAGES in
@@ -1774,9 +1895,7 @@ document.addEventListener('DOMContentLoaded', function() {
     wlTrait?.addEventListener('input', updateWlPowerNameGroup);
 
     wlCat?.addEventListener('change', function() {
-        const isDiscipline = wlCat.value === 'Discipline (In-Clan)' || wlCat.value === 'Discipline (Out-of-Clan)' || wlCat.value === 'Caitiff Discipline';
         const isSpecialty = wlCat.value === 'Skill Specialty';
-        if (wlInClanGroup) wlInClanGroup.classList.toggle('d-none', !isDiscipline);
         updateWlPowerNameGroup();
         const fixedTrait = WL_FIXED_TRAIT_CATEGORIES[wlCat.value];
         if (fixedTrait) {

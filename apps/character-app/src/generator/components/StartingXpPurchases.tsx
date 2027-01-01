@@ -6,6 +6,7 @@ import { disciplines } from "~/data/Disciplines"
 import { Rituals } from "~/data/Rituals"
 import { allSkills } from "~/data/Skills"
 import { asksDetail, cleanTextDetail, needsTextDetail, textDetailPrompt } from "~/data/MeritFlawDetail"
+import BackgroundOwnerField from "./BackgroundOwnerField"
 import MeritFlawDetailInput from "~/components/MeritFlawDetailInput"
 import { isMysticOfTheVoid, mysticEntry } from "~/data/MysticOfTheVoid"
 import { capFor, isBanned, isFlagged, restrictionBlock, restrictionNote } from "~/data/meritRestrictions"
@@ -30,6 +31,7 @@ import {
     purchasableAdvantages,
     PurchaseKind,
     removeCcPurchase,
+    replacedByBuying,
     setCcPurchaseDetail,
     setCcPurchasePowers,
     ritualProblem,
@@ -180,6 +182,13 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                             value={purchase.detail}
                             requiredMessage="Required"
                             onChange={(value) => onChange(setCcPurchaseDetail(character, index, value))}
+                        />
+                    ) : null}
+                    {purchase.kind === "merit" || purchase.kind === "background" ? (
+                        <BackgroundOwnerField
+                            character={character}
+                            name={purchase.name}
+                            onAnswer={(answers) => onChange({ ...character, ...answers })}
                         />
                     ) : null}
                     <Button
@@ -432,10 +441,11 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                     const note = cap !== null || isFlagged(restrictions, m.name)
                         ? restrictionNote(restrictions, m.name)
                         : null
+                    const replaces = replacedByBuying(character, m.name)
                     return (
                         <ItemRow
                             key={m.name}
-                            title={level ? `${m.name} (have ${level})` : m.name}
+                            title={replaces ? `${m.name} (replaces ${replaces} ${level})` : level ? `${m.name} (have ${level})` : m.name}
                             detail={note ? `${m.summary} — ${note}` : m.summary}
                             problem={problem}
                         >

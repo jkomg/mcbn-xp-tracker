@@ -233,7 +233,7 @@ def test_a_trait_listed_twice_is_never_changed_without_saying_which(mirror):  # 
     app = _character({'backgrounds': [{'name': 'Allies', 'level': 1}], 'merits': [{'name': 'allies', 'level': 2}]})
     _spend(app, ADVANTAGE, 'Allies', 0, 1)
     page, text = _shown(app)
-    assert 'more than one Allies. The one at 1 would be changed.' in text
+    assert 'more than one Allies. The one at 1 (#1) would be changed.' in text
     _confirm(app, page, acknowledge='yes')
     sheet = _state(app)['sheet']
     assert sheet['backgrounds'] == [] and sheet['merits'] == [{'name': 'allies', 'level': 2}]
@@ -564,7 +564,7 @@ def test_the_last_haven_under_its_own_label_still_takes_its_additions(mirror):  
     app = _character({**_two_havens('Haven (Loft)', 'x'), 'backgrounds': [{'name': 'Haven (Loft)', 'level': 2}]})
     _spend(app, ADVANTAGE, 'Haven (Loft)', 0, 2)
     page, text = _shown(app)
-    assert 'Creepy 1 removed (belongs to Haven)' in text and _boxes(page) == []
+    assert 'Creepy 1 removed (belongs to Haven (Loft))' in text and _boxes(page) == []
 
 
 def test_what_a_loresheet_dot_gives_is_taken_off_only_where_ticked(mirror, monkeypatch):  # noqa: F811
@@ -602,7 +602,7 @@ def test_a_ticked_loresheet_background_loses_only_the_dots_given(mirror, monkeyp
     _spend(app, 'Loresheet', 'test-sheet', 0, 1)
     page, text = _shown(app)
     # The only Haven was the dot's: its Library is one choice, the Resources another.
-    assert 'Library 1 removed (belongs to Haven)' in text and len(_boxes(page)) == 1
+    assert 'Library 1 removed (belongs to Haven (Test Sheet))' in text and len(_boxes(page)) == 1
     _confirm(app, page, linked='keep', also=[_boxes(page)[0][0]])
     sheet = _state(app)['sheet']
     assert sheet['backgrounds'] == [{'name': 'Resources', 'level': 2}] and len(sheet['merits']) == 1
@@ -868,10 +868,19 @@ def test_a_specialty_is_listed_only_when_the_skill_is_gone(mirror, dots, listed)
 
 
 def test_a_name_that_differs_only_in_spelling_is_said_plainly(mirror):  # noqa: F811
-    app = _character({'backgrounds': [{'name': 'allies ', 'level': 2}]})
-    _spend(app, ADVANTAGE, 'Allies', 1, 2)
+    app = _character({'attributes': {'Strength ': 2}})
+    _spend(app, 'Attribute', 'Strength', 1, 2)
     text = _shown(app)[1]
     assert 'spells this entry differently from the purchase' in text and 'not 2' not in text
+
+
+def test_an_advantages_capitals_and_spacing_do_not_matter(mirror):  # noqa: F811
+    app = _character({'merits': [{'name': 'beautiful ', 'level': 2, 'type': 'merit'}]})
+    _spend(app, ADVANTAGE, 'Beautiful', 1, 2)
+    assert b'id="reverse-confirm"' not in _reverse(app, 1).data       # found, so reversed at once
+    from app.db import CharacterDraft
+    with app.app_context():
+        assert json.loads(CharacterDraft.query.one().character_data)['merits'][0]['level'] == 1
 
 
 def test_earlier_reversals_are_of_exactly_this_trait(mirror):  # noqa: F811

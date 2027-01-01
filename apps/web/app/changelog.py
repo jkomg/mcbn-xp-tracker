@@ -37,6 +37,8 @@ CHANGELOG_ACTIONS = {
     'staff_sheet_delete': ('Sheet deleted by staff', 'sheet'),
     'staff_skill_specialty_edit': ('Specialty changed by staff', 'sheet'),
     'staff_trade_among_equals_pick': ('Loresheet pick changed by staff', 'sheet'),
+    'staff_sheet_belongs_to': ('Advantages and links changed by staff', 'sheet'),
+    'player_coterie_assets': ('Coterie assets recorded', 'sheet'),
     DETAILS_ACTION: ('Character details changed', 'sheet'),
     'rename_character': ('Character renamed', 'sheet'),
     'set_character_status': ('Status changed', 'sheet'),

@@ -502,8 +502,8 @@ export const createPdf_nerdbert = async (character: Character): Promise<Uint8Arr
         ...loresheetGrantedItems.merits,
         ...loresheetGrantedItems.flaws,
     ]
-    // A granted Stunning replaces Beautiful on the sheet.
-    const replaced = supersededByGrants(loresheetGrantedItems.merits)
+    // Stunning, granted or bought, replaces Beautiful on the sheet.
+    const replaced = supersededByGrants([...character.merits, ...loresheetGrantedItems.merits])
     const meritsAndFlaws = [
         ...[...predatorTypeMeritsFlaws, ...pickedPredatorTypeMeritsFlaws, ...characterMeritsFlaws].filter(
             (m) => !replaced.has(m.name)

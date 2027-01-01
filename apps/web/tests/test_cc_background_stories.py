@@ -118,7 +118,7 @@ def test_submit_accepts_the_draft_once_every_story_is_written():
     data = {**_NEEDS_STORIES, 'background_stories': {
         'Contacts': {'text': 'My old cellmate, now a bail bondsman.', 'sphere': 'Legal'},
         'Adversary': {'text': 'The Toreador whose gallery I burned.'},
-    }}
+    }, 'background_nicknames': {'Contacts': 'Rico'}}
     app = _app()
     draft_id = _seed_draft(app, status='draft', character_data=json.dumps(data))
     res = _player_client(app).post(f'/api/cc/characters/{draft_id}/submit')

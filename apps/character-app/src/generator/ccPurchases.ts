@@ -27,7 +27,7 @@ import {
     getKnownBackgroundNames,
     MeritOrFlaw,
 } from "~/data/MeritsAndFlaws"
-import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
+import { GRANT_UPGRADES, loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
 import { choiceKey, savedPickIndex, type OpenLoresheetChoice } from "~/data/loresheetEffects"
 import { LORESHEETS } from "~/data/Loresheets"
 import { bannedSpecialtySkills } from "~/data/loresheetClashes"
@@ -273,14 +273,26 @@ const predatorItems = (character: Character): MeritFlaw[] => [
 const sheetLevel = (character: Character, name: string): number =>
     [...(character.backgrounds ?? []), ...character.merits].find((m) => m.name === name)?.level ?? 0
 
-/** Current rating, counting what the predator type grants. */
-export const advantageLevel = (character: Character, name: string): number =>
-    Math.max(
+/**
+ * The lesser merit buying this one would replace: Beautiful, for a Stunning not yet held.
+ * Its dots count toward the new one (ruling of 2027-01-01).
+ */
+export const replacedByBuying = (character: Character, name: string): string | undefined =>
+    sheetLevel(character, name) > 0
+        ? undefined
+        : GRANT_UPGRADES[name]?.find((lesser) => advantageLevel(character, lesser) > 0)
+
+/** Current rating, counting what the predator type grants and a lesser merit this one replaces. */
+export const advantageLevel = (character: Character, name: string): number => {
+    const lesser = replacedByBuying(character, name)
+    return Math.max(
         sheetLevel(character, name),
+        lesser ? advantageLevel(character, lesser) : 0,
         ...predatorItems(character)
             .filter((m) => m.type === "merit" && m.name === name)
             .map((m) => m.level)
     )
+}
 
 /**
  * Why an advantage can't be bought, or null. `replay` is for purchases already
@@ -305,8 +317,9 @@ export const advantageProblem = (
         ...(upgradedByGrant ? [] : granted.merits),
         ...granted.flaws,
     ]
+    const upgrades = GRANT_UPGRADES[merit.name] ?? []
     const clash = owned.find(
-        (o) => o.name !== merit.name &&
+        (o) => o.name !== merit.name && !upgrades.includes(o.name) &&
             (o.excludes.includes(merit.name) || merit.excludes.includes(o.name))
     )
     if (clash) return `Excluded by ${clash.name}`
@@ -421,6 +434,8 @@ function buyOne(character: Character, p: CcXpPurchase): Bought | null {
                 ...(boughtPowers ? { powers: boughtPowers } : {}),
             }
             const list = character[key] ?? []
+            // Stunning takes the place of the Beautiful it raises, where the sheet lists one.
+            const replaced = replacedByBuying(character, merit.name)
             const owned = list.some((m) => m.name === merit.name)
             // A merit that needs a detail has one detail, on the sheet and on every
             // purchase of it (the server checks they agree). A purchase that raises
@@ -448,12 +463,12 @@ function buyOne(character: Character, p: CcXpPurchase): Bought | null {
                                     }
                                   : m
                           )
-                        : [...list, item],
+                        : [...list.filter((m) => m.name !== replaced), item],
                 },
                 purchase: {
                     ...p,
                     kind: key === "backgrounds" ? "background" : "merit",
-                    from: sheetLevel(character, merit.name),
+                    from: sheetLevel(character, replaced ?? merit.name),
                     ...(finalDetail ? { detail: finalDetail } : {}),
                     ...(finalPowers ? { powers: finalPowers } : {}),
                 },
@@ -485,6 +500,13 @@ function buyOne(character: Character, p: CcXpPurchase): Bought | null {
     }
 }
 
+/** The merit this one replaced when it was bought, as the merit lists have it. */
+function lesserMerit(name: string): Pick<MeritFlaw, "name" | "summary" | "excludes"> | undefined {
+    const lesser = GRANT_UPGRADES[name]?.[0]
+    const merit = essentialMeritsAndFlaws.flatMap((category) => category.merits).find((m) => m.name === lesser)
+    return merit && { name: merit.name, summary: merit.summary, excludes: merit.excludes }
+}
+
 /** The sheet as it stood before purchases of these kinds. The list is kept. */
 export function withoutCcPurchases(
     character: Character,
@@ -507,8 +529,10 @@ export function withoutCcPurchases(
         } else {
             const key = p.kind === "background" ? "backgrounds" : "merits"
             const from = p.from ?? 0
+            // A Stunning bought from a rating of its own was Beautiful: it has no lower one.
+            const lesser = from > 0 ? lesserMerit(p.name) : undefined
             result[key] = (result[key] ?? [])
-                .map((m) => (m.name === p.name ? { ...m, level: from } : m))
+                .map((m) => (m.name === p.name ? { ...m, ...lesser, level: from } : m))
                 .filter((m) => m.level > 0)
         }
     }
@@ -636,7 +660,9 @@ export function forgetMissingPurchases(character: Character): Character {
         }
         if (p.kind === "ritual") return character.rituals.some((r) => r.name === p.name)
         if (p.kind === "ceremony") return (character.ceremonies ?? []).some((c) => c.name === p.name)
-        return sheetLevel(character, p.name) > 0
+        // A Beautiful raised to Stunning is on the sheet as that.
+        return [p.name, ...Object.keys(GRANT_UPGRADES).filter((greater) => GRANT_UPGRADES[greater].includes(p.name))]
+            .some((name) => sheetLevel(character, name) > 0)
     }
     return { ...character, cc_xp_purchases: (character.cc_xp_purchases ?? []).filter(onSheet) }
 }

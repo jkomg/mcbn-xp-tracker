@@ -28,6 +28,12 @@ from tests.test_spend_approval_atomic import (  # noqa: F401  (mirror is a pytes
     NAME, _SHEET, _app, _approve, _seed, _staff, _state, mirror,
 )
 
+@pytest.fixture(autouse=True)
+def _no_cult_tick(monkeypatch):
+    """The Bahari stands in for any loresheet here; its tick is test_restriction_check's."""
+    monkeypatch.setattr('app.restriction_check.CULT_LORESHEETS', frozenset())
+
+
 BUILT = os.path.normpath(os.path.join(os.path.dirname(cc_admin.__file__), '..', 'static',
                                       'character-app', 'loresheet-catalog.json'))
 

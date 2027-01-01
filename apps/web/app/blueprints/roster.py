@@ -4,7 +4,7 @@ import csv
 import io
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import delete as sa_delete, update
 from flask import (
@@ -13,6 +13,8 @@ from flask import (
 )
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
+from app.background_owners import NICKNAME_MAX, apply_owner_form, owner_form
+from app.character_sheet import _merge_cc_specialties, _skill_key, change_sheet, sheet_mark
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
@@ -28,6 +30,7 @@ from app.db_errors import commit_may_have_applied
 from app.name_match import find_character, name_is_taken, name_key
 from app.retirement_automation import enqueue_retirement_job
 from app.sheet_diff import describe_sheet_change
+from app.spend_reversal import purchase_name
 from app.wiki_links import CharacterWikiPages
 
 logger = logging.getLogger(__name__)
@@ -778,7 +781,6 @@ def adjust_xp(name):
         return redirect(url_for('roster.adjust_xp_form', name=name))
 
     staff = get_staff_user()
-    from datetime import date
     today = date.today().strftime('%Y%m%d')
 
     if adjustment_type == 'grant_xp':
@@ -972,6 +974,11 @@ def delete(name):
     # Guard: only inactive characters may be deleted
     if char.active:
         flash('Deactivate the character before deleting.', 'danger')
+        return redirect(url_for('roster.detail', name=name))
+
+    refusal = db_service.delete_refusal(find_character(name))
+    if refusal:
+        flash(refusal, 'danger')
         return redirect(url_for('roster.detail', name=name))
 
     # Require the user to confirm by typing the character name
@@ -1269,6 +1276,12 @@ def _approved_sheet(char_row):
     return CharacterDraft.query.filter_by(roster_character_id=char_row.id, status='approved').first()
 
 
+def _reversible(name) -> list[tuple]:
+    """The character's approved purchases, newest first, each with its name for a page."""
+    return [(s, scrub_unencodable_text(purchase_name(s))) for s in reversed(db_service.get_spends_for_character(name))
+            if s.status.strip().lower() == 'approved']
+
+
 def _render_editor(char, draft, *, sheet_json=None, state=None, status=200, typed=None, current=False):
     """The edit page. ``sheet_json`` is the textarea's text (the stored JSON unless a refused
     or invalid save is being shown back), ``state`` the sheet the forms claim to be drawn from
@@ -1290,6 +1303,12 @@ def _render_editor(char, draft, *, sheet_json=None, state=None, status=200, type
             sheet_data = {}
     if not isinstance(sheet_data, dict):
         sheet_data = {}
+    # A sheet from the creator keeps its specialties in lists of its own until one is changed.
+    with_specialties = dict(sheet_data)
+    try:
+        _merge_cc_specialties(with_specialties)
+    except (AttributeError, TypeError):
+        pass    # a damaged list: staff open this page to mend it
     body = render_template(
         'roster/edit_sheet.html',
         char=char,
@@ -1298,8 +1317,10 @@ def _render_editor(char, draft, *, sheet_json=None, state=None, status=200, type
         sheet_state=state if state is not None else _sheet_state(draft),
         current_json=json.dumps(sheet_data, indent=2) if current and draft else None,
         typed=typed or {},
-        specialty_rows=_specialty_rows(sheet_data.get('skill_specialties')),
+        reversible=_reversible(char.character_name),
+        specialty_rows=_specialty_rows(with_specialties.get('skill_specialties')),
         trade_pick=_trade_pick_panel(sheet_data),
+        owner_form=owner_form(sheet_data), nickname_max=NICKNAME_MAX, sheet_mark=sheet_mark(draft),
     )
     return (body, status) if status != 200 else body
 
@@ -1334,6 +1355,23 @@ def _lock_character(char_row) -> bool:
         return False
     db.session.expire_all()
     return True
+
+
+@bp.route('/<name>/belongs-to', methods=['POST'])
+@require_staff
+def set_belongs_to(name):
+    """Staff: nicknames, what each addition belongs to, what an Ally, Retainer or Mawla
+    provides, and taking a main advantage off (background_owners.py)"""
+    char_row = find_character(name)
+    if not char_row:
+        abort(404)
+    draft = CharacterDraft.query.filter_by(roster_character_id=char_row.id, status='approved').first()
+    flash(*change_sheet(draft, request.form.get('sheet', ''),
+                        lambda data: apply_owner_form(data, request.form),
+                        staff_user=get_staff_user(), action_type='staff_sheet_belongs_to',
+                        target=char_row.character_name, says='Staff took an advantage off' if request.form.get('lose')
+                        else 'Staff set what belongs to what'))
+    return redirect(url_for('roster.edit_sheet', name=name))
 
 
 @bp.route('/<name>/edit-sheet', methods=['GET', 'POST'])
@@ -1491,7 +1529,15 @@ def edit_skill_specialty(name):
         flash('Living sheet JSON is invalid; fix it in the editor first.', 'danger')
         return redirect(url_for('roster.edit_sheet', name=name))
 
-    skill_key = skill.lower()
+    try:
+        _merge_cc_specialties(data)      # the creator's own, which the new dict would otherwise hide
+    except (AttributeError, TypeError):
+        flash("The sheet's specialties are damaged; fix skillSpecialties in the JSON box first.", 'danger')
+        return redirect(url_for('roster.edit_sheet', name=name))
+    # 'animal_ken', as the sheet looks it up; an entry under another spelling keeps its key to be removed.
+    held = data.get('skill_specialties')
+    skill_key = _skill_key({}, skill) if action == 'add' else (
+        skill.lower() if isinstance(held, dict) and skill.lower() in held else _skill_key(held, skill))
     specialties = data.setdefault('skill_specialties', {}).setdefault(skill_key, [])
     staff = get_staff_user()
 

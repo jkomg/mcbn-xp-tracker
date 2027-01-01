@@ -14,16 +14,20 @@ from app.auth import (
     require_login, require_character_owner, is_staff as check_is_staff,
     get_player_discord_id,
 )
-from app.cc_flaw_links import flaw_parent
-from app.cc_loresheet_effects import purchase_label
+from app.background_owners import (
+    apply_coterie_form, attached_backgrounds, coterie_rows, owner_note,
+    spend_form_data, spend_note)
 from app.cc_ingrained_powers import (
     CATEGORY as INGRAINED_CATEGORY, ingrained_offer, ingrained_orphan_flags, reconcile_imported_sheet,
 )
 from app.changelog import get_changelog
+from app.sheet_groups import advantage_groups
 from app.cc_xp import trade_among_equals_spend_discipline
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.cc_mystic_of_the_void import mystic_powers_display
+from app.mystic_spend import is_mystic_spend, mystic_form_data
+from app.sheet_import_links import carry_links
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
 from app.name_match import find_character
 from app.wiki_links import CharacterWikiPages
@@ -33,11 +37,11 @@ from app.game_calendar import get_calendar
 logger = logging.getLogger(__name__)
 
 bp = Blueprint('player', __name__)
-bp.add_app_template_filter(flaw_parent, 'flaw_parent')  # background a flaw modifies (#264)
+bp.add_app_template_filter(owner_note, 'owner_note')  # which background an entry belongs to
+bp.add_app_template_filter(attached_backgrounds, 'attached_backgrounds')
 bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
 bp.add_app_template_filter(mystic_powers_display, 'mystic_powers')  # Mystic of the Void picks on the sheets (#545)
 bp.add_app_template_filter(predator_pick_items, 'predator_picks')  # what the predator type let the player pick (#482)
-bp.add_app_template_filter(purchase_label, 'loresheet_label')  # a Starting XP loresheet dot's name (#625)
 
 _CSV_INJECTION_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
 
@@ -336,6 +340,11 @@ def character(name):
         current_night=current_night,
         has_approved_draft=has_approved_draft,
         sheet_data=sheet_data,
+        advantage_sections=_advantage_sections(sheet_data, char_row),
+        owner_data=spend_form_data(sheet_data),
+        mystic_data=mystic_form_data(sheet_data),
+        wish=next((w for w in db_service.get_wish_list_items(name)
+                   if w['id'] == request.args.get('wish', type=int)), None),
         pending_sheet_review=pending_sheet_review,
         denied_sheet_review=denied_sheet_review,
         chronicle_tenets=_get_chronicle_tenets(),
@@ -343,6 +352,14 @@ def character(name):
         player_coterie_role=player_coterie_role,
         wish_list_items=db_service.get_wish_list_items(name),
     )
+
+
+def _advantage_sections(sheet_data, char_row) -> list[dict]:
+    """The sheet's advantages, grouped for its pages, with the character's active coterie's own."""
+    if not sheet_data:
+        return []
+    member = CoterieMember.query.filter_by(roster_character_id=char_row.id).first() if char_row else None
+    return advantage_groups(sheet_data, member.coterie if member and member.coterie.status == 'active' else None)
 
 
 def _offered_spend_categories(name):
@@ -603,7 +620,7 @@ def submit_spend(name):
         flash('Invalid dot values.', 'danger')
         return redirect(url_for('player.character', name=name))
 
-    is_in_clan = bool(request.form.get('is_in_clan'))
+    is_in_clan = spend_category == 'Discipline (In-Clan)'     # a record only: the category sets the price
 
     try:
         depends_on = int(request.form.get('depends_on', 0) or 0)
@@ -640,6 +657,19 @@ def submit_spend(name):
         flash('Dot ratings must be between 0 and 10.', 'danger')
         return redirect(url_for('player.character', name=name))
 
+    if (spend_category == 'Advantage (Merit/Background)'
+            and trait_name.lower() not in _SUBCATEGORY_ADVANTAGES):
+        # Which Haven a Library is for, or a new Haven's nickname: kept in power_name, which no
+        # other advantage uses (background_owners.py). Last, since it may save an id to the sheet.
+        from app.character_sheet import spend_owner_for
+        owner, problem = spend_owner_for(
+            name, trait_name, request.form.get('belongs_to', ''), request.form.get('belongs_to_seen', ''),
+            request.form.get('nickname', ''), current_dots > 0)
+        if problem:
+            flash(problem, 'danger')
+            return redirect(url_for('player.character', name=name))
+        power_name = owner or ', '.join(p.strip() for p in request.form.getlist('mystic_power') if p.strip())[:100] or power_name
+
     try:
         discord_name = session.get('discord_name', 'unknown')
         xp_cost = db_service.submit_spend_request(
@@ -664,19 +694,24 @@ def submit_spend(name):
                 is_in_clan=is_in_clan,
                 justification=justification,
             )
+        for_owner = spend_note(trait_name, power_name) if spend_category == 'Advantage (Merit/Background)' else ''
         db_service.log_action(
             staff_user=f'player:{discord_name}',
             action_type='player_spend_submitted',
             target=name,
-            details=f'{spend_category}: {trait_name} ({current_dots}→{new_dots}) for {xp_cost} XP',
+            details=f'{spend_category}: {trait_name}{for_owner} ({current_dots}→{new_dots}) for {xp_cost} XP',
         )
         if sheets_sync:
             sheets_sync.sync_log_action(
                 staff_user=f'player:{discord_name}',
                 action_type='player_spend_submitted',
                 target=name,
-                details=f'{spend_category}: {trait_name} ({current_dots}→{new_dots}) for {xp_cost} XP',
+                details=f'{spend_category}: {trait_name}{for_owner} ({current_dots}→{new_dots}) for {xp_cost} XP',
             )
+        # Opened from the wish list (convert_wish_list_item): that item is done.
+        wish = db_service.get_wish_list_item(request.form.get('wish', 0, type=int), name)
+        if wish and wish.trait_name == trait_name and wish.spend_category == spend_category:
+            _take_off_wish_list(name, wish)
         flash(
             f'Spend request submitted: {trait_name} '
             f'({current_dots}→{new_dots}) for {xp_cost} XP. '
@@ -739,7 +774,7 @@ def add_wish_list_item(name):
         flash('Invalid dot values.', 'danger')
         return redirect(url_for('player.character', name=name))
 
-    is_in_clan = bool(request.form.get('is_in_clan'))
+    is_in_clan = spend_category == 'Discipline (In-Clan)'     # a record only: the category sets the price
 
     try:
         final_justification = justification or _WISH_LIST_DEFAULT_JUSTIFICATION
@@ -784,6 +819,14 @@ def add_wish_list_item(name):
         flash(f'Could not add to wish list: {e}', 'danger')
 
     return redirect(url_for('player.character', name=name))
+
+
+def _take_off_wish_list(name, item) -> None:
+    """The item became a spend request."""
+    was = dict(spend_category=item.spend_category, trait_name=item.trait_name,
+               current_dots=item.current_dots, new_dots=item.new_dots)
+    if db_service.delete_wish_list_item(item.id, name) and sheets_sync:
+        sheets_sync.sync_remove_wish_list_item(character_name=name, **was)
 
 
 @bp.route('/<name>/wishlist/<int:item_id>/remove', methods=['POST'])
@@ -839,6 +882,19 @@ def convert_wish_list_item(name, item_id):
         flash('Wish list item not found.', 'danger')
         return redirect(url_for('player.character', name=name))
 
+    # A new Haven needs a nickname, a Library may have to say whose it is, Mystic of the Void
+    # its powers: the spend form asks, so it is opened with the item filled in.
+    power_name = item.power_name
+    if item.spend_category == 'Advantage (Merit/Background)':
+        from app.character_sheet import looks_request_problem, spend_owner_for
+        owner, problem = spend_owner_for(name, item.trait_name, '', raising=item.current_dots > 0)
+        problem = problem or looks_request_problem(
+            name, item.spend_category, item.trait_name, item.current_dots, item.new_dots)
+        if problem or is_mystic_spend(item.spend_category, item.trait_name):
+            flash(f'{item.trait_name} needs one more choice. Make it in the form below, then submit.', 'info')
+            return redirect(url_for('player.character', name=name, wish=item.id, _anchor='spend-form'))
+        power_name = owner or power_name
+
     try:
         discord_name = session.get('discord_name', 'unknown')
         justification = item.justification or _WISH_LIST_DEFAULT_JUSTIFICATION
@@ -846,7 +902,7 @@ def convert_wish_list_item(name, item_id):
             character_name=name,
             spend_category=item.spend_category,
             trait_name=item.trait_name,
-            power_name=item.power_name,
+            power_name=power_name,
             current_dots=item.current_dots,
             new_dots=item.new_dots,
             is_in_clan=item.is_in_clan,
@@ -881,15 +937,7 @@ def convert_wish_list_item(name, item_id):
                     f'({item.current_dots}→{item.new_dots}) for {xp_cost} XP (from wish list)'
                 ),
             )
-        db_service.delete_wish_list_item(item_id, name)
-        if sheets_sync:
-            sheets_sync.sync_remove_wish_list_item(
-                character_name=name,
-                spend_category=item.spend_category,
-                trait_name=item.trait_name,
-                current_dots=item.current_dots,
-                new_dots=item.new_dots,
-            )
+        _take_off_wish_list(name, item)
         flash(
             f'Spend request submitted: {item.trait_name} '
             f'({item.current_dots}→{item.new_dots}) for {xp_cost} XP. '
@@ -1430,6 +1478,9 @@ def import_sheet(name):
         # The export knows nothing of Ingrained Discipline: keep the mark on powers an
         # approved spend bought, or they would count toward the rating (#530).
         reconcile_imported_sheet(cc_data, char_row.character_name)
+        # Nor of nicknames and links: staff are shown them on the import, and approval brings
+        # them up to date with the sheet it replaces.
+        carry_links(existing.character_data if existing else None, cc_data)
     except Exception as exc:
         logger.warning('RoD sheet import mapping error for %s: %s', name, exc)
         flash('Could not parse the sheet data. Please contact staff for help.', 'danger')
@@ -1509,6 +1560,25 @@ def changelog(name):
     return render_template(template, char=char_row, entries=entries, namesake_hidden=namesake_hidden)
 
 
+@bp.route('/<name>/sheet/coterie-assets', methods=['POST'])
+@require_character_owner
+@_limit("10 per minute")
+def set_coterie_assets(name):
+    """Player: record which backgrounds and merits are coterie assets, donated or purchased.
+    A record on the sheet only: it donates nothing (that is the coterie page's request)."""
+    from app.character_sheet import change_sheet
+    char_row = find_character(name)
+    if not char_row:
+        abort(404)
+    draft = CharacterDraft.query.filter_by(roster_character_id=char_row.id, status='approved').first()
+    flash(*change_sheet(draft, request.form.get('sheet', ''),
+                        lambda data: ('', apply_coterie_form(data, request.form)),
+                        staff_user=f'player:{session.get("discord_name", "unknown")}',
+                        action_type='player_coterie_assets', target=char_row.character_name,
+                        says='Coterie assets recorded'))
+    return redirect(url_for('player.view_sheet', name=name))
+
+
 @bp.route('/<name>/sheet')
 @require_character_owner
 def view_sheet(name):
@@ -1531,6 +1601,9 @@ def view_sheet(name):
             except (json.JSONDecodeError, TypeError):
                 sheet_data = None
 
+    from app.character_sheet import sheet_mark
     return render_template('player/sheet.html', char=char, sheet_data=sheet_data, draft=draft,
+                           advantage_sections=_advantage_sections(sheet_data, char_row),
+                           coterie_rows=coterie_rows(sheet_data), sheet_mark=sheet_mark(draft),
                            ingrained_power_flags=ingrained_orphan_flags(sheet_data) if sheet_data else [],
                            chronicle_tenets=_get_chronicle_tenets())

@@ -9,7 +9,7 @@
  * for background stories and copies granted backgrounds to the roster on
  * approval.
  */
-import { Character } from "./Character"
+import { Character, MeritFlaw } from "./Character"
 import { getKnownBackgroundNames } from "./MeritsAndFlaws"
 import { PredatorTypes } from "./PredatorType"
 import { PredatorTypeName } from "./NameSchemas"
@@ -48,12 +48,18 @@ export const withPredatorTypeGrants = <T>(characterData: T): T => {
     return { ...characterData, predator_type_grants: predatorTypeGrants(character) }
 }
 
+/** Bought after approval under a nickname of its own (the web app gives it an 8-character id):
+ * another one than what the predator type gave under that name. */
+export const boughtUnderANickname = (item: Pick<MeritFlaw, "uid">): boolean => /^[0-9a-f]{8}$/.test(item.uid ?? "")
+
 /**
  * The sheet's backgrounds, merits and flaws with predator-type grants folded in,
- * for display. A grant the player raised in Freebies keeps the higher rating.
+ * for display. A grant the player raised in Freebies keeps the higher rating. One lost in
+ * play is left out, and so is one raised under its other name (Retainers, as Retainer),
+ * whose entry the web app gives the grant's id.
  */
 export const listsWithPredatorTypeGrants = (
-    character: Pick<Character, "predatorType" | "age_category" | "backgrounds" | "merits" | "flaws">
+    character: Pick<Character, "predatorType" | "age_category" | "backgrounds" | "merits" | "flaws" | "lost_grants">
 ): Pick<Character, "backgrounds" | "merits" | "flaws"> => {
     const lists = {
         backgrounds: [...(character.backgrounds ?? [])],
@@ -61,8 +67,11 @@ export const listsWithPredatorTypeGrants = (
         flaws: [...character.flaws],
     }
     for (const grant of predatorTypeGrants(character)) {
+        const id = `predator:${grant.name.toLowerCase()}`
+        const raised = !grant.name.startsWith("Allies") && [...lists.backgrounds, ...lists.merits].some((i) => i.uid === id)
+        if (raised || character.lost_grants?.includes(id)) continue
         const list = grant.type === "flaw" ? lists.flaws : grant.background ? lists.backgrounds : lists.merits
-        const existing = list.findIndex((item) => item.name === grant.name)
+        const existing = list.findIndex((item) => item.name === grant.name && !boughtUnderANickname(item))
         if (existing >= 0) {
             if (list[existing].level < grant.level) list[existing] = { ...list[existing], level: grant.level }
             continue

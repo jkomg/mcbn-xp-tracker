@@ -212,7 +212,7 @@ describe("the sheet's flaw list", () => {
                 <SheetMeritsAndFlaws options={options(character)} />
             </MantineProvider>
         )
-        expect(screen.getByTestId("flaw-background")).toHaveTextContent("on Haven")
+        expect(screen.getByTestId("owner-note")).toHaveTextContent("on Haven")
     })
 
     it("shows a flaw picked at the predator type under its background too", () => {
@@ -231,7 +231,7 @@ describe("the sheet's flaw list", () => {
             </MantineProvider>
         )
         expect(screen.getByText("Creepy")).toBeInTheDocument()
-        expect(screen.getByTestId("flaw-background")).toHaveTextContent("on Haven")
+        expect(screen.getByTestId("owner-note")).toHaveTextContent("on Haven")
     })
 
     it("shows nothing extra for an unlinked flaw or a link to a background the sheet lacks", () => {
@@ -244,6 +244,6 @@ describe("the sheet's flaw list", () => {
                 <SheetMeritsAndFlaws options={options(character)} />
             </MantineProvider>
         )
-        expect(screen.queryByTestId("flaw-background")).toBeNull()
+        expect(screen.queryByTestId("owner-note")).toBeNull()
     })
 })

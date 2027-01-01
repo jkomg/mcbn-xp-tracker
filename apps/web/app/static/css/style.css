@@ -2081,6 +2081,8 @@ body.login-page {
   padding: 2px 6px;
   margin-top: 4px;
 }
+/* Under the advantage it belongs to or came from (player/_advantages.html) */
+.sheet-trait-child { margin-left: 14px; border-left: 1px solid var(--border); }
 .sheet-specialty-row {
   font-size: 10px;
   color: var(--text-faint);

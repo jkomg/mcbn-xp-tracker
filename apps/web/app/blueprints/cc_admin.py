@@ -51,6 +51,7 @@ from app.cc_schema import (
     is_outdated,
     schema_changes_since,
 )
+from app.background_owners import attached_backgrounds, nickname_problems, owner_note
 from app.cc_background_stories import (
     LORESHEET_CATALOG_UNAVAILABLE,
     background_overflow,
@@ -64,6 +65,8 @@ from app.cc_background_stories import (
     roster_story_records,
 )
 from app import cc_merit_restrictions as merit_rules
+from app import restriction_check
+from app.sheet_import_links import carry_links, links_not_carried
 from app.cc_ceremonies import ceremony_prerequisite_problems
 from app.cc_discipline_powers import discipline_power_heading, discipline_power_report
 from app.cc_ingrained_powers import ingrained_orphan_flags, missing_bought_flags, reconcile_imported_sheet
@@ -260,6 +263,8 @@ def _ingrained_consent_note(consent_to):
 # Statuses a draft's review page offers Approve / Request revision for. The
 # Ingrained Discipline warnings show for exactly these, so they cannot drift.
 _DECIDABLE_STATUSES = ('submitted', 'revision_requested')
+bp.add_app_template_filter(attached_backgrounds, 'attached_backgrounds')
+bp.add_app_template_filter(owner_note, 'owner_note')  # which background an entry belongs to
 bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
 bp.add_app_template_filter(mystic_powers_display, 'mystic_powers')  # Mystic of the Void picks on the sheets (#545)
 
@@ -615,6 +620,7 @@ def _render_draft_review(draft, char_data, catalog, catalog_problem, template):
         loresheet_rulings=loresheet_ruling_check(char_data, catalog, catalog_problem),
         background_overflow=background_overflow(char_data),
         backgrounds_problem=backgrounds_problem(char_data),
+        nickname_problems=nickname_problems(char_data),
         sect_note=sect_rules.review_note(char_data, _review_clan(char_data)),
         coterie_plan=cc_coterie_plan.review_pick(char_data),
         # Approval only files a sect for a new roster entry; a linked one keeps its own.
@@ -647,6 +653,7 @@ def _render_draft_review(draft, char_data, catalog, catalog_problem, template):
         mystic_decidable=draft.status in _DECIDABLE_STATUSES,
         decidable_statuses=_DECIDABLE_STATUSES,
         ingrained_consent=ingrained_consent_discipline(char_data),
+        restriction_checks=(restriction_check.sheet_checks(char_data) if draft.status in _DECIDABLE_STATUSES else []),
         reviewed_fingerprint=review_fingerprint(draft),
         cc_xp_budget=cc_xp_budget,
         cc_xp_spent=cc_xp_spent,
@@ -824,6 +831,11 @@ def draft_approve(draft_id):
     if refusal:
         flash(refusal, 'danger')
         return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+    checks = restriction_check.sheet_checks(_safe_char_data(draft))
+    unchecked, checked = restriction_check.refusal(checks, request.form), restriction_check.note(checks)
+    if unchecked:
+        flash(unchecked, 'danger')
+        return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
 
     roster_row = _find_roster_row(draft, char_name)
     if roster_row is None and ambiguous_character_names(char_name):
@@ -972,6 +984,8 @@ def draft_approve(draft_id):
         details += f'; sect {new_char.sect or "none"} ({sect_source})'
     if consent_to is not None:
         details += f'; {_ingrained_consent_note(consent_to)}'
+    if checked:
+        details += f'; {checked}'
     if unblanked:
         details += f'; rating reduced blanked dots: {", ".join(unblanked)}'
     if rerated:
@@ -1187,6 +1201,7 @@ def _import_review_context(draft):
             current_damaged=current_damaged,
             first_time=first_time,
             ingrained_consent=ingrained_consent_discipline(_safe_char_data(draft)),
+            restriction_checks=restriction_check.sheet_checks(_safe_char_data(draft)),
             # The RoD export carries no merit/flaw detail; staff set it here (#532).
             detail_slots=import_detail_slots(_safe_char_data(draft)),
             detail_flags=detail_review_flags(_safe_char_data(draft)),
@@ -1194,6 +1209,9 @@ def _import_review_context(draft):
             detail_max_length=DETAIL_MAX_LENGTH,
             # Powers bought through Ingrained Discipline that this import does not list (#530).
             ingrained_missing_flags=missing_bought_flags(_safe_char_data(draft), draft.character_name or ''),
+            # Nicknames and links of the living sheet that approval cannot carry over.
+            lost_links=links_not_carried(current_draft.character_data if current_draft else None,
+                                         _safe_char_data(draft)),
             # Banned loresheets the import holds (#568): the character was already approved
             # or imported, so a warning only, like the draft review's.
             loresheet_ban_violations=ban_problems(_safe_char_data(draft)),
@@ -1358,6 +1376,11 @@ def sheet_import_approve(draft_id):
     if refusal:
         flash(refusal, 'danger')
         return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
+    checks = restriction_check.sheet_checks(_safe_char_data(draft))
+    unchecked, checked = restriction_check.refusal(checks, request.form), restriction_check.note(checks)
+    if unchecked:
+        flash(unchecked, 'danger')
+        return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
 
     replaced = None
     if draft.roster_character_id:
@@ -1378,6 +1401,8 @@ def sheet_import_approve(draft_id):
     if isinstance(approved_data, dict) and approved_data:
         roster_name = db.session.get(DbCharacter, draft.roster_character_id) if draft.roster_character_id else None
         reconcile_imported_sheet(approved_data, (roster_name.character_name if roster_name else draft.character_name) or '')
+        for line in carry_links(replaced, approved_data):
+            flash(f'Not carried over from the sheet it replaces: {line}. Set it on Edit Sheet.', 'warning')
         draft.character_data = json.dumps(approved_data)
 
     draft.status = 'approved'
@@ -1390,6 +1415,8 @@ def sheet_import_approve(draft_id):
     details = f'Approved sheet import {draft.id}'
     if consent_to is not None:
         details += f'; {_ingrained_consent_note(consent_to)}'
+    if checked:
+        details += f'; {checked}'
     # Target the linked roster character's current name: a rename does not touch
     # the import draft's own character_name, and the entry must follow renames of
     # this character only.
@@ -1441,7 +1468,11 @@ def draft_delete(draft_id):
             if confirm.lower() != (roster_row.character_name or '').lower():
                 flash('Confirmation name did not match — roster entry was NOT deleted.', 'danger')
                 return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
-            db.session.delete(roster_row)
+            refusal = db_service.delete_refusal(roster_row)
+            if refusal:
+                flash(refusal, 'danger')
+                return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+            db_service.stage_character_delete(roster_row)
 
     # An approved draft is the character's living sheet: deleting it alone, with the
     # character staying, is a change to their sheet and goes into the changelog.

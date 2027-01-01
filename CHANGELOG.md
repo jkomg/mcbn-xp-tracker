@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- **Edit Sheet shows the specialties chosen at character creation.** It said "No specialties
+  on file" for a sheet made in the creator, and adding one there hid the player's own. Adding
+  or removing one now keeps them, and one for Animal Ken shows on the sheet. A sheet where this already happened still holds them in
+  `skillSpecialties` in its JSON.
+- **Small fixes from staff testing.** The roster page has View Sheet beside Edit Sheet. The
+  spend form says in red that nothing was sent when a nickname or sphere is missing. A provided
+  background typed as "Resources 2" is Resources at 2 dots.
+- **A loresheet dot can't be paid for twice in the creator.** One bought with Freebies could be
+  bought again with Starting XP, or the other way round, and the second payment gave nothing.
+  Each step now says the dot is already held. A sheet that has both shows the dot once. The
+  spend form and the bot refuse a request for a loresheet dot the sheet already has, as
+  approval does.
+- **XP turns Beautiful into Stunning.** Stunning takes Beautiful's place and its 2 dots count, so
+  the upgrade is 6 XP, with Starting XP in the creator and with an XP request afterwards, a
+  Siren's Beautiful included. Reversing it gives Beautiful back. Before, the creator refused it
+  and an approved request left both on the sheet. Beautiful is only ever 2 dots and Stunning 4,
+  and a request for anything else, or from the wrong Current Dots, is refused with the reason.
+- **Deleting a character who is in a coterie says why it can't.** It gave a server error and kept
+  the character. Staff are now told to remove them from the coterie first, and that what they
+  donated leaves with them; old invitations go with the character. The roster page, CC Admin and
+  `/lasombra delete` all do this. An active character's roster page
+  says how to get to Delete Character, and Delete Sheet says the character stays.
+- **The spend form fills in New Dots.** When it reads Current Dots off the sheet, or the
+  player types them, New Dots becomes one more, unless the player already asked for more. The
+  "This is an In-Clan Discipline" tick is gone from the spend and wish list forms: the
+  category already says so, and it never changed the price.
+- **Reverse a purchase from the sheet.** Edit Sheet lists the character's approved XP
+  purchases, each with the same Reverse as Spend History, which stays. The roster page has a
+  button to the list, and XP Audit has Reverse on each approved spend. Staff return to the page
+  they started from. Dots from character creation, Starting XP included, have no Reverse:
+  there is no approved request to reverse.
 - **Every character has a sheet changelog.** An expandable panel on the staff roster
   page, the player's character page and the full sheet lists what happened to the sheet:
   staff edits with old and new values, approved imports, spends, reversals, refunds, XP
@@ -33,6 +64,67 @@
   one's name loses its entries from before that deletion, and
   a new character does not inherit the entries of a deleted one with the same name.
   `reverse_spend` entries now follow a rename too; they were left under the old name.
+
+- **Main advantages have nicknames, and what belongs to them says so.** Each Haven, Mask,
+  Fame, Mawla, Retainer, Ally, Resources, Contacts and Herd is given a nickname ("Haven (The
+  Loft)"), and each Influence is named by its sphere, from the standard list (one a loresheet gives
+  too). A character can have several of each, though the Backgrounds tracker still keeps one
+  row per background name. Additions
+  and flaws (Library, Creepy, Zeroed, Cobbler, Known Corpse, Known Blankbody, ...) are linked
+  to the one they are part of, or marked "Disassociated" when they outlive it.
+  - **An Ally is one thing**, made of its Effectiveness and its Reliability. Either may be 0.
+  - **What an Ally, Retainer or Mawla provides is not the character's own.** It is listed
+    under them, marked contingent, costs no XP, and is never raised, donated or counted as
+    the character's. Staff can record the same for what any other advantage or a loresheet
+    grants.
+  - **Related advantages are listed together**, not in the order they were added: additions and
+    flaws under their Haven, Mask or Ally, what a loresheet gives under that loresheet, and the
+    coterie's domain, advantages and flaws in a section of their own (`sheet_groups.py`).
+  - *Players:* the creator asks for the nickname beside each pick and offers it for each
+    addition; a sheet cannot be submitted without them (one a
+    loresheet gives is named for it, except an Influence). No two of a kind can share a
+    nickname, so no two Influences a sphere. The spend form asks which one a
+    purchase raises or belongs to, or for a new one's nickname. A "Coterie assets" list, in the
+    creator and on the sheet page, records what was donated to or purchased for the coterie
+    (a record only, for a later coterie asset list; audited as `player_coterie_assets`). It is
+    not on the spend form (the sheet page lists merits too, since that is where a bought
+    background is kept), and what a predator type or loresheet gave can't be marked.
+  - *Staff:* Edit Sheet's "What Belongs to What" card sets nicknames and links, adds what
+    someone provides, and has "remove from the sheet" for each: it takes the advantage and
+    everything linked off, less what staff keep as Disassociated. No XP comes back: reversing
+    the purchase is what returns XP. Staff tick which additions with no recorded owner go too. The wiki's stats follow; the Backgrounds
+    tracker and coterie donations do not. Audited as `staff_sheet_belongs_to`.
+  - *Existing sheets* keep working without nicknames. With one Haven a link is worked out;
+    with several it reads "not recorded" until staff set it. Two without nicknames show as
+    "#1" and "#2".
+  - *Reversals* find an advantage whatever its capitals and spacing, with no extra prompt, and use the record: what belonged to the removed one goes with it, or stays as
+    Disassociated if staff leave it. If a purchase's item can't be told (the sheet was
+    imported again), staff pick the entry or refund alone.
+  - The sheet pages now also list backgrounds that were left out of "Merits &
+    Backgrounds". The spend form no longer keeps the last trait's Current Dots.
+  - Kept in the sheet's JSON and the spend's existing `power_name`; no schema change. A
+    wish list item that needs a nickname or an owner opens the spend form filled in, and leaves
+    the list once submitted. A re-imported sheet keeps nicknames, links and Mystic of the
+    Void's powers where it is certain which entry is which, and the import's review page lists
+    the rest (`sheet_import_links.py`). The
+    creator still holds one of each; more are bought after approval. An addition can't be
+    requested for a main advantage whose own request is still waiting. Side Hustler, Check
+    the Trunk, City Secrets and Untouchable are specific already: they are not linked. A
+    purchase of one made without a nickname (before this, or by the bot) is never taken to be
+    one bought with a nickname when it is reversed: staff pick, or refund alone.
+
+- **Mystic of the Void bought with XP follows the creation rules** (`mystic_spend.py`). The spend
+  form asks for the Oblivion powers: one at one dot, three at two dots, which is for Hecata and
+  Lasombra only and replaces one dot. Known powers and those above the character's Oblivion
+  dots are refused, when asked for and again at approval. The powers go on the sheet and into
+  the audit entry, and reversing two dots puts the earlier power back. A request already waiting
+  without powers has to be denied and asked for again.
+
+- **Approving a cult item asks the storyteller to tick that they checked its restrictions**
+  (`restriction_check.py`). It covers merits and flaws flagged in Merit & Flaw Restrictions and the
+  cult loresheets listed in `packages/rules/merit_restrictions.json`, on an XP purchase, a new
+  character and a sheet import. The tick is in the audit entry, which the player can read. Nothing
+  is refused for a missing faction. Bulk approval skips these requests.
 
 - **Reversing an approved spend is one commit (Refs #589, #600).** The sheet undo was
   saved first, the refund second and the audit entry third, so a failure in between could

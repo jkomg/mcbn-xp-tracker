@@ -7,6 +7,9 @@ Shared rule artifacts used by both `apps/web` and `apps/bot`.
 - `xp_costs.json`: canonical XP spend formula definitions.
   `Ingrained Discipline power` (#530) costs its level × 5, levels 1-3.
 - `clan_disciplines.json`: in-clan Disciplines by clan, for pricing Starting XP purchases.
+- `background_nicknames.json`: the main advantages that need a nickname, and who can
+  provide backgrounds. Read by the creator (`backgroundOwners.ts`) and by
+  `apps/web/app/background_owners.py`.
 - `background_stories.json`: which backgrounds and flaws need a write-up in the
   character creator, and the questions to ask (#494). Read by the creator and by
   `apps/web/app/cc_background_stories.py`, which refuses a submission with any missing.
@@ -26,6 +29,8 @@ Shared rule artifacts used by both `apps/web` and `apps/bot`.
   item in the catalogue's Cult category flagged for staff. Read by the creator
   (`meritRestrictions.ts`) and by `apps/web/app/cc_merit_restrictions.py`. Staff
   override or lift a default in CC Admin; no database row is needed for it to apply.
+  Its `cult_loresheets` are the loresheets, by catalogue id, that staff are asked to check
+  like a flagged merit (`apps/web/app/restriction_check.py`).
 - `influence_spheres.json`: the influence spheres for Allies, Contacts and Influence,
   each with what one to five dots can do.
 - `server_calendar.json`: Server Time (#501).

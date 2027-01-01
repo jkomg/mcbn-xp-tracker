@@ -106,6 +106,8 @@ def test_a_loresheet_with_no_rating_is_one_dot_as_before():
 
 def test_after_an_import_the_lower_dots_of_a_loresheet_are_refused_as_already_held():
     """Through the real routes: import, staff approve, then ask for dot 1 and dot 2."""
+    from unittest import mock
+
     from app.db import CharacterDraft, DbSpendRequest, db
     from tests.approve_helpers import approve_post
     from tests.test_ingrained_powers import NAME, _app, _player, _seed, _staff
@@ -121,10 +123,14 @@ def test_after_an_import_the_lower_dots_of_a_loresheet_are_refused_as_already_he
                         data={'ingrained_consent': '1'}).status_code == 302
 
     for dot, row_id in ((1, 1), (2, 2), (4, 3)):
-        resp = _player(app).post(f'/player/{NAME}/spend', data={
-            'spend_category': 'Loresheet', 'trait_name': 'Stand-in a', 'power_name': '',
-            'justification': 'More study', 'current_dots': '0', 'new_dots': str(dot)},
-            follow_redirects=True)
+        asked = {'spend_category': 'Loresheet', 'trait_name': 'Stand-in a', 'power_name': '',
+                 'justification': 'More study', 'current_dots': '0', 'new_dots': str(dot)}
+        if dot < 4:
+            refused = _player(app).post(f'/player/{NAME}/spend', data=asked, follow_redirects=True)
+            assert b'Spend request submitted' not in refused.data and b'already has dot' in refused.data
+        # Approval refuses one sent before the import, too.
+        with mock.patch('app.character_sheet.held_loresheet_dot', return_value=None):
+            resp = _player(app).post(f'/player/{NAME}/spend', data=asked, follow_redirects=True)
         assert b'Spend request submitted' in resp.data
         text = _staff(app).post(f'/spends/{row_id}/approve',
                                 data={'verified_cost': str(dot * 3)}, follow_redirects=True).data.decode()

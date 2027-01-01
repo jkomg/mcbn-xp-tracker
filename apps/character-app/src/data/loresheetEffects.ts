@@ -289,6 +289,17 @@ export const bloodlineConflict = (
     return other ? `One bloodline per character: you already have ${other.loresheet.name}.` : undefined
 }
 
+/** Why a dot can't be bought again: it is held already, and a second payment gives nothing. */
+export const heldDotReason = (
+    loresheet: Loresheet,
+    dot: LoresheetDot,
+    picked: PickedLoresheetDot[]
+): string | undefined => {
+    const held = picked.find((p) => p.loresheet.id === loresheet.id && p.dot.dot === dot.dot)
+    if (!held) return undefined
+    return `You already have this dot, bought with ${held.via === "freebies" ? "Freebies" : "Starting XP"}.`
+}
+
 const splitTotal = (split: Record<string, number> | undefined, options: string[]) =>
     options.reduce((sum, option) => sum + Math.max(0, Math.floor(split?.[option] ?? 0)), 0)
 

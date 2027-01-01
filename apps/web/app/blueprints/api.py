@@ -2098,7 +2098,8 @@ def delete_character(name):
     """Hard-delete a character roster entry.
 
     Refused with 409 if the character has any XP claims, spend requests, or
-    ledger entries — those characters should be retired/deceased instead.
+    ledger entries — those characters should be retired/deceased instead. Refused
+    with 422 while the character is in a coterie.
     """
     from app.db import db, DbXPClaim, DbSpendRequest, DbLedgerEntry
 
@@ -2119,6 +2120,11 @@ def delete_character(name):
                      'Use retired or deceased status instead of deleting.',
         }), 409
 
+    # Not a 409: the bot reads every 409 here as "has history" and hides the reason.
+    refusal = db_service.delete_refusal(row)
+    if refusal:
+        return jsonify({'error': refusal}), 422
+
     # Parsed after the lookup and history checks so those keep their 404 and 409,
     # but before the delete and the audit entry.
     data, bad_body = _json_object_body()
@@ -2129,7 +2135,7 @@ def delete_character(name):
         return refused
     requester_name = (data.get('requesterDiscordName') or 'bot').strip()
 
-    db.session.delete(row)
+    db_service.stage_character_delete(row)
     db.session.commit()
 
     db_service.log_action(

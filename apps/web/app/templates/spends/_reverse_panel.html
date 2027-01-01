@@ -1,0 +1,19 @@
+{# "Reverse a purchase" on a character's sheet. Needs `reversible`: [(spend, its name)]. #}
+{% from "spends/_reverse_form.html" import reverse_form %}
+<details class="card border-warning mb-4" id="reverse-a-purchase" data-testid="reverse-panel">
+    <summary class="card-header py-2"><i class="bi bi-arrow-counterclockwise"></i> <strong>Reverse a purchase</strong></summary>
+    <div class="card-body">
+        <p class="small text-muted">This gives back the XP, takes what was bought off the sheet, and puts the request back in the pending queue. It is the same as Reverse in XP Spends &gt; History. Dots from character creation aren't listed, even ones bought with Starting XP: only an approved XP request can be reversed.</p>
+        {% for spend, item in reversible %}
+        <details class="border-top py-2">
+            <summary>{{ item }} {{ spend.current_dots }} to {{ spend.new_dots }}<span class="text-muted small">, {{ spend.verified_cost or spend.xp_cost }} XP{% if spend.review_date %}, approved {{ spend.review_date }}{% endif %}</span></summary>
+            <div class="mt-2">{{ reverse_form(spend.row_index, 'sheet') }}</div>
+        </details>
+        {% else %}
+        <p class="mb-0">This character has no approved XP purchases to reverse.</p>
+        {% endfor %}
+    </div>
+</details>
+<script>
+if (window.location.hash === '#reverse-a-purchase') document.getElementById('reverse-a-purchase').open = true;
+</script>

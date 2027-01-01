@@ -7,6 +7,7 @@ import ErrorDetails from "~/components/ErrorDetails"
 import ResetModal from "../../components/ResetModal"
 import CoterieChoice from "./CoterieChoice"
 import { Character, InMemoriamEra } from "../../data/Character"
+import { nicknameProblems } from "../../data/backgroundOwners"
 import { getMissingStories } from "../../data/backgroundStories"
 import { characterLoresheetEffects } from "../../data/loresheetGrants"
 import { heldSpecialtyConflicts, loresheetGrantProblems } from "~/data/loresheetClashes"
@@ -123,6 +124,8 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
 
     // The server refuses a submission with these missing too (#494).
     const missingStories = getMissingStories(character)
+    // A Haven, Mask, Ally and the like need a nickname. The server refuses without one too.
+    const unnamed = nicknameProblems(character)
     // What loresheet dots grant, and choices about them still to make (#479).
     // The server refuses a submission with an open choice too.
     const loresheetEffects = characterLoresheetEffects(character)
@@ -158,6 +161,7 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
     const submitBlocked =
         submitStatus === "submitting" ||
         missingStories.length > 0 ||
+        unnamed.length > 0 ||
         loresheet.open.length > 0 ||
         forbiddenSpecialties.length > 0 ||
         grantProblems.length > 0 ||
@@ -655,6 +659,18 @@ const Final = ({ character, setCharacter, setSelectedStep, draftId, onFlushSave,
                             >
                                 {detailProblems.join("; ")}. Fill them in on the Freebies step (or the
                                 Predator Type step for ones it gave you), then submit.
+                            </Alert>
+                        ) : null}
+
+                        {unnamed.length > 0 ? (
+                            <Alert
+                                data-testid="final-nickname-problems"
+                                color="yellow"
+                                variant="light"
+                                icon={<IconAlertCircle size={16} />}
+                                title="Name your backgrounds"
+                            >
+                                {unnamed.join("; ")}. Fill this in on the Background Stories step, then submit.
                             </Alert>
                         ) : null}
 

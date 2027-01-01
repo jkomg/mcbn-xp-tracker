@@ -197,3 +197,50 @@ def test_staff_edit_sheet_can_set_an_ingrained_discipline_the_submit_check_would
     with app.app_context():
         draft = CharacterDraft.query.filter_by(character_name='Specialized Sam', status='approved').first()
         assert json.loads(draft.character_data)['flaws'][0]['detail'] == 'Potence'
+
+
+CREATED = {'skills': {'firearms': 2, 'brawl': 1}, 'skillSpecialties': [{'skill': 'brawl', 'name': 'Boxing'}],
+           'predatorType': {'name': 'Alleycat', 'pickedSpecialties': [{'skill': 'firearms', 'name': 'Pistols'}]}}
+
+
+def test_adding_one_keeps_what_was_chosen_at_creation():
+    """The creator keeps its specialties in lists of its own, which the new dict replaces."""
+    app = _app()
+    _seed(app, CREATED)
+    _staff_client(app).post('/roster/Specialized Sam/skill-specialty', data={
+        'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw', **sheet_fields(app, 'Specialized Sam')})
+    assert _current_specialties(app) == {'brawl': ['Boxing'], 'firearms': ['Pistols', 'Quickdraw']}
+
+
+def test_one_chosen_at_creation_can_be_removed():
+    app = _app()
+    _seed(app, CREATED)
+    _staff_client(app).post('/roster/Specialized Sam/skill-specialty', data={
+        'action': 'remove', 'skill': 'brawl', 'specialty': 'Boxing', **sheet_fields(app, 'Specialized Sam')})
+    assert _current_specialties(app) == {'brawl': [], 'firearms': ['Pistols']}
+
+
+def test_a_skill_of_two_words_goes_where_the_sheet_looks():
+    app = _app()
+    _seed(app, {'skills': {'animal ken': 2}, 'skillSpecialties': [{'skill': 'animal ken', 'name': 'Dogs'}]})
+    for action, specialty, left in (('add', 'Cats', ['Dogs', 'Cats']), ('add', 'dogs', ['Dogs', 'Cats']), ('remove', 'Dogs', ['Cats'])):
+        _staff_client(app).post('/roster/Specialized Sam/skill-specialty', data={
+            'action': action, 'skill': 'Animal Ken', 'specialty': specialty, **sheet_fields(app, 'Specialized Sam')})
+        assert _current_specialties(app) == {'animal_ken': left}
+
+
+def test_one_stored_under_the_old_spelling_can_be_removed():
+    app = _app()
+    _seed(app, {'skill_specialties': {'animal ken': ['Dogs'], 'animal_ken': ['Cats']}})
+    _staff_client(app).post('/roster/Specialized Sam/skill-specialty', data={
+        'action': 'remove', 'skill': 'animal ken', 'specialty': 'Dogs', **sheet_fields(app, 'Specialized Sam')})
+    assert _current_specialties(app) == {'animal ken': [], 'animal_ken': ['Cats']}
+
+
+def test_a_damaged_list_is_left_for_staff_to_mend():
+    app, damaged = _app(), {'skillSpecialties': [{'skill': 'brawl', 'name': 7}]}
+    _seed(app, damaged)
+    assert _staff_client(app).post('/roster/Specialized Sam/skill-specialty', data={
+        'action': 'add', 'skill': 'Brawl', 'specialty': 'Boxing', **sheet_fields(app, 'Specialized Sam')}).status_code == 302
+    with app.app_context():
+        assert json.loads(CharacterDraft.query.one().character_data) == damaged

@@ -1,3 +1,4 @@
+{%- from 'player/_owner_note.html' import owner_note -%}
 {# The draft review page below its header, up to the actions: what draws the draft's own data (#598). #}
   {% if schema_outdated %}
   <div class="alert alert-warning py-2 small">
@@ -137,7 +138,7 @@
   {% if merit_notes.flags %}
   <div class="alert alert-info py-2 small" data-testid="merit-restriction-flags">
     <strong>Flagged for staff review.</strong>
-    Allowed at creation, but staff asked to look at these. This does not block approval or change the draft.
+    Allowed at creation, but staff asked to look at these. Approving asks you to tick that you checked them.
     <ul class="mb-0 mt-1">
       {% for f in merit_notes.flags %}
       <li><strong>{{ f.name }}</strong>{% if f.level %} ({{ f.level }} dot{{ '' if f.level == 1 else 's' }}){% endif %}{% if f.granted %} <span class="badge bg-secondary">granted</span>{% endif %}{% if f.reason %} — {{ f.reason }}{% endif %}</li>
@@ -378,13 +379,29 @@
     <div class="card-body">
       <ul class="mb-0 ps-3">
         {% for b in backgrounds %}
-          <li data-testid="background-row">{{ b|with_detail }} (•{{ b.get('level', '') }})</li>
+          <li data-testid="background-row">{{ b|with_detail }} (•{{ b.get('level', '') }}){{ owner_note(b, char_data) }}</li>
         {% endfor %}
         {% for g in predator_type_grants %}
           <li data-testid="predator-type-grant">{{ g.name }} (•{{ g.level }})
             <span class="badge bg-secondary">From predator type{% if g.type == 'flaw' %} · flaw{% endif %}</span></li>
         {% endfor %}
       </ul>
+    </div>
+  </div>
+  {% endif %}
+
+  {% set attached = char_data|attached_backgrounds %}
+  {% if attached or nickname_problems %}
+  <div class="card mb-3" data-testid="attached-backgrounds">
+    <div class="card-header py-2 fw-semibold">Provided by an Ally, Retainer or Mawla</div>
+    <div class="card-body">
+      {% if attached %}
+      <p class="text-muted small mb-1">Not the character's own. They cost no XP.</p>
+      <ul class="mb-0 ps-3">
+        {% for a in attached %}<li>{{ a.name }} (•{{ a.get('level', '') }}){{ owner_note(a, char_data) }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+      {% if nickname_problems %}<div class="text-warning small mt-1">Not filled in: {{ nickname_problems|join('; ') }}.</div>{% endif %}
     </div>
   </div>
   {% endif %}
@@ -402,7 +419,7 @@
           <div class="text-muted small mb-1">Merits</div>
           <ul class="mb-0 ps-3">
             {% for m in merits %}
-              <li>{{ m|with_detail }} (•{{ m.get('level', '') }})
+              <li>{{ m|with_detail }} (•{{ m.get('level', '') }}){{ owner_note(m, char_data) }}
                 {%- set flag = ls_check.merit_flags.get(loop.index0) %}
                 {% if flag == 'incompatible' %}<span class="badge bg-warning text-dark">Not open to clan</span>
                 {% elif flag == 'unchecked' %}<span class="badge bg-secondary">Clan not checked</span>{% endif %}
@@ -416,7 +433,7 @@
           <div class="text-muted small mb-1">Flaws</div>
           <ul class="mb-0 ps-3">
             {% for f in flaws %}
-              <li>{{ f|with_detail }} (•{{ f.get('level', '') }})</li>
+              <li>{{ f|with_detail }} (•{{ f.get('level', '') }}){{ owner_note(f, char_data) }}</li>
             {% endfor %}
           </ul>
         </div>

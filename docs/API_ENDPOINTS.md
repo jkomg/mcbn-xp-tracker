@@ -870,6 +870,11 @@ levels bought and pending must total 3 or less, and the character must not
 hold it already, otherwise the response is 400 with the reason in `error`.
 Staff approval re-checks all of this before charging XP.
 
+**Refused with 400 and the reason in `error`:** a loresheet dot the approved
+sheet already holds, and Beautiful or Stunning at other dots than they have.
+Beautiful is 0 to 2. Stunning is 0 to 4, or 2 to 4 (6 XP) for a character with
+Beautiful, which it replaces.
+
 **Response 201:**
 ```json
 {
@@ -1351,9 +1356,10 @@ Called by the bot during `/lasombra delete` (staff-only, no-history characters o
 { "ok": true, "character_name": "Astrid" }
 ```
 
-**Response 400:** The body is not a JSON object (`invalid_body`), or a lone UTF-16 surrogate in any field (`unencodable_text`). Both are checked after the 404 and 409 below and before anything is deleted, so a missing or history-bearing character answers 404 or 409 whatever the body.
+**Response 400:** The body is not a JSON object (`invalid_body`), or a lone UTF-16 surrogate in any field (`unencodable_text`). Both are checked after the 404, 409 and 422 below and before anything is deleted, so a missing or history-bearing character answers 404 or 409 whatever the body.
 **Response 404:** Character not found.
 **Response 409:** Character has existing history — retire or mark deceased instead.
+**Response 422:** Character is in a coterie, named in `error`. Staff remove them on the coterie's Manage page first. Checked after the 409. (Not a 409 itself: the bot shows its own "existing history" text for those.)
 
 ---
 

@@ -16,7 +16,7 @@ import { loresheetMeritName } from "~/data/loresheetEffects"
 import { listsWithGrants, loresheetGrantLists } from "~/data/loresheetGrants"
 import { computeCcXpSpent } from "~/generator/ccXp"
 import { getLoresheetById } from "~/data/Loresheets"
-import { addCcPurchase, advantageProblem, ccPurchasesSpent, purchasableAdvantages } from "~/generator/ccPurchases"
+import { addCcPurchase, advantageProblem, ccPurchasesSpent, forgetMissingPurchases, purchasableAdvantages, removeCcPurchase, revalidateCcPurchases, withoutCcPurchases } from "~/generator/ccPurchases"
 import { getApplicableMeritFlawModifiers } from "~/character_sheet/utils/meritFlawMatcher"
 import LoresheetPicker from "~/generator/components/LoresheetPicker"
 import MeritsAndFlawsPicker from "~/generator/components/MeritsAndFlawsPicker"
@@ -216,5 +216,76 @@ describe("taking the Stunning dot", () => {
             expect(dot(2)).toBeEnabled()
             expect(card).not.toHaveTextContent("clashes with")
         })
+        it(`${where}: a dot bought on the other step can't be bought again`, () => {
+            const inFreebies = { name: loresheetMeritName(angel(), angelDot(1)), level: 1, summary: "", excludes: [], type: "merit" as const, loresheet_id: ANGEL, loresheet_dot: 1 }
+            const inXp = { loresheet_id: ANGEL, dot: 1 }
+            const other = Picker === LoresheetPicker ? { merits: [inFreebies] } : { loresheet_purchases: [inXp] }
+            const saved = renderPicker(draft(other), Picker)
+            const { card, dot } = openAngel()
+            expect(dot(1)).toBeDisabled()
+            expect(card).toHaveTextContent(`You already have this dot, bought with ${Picker === LoresheetPicker ? "Freebies" : "Starting XP"}.`)
+            fireEvent.click(dot(1))
+            expect(saved.current).toMatchObject(other)
+            expect(dot(2)).toBeEnabled()
+        })
+        it(`${where}: a draft that bought a dot on both steps can drop it here`, () => {
+            const inFreebies = { name: loresheetMeritName(angel(), angelDot(1)), level: 1, summary: "", excludes: [], type: "merit" as const, loresheet_id: ANGEL, loresheet_dot: 1 }
+            renderPicker(draft({ merits: [inFreebies], loresheet_purchases: [{ loresheet_id: ANGEL, dot: 1 }] }), Picker)
+            const { dot } = openAngel()
+            expect(dot(1)).toBeEnabled()
+            fireEvent.click(dot(1))
+            expect(dot(1)).toBeDisabled()
+        })
     }
+})
+
+describe("raising Beautiful to Stunning with Starting XP", () => {
+    const names = (c: Character) => c.merits.map((m) => [m.name, m.level])
+    const stunning = { kind: "merit" as const, name: "Stunning", dots: 2 }
+
+    it("replaces the Freebies Beautiful for 6 XP, and undoing gives it back", () => {
+        const start = draft({ merits: [beautiful] })
+        const raised = addCcPurchase(start, stunning)
+        expect(names(raised)).toEqual([["Stunning", 4]])
+        expect(raised.cc_xp_purchases).toEqual([{ ...stunning, from: 2 }])
+        expect(ccPurchasesSpent(raised)).toBe(6)
+        // The Freebies step still sees what was picked there.
+        expect(withoutCcPurchases(raised).merits).toEqual([expect.objectContaining({ name: "Beautiful", level: 2, excludes: beautiful.excludes })])
+        expect(names(removeCcPurchase(raised, 0))).toEqual([["Beautiful", 2]])
+        // Without the Beautiful, 2 dots no longer buy a Stunning.
+        expect(revalidateCcPurchases({ ...withoutCcPurchases(raised), merits: [] }).cc_xp_purchases).toEqual([])
+    })
+
+    it("works on a Beautiful bought with Starting XP too, 12 XP in all", () => {
+        const both = addCcPurchase(addCcPurchase(draft(), { kind: "merit", name: "Beautiful", dots: 2 }), stunning)
+        expect(names(both)).toEqual([["Stunning", 4]])
+        expect(ccPurchasesSpent(both)).toBe(12)
+        expect(forgetMissingPurchases(both).cc_xp_purchases).toHaveLength(2)
+        expect(names(removeCcPurchase(both, 1))).toEqual([["Beautiful", 2]])
+        expect(names(removeCcPurchase(both, 0))).toEqual([])
+    })
+
+    it("counts a Siren's Beautiful, and shows only Stunning", () => {
+        const siren = draft({ predatorType: { ...draft().predatorType, name: "Siren" } })
+        const raised = addCcPurchase(siren, stunning)
+        expect(names(raised)).toEqual([["Stunning", 4]])
+        expect(ccPurchasesSpent(raised)).toBe(6)
+        expect(listsWithGrants(raised).merits.map((m) => m.name)).toEqual(["Stunning"])
+        expect(listsWithGrants(removeCcPurchase(raised, 0)).merits.map((m) => m.name)).toEqual(["Beautiful"])
+    })
+
+    it("still can't be bought beside Ugly, or for 4 dots on top of Beautiful", () => {
+        const merit = purchasableAdvantages(draft()).find((m) => m.name === "Stunning")!
+        expect(advantageProblem(draft({ flaws: [ugly] }), merit, 4)).toBe("Excluded by Ugly")
+        expect(advantageProblem(draft({ merits: [beautiful] }), merit, 4)).toBe("Not available at that rating")
+        expect(advantageProblem(draft(), merit, 4)).toBeNull()
+    })
+
+    it("is offered for 6 XP on the Starting XP step", () => {
+        const saved = renderPicker(draft({ merits: [beautiful] }), LoresheetPicker, false)
+        fireEvent.click(screen.getByRole("tab", { name: /Merits|Advantages/ }))
+        expect(screen.getByText("Stunning (replaces Beautiful 2)")).toBeInTheDocument()
+        fireEvent.click(screen.getByTestId("starting-xp-buy-stunning-2"))
+        expect(names(saved.current)).toEqual([["Stunning", 4]])
+    })
 })

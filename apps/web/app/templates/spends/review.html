@@ -29,7 +29,7 @@
                         {% if spend.power_name %}
                         <div class="text-muted small mt-1">
                             {% if power_name_label %}
-                            <i class="bi bi-flag"></i> <strong>{{ power_name_label }}:</strong> {{ spend.power_name }}
+                            <i class="bi bi-flag"></i> <strong>{{ power_name_label }}:</strong> {{ spend.power_name|spend_owner or spend.power_name }}
                             {% else %}
                             <i class="bi bi-lightning"></i> {{ spend.power_name }}
                             {% endif %}
@@ -87,6 +87,10 @@
             </div>
         </div>
         {% endif %}
+
+        {% for note in mystic_notes %}
+        <div class="alert alert-warning py-2" data-testid="mystic-note"><i class="bi bi-exclamation-triangle"></i> {{ note }}</div>
+        {% endfor %}
 
         {% with gives=loresheet_gives %}{% include 'spends/_loresheet_gives.html' %}{% endwith %}
 
@@ -219,6 +223,7 @@
                             <label for="notes" class="form-label small">Notes <span class="text-muted">(optional, the player can read it in the changelog)</span></label>
                             <textarea class="form-control" id="notes" name="notes" rows="2"></textarea>
                         </div>
+                        {% include "approvals/_restriction_check.html" %}
                         <button type="submit" class="btn btn-success w-100" data-loading-text="Approving…">
                             <i class="bi bi-check-lg"></i> Approve
                         </button>

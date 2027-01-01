@@ -12,6 +12,7 @@ import {
     generatorScrollableContentStyle,
     generatorScrollableShellStyle,
 } from "./sharedGeneratorScrollableLayout"
+import BackgroundOwnersPanel from "./BackgroundOwnersPanel"
 import { nightfallScrollAreaStyles, nightfallScrollbarSize } from "./sharedScrollAreaStyles"
 import { GeneratorStepHero, getGeneratorFieldStyles } from "./sharedGeneratorUi"
 
@@ -83,6 +84,14 @@ const BackgroundStoriesPicker = ({ character, setCharacter, nextStep }: Backgrou
                                     None of your backgrounds or flaws need a write-up.
                                 </Text>
                             ) : null}
+                            <BackgroundOwnersPanel
+                                character={{ ...character, background_stories: stories }}
+                                onAnswer={(answers) => {
+                                    // An Influence's name is its write-up's sphere.
+                                    if (answers.background_stories) setStories(answers.background_stories)
+                                    setCharacter({ ...character, background_stories: stories, ...answers })
+                                }}
+                            />
                             {required.map((r) => {
                                 const key = r.group.key
                                 const story = stories[key]

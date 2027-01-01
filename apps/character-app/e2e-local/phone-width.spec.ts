@@ -93,6 +93,8 @@ test("a player builds and submits a neonate on a phone", async ({ player }) => {
         .getByTestId("background-story-Adversary-text")
         .fill("Marcus Hale, a Ventrue who lost a feeding ground to her and has not forgotten.")
     await player.getByTestId("background-story-Resources-text").fill("Night-shift pharmacy work and a small inheritance.")
+    await player.getByTestId("nickname-resources").fill("Night pharmacy")
+    await player.getByTestId("nickname-resources").blur()
     await player.getByTestId("background-stories-confirm-button").click()
 
     await expect(player.getByTestId("final-character-name")).toHaveText(name)

@@ -26,6 +26,8 @@
     {% endif %}
 </div>
 
+{% include "spends/_reverse_panel.html" %}
+
 <div class="row g-4">
     <div class="col-lg-8">
         <div class="card">
@@ -85,6 +87,7 @@
                 <div class="collapse" id="delete-confirm">
                     <div class="alert alert-danger mt-2 mb-0 py-2 px-3" style="font-size:0.85rem;">
                         <strong>Delete the living sheet?</strong> The player will need to re-import.
+                        {{ char.character_name }} stays on the roster. To delete the character, use their roster page instead.
                         <form method="POST" action="{{ url_for('roster.edit_sheet', name=char.character_name) }}" class="mt-2">
                             <input type="hidden" name="action" value="delete">
                             {{ sheet_fields() }}
@@ -137,10 +140,100 @@
                     {{ sheet_fields() }}
                     <input type="text" name="skill" value="{{ typed.skill or '' }}" class="form-control form-control-sm" placeholder="Skill (e.g. Firearms)" required>
                     <input type="text" name="specialty" value="{{ typed.specialty or '' }}" class="form-control form-control-sm" placeholder="Specialty (e.g. Quickdraw)" required>
-                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                    <button type="submit" class="btn btn-sm btn-outline-info">
                         <i class="bi bi-plus"></i> Add Specialty
                     </button>
+                    <div class="form-text mt-0">This button saves it. Save Sheet saves only the JSON box.</div>
                 </form>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if draft and owner_form and (owner_form.mains or owner_form.rows or owner_form.people) %}
+        <div class="card border-secondary mb-3" data-testid="belongs-to-card">
+            <div class="card-header py-2">
+                <small class="text-muted" style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.08em;">
+                    <i class="bi bi-diagram-3"></i> What Belongs to What
+                </small>
+            </div>
+            <div class="card-body" style="font-size:0.85rem;">
+                <form method="POST" action="{{ url_for('roster.set_belongs_to', name=char.character_name) }}" class="d-flex flex-column gap-2">
+                    <input type="hidden" name="sheet" value="{{ sheet_mark }}">
+                    {% for main in owner_form.mains %}
+                    <div>
+                        <label for="nick-{{ main.place }}" class="mb-1">{{ main.label }}: {{ 'sphere' if main.choices else 'nickname' }}</label>
+                        {% if main.choices %}
+                        <select name="nick-{{ main.place }}" id="nick-{{ main.place }}" class="form-select form-select-sm{% if not main.nickname %} border-warning{% endif %}">
+                            {% if not main.nickname %}<option value="{{ '' }}" disabled selected>Pick its sphere</option>{% endif %}
+                            {% for name in main.choices %}<option {% if name == main.nickname %}selected{% endif %}>{{ name }}</option>{% endfor %}
+                        </select>
+                        {% else %}
+                        <input type="text" name="nick-{{ main.place }}" id="nick-{{ main.place }}" value="{{ main.nickname }}"
+                               maxlength="{{ nickname_max }}" class="form-control form-control-sm{% if not main.nickname %} border-warning{% endif %}">
+                        {% endif %}
+                        {% if not main.nickname %}<small class="text-warning">Needs a {{ 'sphere' if main.choices else 'nickname' }}.</small>{% endif %}
+                    </div>
+                    {% endfor %}
+                    {% for row in owner_form.rows %}
+                    <div>
+                        <label for="owner-{{ row.place }}" class="mb-1">{{ row.label }}{% if row.attached %} <span class="text-muted">(not the character's own)</span>{% endif %}</label>
+                        <select name="owner-{{ row.place }}" id="owner-{{ row.place }}" class="form-select form-select-sm{% if row.open %} border-warning{% endif %}">
+                            {% for value, text in row.options %}
+                            <option value="{{ value }}" {% if value == row.value %}selected{% endif %}>{{ text }}</option>
+                            {% endfor %}
+                        </select>
+                        {% if row.open %}<small class="text-warning">{{ row.open }}</small>{% endif %}
+                    </div>
+                    {% endfor %}
+                    {% if owner_form.people %}
+                    <fieldset class="border-top pt-2">
+                        <legend class="fs-6 mb-1">Add a background that someone, another advantage or a loresheet provides</legend>
+                        <input type="text" name="add-name" class="form-control form-control-sm mb-1" maxlength="{{ nickname_max }}" placeholder="Background, e.g. Resources" aria-label="Background">
+                        <div class="d-flex gap-1">
+                            <select name="add-dots" class="form-select form-select-sm w-auto" aria-label="Dots">
+                                {% for n in range(1, 6) %}<option value="{{ n }}">{{ n }} dot{{ '' if n == 1 else 's' }}</option>{% endfor %}
+                            </select>
+                            <select name="add-owner" class="form-select form-select-sm" aria-label="Provided by">
+                                {% for value, text in owner_form.people %}<option value="{{ value }}">from {{ text }}</option>{% endfor %}
+                            </select>
+                        </div>
+                    </fieldset>
+                    {% endif %}
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                        <i class="bi bi-check2"></i> Save
+                    </button>
+                </form>
+                {% for main in owner_form.mains %}
+                <details class="mt-2 border-top pt-2">
+                    <summary>{{ main.label }}: remove from the sheet</summary>
+                    <form method="POST" action="{{ url_for('roster.set_belongs_to', name=char.character_name) }}" class="mt-2">
+                        <input type="hidden" name="sheet" value="{{ sheet_mark }}">
+                        <input type="hidden" name="lose" value="{{ main.place }}">
+                        {% if main.linked %}
+                        <p class="mb-1">Everything linked to it goes too. Tick what the character keeps as Disassociated.</p>
+                        {% for place, label in main.linked %}
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="keep-{{ place }}" id="keep-{{ main.place }}-{{ place }}" value="1">
+                            <label class="form-check-label" for="keep-{{ main.place }}-{{ place }}">Keep {{ label }}</label>
+                        </div>
+                        {% endfor %}
+                        {% elif not main.unsettled %}
+                        <p class="mb-1">Nothing is linked to it.</p>
+                        {% endif %}
+                        {% if main.unsettled %}
+                        <p class="mb-1">It is not recorded whose these are. Tick what goes with it; the rest stays.</p>
+                        {% for place, label in main.unsettled %}
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="take-{{ place }}" id="take-{{ main.place }}-{{ place }}" value="1">
+                            <label class="form-check-label" for="take-{{ main.place }}-{{ place }}">Remove {{ label }}</label>
+                        </div>
+                        {% endfor %}
+                        {% endif %}
+                        <button type="submit" class="btn btn-sm btn-outline-danger mt-2">Remove {{ main.label }}</button>
+                    </form>
+                </details>
+                {% endfor %}
+                <div class="form-text mt-2">No XP is charged or returned: to get XP back for a purchase, reverse it instead. Every change is in the character's changelog. The Backgrounds tracker and coterie donations are kept separately: correct those by hand.</div>
             </div>
         </div>
         {% endif %}

@@ -52,7 +52,7 @@ import {
 import { PredatorTypes } from "../../data/PredatorType"
 import { globals } from "../../globals"
 import { Loresheet, LORESHEETS, LoresheetDot } from "~/data/Loresheets"
-import { anyDotSummary, bloodlineConflict, isDotBanned, isSheetClosed, loresheetMeritName, loresheetMeritNames, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
+import { anyDotSummary, bloodlineConflict, heldDotReason, isDotBanned, isSheetClosed, loresheetMeritName, loresheetMeritNames, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
 import { cc } from "~/utils/api"
 import { useMeritRestrictions } from "~/hooks/useMeritRestrictions"
 import {
@@ -64,6 +64,7 @@ import {
 } from "~/data/meritRestrictions"
 import { loresheetDotClash } from "~/data/loresheetClashes"
 import { loresheetGrantLists } from "~/data/loresheetGrants"
+import BackgroundOwnerField from "./BackgroundOwnerField"
 import LoresheetDotEffects from "./LoresheetDotEffects"
 import MysticPowerPicker from "./MysticPowerPicker"
 import { IconCheck } from "@tabler/icons-react"
@@ -625,10 +626,10 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
         }),
         [pickedMeritsAndFlaws, character.clan, character.predatorType, character.loresheet_purchases, character.loresheet_choices, character.skillSpecialties]
     )
-    // Why a dot not yet held can't be taken: a second bloodline, or a merit
+    // Why a dot not picked here can't be taken: bought with Starting XP, a second bloodline, or a merit
     // or flaw it grants that clashes with the sheet (loresheetClashes.ts).
     const dotConflict = (ls: Loresheet, dot: LoresheetDot) =>
-        bloodlineConflict(ls, heldLoresheetDots) ?? loresheetDotClash(ls, dot, freebiesSheet)
+        bloodlineConflict(ls, heldLoresheetDots) ?? heldDotReason(ls, dot, heldLoresheetDots) ?? loresheetDotClash(ls, dot, freebiesSheet)
 
     const predatorTypePickedNames = useMemo(
         () => new Set(character.predatorType.pickedMeritsAndFlaws.map((item) => item.name)),
@@ -731,13 +732,35 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
         setRemainingThinbloodMeritPoints
     }
 
+    // The whole sheet with the picks as they stand, Starting XP purchases included: what a
+    // Haven's nickname and its additions are asked against.
+    const sheetWithPicks = useMemo((): Character => {
+        const picked = new Set(pickedMeritsAndFlaws.map((m) => m.name))
+        const others = (list: MeritFlaw[]) => list.filter((m) => !picked.has(m.name))
+        const bought = new Set((fullCharacter.cc_xp_purchases ?? []).map((p) => p.name))
+        return {
+            ...fullCharacter,
+            backgrounds: others(fullCharacter.backgrounds ?? []).filter((m) => bought.has(m.name)),
+            merits: [
+                ...others(fullCharacter.merits).filter((m) => bought.has(m.name)),
+                ...pickedMeritsAndFlaws.filter((m) => m.type === "merit"),
+            ],
+            flaws: pickedMeritsAndFlaws.filter((m) => m.type === "flaw"),
+        }
+    }, [fullCharacter, pickedMeritsAndFlaws])
+
     const getMeritOrFlawLine = (meritOrFlaw: MeritOrFlaw, type: "flaw" | "merit"): JSX.Element => (
-        <MeritOrFlawCard
-            key={`${type}-${meritOrFlaw.name}`}
-            meritOrFlaw={meritOrFlaw}
-            type={type}
-            {...cardProps}
-        />
+        <React.Fragment key={`${type}-${meritOrFlaw.name}`}>
+            <MeritOrFlawCard meritOrFlaw={meritOrFlaw} type={type} {...cardProps} />
+            {pickedByName.has(meritOrFlaw.name) ? (
+                <BackgroundOwnerField
+                    character={sheetWithPicks}
+                    name={meritOrFlaw.name}
+                    // Only the answers: picks wait for Confirm once Starting XP is spent.
+                    onAnswer={(answers) => setCharacter({ ...character, ...answers })}
+                />
+            ) : null}
+        </React.Fragment>
     )
 
     // The Discipline is required, and must still qualify (#475). Read off the
