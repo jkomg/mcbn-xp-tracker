@@ -294,6 +294,14 @@ audit row is staged. Two staff removing the same row therefore act once: the sec
 reports "already removed" and writes no audit row, no success message and no second
 refund.
 
+**A member removing a creation row (#658).** `creation_remove` used to credit a merit's or
+background's dots to whoever clicked when the member who spent them had left the coterie,
+so the pool could exceed what its members were given. It now shares the staff removal's
+rule (`_refundable_creation_dots`, through `_return_creation_dots`), including the
+departed-owner rule and its limits above, deletes with the same conditional `DELETE`, and
+commits one `coterie_creation_advantage_removed` audit row (actor `player:<character>`)
+with the change, for flaws as well. A refusal writes none.
+
 **Owner check for rows stored before the marker was reserved.** Before this change a
 player could add a pool advantage whose notes were `__creation__`, which the budget
 counts as a creation flaw. A coterie still forming (or sent back to forming) whose
@@ -311,11 +319,11 @@ provenance (`added_by`, `created_at`) needs a manual look. The second lists cote
 whose marker flaws sum above 4 dots.
 
 Still unaudited: members added by staff, invitations (`accept_invitation`, decline,
-revoke), donation requests and cancellations, allocation of creation dots, the
-creation flaw and its removal (`creation_allocate`, `creation_flaw`,
-`creation_remove`; guarded against races as above, but they write no audit row),
-the manage page's description, channel and domain edits, and pool advantages.
-`creation_take_back` (#653) is the exception among the creation routes: it writes a
+revoke), donation requests and cancellations, allocation of creation dots and taking a
+creation flaw (`creation_allocate`, `creation_flaw`; guarded against races as above, but
+they write no audit row), the manage page's description, channel and domain edits, and
+adding a pool advantage. Among the creation routes, `creation_remove` (#658, above) and
+`creation_take_back` (#653) are audited: the latter writes a
 `coterie_creation_dot_taken_back` audit row (actor `player:<character>`, the rating's
 before and after, the pool left) in the same transaction as the change, and none when
 it refuses.

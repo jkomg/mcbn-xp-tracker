@@ -68,6 +68,21 @@
     left, and a damaged part of the sheet.
   - No schema change. Tested on SQLite and `tests/fake_turso.py`, not on real Turso.
 
+- **A member removing a creation merit or background no longer hands its dots to someone
+  else (Fixes #658).** While a coterie is forming, any member can undo an allocation
+  (`creation_remove`). If the member who spent the dots had left, the dots went to
+  whoever clicked: with two members, one spends 2 dots on a Haven and leaves, the other
+  removes it and has 4 dots against a budget of 2. *What changed:* the route uses the
+  staff removal's rule (#656, `_refundable_creation_dots`): the dots go back only to the
+  member who spent them, only while they are a single, active member of the coterie, and
+  only up to what the budget leaves unaccounted for. Otherwise the row still goes, its
+  dots stay spent, and the message says how many were not returned and why. Removing a
+  flaw works as before. *Same limits as the staff removal:* a member renamed since they
+  spent the dots gets none back, and an advantage staff added by hand can make a refund
+  smaller. *Audit:* each removal, flaws included, now commits one
+  `coterie_creation_advantage_removed` row (actor `player:<character>`) with the change;
+  a refusal writes none. Coteries that already gained dots this way are not corrected.
+  No migration.
 - **Staff removing a creation flaw, merit or background while a coterie is forming now
   settles the creation dots (Fixes #656).** Found by the review of #655, not caused by
   it. While forming, a member's flaw gives bonus dots and a merit or background spends
