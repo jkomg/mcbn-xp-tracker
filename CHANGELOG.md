@@ -76,14 +76,29 @@
     imported again), staff pick the entry or refund alone.
   - The sheet pages now also list backgrounds that were left out of "Merits &
     Backgrounds". The spend form no longer keeps the last trait's Current Dots.
-  - Kept in the sheet's JSON and the spend's existing `power_name`; no schema change. Not
-    covered: the Discord bot and the wish list do not ask for a nickname or an owner, and
-    re-importing a sheet drops them and refuses requests that were waiting on them. The
+  - Kept in the sheet's JSON and the spend's existing `power_name`; no schema change. A
+    wish list item that needs a nickname or an owner opens the spend form filled in, and leaves
+    the list once submitted. A re-imported sheet keeps nicknames, links and Mystic of the
+    Void's powers where it is certain which entry is which, and the import's review page lists
+    the rest (`sheet_import_links.py`). The
     creator still holds one of each; more are bought after approval. An addition can't be
     requested for a main advantage whose own request is still waiting. Side Hustler, Check
     the Trunk, City Secrets and Untouchable are specific already: they are not linked. A
     purchase of one made without a nickname (before this, or by the bot) is never taken to be
     one bought with a nickname when it is reversed: staff pick, or refund alone.
+
+- **Mystic of the Void bought with XP follows the creation rules** (`mystic_spend.py`). The spend
+  form asks for the Oblivion powers: one at one dot, three at two dots, which is for Hecata and
+  Lasombra only and replaces one dot. Known powers and those above the character's Oblivion
+  dots are refused, when asked for and again at approval. The powers go on the sheet and into
+  the audit entry, and reversing two dots puts the earlier power back. A request already waiting
+  without powers has to be denied and asked for again.
+
+- **Approving a cult item asks the storyteller to tick that they checked its restrictions**
+  (`restriction_check.py`). It covers merits and flaws flagged in Merit & Flaw Restrictions and the
+  cult loresheets listed in `packages/rules/merit_restrictions.json`, on an XP purchase, a new
+  character and a sheet import. The tick is in the audit entry, which the player can read. Nothing
+  is refused for a missing faction. Bulk approval skips these requests.
 
 - **Reversing an approved spend is one commit (Refs #589, #600).** The sheet undo was
   saved first, the refund second and the audit entry third, so a failure in between could

@@ -4,7 +4,8 @@ Three kinds, set per merit or flaw by name:
 
 ``ban``   not selectable at creation; a player's submission holding it is refused.
 ``cap``   at most N dots chosen at creation; a submission over it is refused.
-``flag``  allowed, but shown to staff on the draft review page.
+``flag``  allowed, but shown to staff, who tick that they checked it before approving
+          (restriction_check.py).
 
 plus ``allow``, which exists only to lift a default (see below).
 
@@ -40,7 +41,7 @@ list in any case: ban and cap look only at what the player chose, so a forged
 list cannot lift either. (The predator type's grants are still the creator's own
 list, as everywhere else; they only decide whether a flag shows.) A player's
 submit is held to all of it, staff or not; staff *saves* (the staff draft editor)
-and staff approval are exempt, and the review page never blocks.
+and staff approval are exempt.
 """
 from __future__ import annotations
 

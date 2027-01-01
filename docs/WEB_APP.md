@@ -199,7 +199,7 @@ Characters that have tracked backgrounds (e.g. Herd, Allies) show a **Background
 ### Reviewing Spends
 
 1. Click **XP Spends**.
-2. The verified XP cost is calculated automatically from V5 rules. A mismatch between requested and verified cost is flagged. Ghoul Discipline spends are flat 10 XP per dot (0→1 only).
+2. The verified XP cost is calculated automatically from V5 rules. A mismatch between requested and verified cost is flagged. Ghoul Discipline spends are flat 10 XP per dot (0→1 only). Cult merits, other flagged merits and flaws, and cult loresheets have a box to tick, **I checked the restrictions**, before you can approve, here and on new characters and sheet imports; bulk approval skips them.
 3. **Approve** or **Deny** (with a note).
 
 ### Managing the Roster
@@ -213,7 +213,7 @@ Reverse gives back the XP of an approved spend and takes what it bought off the 
 
 ### Nicknames and links
 
-**Edit Sheet → What Belongs to What** sets nicknames, what each addition belongs to, and what another person, advantage or loresheet provides. It can also take a main advantage off the sheet with everything linked to it, less what you tick to keep. That returns no XP: reverse the purchase for that. Correct the Backgrounds tracker and coterie donations by hand.
+**Edit Sheet → What Belongs to What** sets nicknames, what each addition belongs to, and what another person, advantage or loresheet provides. It can also take a main advantage off the sheet with everything linked to it, less what you tick to keep. That returns no XP: reverse the purchase for that. Correct the Backgrounds tracker and coterie donations by hand. A re-imported sheet keeps these where it is certain which entry is which; the import's review page lists any it can't keep.
 
 ### Managing Periods
 

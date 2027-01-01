@@ -26,7 +26,7 @@ from app.cc_xp import trade_among_equals_spend_discipline
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.cc_mystic_of_the_void import mystic_powers_display
-from app.mystic_spend import mystic_form_data
+from app.mystic_spend import is_mystic_spend, mystic_form_data
 from app.sheet_import_links import carry_links
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
 from app.name_match import find_character
@@ -343,6 +343,8 @@ def character(name):
         advantage_sections=_advantage_sections(sheet_data, char_row),
         owner_data=spend_form_data(sheet_data),
         mystic_data=mystic_form_data(sheet_data),
+        wish=next((w for w in db_service.get_wish_list_items(name)
+                   if w['id'] == request.args.get('wish', type=int)), None),
         pending_sheet_review=pending_sheet_review,
         denied_sheet_review=denied_sheet_review,
         chronicle_tenets=_get_chronicle_tenets(),
@@ -706,6 +708,10 @@ def submit_spend(name):
                 target=name,
                 details=f'{spend_category}: {trait_name}{for_owner} ({current_dots}→{new_dots}) for {xp_cost} XP',
             )
+        # Opened from the wish list (convert_wish_list_item): that item is done.
+        wish = db_service.get_wish_list_item(request.form.get('wish', 0, type=int), name)
+        if wish and wish.trait_name == trait_name and wish.spend_category == spend_category:
+            _take_off_wish_list(name, wish)
         flash(
             f'Spend request submitted: {trait_name} '
             f'({current_dots}→{new_dots}) for {xp_cost} XP. '
@@ -815,6 +821,14 @@ def add_wish_list_item(name):
     return redirect(url_for('player.character', name=name))
 
 
+def _take_off_wish_list(name, item) -> None:
+    """The item became a spend request."""
+    was = dict(spend_category=item.spend_category, trait_name=item.trait_name,
+               current_dots=item.current_dots, new_dots=item.new_dots)
+    if db_service.delete_wish_list_item(item.id, name) and sheets_sync:
+        sheets_sync.sync_remove_wish_list_item(character_name=name, **was)
+
+
 @bp.route('/<name>/wishlist/<int:item_id>/remove', methods=['POST'])
 @require_character_owner
 @_limit("20 per minute")
@@ -868,6 +882,17 @@ def convert_wish_list_item(name, item_id):
         flash('Wish list item not found.', 'danger')
         return redirect(url_for('player.character', name=name))
 
+    # A new Haven needs a nickname, a Library may have to say whose it is, Mystic of the Void
+    # its powers: the spend form asks, so it is opened with the item filled in.
+    power_name = item.power_name
+    if item.spend_category == 'Advantage (Merit/Background)':
+        from app.character_sheet import spend_owner_for
+        owner, problem = spend_owner_for(name, item.trait_name, '', raising=item.current_dots > 0)
+        if problem or is_mystic_spend(item.spend_category, item.trait_name):
+            flash(f'{item.trait_name} needs one more choice. Make it in the form below, then submit.', 'info')
+            return redirect(url_for('player.character', name=name, wish=item.id, _anchor='spend-form'))
+        power_name = owner or power_name
+
     try:
         discord_name = session.get('discord_name', 'unknown')
         justification = item.justification or _WISH_LIST_DEFAULT_JUSTIFICATION
@@ -875,7 +900,7 @@ def convert_wish_list_item(name, item_id):
             character_name=name,
             spend_category=item.spend_category,
             trait_name=item.trait_name,
-            power_name=item.power_name,
+            power_name=power_name,
             current_dots=item.current_dots,
             new_dots=item.new_dots,
             is_in_clan=item.is_in_clan,
@@ -910,15 +935,7 @@ def convert_wish_list_item(name, item_id):
                     f'({item.current_dots}→{item.new_dots}) for {xp_cost} XP (from wish list)'
                 ),
             )
-        db_service.delete_wish_list_item(item_id, name)
-        if sheets_sync:
-            sheets_sync.sync_remove_wish_list_item(
-                character_name=name,
-                spend_category=item.spend_category,
-                trait_name=item.trait_name,
-                current_dots=item.current_dots,
-                new_dots=item.new_dots,
-            )
+        _take_off_wish_list(name, item)
         flash(
             f'Spend request submitted: {item.trait_name} '
             f'({item.current_dots}→{item.new_dots}) for {xp_cost} XP. '

@@ -646,9 +646,10 @@
                     <i class="bi bi-chevron-down float-end"></i>
                 </h5>
             </div>
-            <div class="collapse" id="spend-form">
+            <div class="collapse{{ ' show' if wish }}" id="spend-form">
                 <div class="card-body">
                     <form method="POST" action="{{ url_for('player.submit_spend', name=char.character_name) }}">
+                        {% if wish %}<input type="hidden" name="wish" value="{{ wish.id }}">{% endif %}
 
                         <!-- Category -->
                         <div class="mb-3">
@@ -1721,6 +1722,19 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     currentDots.addEventListener('input', calcCost);
     newDots.addEventListener('input', calcCost);
+
+    // Sent here from the wish list: fill in what the item says, and ask for the rest.
+    const WISH = {{ wish | tojson }};
+    if (WISH) {
+        spendCategory.value = WISH.spend_category;
+        spendCategory.dispatchEvent(new Event('change'));
+        traitNameInput.value = WISH.trait_name;
+        traitNameInput.dispatchEvent(new Event('input'));
+        autofillCurrentDots();
+        newDots.value = WISH.new_dots;
+        newDots.dispatchEvent(new Event('input'));
+        document.getElementById('justification').value = WISH.justification;
+    }
 
 });
 
