@@ -77,9 +77,9 @@
   member who spent them, only while they are a single, active member of the coterie, and
   only up to what the budget leaves unaccounted for. Otherwise the row still goes, its
   dots stay spent, and the message says how many were not returned and why. Removing a
-  flaw works as before. *Same limits as the staff removal:* a member renamed since they
-  spent the dots gets none back, and an advantage staff added by hand can make a refund
-  smaller. *Audit:* each removal, flaws included, now commits one
+  flaw works as before. *Same limits as the staff removal, new on this route:* a member
+  renamed since they spent the dots gets none back, and an advantage staff added by hand
+  or a rating staff raised by hand can make a refund smaller. *Audit:* each removal, flaws included, now commits one
   `coterie_creation_advantage_removed` row (actor `player:<character>`) with the change;
   a refusal writes none. Coteries that already gained dots this way are not corrected.
   No migration.
@@ -149,8 +149,8 @@
   `player:<character>`, the coterie, the rating's before and after, the pool left),
   staged on the session and committed in the same transaction as the rating and pool
   change by `_commit_audited`; a refused take-back (and a lost race) writes none. The
-  older allocation routes (`creation_allocate`, `creation_flaw`, `creation_remove`)
-  remain unaudited; this one is not made an exception to the audit rule because they are.
+  older allocation routes (`creation_allocate`, `creation_flaw`) remain unaudited
+  (`creation_remove` was too, until #658); this one is not made an exception to the audit rule because they are.
 
 - **Staff are told what a Loresheet dot bought with XP gives, and that they must add it
   by hand (step 1 of #648; step 2 is #649).** Reported by Brittney. At creation approval
@@ -763,7 +763,8 @@
   note): staff adding a member, invitations (`accept_invitation`, decline,
   revoke), donation requests and cancellations, creation allocation, flaw and
   removal (`creation_allocate`, `creation_flaw`, `creation_remove`: guarded
-  against races as above, but they write no audit row), and the manage page's
+  against races as above, but they write no audit row; the removal has written one
+  since #658), and the manage page's
   description, channel, domain and pool-advantage edits. The coterie work on
   #395 is not finished by this.
 - **The web test suite runs in parallel and fits CI's time limit again.** The

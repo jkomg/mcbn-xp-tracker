@@ -4,7 +4,7 @@
 spent them had left the coterie. A departed member takes their own 2 dots out of the
 budget while what they spent stays on the sheet, so the others could spend those dots a
 second time. It now follows the staff removal's rule (#656), and writes an audit row with
-the change. Everything is driven through the real routes.
+the change. Every action under test goes through the real routes.
 """
 import pytest
 
@@ -72,6 +72,34 @@ def test_an_owner_who_retired_gets_nothing_back_and_neither_does_the_remover():
     _remove(_client(app, '222'), _adv(app, coterie_id, 'Haven'))
 
     assert _by_member(app, coterie_id) == {'Fiora': 0, 'Marcus': 2}
+
+
+def test_a_renamed_owner_is_not_matched_so_nothing_is_returned():
+    """The row records its owner by name only: the known limit, shared with staff removal."""
+    app = _app()
+    coterie_id = _forming_coterie(app, TWO)
+    fiora = _client(app, '111')
+    _allocate(fiora, 'merit', 2, name='Haven')
+    with app.app_context():
+        DbCharacter.query.filter_by(character_name='Fiora').one().character_name = 'Fiora Vale'
+        db.session.commit()
+
+    _remove(fiora, _adv(app, coterie_id, 'Haven'))
+
+    assert _by_member(app, coterie_id) == {'Fiora Vale': 0, 'Marcus': 2}
+
+
+def test_an_advantage_staff_added_by_hand_makes_the_refund_smaller_never_larger():
+    app = _app()
+    coterie_id = _forming_coterie(app, TWO)
+    marcus = _client(app, '222')
+    _allocate(marcus, 'merit', 2, name='Haven')
+    _client(app, STAFF_ID).post(f'/coteries/{SLUG}/advantages', data={
+        'name': 'Gift', 'dots': 1, 'advantage_type': 'merit'})
+
+    _remove(marcus, _adv(app, coterie_id, 'Haven'))
+
+    assert _by_member(app, coterie_id) == {'Fiora': 2, 'Marcus': 1}
 
 
 def test_a_current_owners_refund_stops_at_the_dots_the_members_were_given():
