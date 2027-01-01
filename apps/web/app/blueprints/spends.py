@@ -16,12 +16,15 @@ from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
 from app.db_errors import commit_may_have_applied as _commit_may_have_applied
 from app.db_service import ApprovalRefused, DenyRefused
+from app.mystic_spend import is_mystic_spend
 from app.spend_reversal import ACKNOWLEDGEMENT, ReversalDecision, ReversalNeedsDecision
 from app.xp_rules import validate_spend_request
 from app.character_sheet import (
     stage_character_patch, find_trait_sheet_match, subcategory_label_for_trait,
     character_has_specialty, spend_advantage_sheet_level, spend_staleness_problem, priced_spend_category,
     already_held_purchase,
+    mystic_notes,
+    mystic_request,
 )
 
 bp = Blueprint('spends', __name__)
@@ -70,6 +73,8 @@ def _power_note(spend) -> str:
     two carry the same words (#530).
     """
     if spend.spend_category == INGRAINED_CATEGORY and spend.power_name:
+        return f' [{spend.power_name[:100]}]'
+    if spend.power_name and is_mystic_spend(spend.spend_category, spend.trait_name):
         return f' [{spend.power_name[:100]}]'
     return spend_note(spend.trait_name, spend.power_name) \
         if spend.spend_category == 'Advantage (Merit/Background)' else ''
@@ -170,6 +175,7 @@ def review(row_id):
         sheet_match=sheet_match,
         power_name_label=power_name_label,
         loresheet_gives=spend_dot_gives(spend),
+        mystic_notes=mystic_notes(spend),
     )
 
 
@@ -263,6 +269,14 @@ def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
                 'Cannot approve — its price changed while it was being approved.',
                 'price changed',
             ), verified_cost
+
+    # The clan, the number of powers and whether each can still be chosen, as at creation:
+    # the sheet may have changed since the request was made.
+    _trait, _powers, mystic = mystic_request(name, spend.spend_category, spend.trait_name, spend.power_name,
+                                             spend.current_dots, spend.new_dots)
+    if mystic:
+        return _Problem(f'Cannot approve — {mystic}. Deny this request so the player can choose again.',
+                        mystic), verified_cost
 
     # A Discipline power, ritual or formula, or loresheet dot the sheet already holds is
     # never bought twice (#590, owner ruling on #528 Q23). Read live, like the specialty

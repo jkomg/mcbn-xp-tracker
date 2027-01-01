@@ -88,6 +88,10 @@
         </div>
         {% endif %}
 
+        {% for note in mystic_notes %}
+        <div class="alert alert-warning py-2" data-testid="mystic-note"><i class="bi bi-exclamation-triangle"></i> {{ note }}</div>
+        {% endfor %}
+
         {% with gives=loresheet_gives %}{% include 'spends/_loresheet_gives.html' %}{% endwith %}
 
         <!-- Cost validation -->

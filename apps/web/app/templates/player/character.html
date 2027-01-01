@@ -698,6 +698,16 @@
                             <div class="form-text" id="nickname-help">Your name for it. Anything you add to it later is linked to this name.</div>
                         </div>
 
+                        <!-- Mystic of the Void: the Oblivion powers it counts as known, one at one
+                             dot and three at two. Filled and shown by JS; the server checks them. -->
+                        <div class="mb-3 d-none" id="mystic-group">
+                            <div class="form-label fw-bold" id="mystic-label">Oblivion powers</div>
+                            {% for n in range(3) %}
+                            <select class="form-select mb-2" name="mystic_power" aria-label="Oblivion power {{ n + 1 }}" disabled></select>
+                            {% endfor %}
+                            <div class="form-text" id="mystic-help"></div>
+                        </div>
+
                         <!-- Dots Row -->
                         <div class="row mb-3">
                             <div class="col-6">
@@ -1573,6 +1583,40 @@ document.addEventListener('DOMContentLoaded', function() {
         document.getElementById('nickname-help').classList.toggle('d-none', !!choices);
         nicknameGroup.classList.toggle('d-none', !isNew);
     }
+    // Mystic of the Void 1 and 2 are two advantages, and a character holds one of them
+    // (mystic_form_data in mystic_spend.py; the server checks the same rules).
+    const MYSTIC_DATA = {{ mystic_data | tojson }};
+    const mysticGroup = document.getElementById('mystic-group');
+    const mysticSelects = [...mysticGroup.querySelectorAll('select')];
+    const mysticMatch = () => spendCategory.value === 'Advantage (Merit/Background)' && traitNameInput
+        ? /^mystic\s+of\s+the\s+void(?:\s*\(?([12])\)?)?$/i.exec(traitNameInput.value.trim()) : null;
+    function updateMystic() {
+        const match = mysticMatch();
+        mysticGroup.classList.toggle('d-none', !match);
+        if (match) newDots.max = MYSTIC_DATA.two ? 2 : 1;
+        const needed = !match ? 0 : parseInt(newDots.value) === 2 ? 3 : 1;
+        mysticSelects.forEach((select, i) => {
+            const used = i < needed && MYSTIC_DATA.powers.length > 0;
+            if (used && !select.options.length) {
+                select.replaceChildren(new Option('Choose a power...', ''),
+                    ...MYSTIC_DATA.powers.map(([name, level]) => new Option(`${name} (level ${level})`, name)));
+            }
+            select.disabled = select.hidden = !used;
+            select.required = used;
+        });
+        // The same power cannot be chosen twice.
+        const chosen = mysticSelects.filter(s => !s.disabled).map(s => s.value);
+        mysticSelects.forEach((select, i) => [...select.options].forEach(o => {
+            o.disabled = !!o.value && chosen.some((value, j) => j !== i && value === o.value);
+        }));
+        document.getElementById('mystic-help').textContent = (MYSTIC_DATA.powers.length
+            ? 'Mystic of the Void 1 is one power. Mystic of the Void 2 is three, and replaces 1. They count as known for Ceremony prerequisites.'
+            : 'There is no Oblivion power on your level to choose. Staff will look at this request.')
+            + (MYSTIC_DATA.two ? '' : ' Two dots is for Hecata and Lasombra only.');
+    }
+    mysticSelects.forEach(select => select.addEventListener('change', updateMystic));
+    newDots.addEventListener('input', updateMystic);
+
     if (belongsToSelect) belongsToSelect.addEventListener('change', function() {
         updateBelongsTo();
         autofillCurrentDots();
@@ -1610,7 +1654,8 @@ document.addEventListener('DOMContentLoaded', function() {
             // sub-category/faction is given, look up the folded sheet name
             // (e.g. "Status (Tremere)") instead of the bare trait name — the
             // bare name is a different sheet entry (or none at all).
-            const lookupName = (trimmedPower && SUBCATEGORY_ADVANTAGES[trimmedTrait.toLowerCase()])
+            const lookupName = mysticMatch() ? 'Mystic of the Void'
+                : (trimmedPower && SUBCATEGORY_ADVANTAGES[trimmedTrait.toLowerCase()])
                 ? `${trimmedTrait} (${trimmedPower})`
                 : trimmedTrait;
             if (belongsToSelect && !belongsToSelect.disabled) {
@@ -1649,6 +1694,11 @@ document.addEventListener('DOMContentLoaded', function() {
         // live as the player types "status", not only on blur.
         traitNameInput.addEventListener('input', updateDotConstraints);
         traitNameInput.addEventListener('input', updateBelongsTo);
+        traitNameInput.addEventListener('input', function() {
+            const match = mysticMatch();
+            if (match && match[1]) newDots.value = match[1];
+            updateMystic();
+        });
         traitNameInput.addEventListener('input', calcCost);
     }
     if (powerNameInput) {
@@ -1665,6 +1715,7 @@ document.addEventListener('DOMContentLoaded', function() {
     spendCategory.addEventListener('change', function() {
         updateDotConstraints();
         updateBelongsTo();
+        updateMystic();
         autofillCurrentDots();
         calcCost();
     });

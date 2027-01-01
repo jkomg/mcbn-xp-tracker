@@ -20,8 +20,10 @@ from .background_owners import (entries, less_lost_grants, made_by_a_named_reque
                                 split_name)
 from .cc_background_stories import predator_type_grants
 from .cc_merit_detail import clean_detail
-from .cc_mystic_of_the_void import mystic_powers_display
+from .cc_mystic_of_the_void import MYSTIC_OF_THE_VOID, mystic_powers_display
 from .cc_normalize import scrub_unencodable_text, unencodable_text_problem
+from .mystic_spend import (chosen_powers, is_mystic_spend, mystic_spend_notes, mystic_spend_problem, record_powers,
+                           restore_powers)
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +145,8 @@ def subcategory_label_for_trait(trait_name: str, spend_category: str | None = No
         return 'Specialty'
     if spend_category != 'Advantage (Merit/Background)':
         return None
+    if is_mystic_spend(spend_category, trait_name):
+        return 'Powers chosen' if power_name else None
     label = _SUBCATEGORY_ADVANTAGES.get((trait_name or '').strip().lower())
     # Any other advantage may say there which background it belongs to (background_owners.py).
     return label or spend_owner_label(trait_name, power_name) or None
@@ -465,6 +469,32 @@ def _list(value) -> list:
 
 def _level_suffix(level) -> str:
     return f' (level {level})' if isinstance(level, int) and not isinstance(level, bool) else ''
+
+
+def _living_sheet(character_name: str) -> dict | None:
+    """The approved sheet as stored, or None when there is none that can be read."""
+    draft = _find_approved_draft(character_name)
+    try:
+        data = json.loads(draft.character_data) if draft and draft.character_data else None
+    except (json.JSONDecodeError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def mystic_request(character_name: str, category: str, trait_name: str, power_name: str,
+                   current_dots: int, new_dots: int) -> tuple[str, str, str]:
+    """``(trait name, powers, problem)`` for a Mystic of the Void request, as it should be
+    stored; any other request is returned as it is."""
+    if not is_mystic_spend(category, trait_name):
+        return trait_name, power_name, ''
+    problem = mystic_spend_problem(_living_sheet(character_name), trait_name, power_name, current_dots, new_dots)
+    return MYSTIC_OF_THE_VOID, ', '.join(chosen_powers(power_name)), problem
+
+
+def mystic_notes(spend) -> list[str]:
+    """What staff reviewing a Mystic of the Void request are asked to look at."""
+    return mystic_spend_notes(_living_sheet(spend.character_name), spend.power_name, spend.new_dots) \
+        if is_mystic_spend(spend.spend_category, spend.trait_name) else []
 
 
 def already_held_purchase(spend) -> str | None:
@@ -890,6 +920,8 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
         for item in _spend_advantages(data, trait_name, power_name):
             own_id(data, item)
             item['level'] = new_dots
+            if is_mystic_spend(category, trait_name):
+                record_powers(item, power_name)
             return True
         # No existing entry in either array — this is a genuinely new
         # purchase. We can't reliably tell "new Background" from "new Merit"
@@ -907,6 +939,8 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
             'type': 'merit',
         }
         entry.update(new_entry_fields(data, trait_name, power_name))
+        if is_mystic_spend(category, trait_name):
+            record_powers(entry, power_name)
         data.setdefault(array_name, []).append(entry)
         return True
 
@@ -1259,6 +1293,8 @@ def set_entry_level(data: dict, field: str, item: dict, level: int) -> None:
     """Give an entry of ``data[field]`` a new level; at 0 it leaves the sheet."""
     if level > 0:
         item['level'] = level
+        if level == 1 and item.get('name') == MYSTIC_OF_THE_VOID:
+            restore_powers(item)
     else:
         remove_entry(data, field, item)
 

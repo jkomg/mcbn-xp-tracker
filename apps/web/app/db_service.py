@@ -1211,7 +1211,7 @@ class DBService:
         Raises ValueError if the cost calculation fails, or if a fixed-trait
         vital's current_dots contradicts the character sheet.
         """
-        from app.character_sheet import character_vital_rating, priced_spend_category
+        from app.character_sheet import character_vital_rating, mystic_request, priced_spend_category
         from app.xp_rules import calculate_xp_cost
 
         # Fixed-trait vitals (Humanity, Blood Potency) are stored on the sheet
@@ -1242,6 +1242,13 @@ class DBService:
             current_dots = 0
             trait_name = canonical_discipline_name(trait_name)
             power_name = canonical_power_name(trait_name, power_name)
+
+        # The form, the wish list and the bot all come through here, so the clan and the
+        # powers are checked once for the three.
+        trait_name, power_name, problem = mystic_request(
+            character_name, spend_category, trait_name, power_name, current_dots, new_dots)
+        if problem:
+            raise ValueError(f'{problem}. Its powers are chosen on the spend request form, on the character page')
 
         # Trade Among Equals prices its one Discipline in-clan (#480).
         xp_cost = calculate_xp_cost(

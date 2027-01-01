@@ -26,6 +26,7 @@ from app.cc_xp import trade_among_equals_spend_discipline
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.cc_mystic_of_the_void import mystic_powers_display
+from app.mystic_spend import mystic_form_data
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
 from app.name_match import find_character
 from app.wiki_links import CharacterWikiPages
@@ -340,6 +341,7 @@ def character(name):
         sheet_data=sheet_data,
         advantage_sections=_advantage_sections(sheet_data, char_row),
         owner_data=spend_form_data(sheet_data),
+        mystic_data=mystic_form_data(sheet_data),
         pending_sheet_review=pending_sheet_review,
         denied_sheet_review=denied_sheet_review,
         chronicle_tenets=_get_chronicle_tenets(),
@@ -663,7 +665,7 @@ def submit_spend(name):
         if problem:
             flash(problem, 'danger')
             return redirect(url_for('player.character', name=name))
-        power_name = owner or power_name
+        power_name = owner or ', '.join(p.strip() for p in request.form.getlist('mystic_power') if p.strip())[:100] or power_name
 
     try:
         discord_name = session.get('discord_name', 'unknown')
