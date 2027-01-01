@@ -723,14 +723,6 @@
                             </div>
                         </div>
 
-                        <!-- In-Clan checkbox (hidden unless Discipline) -->
-                        <div class="mb-3 d-none" id="in-clan-group">
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="is_in_clan" id="is_in_clan" value="1">
-                                <label class="form-check-label" for="is_in_clan">This is an In-Clan Discipline</label>
-                            </div>
-                        </div>
-
                         <!-- Live Cost Preview -->
                         <div class="alert alert-secondary py-2 mb-3" id="spend-cost-preview">
                             <strong>Estimated Cost:</strong> <span id="spend-cost-value">—</span> XP
@@ -1030,12 +1022,6 @@
                         <div class="form-text" id="wl-power-name-help">Required to update your character sheet when converted to a spend request.</div>
                     </div>
                 </div>
-                <div class="mt-1 d-none" id="wl-in-clan-group">
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="is_in_clan" id="wl-is-in-clan" value="1">
-                        <label class="form-check-label small" for="wl-is-in-clan">This is an In-Clan Discipline</label>
-                    </div>
-                </div>
                 <div class="row g-2 mt-1">
                     <div class="col-12">
                         <label class="form-label small fw-bold mb-1">Notes <span class="text-muted fw-normal">(optional)</span></label>
@@ -1291,7 +1277,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const spendCategory = document.getElementById('spend_category');
     const currentDots = document.getElementById('current_dots');
     const newDots = document.getElementById('new_dots');
-    const inClanGroup = document.getElementById('in-clan-group');
     const powerNameGroup = document.getElementById('power-name-group');
     const powerNameInput = document.getElementById('power_name');
     const powerNameLabel = document.getElementById('power-name-label');
@@ -1428,16 +1413,7 @@ document.addEventListener('DOMContentLoaded', function() {
             newDots.disabled = false;
         }
 
-        // Show/hide In-Clan checkbox (not applicable for Ghoul Discipline)
         const isDiscipline = cat === 'Discipline (In-Clan)' || cat === 'Discipline (Out-of-Clan)' || cat === 'Caitiff Discipline';
-        if (inClanGroup) {
-            if (isDiscipline) {
-                inClanGroup.classList.remove('d-none');
-            } else {
-                inClanGroup.classList.add('d-none');
-            }
-        }
-
         // Show Power Name field for all discipline categories (including Ghoul).
         // Separately, some Advantages (see SUBCATEGORY_ADVANTAGES below, mirrors
         // _SUBCATEGORY_ADVANTAGES in character_sheet.py) require a sub-category/
@@ -1670,6 +1646,15 @@ document.addEventListener('DOMContentLoaded', function() {
         return null;
     }
 
+    // One more than the current dots, until the player asks for more than that themselves.
+    function raiseNewDots() {
+        if (currentDots.disabled || newDots.disabled) return;
+        const next = (parseInt(currentDots.value) || 0) + 1;
+        if (newDots.value !== (newDots.dataset.autofilled || '1') && parseInt(newDots.value) >= next) return;
+        newDots.value = Math.min(next, parseInt(newDots.max));
+        newDots.dataset.autofilled = newDots.value;
+    }
+
     const traitNameInput = document.getElementById('trait_name');
     function autofillCurrentDots() {
         const cat = spendCategory.value;
@@ -1679,11 +1664,13 @@ document.addEventListener('DOMContentLoaded', function() {
         if (dots != null) {
             currentDots.value = dots;
             currentDots.dataset.autofilled = dots;
+            raiseNewDots();
             calcCost();
         } else if (currentDots.value === currentDots.dataset.autofilled) {
             // Left over from the last trait, not typed by the player.
             currentDots.value = 0;
             delete currentDots.dataset.autofilled;
+            raiseNewDots();
             calcCost();
         }
     }
@@ -1721,6 +1708,7 @@ document.addEventListener('DOMContentLoaded', function() {
         autofillCurrentDots();
         calcCost();
     });
+    currentDots.addEventListener('input', raiseNewDots);
     currentDots.addEventListener('input', calcCost);
     newDots.addEventListener('input', calcCost);
 
@@ -1791,7 +1779,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const wlPowerNameLabel = document.getElementById('wl-power-name-label');
     const wlPowerNameSublabel = document.getElementById('wl-power-name-sublabel');
     const wlPowerNameHelp = document.getElementById('wl-power-name-help');
-    const wlInClanGroup = document.getElementById('wl-in-clan-group');
 
     // Advantages (Merit/Background) that require a sub-category/faction value
     // in the shared power_name field. Mirrors _SUBCATEGORY_ADVANTAGES in
@@ -1882,9 +1869,7 @@ document.addEventListener('DOMContentLoaded', function() {
     wlTrait?.addEventListener('input', updateWlPowerNameGroup);
 
     wlCat?.addEventListener('change', function() {
-        const isDiscipline = wlCat.value === 'Discipline (In-Clan)' || wlCat.value === 'Discipline (Out-of-Clan)' || wlCat.value === 'Caitiff Discipline';
         const isSpecialty = wlCat.value === 'Skill Specialty';
-        if (wlInClanGroup) wlInClanGroup.classList.toggle('d-none', !isDiscipline);
         updateWlPowerNameGroup();
         const fixedTrait = WL_FIXED_TRAIT_CATEGORIES[wlCat.value];
         if (fixedTrait) {

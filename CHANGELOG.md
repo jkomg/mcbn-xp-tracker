@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The spend form fills in New Dots.** When it reads Current Dots off the sheet, or the
+  player types them, New Dots becomes one more, unless the player already asked for more. The
+  "This is an In-Clan Discipline" tick is gone from the spend and wish list forms: the
+  category already says so, and it never changed the price.
 - **Reverse a purchase from the sheet.** Edit Sheet lists the character's approved XP
   purchases, each with the same Reverse as Spend History, which stays. The roster page has a
   button to the list, and XP Audit has Reverse on each approved spend. Staff return to the page

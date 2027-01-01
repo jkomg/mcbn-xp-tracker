@@ -620,7 +620,7 @@ def submit_spend(name):
         flash('Invalid dot values.', 'danger')
         return redirect(url_for('player.character', name=name))
 
-    is_in_clan = bool(request.form.get('is_in_clan'))
+    is_in_clan = spend_category == 'Discipline (In-Clan)'     # a record only: the category sets the price
 
     try:
         depends_on = int(request.form.get('depends_on', 0) or 0)
@@ -774,7 +774,7 @@ def add_wish_list_item(name):
         flash('Invalid dot values.', 'danger')
         return redirect(url_for('player.character', name=name))
 
-    is_in_clan = bool(request.form.get('is_in_clan'))
+    is_in_clan = spend_category == 'Discipline (In-Clan)'     # a record only: the category sets the price
 
     try:
         final_justification = justification or _WISH_LIST_DEFAULT_JUSTIFICATION
