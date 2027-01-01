@@ -1,4 +1,4 @@
-"""Beautiful and Stunning: one advantage at 2 dots and at 4 (Brittney's ruling, 2027-01-01).
+"""Beautiful and Stunning: one advantage at 2 dots and at 4 (ruling of 2027-01-01).
 
 Stunning takes Beautiful's place, and Beautiful's 2 dots count toward it, so the upgrade is
 2 dots, 6 XP. The creator does the same with Starting XP (GRANT_UPGRADES in
@@ -28,10 +28,10 @@ def _entries(data: dict, name: str) -> list[dict]:
 
 def _from_predator_type(data: dict) -> bool:
     """Whether the predator type gives Beautiful (a Siren's), which has no entry of its own."""
-    grants = data.get('predator_type_grants')
+    grants, lost = data.get('predator_type_grants'), data.get('lost_grants')
     return any(isinstance(g, dict) and look(g.get('name')) == BEAUTIFUL
                for g in (grants if isinstance(grants, list) else [])) and \
-        'predator:beautiful' not in (data.get('lost_grants') or [])
+        not (isinstance(lost, list) and 'predator:beautiful' in lost)
 
 
 def holds_stunning(data: Any) -> bool:
@@ -46,6 +46,12 @@ def upgraded_entries(data: dict, name: str) -> list[dict]:
 def became(data: dict, name: str) -> list[dict]:
     """The Stunning a bought Beautiful has since become, for undoing that purchase."""
     return _entries(data, STUNNING) if look(name) == BEAUTIFUL and not _entries(data, BEAUTIFUL) else []
+
+
+def left_of(data: dict, name: str, current_dots: int) -> list[dict]:
+    """The Beautiful left where a Stunning raised from it is no longer there, because the
+    purchase of Beautiful was reversed first: those are the dots the raise bought."""
+    return upgraded_entries(data, name) if current_dots == _DOTS[BEAUTIFUL] else []
 
 
 def entry_fields(name: str) -> dict:
@@ -88,7 +94,8 @@ def request_problem(data: Any, trait_name: str, current_dots: int, new_dots: int
         return 'a loresheet on the sheet already gives Stunning'
     beautiful = bool(_entries(data, BEAUTIFUL)) or _from_predator_type(data)
     if name == BEAUTIFUL:
-        return 'the sheet already has Beautiful' if beautiful else ''
+        return ('the sheet already has Beautiful' if beautiful else
+                f'the sheet has no Beautiful yet, so Current Dots is 0, not {current_dots}' if current_dots else '')
     held = _DOTS[BEAUTIFUL] if beautiful else 0
     if current_dots != held:
         return (f'the sheet has Beautiful, whose 2 dots count toward Stunning, so Current Dots is 2, not {current_dots}'

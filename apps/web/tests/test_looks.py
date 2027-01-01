@@ -11,7 +11,8 @@ from tests.test_background_owners import _roster_app
 from tests.test_spend_approval_atomic import (  # noqa: F401  (fixtures)
     NAME, _catalogue, _player, _staff, _state,
 )
-from tests.test_spend_reversal_plan import ADVANTAGE, _spend
+from tests.test_spend_reversal_atomic import _confirm
+from tests.test_spend_reversal_plan import ADVANTAGE, _choose, _spend
 
 SIREN = [{'name': 'Beautiful', 'level': 2, 'type': 'merit', 'background': False}]
 
@@ -73,12 +74,34 @@ def test_reversing_the_beautiful_under_a_stunning_takes_two_dots_not_four(monkey
     _spend(app, ADVANTAGE, 'Beautiful', 0, 2)
     page = _staff(app).post('/spends/1/reverse', data={'notes': 'n'}, follow_redirects=True).get_data(as_text=True)
     assert _merits(app) == [('Stunning', 4)]          # staff are asked first
-    assert 'Beautiful 4 to 2' in page
+    assert 'Stunning 4 to 2' in page
+
+
+def test_reversing_both_out_of_order_leaves_no_free_beautiful(monkeypatch):
+    app = _roster_app(_sheet(_look('Stunning', 4)), monkeypatch)
+    _spend(app, ADVANTAGE, 'Beautiful', 0, 2, cost=6)
+    _spend(app, ADVANTAGE, 'Stunning', 2, 4, cost=6)
+    page = _staff(app).post('/spends/1/reverse', data={'notes': 'n'})
+    assert b'Stunning 2 to 4 was bought later with XP' in page.data
+    _confirm(app, page, 1, acknowledge='yes')
+    assert _merits(app) == [('Beautiful', 2)]
+    page = _choose(app, 'lower', 2)
+    assert b'Beautiful 2 to 0' in page.data
+    _confirm(app, page, 2, entry='lower', acknowledge='yes')
+    assert _merits(app) == [] and _state(app)['statuses'] == ['Pending', 'Pending']
+
+
+@pytest.mark.parametrize('merits', [5, [5], [{'name': 5, 'level': 2}], None])
+def test_a_damaged_sheet_is_no_error(merits, monkeypatch):
+    app = _roster_app({**_sheet(), 'merits': merits}, monkeypatch)
+    _spend(app, ADVANTAGE, 'Stunning', 2, 4)
+    assert _staff(app).post('/spends/1/reverse', data={'notes': 'n'}).status_code < 500
 
 
 @pytest.mark.parametrize('sheet, trait, current, new, says', [
     (_sheet(_look('Beautiful', 2)), 'Stunning', 0, 4, 'Current Dots is 2, not 0'),
     (_sheet(), 'Stunning', 2, 4, 'no Beautiful to raise'),
+    (_sheet(), 'Beautiful', 1, 2, 'Current Dots is 0, not 1'),
     (_sheet(_look('Beautiful', 2)), 'Stunning', 2, 3, 'Stunning is 4 dots, and this request says 3'),
     (_sheet(_look('Beautiful', 2)), 'Beautiful', 2, 4, 'ask for Stunning'),
     (_sheet(_look('Stunning', 4)), 'Beautiful', 0, 2, 'takes the place of Beautiful'),
@@ -91,7 +114,8 @@ def test_what_is_refused(sheet, trait, current, new, says, app_context):
 
 
 @pytest.mark.parametrize('sheet, trait, current, new', [
-    (_sheet(), 'Stunning', 0, 4), (_sheet(), 'Beautiful', 0, 2), (None, 'Stunning', 2, 4), (_sheet(), 'Resources', 1, 2)])
+    (_sheet(), 'Stunning', 0, 4), (_sheet(), 'Beautiful', 0, 2), (None, 'Stunning', 2, 4),
+    (_sheet(predator_type_grants=SIREN, lost_grants=5), 'Stunning', 2, 4), (_sheet(), 'Resources', 1, 2)])
 def test_what_is_allowed(sheet, trait, current, new, app_context):
     assert request_problem(sheet, trait, current, new) == ''
 

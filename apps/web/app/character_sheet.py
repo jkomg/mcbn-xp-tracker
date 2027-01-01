@@ -22,7 +22,7 @@ from .cc_background_stories import predator_type_grants
 from .cc_merit_detail import clean_detail
 from .cc_mystic_of_the_void import MYSTIC_OF_THE_VOID, mystic_powers_display
 from .cc_normalize import scrub_unencodable_text, unencodable_text_problem
-from .looks import became, entry_fields, level_down, look, request_problem, upgraded_entries
+from .looks import became, entry_fields, left_of, level_down, look, request_problem, upgraded_entries
 from .mystic_spend import (chosen_powers, is_merit, is_mystic_spend, mystic_spend_notes, mystic_spend_problem, record_powers,
                            restore_powers)
 
@@ -1064,6 +1064,8 @@ def plan_sheet_reversal(spend) -> SheetReversal:
     rated = spend.spend_category in _RATED_CATEGORIES
     label = _effective_advantage_name(spend.trait_name, power_name) if rated else (
         f'{power_name} ({spend.trait_name})' if power_name else spend.trait_name)
+    if look(label):     # named as the sheet has it: the other of the two, if the purchase became that
+        label = next((n for n in (look(i.get('name')) for _field, i in entries(before)) if n), label)
     remains = False
     try:
         try:
@@ -1304,9 +1306,11 @@ def _rating_slots(data: dict, spend, power_name: str) -> list[_RatingSlot]:
     if category == 'Advantage (Merit/Background)':
         for field in ('backgrounds', 'merits'):
             _sheet_entries(data, field, 'name')     # raises for a damaged one
+        found = _reversible_advantages(data, trait, power_name) or [
+            (field, item) for field, item in entries(data) if any(item is i for i in left_of(data, trait, spend.current_dots))]
         return [_RatingSlot(whole(item.get('level')),
                             lambda new, item=item, field=field: set_entry_level(data, field, item, new))
-                for field, item in _reversible_advantages(data, trait, power_name)]
+                for field, item in found]
     key_of = _normalize_skill_key if category in _SKILL_CATEGORIES else _name_key
     ratings = _sheet_part(data, 'skills' if category in _SKILL_CATEGORIES else 'attributes', dict)
     return [keyed(ratings, key) for key in ratings if key_of(key) == key_of(trait)]

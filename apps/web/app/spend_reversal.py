@@ -36,6 +36,7 @@ from app.character_sheet import (
     loresheet_purchase_matches,
     _normalize_skill_key, _reversible_advantages, plan_sheet_reversal, set_entry_level,
 )
+from app.looks import BEAUTIFUL, STUNNING, look
 from app.cc_normalize import scrub_unencodable_text
 from app.db import Coterie, DbCharacterBackground, DbSpendRequest, db
 from app.name_match import name_key, name_matches
@@ -478,6 +479,8 @@ def _spends_built_on(spend, data: dict) -> dict[Any, str]:
         same = fold(_sheet_name(row)) == fold(_sheet_name(spend)) and (
             spend.spend_category != ADVANTAGE
             or same_spend_owner(spend.trait_name, row.power_name, spend.power_name))
+        # A Stunning raised from this Beautiful.
+        same = same or spend.spend_category == ADVANTAGE and (look(spend.trait_name), look(row.trait_name)) == (BEAUTIFUL, STUNNING)
         if not same and not (
                 loresheet and loresheet_purchase_matches(
                     {'name': row.trait_name, 'dot': 0}, spend.trait_name, 0, loresheet)):

@@ -870,6 +870,11 @@ levels bought and pending must total 3 or less, and the character must not
 hold it already, otherwise the response is 400 with the reason in `error`.
 Staff approval re-checks all of this before charging XP.
 
+**Refused with 400 and the reason in `error`:** a loresheet dot the approved
+sheet already holds, and Beautiful or Stunning at other dots than they have.
+Beautiful is 0 to 2. Stunning is 0 to 4, or 2 to 4 (6 XP) for a character with
+Beautiful, which it replaces.
+
 **Response 201:**
 ```json
 {

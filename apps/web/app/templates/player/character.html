@@ -1652,7 +1652,7 @@ document.addEventListener('DOMContentLoaded', function() {
             let m = named(lookupName.toLowerCase());
             if (!m && isStunning()) {       // Beautiful's dots count toward it (looks.py); a Siren's has no entry
                 m = named('beautiful') || (SHEET_DATA.predator_type_grants || []).find(
-                    g => g && g.name === 'Beautiful' && !(SHEET_DATA.lost_grants || []).includes('predator:beautiful'));
+                    g => g && g.name === 'Beautiful' && ![].concat(SHEET_DATA.lost_grants).includes('predator:beautiful'));
             }
             return m ? (m.level || 0) : null;
         }
