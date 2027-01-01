@@ -14,7 +14,7 @@ from flask import (
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
 from app.background_owners import NICKNAME_MAX, apply_owner_form, owner_form
-from app.character_sheet import change_sheet, sheet_mark
+from app.character_sheet import _merge_cc_specialties, change_sheet, sheet_mark
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
@@ -1298,6 +1298,9 @@ def _render_editor(char, draft, *, sheet_json=None, state=None, status=200, type
             sheet_data = {}
     if not isinstance(sheet_data, dict):
         sheet_data = {}
+    # A sheet from the creator keeps its specialties in lists of its own until one is changed.
+    with_specialties = dict(sheet_data)
+    _merge_cc_specialties(with_specialties)
     body = render_template(
         'roster/edit_sheet.html',
         char=char,
@@ -1307,7 +1310,7 @@ def _render_editor(char, draft, *, sheet_json=None, state=None, status=200, type
         current_json=json.dumps(sheet_data, indent=2) if current and draft else None,
         typed=typed or {},
         reversible=_reversible(char.character_name),
-        specialty_rows=_specialty_rows(sheet_data.get('skill_specialties')),
+        specialty_rows=_specialty_rows(with_specialties.get('skill_specialties')),
         trade_pick=_trade_pick_panel(sheet_data),
         owner_form=owner_form(sheet_data), nickname_max=NICKNAME_MAX, sheet_mark=sheet_mark(draft),
     )
@@ -1519,6 +1522,7 @@ def edit_skill_specialty(name):
         return redirect(url_for('roster.edit_sheet', name=name))
 
     skill_key = skill.lower()
+    _merge_cc_specialties(data)      # the creator's own, which the new dict would otherwise hide
     specialties = data.setdefault('skill_specialties', {}).setdefault(skill_key, [])
     staff = get_staff_user()
 

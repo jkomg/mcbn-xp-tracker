@@ -197,3 +197,24 @@ def test_staff_edit_sheet_can_set_an_ingrained_discipline_the_submit_check_would
     with app.app_context():
         draft = CharacterDraft.query.filter_by(character_name='Specialized Sam', status='approved').first()
         assert json.loads(draft.character_data)['flaws'][0]['detail'] == 'Potence'
+
+
+CREATED = {'skills': {'firearms': 2, 'brawl': 1}, 'skillSpecialties': [{'skill': 'brawl', 'name': 'Boxing'}],
+           'predatorType': {'name': 'Alleycat', 'pickedSpecialties': [{'skill': 'firearms', 'name': 'Pistols'}]}}
+
+
+def test_adding_one_keeps_what_was_chosen_at_creation():
+    """The creator keeps its specialties in lists of its own, which the new dict replaces."""
+    app = _app()
+    _seed(app, CREATED)
+    _staff_client(app).post('/roster/Specialized Sam/skill-specialty', data={
+        'action': 'add', 'skill': 'Firearms', 'specialty': 'Quickdraw', **sheet_fields(app, 'Specialized Sam')})
+    assert _current_specialties(app) == {'brawl': ['Boxing'], 'firearms': ['Pistols', 'Quickdraw']}
+
+
+def test_one_chosen_at_creation_can_be_removed():
+    app = _app()
+    _seed(app, CREATED)
+    _staff_client(app).post('/roster/Specialized Sam/skill-specialty', data={
+        'action': 'remove', 'skill': 'brawl', 'specialty': 'Boxing', **sheet_fields(app, 'Specialized Sam')})
+    assert _current_specialties(app) == {'brawl': [], 'firearms': ['Pistols']}

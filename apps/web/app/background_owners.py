@@ -1008,6 +1008,8 @@ def apply_owner_form(data: dict, form: Any) -> tuple[str, list[str]]:
     added = clean_nickname(form.get('add-name'))
     if added:
         owner, dots = picked.get(form.get('add-owner', '')), form.get('add-dots', '')
+        typed = re.fullmatch(r'(.*\S)\s+([1-5])', added)       # "Resources 2" is Resources at 2
+        added, dots = typed.groups() if typed else (added, dots)
         if not owner or owner.kind not in (*PEOPLE, SOURCE) or dots not in ('1', '2', '3', '4', '5'):
             return 'Pick who provides the background, and 1 to 5 dots.', []
         entry = {'name': added, 'level': int(dots), 'type': 'merit', 'summary': '', 'excludes': []}

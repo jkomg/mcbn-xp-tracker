@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Edit Sheet shows the specialties chosen at character creation.** It said "No specialties
+  on file" for a sheet made in the creator, and adding one there hid the player's own. Adding
+  or removing one now keeps them. A sheet where this already happened still holds them in
+  `skillSpecialties` in its JSON.
+- **Small fixes from staff testing.** The roster page has View Sheet beside Edit Sheet. The
+  spend form says in red that nothing was sent when a nickname or sphere is missing. A provided
+  background typed as "Resources 2" is Resources at 2 dots.
 - **The spend form fills in New Dots.** When it reads Current Dots off the sheet, or the
   player types them, New Dots becomes one more, unless the player already asked for more. The
   "This is an In-Clan Discipline" tick is gone from the spend and wish list forms: the

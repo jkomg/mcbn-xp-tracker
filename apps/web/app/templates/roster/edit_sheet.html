@@ -139,9 +139,10 @@
                     {{ sheet_fields() }}
                     <input type="text" name="skill" value="{{ typed.skill or '' }}" class="form-control form-control-sm" placeholder="Skill (e.g. Firearms)" required>
                     <input type="text" name="specialty" value="{{ typed.specialty or '' }}" class="form-control form-control-sm" placeholder="Specialty (e.g. Quickdraw)" required>
-                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                    <button type="submit" class="btn btn-sm btn-outline-info">
                         <i class="bi bi-plus"></i> Add Specialty
                     </button>
+                    <div class="form-text mt-0">This button saves it. Save Sheet saves only the JSON box.</div>
                 </form>
             </div>
         </div>

@@ -71,15 +71,15 @@ def _merge_cc_specialties(data: dict) -> None:
     """
     if 'skill_specialties' in data:
         return
-    cc_specs = list(data.get('skillSpecialties') or [])
     predator = data.get('predatorType')
-    if isinstance(predator, dict):
-        cc_specs = cc_specs + list(predator.get('pickedSpecialties') or [])
+    lists = (data.get('skillSpecialties'), predator.get('pickedSpecialties') if isinstance(predator, dict) else None)
+    cc_specs = [item for found in lists if isinstance(found, list) for item in found]
     merged: dict[str, list[str]] = {}
     for item in cc_specs:
-        if isinstance(item, dict):
-            skill = _normalize_skill_key(item.get('skill', ''))
-            name = item.get('name', '').strip()
+        # Staff open damaged sheets to mend them: what is not text is passed over.
+        if isinstance(item, dict) and isinstance(item.get('skill'), str) and isinstance(item.get('name'), str):
+            skill = _normalize_skill_key(item['skill'])
+            name = item['name'].strip()
             if skill and name:
                 merged.setdefault(skill, []).append(name)
     if merged:

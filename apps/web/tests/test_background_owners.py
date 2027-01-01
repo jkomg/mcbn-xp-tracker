@@ -1080,6 +1080,13 @@ def test_a_source_alone_still_gets_the_card(monkeypatch):
     assert _note(_sheet_of(app), 'Contacts') == 'from Side Hustler'
 
 
+def test_dots_typed_after_the_name_are_its_dots(monkeypatch):
+    app = _roster_app({'backgrounds': [], 'merits': [_item('Side Hustler', 2)], 'flaws': []}, monkeypatch)
+    _posted(app, add_name='Resources 2', add_dots='1', add_owner='0')
+    added, = _sheet_of(app)['attached_backgrounds']
+    assert (added['name'], added['level']) == ('Resources', 2)
+
+
 def test_removing_an_advantage_returns_no_xp(monkeypatch):
     app = _roster_app(_two_havens(), monkeypatch)
     _posted(app, lose='0')

@@ -696,6 +696,7 @@
                             <input type="text" class="form-control" name="nickname" id="nickname"
                                    maxlength="{{ owner_data.nickname_max }}" placeholder="e.g., The Loft, Capone's crew" disabled>
                             <select class="form-select d-none" name="nickname" id="nickname-choice" aria-label="Sphere" disabled></select>
+                            <div class="text-danger small d-none" id="nickname-missing" role="alert">This is missing, so nothing was sent. Fill it in, then submit again.</div>
                             <div class="form-text" id="nickname-help">Your name for it. Anything you add to it later is linked to this name.</div>
                         </div>
 
@@ -1516,6 +1517,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const nicknameGroup = document.getElementById('nickname-group');
     const nicknameInput = document.getElementById('nickname');
     const nicknameChoice = document.getElementById('nickname-choice');
+    const nicknameMissing = document.getElementById('nickname-missing');
     const ownerKey = name => name.trim().toLowerCase().replace(/\s+/g, ' ');
 
     // A Library belongs to a Haven, or to none any more: ask whose. A Haven, Mask or
@@ -1559,7 +1561,13 @@ document.addEventListener('DOMContentLoaded', function() {
         document.querySelector('#nickname-group label').textContent = choices ? 'Sphere' : 'Nickname';
         document.getElementById('nickname-help').classList.toggle('d-none', !!choices);
         nicknameGroup.classList.toggle('d-none', !isNew);
+        if (!isNew) nicknameMissing.classList.add('d-none');
     }
+    // The browser's own pop-up about a required field is easy to miss.
+    [nicknameInput, nicknameChoice].forEach(field => {
+        field.addEventListener('invalid', () => nicknameMissing.classList.remove('d-none'));
+        field.addEventListener('input', () => nicknameMissing.classList.add('d-none'));
+    });
     // Mystic of the Void 1 and 2 are two advantages, and a character holds one of them
     // (mystic_form_data in mystic_spend.py; the server checks the same rules).
     const MYSTIC_DATA = {{ mystic_data | tojson }};
