@@ -96,3 +96,13 @@ def test_every_entry_is_listed_exactly_once(sheets):
             'loresheet_purchases': [{'loresheet_id': 't', 'dot': 1}]}
     rows = [r for s in advantage_groups(data) for r in s['rows']]
     assert sum(r['kind'] in ('entry', 'attached', 'pick') for r in rows) == len(list(bo.entries(data)))
+
+
+def test_a_loresheets_merit_under_its_mask_is_not_listed_twice(monkeypatch):
+    monkeypatch.setattr(cc_admin, '_read_loresheet_catalog', cache(lambda: ([{
+        'id': 't', 'name': 'T', 'status': 'allowed', 'dots': [{'dot': 2, 'name': 'Two', 'effects': [
+            {'kind': 'background', 'name': 'Mask', 'level': 1}, {'kind': 'merit', 'name': 'Zeroed', 'level': 1}]}]}], None)))
+    dot = {'loresheet_id': 't', 'dot': 2}
+    for purchases in ([dot], [dot, dot]):       # a dot stored twice is held once
+        shown = _shown({'merits': [_item('Zeroed')], 'loresheet_purchases': purchases})
+        assert shown == {'Loresheets': ['T: Two 2', '  Mask (T) 1', '    Zeroed 1']}

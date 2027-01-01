@@ -1144,3 +1144,74 @@ def test_reversing_a_destroyed_purchase_warns_its_xp_came_back(monkeypatch):
         assert len(plan_reversal(_row_to_spend(spend)).destroyed) == 1
         spend.trait_name = 'Beautiful'
         assert plan_reversal(_row_to_spend(spend)).destroyed == []
+
+
+@pytest.mark.parametrize('more, xp', [
+    ({}, 3),                                                    # bought, whatever it is called
+    ({'loresheet_purchases': [{'loresheet_id': 't', 'dot': 1}]}, 0),      # the loresheet's, added by hand
+])
+def test_a_merit_a_loresheet_gave_is_not_paid_back(more, xp, monkeypatch):
+    monkeypatch.setattr(cc_admin, '_read_loresheet_catalog', cache(lambda: ([{
+        'id': 't', 'name': 'T', 'status': 'allowed', 'dots': [
+            {'dot': 1, 'name': 'One', 'effects': [{'kind': 'merit', 'name': 'Zeroed', 'level': 1}]}]}], None)))
+    sheet = {'backgrounds': [_item('Mask', 1, nickname='Ann', uid='m')], 'merits': [_item('Zeroed', 1, belongs_to='m')],
+             'flaws': [], **more}
+    assert bo.owner_form(sheet)['mains'][0]['xp'] == 3 + xp
+
+
+def test_a_predator_pick_raised_with_xp(monkeypatch):
+    pick = {'name': 'X', 'pickedMeritsAndFlaws': [_item('Retainer', 3, nickname='Bob')]}
+    app = _roster_app({'backgrounds': [], 'merits': [], 'flaws': [], 'predatorType': pick}, monkeypatch)
+    page, _mark = _form(app)
+    # The sheet can't say how many of its dots were bought: staff add those, up to its rating.
+    assert 'id="xp-0" value="0"' in page and 'add 3 XP for each dot bought on top of one' in page
+    _posted(app, lose='0', xp='10')
+    assert _returned(app) == []
+    _posted(app, lose='0', xp='6')
+    assert _returned(app) == [6]
+    # Raised as an entry beside the pick, its first dot is the pick's.
+    pick['pickedMeritsAndFlaws'][0]['level'] = 1
+    assert [m['xp'] for m in bo.owner_form({'backgrounds': [_item('Retainer', 3)], 'merits': [], 'flaws': [],
+                                            'predatorType': pick})['mains']] == [6]
+
+
+@pytest.mark.parametrize('name', ['Retainers', 'Retainer'])
+def test_the_destroyed_warning_finds_either_spelling(name, monkeypatch):
+    from app.spend_reversal import _destroyed
+    app = _roster_app({'backgrounds': [_item(name, 1, nickname='Bob')], 'merits': [], 'flaws': []}, monkeypatch)
+    _posted(app, lose='0', xp='3')
+    with app.app_context():
+        for bought in ('Retainer', 'Retainers'):
+            assert len(_destroyed(DbSpendRequest(character_name=NAME, trait_name=bought))) == 1
+        assert _destroyed(DbSpendRequest(character_name=NAME, trait_name='Haven')) == []
+
+
+def test_no_xp_comes_back_when_the_sheet_is_not_saved(monkeypatch):
+    from app.db_service import DBService
+    app = _roster_app(_loft(), monkeypatch)
+    before = _sheet_of(app)
+
+    def fails(*_args, **_kwargs):
+        raise RuntimeError('no audit row')
+    with monkeypatch.context() as broken:
+        broken.setattr(DBService, 'stage_audit_row', fails)
+        page = _posted(app, lose='0', xp='15').get_data(as_text=True)
+    assert 'nothing was changed' in page
+    assert _returned(app) == [] and _sheet_of(app) == before
+
+
+def test_two_masks_from_one_loresheet_dot_are_two(monkeypatch):
+    monkeypatch.setattr(cc_admin, '_read_loresheet_catalog', cache(lambda: ([{
+        'id': 't', 'name': 'T', 'status': 'allowed', 'dots': [
+            {'dot': 5, 'name': 'Five', 'effects': [{'kind': 'background', 'name': 'Mask', 'level': n} for n in (1, 2)]}]}], None)))
+    sheet = {'backgrounds': [], 'merits': [], 'flaws': [], 'loresheet_purchases': [{'loresheet_id': 't', 'dot': 5}]}
+    assert [(o.name, o.dots) for o in bo.owners(sheet)] == [('Mask (T) #1', '1 dot'), ('Mask (T) #2', '2 dots')]
+    assert bo.destroy(sheet, {'lose': '0', 'xp': '0'})[0] == ''
+    assert [(o.name, o.dots) for o in bo.owners(sheet)] == [('Mask (T)', '2 dots')]
+
+
+def test_a_source_alone_still_gets_the_card(monkeypatch):
+    app = _roster_app({'backgrounds': [], 'merits': [_item('Side Hustler', 2)], 'flaws': []}, monkeypatch)
+    assert 'name="add-name"' in _form(app)[0]
+    _posted(app, add_name='Contacts', add_dots='1', add_owner='0')
+    assert _note(_sheet_of(app), 'Contacts') == 'from Side Hustler'

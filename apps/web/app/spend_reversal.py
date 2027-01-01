@@ -27,8 +27,8 @@ from typing import Any, NamedTuple
 from sqlalchemy import func
 
 from app.background_owners import (
-    BACKGROUND_EXTRAS, FIELDS, Owner, entries, is_a, known_loresheets, link_of, owner_note, owners,
-    ATTACHED, LOST, made_by_a_named_request, same_spend_owner, set_owner, spend_entries, spend_note, spend_owner_text, sources, split_name,
+    BACKGROUND_EXTRAS, FIELDS, KINDS, Owner, entries, is_a, known_loresheets, link_of, owner_note, owners,
+    ATTACHED, LOST, made_by_a_named_request, loresheet_ids, same_spend_owner, set_owner, spend_entries, spend_note, spend_owner_text, sources, split_name,
 )
 from app.character_sheet import (
     INGRAINED_CATEGORY, INGRAINED_SOURCE, _DISCIPLINE_CATEGORIES, _RITUAL_KINDS, _SKILL_CATEGORIES,
@@ -819,11 +819,9 @@ def _came_with(before: dict, after: dict, spend) -> _CameWith:
         if no_catalogue:
             notes.append('The loresheet catalogue is missing on this site, so what this dot gave '
                          'cannot be listed. Check the sheet by hand.')
-        for grant in grants:
-            if grant['kind'] == 'background' and (
-                    f'loresheet:{grant.get("loresheet_id")}:{grant.get("dot")}:{_key(grant["name"])}'
-                    in _list(before.get(LOST))):
-                continue        # lost in play already
+        for ident, grant in loresheet_ids(grants):
+            if grant['kind'] == 'background' and ident in _list(before.get(LOST)):
+                continue        # Destroyed already
             if grant['kind'] in ('background', 'merit', 'flaw', 'specialty'):
                 kind = 'merit' if grant['kind'] == 'background' else grant['kind']
                 gave.setdefault((kind, _key(grant['name'])), [_title(grant['name']), 0])[1] += grant['level'] or 0
@@ -949,8 +947,9 @@ def _destroyed(spend) -> list[str]:
     """Log entries of this trait being Destroyed, which may have returned its XP already."""
     from app.changelog import DESTROYED_ACTION
     from app.db import DbAuditLog
-    name = split_name(spend.trait_name)[0] or spend.trait_name
-    line = re.compile(rf'(?<!\w){re.escape(name)}(?!\w)', re.IGNORECASE)
+    kind = split_name(spend.trait_name)[0]
+    names = '|'.join(re.escape(n.strip()) for n in {*KINDS.get(kind, ()), kind or spend.trait_name, spend.trait_name})
+    line = re.compile(rf'(?<!\w)(?:{names})(?!\w)', re.IGNORECASE)
     rows = DbAuditLog.query.filter(
         DbAuditLog.action_type == DESTROYED_ACTION,
         name_matches(DbAuditLog.target_character, spend.character_name),

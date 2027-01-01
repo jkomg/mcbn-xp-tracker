@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from .background_owners import (
-    ALLIES, ATTACHED, KINDS, Owner, entries, key, known_loresheets, link_of, merit_loresheet,
+    ALLIES, ATTACHED, KINDS, Owner, entries, key, known_loresheets, link_of, loresheet_ids, merit_loresheet,
     owner_note, owners, sources, split_name, _grants, _int, _list, _uid,
 )
 from .cc_background_stories import loresheet_grants
@@ -50,6 +50,8 @@ def advantage_groups(data: Any, coterie: Any = None) -> list[dict]:
 
     def main_rows(owner: Owner, depth: int = 0) -> list[dict]:
         parts = [(field, item) for field, item in items if owner.holds(item)]
+        if parts and all(id(item) in shown for _field, item in parts):
+            return []
         if owner.kind == ALLIES and not (len(parts) == 1 and split_name(parts[0][1]['name'])[1] == ALLIES):
             # Its two halves, under the Ally they make up.
             rows = [_row(owner.name, 0, depth=depth, kind='heading')]
@@ -102,21 +104,22 @@ def _loresheet_rows(data, held, others, items, links, shown, main_rows, entry_ro
         if isinstance(p, dict) and isinstance(k, dict)]
     merits = {id(i): merit_loresheet(i) for f, i in items if f in ('backgrounds', 'merits')}
     dots += [(*merits[id(i)], (f, i)) for f, i in items if merits.get(id(i))]
+    # A dot stored twice is held once.
+    dots = [d for n, d in enumerate(dots) if isinstance(d[2], tuple) or d[:2] not in [e[:2] for e in dots[:n]]]
     try:
-        grants = loresheet_grants(known_loresheets(data))
+        grants = loresheet_ids(loresheet_grants(known_loresheets(data)))
     except (TypeError, ValueError, AttributeError, KeyError):
         grants = []
     listed = _grants(data)[1]
-    rows, placed = [], []
+    rows, placed, told = [], [], set()
     for name in dict.fromkeys(ident for ident, _d, _h in dots):
         for _ident, dot, holder in sorted((d for d in dots if d[0] == name), key=lambda d: _int(d[1])):
             rows.append(entry_row(*holder, 0) if isinstance(holder, tuple) else
                         _row(purchase_label(holder), _int(dot), kind='loresheet'))
-            for grant in grants:
+            for ident, grant in grants:
                 if grant['kind'] not in ('background', 'merit', 'flaw') or (
                         grant.get('loresheet_id'), grant.get('dot')) != (name, dot):
                     continue
-                ident = f'loresheet:{grant["loresheet_id"]}:{grant["dot"]}:{key(grant["name"])}'
                 if ident in _list(data.get('lost_grants')):
                     continue
                 owner = next((o for o in held if o.id == ident), None)
@@ -126,10 +129,16 @@ def _loresheet_rows(data, held, others, items, links, shown, main_rows, entry_ro
                     continue
                 # Staff add what a bought dot gives by hand: that entry is this one.
                 fields = ('flaws',) if grant['kind'] == 'flaw' else ('backgrounds', 'merits')
-                entry = next(((f, i) for f, i in items if f in fields and id(i) not in shown
-                              and not links[id(i)] and key(i['name']) == key(grant['name'])
-                              and _int(i.get('level')) == _int(grant.get('level'))
-                              and (not _uid(i) or listed.get(id(i)) == ident)), None)
+                same = [(f, i) for f, i in items if f in fields and key(i['name']) == key(grant['name'])
+                        and _int(i.get('level')) == _int(grant.get('level'))
+                        and (not _uid(i) or listed.get(id(i)) == ident)]
+                entry = next(((f, i) for f, i in same if id(i) not in shown and not links[id(i)]), None)
+                # Listed already, under the Mask (say) this loresheet gave with it.
+                under_it = next((i for _f, i in same if id(i) in shown and id(i) not in told and links[id(i)]
+                                 and any(links[id(i)].is_(o) for o in placed)), None)
+                if not entry and under_it:
+                    told.add(id(under_it))
+                    continue
                 rows.append(entry_row(*entry, 1) if entry else _row(
                     grant['name'], _int(grant.get('level')), depth=1, flaw=grant['kind'] == 'flaw', kind='granted'))
         source = next((o for o in others if o.id == f'loresheet:{name}'), None)

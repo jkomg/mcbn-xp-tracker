@@ -874,6 +874,15 @@ def test_a_name_that_differs_only_in_spelling_is_said_plainly(mirror):  # noqa: 
     assert 'spells this entry differently from the purchase' in text and 'not 2' not in text
 
 
+def test_an_advantages_capitals_and_spacing_do_not_matter(mirror):  # noqa: F811
+    app = _character({'merits': [{'name': 'beautiful ', 'level': 2, 'type': 'merit'}]})
+    _spend(app, ADVANTAGE, 'Beautiful', 1, 2)
+    assert b'id="reverse-confirm"' not in _reverse(app, 1).data       # found, so reversed at once
+    from app.db import CharacterDraft
+    with app.app_context():
+        assert json.loads(CharacterDraft.query.one().character_data)['merits'][0]['level'] == 1
+
+
 def test_earlier_reversals_are_of_exactly_this_trait(mirror):  # noqa: F811
     from app.db import DbAuditLog
     app = _character({})

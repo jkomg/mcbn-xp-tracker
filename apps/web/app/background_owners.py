@@ -277,17 +277,16 @@ def _grants(data: dict) -> tuple[list[tuple[str, str, int, str]], dict[int, str]
                 ally and split_name(grant['name'])[0] == ALLIES):
             apart.append((ident, grant['name'].strip(), _int(grant['level']), ''))
     try:
-        grants = loresheet_grants(known_loresheets(data))
+        grants = loresheet_ids(loresheet_grants(known_loresheets(data)))
     except (TypeError, ValueError, AttributeError, KeyError):
         grants = []
-    for grant in grants:
+    for ident, grant in grants:
         # Extra dots, on top of what was bought. An imported sheet lists them as an entry,
         # though: the same name at the same rating is taken to be that entry, while neither has
         # a nickname (the creator keeps them apart and names each). Raising or naming it gives
         # it the grant's id, so it stays the same one.
         if grant.get('kind') != 'background' or not key(grant.get('name')):
             continue
-        ident = f'loresheet:{grant.get("loresheet_id")}:{grant.get("dot")}:{key(grant["name"])}'
         if ident in lost:
             continue
         itself = next((i for i in held if _uid(i) == ident), None) or next(
@@ -299,6 +298,16 @@ def _grants(data: dict) -> tuple[list[tuple[str, str, int, str]], dict[int, str]
         else:
             apart.append((ident, grant['name'].strip(), _int(grant.get('level')), str(grant.get('loresheet') or '')))
     return apart, listed
+
+
+def loresheet_ids(grants: list[dict]) -> list[tuple[str, dict]]:
+    """Each grant with its id. A dot that gives two of one name ends the second's in ":2"."""
+    found, seen = [], {}
+    for grant in grants:
+        ident = f'loresheet:{grant.get("loresheet_id")}:{grant.get("dot")}:{key(grant.get("name"))}'
+        seen[ident] = seen.get(ident, 0) + 1
+        found.append((ident if seen[ident] == 1 else f'{ident}:{seen[ident]}', grant))
+    return found
 
 
 def _creator_key(base: str, kind: str) -> str:
@@ -883,7 +892,7 @@ def owner_form(data: Any) -> dict:
     free = _free_dots(data)
 
     def xp(field: str, item: dict) -> int:
-        return _worth(field, item, free, held, data)
+        return _worth(field, item, free)
 
     def own_xp(owner: Owner) -> int:
         return sum(xp(f, i) for f, i in entries(data) if owner.holds(i))
@@ -940,40 +949,62 @@ def _rename(data: dict, owner: Owner, nickname: str) -> None:
 
 
 def _free_dots(data: dict) -> dict[int, int]:
-    """By the ``id()`` of an entry, its dots a predator type or loresheet gave: no XP was paid."""
+    """By the ``id()`` of an entry, its dots that cost no XP: a predator type or loresheet gave them."""
     _apart, listed = _grants(data)
     own = [i for field in ('backgrounds', 'merits') for i in _named(data.get(field))]
-    given = {_predator_id(g): _int(g.get('level')) for g in predator_type_grants(data) if g.get('type') != 'flaw'}
+    free: dict[int, int] = {}
+
+    def give(found: list[dict], level: int) -> None:
+        for item in found:
+            more = min(level, _int(item.get('level')) - free.get(id(item), 0))
+            if more > 0:
+                free[id(item)] = free.get(id(item), 0) + more
+                level -= more
+
+    def included(name: str) -> list[dict]:
+        """The entries of that name that include what the predator type gave."""
+        kind = split_name(name)[0]
+        return [i for i in _first(own) if not _uid(i).startswith('loresheet:') and (
+            key(i['name']) == key(name) or kind == ALLIES == split_name(i['name'])[0])]
+
+    lost = _lost(data)
+    for grant in predator_type_grants(data):
+        ident = _predator_id(grant)
+        if grant.get('type') != 'flaw' and ident not in lost:
+            give([i for i in own if _uid(i) == ident] or included(grant['name']), _int(grant.get('level')))
+    for pick in _picks(data):
+        if pick.get('type') != 'flaw':
+            give(included(pick['name']), _int(pick.get('level')))
     try:
-        given.update({f'loresheet:{g.get("loresheet_id")}:{g.get("dot")}:{key(g.get("name"))}': _int(g.get('level'))
-                      for g in loresheet_grants(known_loresheets(data)) if g.get('kind') != 'flaw'})
+        grants = loresheet_ids(loresheet_grants(known_loresheets(data)))
     except (TypeError, ValueError, AttributeError, KeyError):
-        pass
-    free = {id(i): given[ident] for i in own if (ident := _uid(i) or listed.get(id(i), '')) in given}
-    for ident, level in given.items():
-        # The entry of that name includes what the predator type gave.
-        for item in _first(own):
-            ally = ident == f'predator:{key(ALLIES)}' and split_name(item['name'])[0] == ALLIES
-            if level > 0 and (ally or _predator_id(item) == ident) and id(item) not in free:
-                free[id(item)] = min(level, _int(item.get('level')))
-                level -= free[id(item)]
+        grants = []
+    for ident, grant in grants:
+        level = _int(grant.get('level'))
+        if grant.get('kind') not in ('background', 'merit') or ident in lost:
+            continue
+        itself = [i for i in own if (_uid(i) or listed.get(id(i))) == ident]
+        if not itself and grant['kind'] == 'merit':
+            # Staff add these by hand, with nothing to say where they came from.
+            itself = [i for i in own if key(i['name']) == key(grant.get('name')) and _int(i.get('level')) == level
+                      and not free.get(id(i)) and not made_by_a_named_request(i)][:1]
+        give(itself, level)
     return free
 
 
-def _worth(field: str, item: dict, free: dict[int, int], held: list[Owner], data: dict) -> int:
-    """The XP its dots cost: none for a flaw, or for what something else gave or provides."""
+def _worth(field: str, item: dict, free: dict[int, int]) -> int:
+    """The XP its dots cost, as far as the sheet says: none for a flaw, or for what something
+    else gave or provides."""
     if field not in ('backgrounds', 'merits') or item.get('type') == 'flaw':
-        return 0
-    owner = link_of(item, data, held).owner
-    if owner and owner.kind == SOURCE:
         return 0
     return XP_PER_DOT * max(0, _int(item.get('level')) - free.get(id(item), 0))
 
 
 def destroy(data: dict, form: Any) -> tuple[str, list[str], int]:
     """A main advantage was Destroyed: take it off with what goes with it, in place.
-    ``(problem, changes, the XP to return)``. Staff may return less than its dots cost, never
-    more: what they keep is not paid back."""
+    ``(problem, changes, the XP to return)``. The form suggests what the dots cost; staff may
+    change it (the sheet doesn't say that a predator pick was raised with XP), but not past 3 XP
+    for each dot that goes: what they keep is not paid back."""
     held = owners(data)
     place, amount = str(form.get('lose') or ''), str(form.get('xp') or '').strip()
     if place not in {str(i) for i in range(len(held))}:
@@ -983,15 +1014,16 @@ def destroy(data: dict, form: Any) -> tuple[str, list[str], int]:
     owner, xp = held[int(place)], int(amount)
     settle(data)
     held = owners(data)
-    owner = next(o for o in held if o.is_(owner))
-    everyone, free = [*held, *sources(data)], _free_dots(data)
+    owner = next((o for o in held if o.is_(owner)), None)
+    if not owner:
+        return 'The sheet has two entries with one id, so this one cannot be told apart. Fix it in the editor first.', [], 0
     items = list(entries(data))
-    worth = {id(i): _worth(f, i, free, everyone, data) for f, i in items}
     line = _lose(data, owner, held, form)
     left = {id(i) for _f, i in entries(data)}
-    most = sum(worth[id(i)] for _f, i in items if id(i) not in left)
+    most = XP_PER_DOT * sum(max(0, _int(i.get('level'))) for f, i in items
+                            if id(i) not in left and f not in ('flaws', ATTACHED) and i.get('type') != 'flaw')
     if xp > most:
-        return f'The dots that go cost {most} XP, so at most {most} XP can be returned.', [], 0
+        return f'At {XP_PER_DOT} XP a dot, at most {most} XP can be returned for what goes.', [], 0
     why = ' '.join(str(form.get('why') or '').split())[:WHY_MAX]
     return '', [line, f'{xp} XP returned' if xp else 'no XP returned', *([f'what happened: {why}'] if why else [])], xp
 

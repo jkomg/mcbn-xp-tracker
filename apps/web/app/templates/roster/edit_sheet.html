@@ -145,7 +145,7 @@
         </div>
         {% endif %}
 
-        {% if draft and owner_form and (owner_form.mains or owner_form.rows) %}
+        {% if draft and owner_form and (owner_form.mains or owner_form.rows or owner_form.people) %}
         <div class="card border-secondary mb-3" data-testid="belongs-to-card">
             <div class="card-header py-2">
                 <small class="text-muted" style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.08em;">
@@ -183,7 +183,7 @@
                     {% endfor %}
                     {% if owner_form.people %}
                     <fieldset class="border-top pt-2">
-                        <legend class="fs-6 mb-1">Add a background someone provides</legend>
+                        <legend class="fs-6 mb-1">Add a background that someone, another advantage or a loresheet provides</legend>
                         <input type="text" name="add-name" class="form-control form-control-sm mb-1" maxlength="{{ nickname_max }}" placeholder="Background, e.g. Resources" aria-label="Background">
                         <div class="d-flex gap-1">
                             <select name="add-dots" class="form-select form-select-sm w-auto" aria-label="Dots">
@@ -227,7 +227,7 @@
                         {% endif %}
                         <label for="xp-{{ main.place }}" class="mt-2 mb-1">XP to return</label>
                         <input type="number" name="xp" id="xp-{{ main.place }}" value="{{ main.xp }}" min="0" max="9999" required class="form-control form-control-sm" style="max-width:110px;">
-                        <small class="text-muted d-block">{{ main.label }} cost {{ main.own_xp }} XP at 3 XP a dot{% if main.xp != main.own_xp %}, and {{ main.xp }} XP with everything linked to it{% endif %}. Dots from a predator type or loresheet, and what other people provide, cost none. Change it if something is kept or also goes; dots bought with Freebies are counted, so lower it if those should not be paid back.</small>
+                        <small class="text-muted d-block">{{ main.label }} cost {{ main.own_xp }} XP at 3 XP a dot{% if main.xp != main.own_xp %}, and {{ main.xp }} XP with everything linked to it{% endif %}. Dots from a predator type or loresheet, and what other people provide, cost none. Change it if something is kept or also goes. A predator type pick is not counted, so add 3 XP for each dot bought on top of one. Dots bought with Freebies are counted, so lower it if those should not be paid back.</small>
                         <label for="why-{{ main.place }}" class="mt-2 mb-1">What happened (the player can read this)</label>
                         <input type="text" name="why" id="why-{{ main.place }}" maxlength="300" class="form-control form-control-sm">
                         <button type="submit" class="btn btn-sm btn-outline-danger mt-2">Remove {{ main.label }} and return the XP</button>

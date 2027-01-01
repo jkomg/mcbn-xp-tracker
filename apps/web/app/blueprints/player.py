@@ -1524,7 +1524,7 @@ def changelog(name):
     """The character's sheet changelog (app/changelog.py), as its player sees it.
 
     Staff who open it here see that too, hidden notes hidden: the player side shows what a
-    player sees, whoever looks (Brittney, 2026-12-31). Staff read hidden notes from the
+    player sees, whoever looks (storyteller ruling, 2026-12-31). Staff read hidden notes from the
     roster (roster.changelog). The player's pages load it into their changelog panel when it is opened (``?fragment=1``), because reading it
     scans the audit log; without JavaScript the panel links here."""
     char_row = find_character(name)
