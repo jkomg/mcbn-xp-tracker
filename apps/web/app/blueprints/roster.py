@@ -20,7 +20,8 @@ from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
 )
 from app.changelog import (
-    DESTROYED_ACTION, DETAILS_ACTION, NOTE_MAX, PUBLIC_BLANK_NOTE, add_note, detail_changes, stage_sheet_change,
+    DESTROYED_ACTION, DETAILS_ACTION, NOTE_MAX, PUBLIC_BLANK_NOTE, add_note, detail_changes, get_changelog,
+    stage_sheet_change,
 )
 from app.cc_xp import trade_among_equals_pick, trade_among_equals_pick_options
 from app.blueprints.cc_admin import review_fingerprint
@@ -457,6 +458,18 @@ def detail(name):
         consent_baseline=CONSENT_BASELINE,
         changelog_note_max=NOTE_MAX,
     )
+
+
+@bp.route('/<name>/changelog')
+@require_staff
+def changelog(name):
+    """The changelog with the text of hidden notes, for the roster page's panel."""
+    char_row = find_character(name)
+    if not char_row:
+        abort(404)
+    entries, namesake_hidden = get_changelog(char_row, for_staff=True)
+    template = 'changelog/_entries.html' if request.args.get('fragment') else 'roster/changelog.html'
+    return render_template(template, char=char_row, entries=entries, namesake_hidden=namesake_hidden)
 
 
 @bp.route('/<name>/changelog/note', methods=['POST'])

@@ -1,7 +1,8 @@
 {# The sheet's changelog, closed until opened. Needs `char`; with `can_add_note` (the staff
-   roster page) it also has the storyteller's note form. The list is loaded on opening. #}
+   roster page) it also has the storyteller's note form and the text of hidden notes. The list is loaded on opening. #}
+{% set changelog_route = 'roster.changelog' if can_add_note else 'player.changelog' %}
 <details class="changelog-panel mb-4" id="changelog"
-         data-src="{{ url_for('player.changelog', name=char.character_name, fragment=1) }}">
+         data-src="{{ url_for(changelog_route, name=char.character_name, fragment=1) }}">
     <summary>
         <strong>Changelog</strong>
         <span class="changelog-audience">Visible to this character's player and to all storytellers</span>
@@ -24,7 +25,7 @@
         </form>
         {% endif %}
         <div class="changelog-entries" aria-live="polite">
-            <a href="{{ url_for('player.changelog', name=char.character_name) }}">Open the changelog</a>
+            <a href="{{ url_for(changelog_route, name=char.character_name) }}">Open the changelog</a>
         </div>
     </div>
 </details>

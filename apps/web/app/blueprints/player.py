@@ -1521,16 +1521,16 @@ def import_sheet(name):
 @bp.route('/<name>/changelog')
 @require_character_owner
 def changelog(name):
-    """The character's sheet changelog (app/changelog.py), for its player and staff.
+    """The character's sheet changelog (app/changelog.py), as its player sees it.
 
-    One route for both, so there is one rule for who sees what: the same entries, but only
-    staff get the text of a hidden note (staff previewing as a player do not). The character pages load
-    it into their changelog panel when it is opened (``?fragment=1``), because reading it
+    Staff who open it here see that too, hidden notes hidden: the player side shows what a
+    player sees, whoever looks (Brittney, 2026-12-31). Staff read hidden notes from the
+    roster (roster.changelog). The player's pages load it into their changelog panel when it is opened (``?fragment=1``), because reading it
     scans the audit log; without JavaScript the panel links here."""
     char_row = find_character(name)
     if not char_row:
         abort(404)
-    entries, namesake_hidden = get_changelog(char_row, for_staff=check_is_staff())
+    entries, namesake_hidden = get_changelog(char_row)
     template = 'changelog/_entries.html' if request.args.get('fragment') else 'player/changelog.html'
     return render_template(template, char=char_row, entries=entries, namesake_hidden=namesake_hidden)
 
