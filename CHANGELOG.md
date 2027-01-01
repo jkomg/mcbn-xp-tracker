@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The spend form fills in New Dots.** When it reads Current Dots off the sheet, or the
+  player types them, New Dots becomes one more, unless the player already asked for more.
+  It stayed at 1 before. Current Dots read for one trait no longer stays when the next
+  trait isn't on the sheet.
 - **Every character has a sheet changelog.** An expandable panel on the staff roster
   page, the player's character page and the full sheet lists what happened to the sheet:
   staff edits with old and new values, approved imports, spends, reversals, refunds, XP
