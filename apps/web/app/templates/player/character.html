@@ -1648,11 +1648,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // One more than the current dots, until the player asks for more than that themselves.
     function raiseNewDots() {
-        if (currentDots.disabled || newDots.disabled) return;
-        const next = (parseInt(currentDots.value) || 0) + 1;
+        if (newDots.disabled) return;
+        const next = (parseInt(currentDots.value) || 0) + 1;      // 1 where current is fixed at 0
         if (newDots.value !== (newDots.dataset.autofilled || '1') && parseInt(newDots.value) >= next) return;
         newDots.value = Math.min(next, parseInt(newDots.max));
         newDots.dataset.autofilled = newDots.value;
+        updateMystic();
     }
 
     const traitNameInput = document.getElementById('trait_name');
@@ -1685,7 +1686,10 @@ document.addEventListener('DOMContentLoaded', function() {
         traitNameInput.addEventListener('input', updateBelongsTo);
         traitNameInput.addEventListener('input', function() {
             const match = mysticMatch();
-            if (match && match[1]) newDots.value = match[1];
+            if (match && match[1]) {
+                newDots.value = match[1];
+                delete newDots.dataset.autofilled;
+            }
             updateMystic();
         });
         traitNameInput.addEventListener('input', calcCost);
@@ -1706,6 +1710,7 @@ document.addEventListener('DOMContentLoaded', function() {
         updateBelongsTo();
         updateMystic();
         autofillCurrentDots();
+        raiseNewDots();
         calcCost();
     });
     currentDots.addEventListener('input', raiseNewDots);
