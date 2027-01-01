@@ -15,13 +15,13 @@ from app.auth import (
     get_player_discord_id,
 )
 from app.background_owners import (
-    apply_coterie_form, attached_backgrounds, coterie_rows, owner_note,
+    apply_coterie_form, attached_backgrounds, coterie_rows, merits_and_backgrounds, owner_note,
     spend_form_data, spend_note)
+from app.cc_loresheet_effects import purchase_label
 from app.cc_ingrained_powers import (
     CATEGORY as INGRAINED_CATEGORY, ingrained_offer, ingrained_orphan_flags, reconcile_imported_sheet,
 )
 from app.changelog import get_changelog
-from app.sheet_groups import advantage_groups
 from app.cc_xp import trade_among_equals_spend_discipline
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.cc_merit_detail import predator_pick_items, with_detail
@@ -36,10 +36,12 @@ logger = logging.getLogger(__name__)
 
 bp = Blueprint('player', __name__)
 bp.add_app_template_filter(owner_note, 'owner_note')  # which background an entry belongs to
+bp.add_app_template_filter(merits_and_backgrounds, 'merits_and_backgrounds')
 bp.add_app_template_filter(attached_backgrounds, 'attached_backgrounds')
 bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
 bp.add_app_template_filter(mystic_powers_display, 'mystic_powers')  # Mystic of the Void picks on the sheets (#545)
 bp.add_app_template_filter(predator_pick_items, 'predator_picks')  # what the predator type let the player pick (#482)
+bp.add_app_template_filter(purchase_label, 'loresheet_label')  # a Starting XP loresheet dot's name (#625)
 
 _CSV_INJECTION_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
 
@@ -338,7 +340,6 @@ def character(name):
         current_night=current_night,
         has_approved_draft=has_approved_draft,
         sheet_data=sheet_data,
-        advantage_sections=_advantage_sections(sheet_data, char_row),
         owner_data=spend_form_data(sheet_data),
         pending_sheet_review=pending_sheet_review,
         denied_sheet_review=denied_sheet_review,
@@ -347,14 +348,6 @@ def character(name):
         player_coterie_role=player_coterie_role,
         wish_list_items=db_service.get_wish_list_items(name),
     )
-
-
-def _advantage_sections(sheet_data, char_row) -> list[dict]:
-    """The sheet's advantages, grouped for its pages, with the character's active coterie's own."""
-    if not sheet_data:
-        return []
-    member = CoterieMember.query.filter_by(roster_character_id=char_row.id).first() if char_row else None
-    return advantage_groups(sheet_data, member.coterie if member and member.coterie.status == 'active' else None)
 
 
 def _offered_spend_categories(name):
@@ -1578,7 +1571,6 @@ def view_sheet(name):
 
     from app.character_sheet import sheet_mark
     return render_template('player/sheet.html', char=char, sheet_data=sheet_data, draft=draft,
-                           advantage_sections=_advantage_sections(sheet_data, char_row),
                            coterie_rows=coterie_rows(sheet_data), sheet_mark=sheet_mark(draft),
                            ingrained_power_flags=ingrained_orphan_flags(sheet_data) if sheet_data else [],
                            chronicle_tenets=_get_chronicle_tenets())

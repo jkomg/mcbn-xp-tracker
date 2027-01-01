@@ -9,9 +9,8 @@ Two kinds of thing belong to one:
 - its additions: a Haven's, Mask's or Fame's own merits and flaws (BACKGROUND_EXTRAS), and a
   Mawla's Secret Master. With one possible owner the link needs no record; with more it has to
   be recorded. ``disassociated`` says an addition was cut loose from its owner and is kept.
-- contingent advantages: what an Ally, Retainer or Mawla provides, or what the character has
-  only through another advantage or a loresheet (a Side Hustler's Contacts: ``sources``). They
-  are not the character's own and cost no XP, so they are a list apart: ``attached_backgrounds``.
+- backgrounds an Ally, Retainer or Mawla provides. They are not the character's own and cost
+  no XP, so they are a list apart: ``attached_backgrounds``.
 
 On the sheet: an entry's ``nickname``; its ``belongs_to``, the owner's ``uid`` (a short id put
 on the owner's entries when something is first linked to it, so a new nickname keeps the
@@ -45,7 +44,6 @@ KINDS: dict[str, tuple[str, ...]] = {k['kind']: tuple(k['names']) for k in _RULE
 # until 'background_nicknames' says otherwise.
 SPHERED = frozenset(k['kind'] for k in _RULES['kinds'] if k.get('spheres'))
 ALLIES = 'Allies'
-SOURCE = 'source'       # Owner.kind of any other advantage or loresheet that gives contingent ones
 _PLURAL = ('Contacts', 'Resources')      # for how messages read
 # Longest first, so "Allies: Reliability" is not an Ally called Reliability.
 _NAMES = sorted(((name, kind) for kind, names in KINDS.items() for name in names), key=lambda n: -len(n[0]))
@@ -364,51 +362,6 @@ def owners(data: Any) -> list[Owner]:
             if texts.count(texts[i]) > 1 else o for i, o in enumerate(found)]
 
 
-def sources(data: Any) -> list[Owner]:
-    """What else can give contingent advantages: each other advantage, and each loresheet."""
-    if not isinstance(data, dict):
-        return []
-    found: list[Owner] = []
-    sheets: dict[str, tuple[str, int]] = {}
-
-    def held_sheet(ident: str, dot: int) -> None:
-        sheets[ident] = (loresheet_name(ident), max(dot, sheets.get(ident, ('', 0))[1]))
-
-    for item in (i for field in ('backgrounds', 'merits') for i in _named(data.get(field))):
-        loresheet = merit_loresheet(item)
-        if loresheet:
-            held_sheet(*loresheet)
-        elif _int(item.get('level')) > 0 and not split_name(item['name'])[0] and not required_kind(item):
-            found.append(Owner(_uid(item), with_detail(item), _dots(_int(item.get('level'))), SOURCE, (item,), '', ''))
-    for held in _list(known_loresheets(data).get('loresheet_purchases')):
-        ident = held.get('loresheet_id') if isinstance(held, dict) else None
-        if isinstance(ident, str) and ident:
-            held_sheet(ident, _int(held.get('dot')))
-    found += [Owner(f'loresheet:{ident}', name, f'dot {dot}', SOURCE, (), '', '') for ident, (name, dot) in sheets.items()]
-    texts = [key(o.name) for o in found]
-    return [o._replace(name=f'{o.name} #{texts[:i + 1].count(texts[i])}')
-            if texts.count(texts[i]) > 1 else o for i, o in enumerate(found)]
-
-
-def merit_loresheet(item: dict) -> tuple[str, int] | None:
-    """``(loresheet id, dot)`` of a merit that is a loresheet dot bought with Freebies."""
-    from .cc_background_stories import _read_catalog
-    from .cc_loresheet_effects import dot_merit_names, entry_dots
-    if isinstance(item.get('loresheet_id'), str):
-        return item['loresheet_id'], _int(item.get('loresheet_dot'))
-    if ': ' not in item['name']:
-        return None
-    found = [(e['id'], _int(d.get('dot'))) for e in _read_catalog()[0] for d in entry_dots(e)
-             if item['name'] in dot_merit_names(e, d)]
-    return found[0] if len(found) == 1 else None     # two sheets can share a name
-
-
-def loresheet_name(ident: str) -> str:
-    from .cc_background_stories import _read_catalog
-    return next((e['name'] for e in _read_catalog()[0] if isinstance(e, dict) and e.get('id') == ident
-                 and isinstance(e.get('name'), str)), ident)
-
-
 def _a(kind: str) -> str:
     return ('an ' if kind[0] in 'AI' else 'a ') + kind if kind not in _PLURAL else kind
 
@@ -463,8 +416,7 @@ def possible_owners(item: Any, data: dict, held: list[Owner] | None = None) -> l
     """What this entry (or an item of this name) could belong to."""
     held = owners(data) if held is None else held
     if isinstance(item, dict) and _is_attached(item, data):
-        others = [] if any(o.kind == SOURCE for o in held) else sources(data)
-        return [o for o in [*held, *others] if o.kind in (*PEOPLE, SOURCE)]
+        return [o for o in held if o.kind in PEOPLE]
     kind = required_kind(item)
     return [o for o in held if kind and o.kind == kind]
 
@@ -508,10 +460,9 @@ def coterie_note(item: dict, data: dict) -> str:
     return said if said in COTERIE else ''
 
 
-def owner_note(item: Any, data: Any, nested: bool = False) -> str:
+def owner_note(item: Any, data: Any) -> str:
     """What a sheet page says after an entry: its nickname, "on Haven (Loft)", "from Retainer
-    (Bob)", "disassociated", "coterie asset, donated"; or ''. ``nested`` leaves out the owner,
-    for an entry listed under it."""
+    (Bob)", "disassociated", "coterie asset, donated"; or ''."""
     if not isinstance(item, dict) or not isinstance(data, dict) or not key(item.get('name')):
         return ''
     held = owners(data)
@@ -523,9 +474,7 @@ def owner_note(item: Any, data: Any, nested: bool = False) -> str:
     number = re.search(r'#\d+$', itself.name) if itself else None
     if number:
         notes.append(number[0])
-    if link.owner and nested:
-        notes.append('contingent' if _is_attached(item, data) else '')
-    elif link.owner:
+    if link.owner:
         notes.append(f'{"on" if link.owner.kind in BACKGROUND_EXTRAS else "from"} {link.owner.name}')
     else:
         notes.append({'several': f'{"which " + required_kind(item) if required_kind(item) else "from whom"}? not recorded',
@@ -548,7 +497,7 @@ def merits_and_backgrounds(data: dict) -> list:
 
 
 def attached_backgrounds(data: Any) -> list:
-    """Contingent advantages: what others provide, not the character's own."""
+    """What Allies, Retainers and Mawlas provide: not the character's own."""
     return [i for i in _shown(_named(data.get(ATTACHED)))] if isinstance(data, dict) else []
 
 
@@ -875,13 +824,12 @@ def owner_form(data: Any) -> dict:
     if not isinstance(data, dict):
         return {'mains': [], 'rows': [], 'people': []}
     data = scrub_unencodable_text(data)     # for display; places stay the same
-    main_ones = owners(data)
-    held = [*main_ones, *sources(data)]
+    held = owners(data)
     mains = [{'place': i, 'label': o.label if o.nickname else f'{o.name}, {o.dots}', 'nickname': o.nickname,
               'choices': _choices(o),
               'unsettled': [(place, _entry_label(field, item)) for place, field, item in _unsettled(data, o, held)],
               'linked': [(place, _entry_label(field, item)) for place, field, item in _linked_to(data, o, held)]}
-             for i, o in enumerate(main_ones)]
+             for i, o in enumerate(held)]
     rows = []
     for place, (field, item) in enumerate(entries(data)):
         link, possible = link_of(item, data, held), possible_owners(item, data, held)
@@ -902,7 +850,7 @@ def owner_form(data: Any) -> dict:
             'open': {'several': f'Which {needs}?' if needs and not attached else 'Who provides it?',
                      'lost': 'What it belonged to is no longer on the sheet.'}.get(link.state, '')})
     return {'mains': mains, 'rows': rows,
-            'people': [(str(i), o.name) for i, o in enumerate(held) if o.kind in (*PEOPLE, SOURCE)]}
+            'people': [(str(i), o.name) for i, o in enumerate(held) if o.kind in PEOPLE]}
 
 
 def remove_entry(data: dict, field: str, item: dict) -> None:
@@ -962,11 +910,11 @@ def apply_owner_form(data: dict, form: Any) -> tuple[str, list[str]]:
     """Make the changes staff posted, in place: ``(problem, changes)``, a line per change.
     With a problem, `data` must not be saved."""
     page = owner_form(data)
-    held, items = [*owners(data), *sources(data)], list(entries(data))
+    held, items = owners(data), list(entries(data))
     picked = {str(i): o for i, o in enumerate(held)}
     if form.get('lose'):
         owner = picked.get(form.get('lose'))
-        if not owner or owner.kind == SOURCE:
+        if not owner:
             return 'That is not on the list.', []
         settle(data)
         return '', [_lose(data, next(o for o in owners(data) if o.is_(owner)), owners(data), form)]
@@ -996,7 +944,7 @@ def apply_owner_form(data: dict, form: Any) -> tuple[str, list[str]]:
     added = clean_nickname(form.get('add-name'))
     if added:
         owner, dots = picked.get(form.get('add-owner', '')), form.get('add-dots', '')
-        if not owner or owner.kind not in (*PEOPLE, SOURCE) or dots not in ('1', '2', '3', '4', '5'):
+        if not owner or owner.kind not in PEOPLE or dots not in ('1', '2', '3', '4', '5'):
             return 'Pick who provides the background, and 1 to 5 dots.', []
         entry = {'name': added, 'level': int(dots), 'type': 'merit', 'summary': '', 'excludes': []}
         data[ATTACHED] = [*_list(data.get(ATTACHED)), entry]
@@ -1009,7 +957,7 @@ def apply_owner_form(data: dict, form: Any) -> tuple[str, list[str]]:
         for owner, nickname in names:
             if nickname_taken(data, owner.kind, nickname, owner):
                 return f'Two {owner.kind} entries would both be called {nickname}.', []
-        now = [*owners(data), *sources(data)]
+        now = owners(data)
         link_all([(item, next((o for o in now if owner and o.is_(owner)), None)) for item, owner in links])
         for field, item in removed:
             remove_entry(data, field, item)

@@ -3,7 +3,7 @@
 {% block title %}{{ char.character_name }} — Character Sheet{% endblock %}
 
 {% block content %}
-{% from 'player/_advantages.html' import advantages %}
+{% from 'player/_owner_note.html' import owner_note %}
 <div class="d-flex align-items-center gap-3 mb-4 flex-wrap">
     <a href="{{ url_for('player.character', name=char.character_name) }}" class="btn btn-sm btn-outline-secondary">
         <i class="bi bi-arrow-left"></i> XP Tracker
@@ -33,6 +33,9 @@
 {% set _a   = sheet_data.get('attributes', {}) %}
 {% set _s   = sheet_data.get('skills', {}) %}
 {% set _d   = sheet_data.get('disciplines', []) %}
+{% set _m   = sheet_data|merits_and_backgrounds %}
+{% set _f   = sheet_data.get('flaws', []) %}
+{% set _pp  = sheet_data|predator_picks %}
 {% set _r   = sheet_data.get('rituals', []) %}
 {% set _bp  = sheet_data.get('bloodPotency', 0) %}
 {% set _hum = sheet_data.get('humanity', 7) %}
@@ -41,6 +44,7 @@
 {% set _gen = sheet_data.get('generation', 0) %}
 {% set _touch = sheet_data.get('touchstones', []) %}
 {% set _conv = sheet_data.get('convictions', []) %}
+{% set _ls  = sheet_data.get('loresheet_purchases', []) %}
 {% set _spec = sheet_data.get('skill_specialties', {}) %}
 
 {% if ingrained_power_flags %}
@@ -126,9 +130,71 @@
     </div>
     {% endif %}
 
-    {% if advantage_sections %}
+    {% if _m or _f or _ls or _pp %}
     <div class="col-md-4">
-        {{ advantages(advantage_sections, sheet_data) }}
+        {% if _m %}
+        <div class="sheet-group-label">Merits &amp; Backgrounds</div>
+        {% for m in _m %}
+        <div class="sheet-trait-row">
+            <span class="sheet-trait-name">{{ m|with_detail }}{{ owner_note(m, sheet_data) }}</span>
+            <span class="dot-pips">
+                {% set lv = m.get('level', 0) %}
+                {% for i in range(1, 6) %}<span class="dot-pip {% if i <= lv %}filled{% endif %}"></span>{% endfor %}
+            </span>
+        </div>
+        {% endfor %}
+        {% set _mp = sheet_data|mystic_powers %}
+        {% if _mp %}
+        <div class="small text-muted mt-1" data-testid="mystic-sheet-powers">Mystic of the Void powers: {{ _mp|join(', ') }}</div>
+        {% endif %}
+        {% endif %}
+        {% if _ls %}
+        <div class="sheet-group-label {% if _m %}mt-3{% endif %}">Loresheets</div>
+        {% for ls in _ls %}
+        <div class="sheet-trait-row">
+            <span class="sheet-trait-name">{{ ls|loresheet_label }}</span>
+            <span class="dot-pips">
+                {% set lv = ls.get('dot', 0) %}
+                {% for i in range(1, 6) %}<span class="dot-pip {% if i <= lv %}filled{% endif %}"></span>{% endfor %}
+            </span>
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% if _f %}
+        <div class="sheet-group-label mt-3">Flaws</div>
+        {% for f in _f %}
+        <div class="sheet-trait-row">
+            <span class="sheet-trait-name">{{ f|with_detail }}{{ owner_note(f, sheet_data) }}</span>
+            <span class="dot-pips">
+                {% set lv = f.get('level', 0) %}
+                {% for i in range(1, 6) %}<span class="dot-pip {% if i <= lv %}filled{% endif %}"></span>{% endfor %}
+            </span>
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% if _pp %}
+        <div class="sheet-group-label mt-3">Predator Type Picks</div>
+        {% for p in _pp %}
+        <div class="sheet-trait-row" data-testid="predator-pick">
+            <span class="sheet-trait-name">{{ p.label }}{{ owner_note(p, sheet_data) }}</span>
+            <span class="dot-pips">
+                {% set lv = p.level or 0 %}
+                {% for i in range(1, 6) %}<span class="dot-pip {% if i <= lv %}filled{% endif %}"></span>{% endfor %}
+            </span>
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% set _ab = sheet_data|attached_backgrounds %}
+        {% if _ab %}
+        <div class="sheet-group-label mt-3">Provided by Others</div>
+        <div class="small text-muted mb-1">Not this character's own. They come with an Ally, Retainer or Mawla.</div>
+        {% for a in _ab %}
+        <div class="sheet-trait-row" data-testid="attached-background">
+            <span class="sheet-trait-name">{{ a.name }}{{ owner_note(a, sheet_data) }}</span>
+            <span class="dot-pips">{% set lv = a.get('level', 0) %}{% for i in range(1, 6) %}<span class="dot-pip {% if i <= lv %}filled{% endif %}"></span>{% endfor %}</span>
+        </div>
+        {% endfor %}
+        {% endif %}
         {% if coterie_rows %}
         <details class="mt-3" data-testid="coterie-assets">
             <summary class="small">Coterie assets</summary>
