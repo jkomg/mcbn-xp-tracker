@@ -216,7 +216,7 @@
                                    name="verified_cost" value="{{ validation.correct_cost }}" required>
                         </div>
                         <div class="mb-3">
-                            <label for="notes" class="form-label small">Notes <span class="text-muted">(optional)</span></label>
+                            <label for="notes" class="form-label small">Notes <span class="text-muted">(optional, the player can read it in the changelog)</span></label>
                             <textarea class="form-control" id="notes" name="notes" rows="2"></textarea>
                         </div>
                         <button type="submit" class="btn btn-success w-100" data-loading-text="Approving…">
@@ -234,7 +234,7 @@
                 <div class="card-body">
                     <form method="POST" action="{{ url_for('spends.deny', row_id=spend.row_index) }}">
                         <div class="mb-3">
-                            <label for="deny_notes" class="form-label small">Reason <span class="text-muted">(required)</span></label>
+                            <label for="deny_notes" class="form-label small">Reason <span class="text-muted">(required, the player can read it in the changelog)</span></label>
                             <textarea class="form-control" id="deny_notes" name="notes" rows="2" required></textarea>
                         </div>
                         <button type="submit" class="btn btn-danger w-100 no-spinner"
@@ -258,7 +258,7 @@
                     <form method="POST" action="{{ url_for('spends.reverse', row_id=spend.row_index) }}"
                           onsubmit="return confirm('Reverse this approved spend? This restores the XP and puts it back in the pending queue. If it affects anything else, you will be shown that first and nothing changes until you confirm.');">
                         <div class="mb-3">
-                            <label for="reverse_notes" class="form-label small">Reason <span class="text-muted">(optional)</span></label>
+                            <label for="reverse_notes" class="form-label small">Reason <span class="text-muted">(optional, the player can read it in the changelog)</span></label>
                             <textarea class="form-control" id="reverse_notes" name="notes" rows="2"></textarea>
                         </div>
                         <button type="submit" class="btn btn-warning w-100 no-spinner">

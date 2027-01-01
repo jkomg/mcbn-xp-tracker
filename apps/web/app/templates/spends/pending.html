@@ -121,7 +121,7 @@
               </div>
             </div>
             <div style="margin-bottom:8px;">
-              <label for="approve_notes-{{ spend.row_index }}" class="dp-detail-label" style="display:block;margin-bottom:4px;">Notes <span style="text-transform:none;font-weight:400;">(optional)</span></label>
+              <label for="approve_notes-{{ spend.row_index }}" class="dp-detail-label" style="display:block;margin-bottom:4px;">Notes <span style="text-transform:none;font-weight:400;">(optional, the player can read it in the changelog)</span></label>
               <textarea class="form-control form-control-sm" id="approve_notes-{{ spend.row_index }}" name="notes" rows="2"></textarea>
             </div>
             <button type="submit" class="dp-btn" style="color:#3ecf7e;border-color:rgba(62,207,126,.4);background:rgba(62,207,126,.1);">Approve</button>
@@ -133,7 +133,7 @@
           {% endif %}
           <form method="POST" action="{{ url_for('spends.deny', row_id=spend.row_index) }}" style="min-width:220px;flex:1;">
             <div style="margin-bottom:8px;">
-              <label for="deny_notes-{{ spend.row_index }}" class="dp-detail-label" style="display:block;margin-bottom:4px;">Reason <span style="text-transform:none;font-weight:400;">(optional)</span></label>
+              <label for="deny_notes-{{ spend.row_index }}" class="dp-detail-label" style="display:block;margin-bottom:4px;">Reason <span style="text-transform:none;font-weight:400;">(optional, the player can read it in the changelog)</span></label>
               <textarea class="form-control form-control-sm" id="deny_notes-{{ spend.row_index }}" name="notes" rows="2"></textarea>
             </div>
             <button type="submit" class="dp-btn" style="color:#ff8a96;border-color:rgba(216,58,74,.4);background:rgba(216,58,74,.1);">Deny</button>

@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- **Every character has a sheet changelog.** An expandable panel on the staff roster
+  page, the player's character page and the full sheet lists what happened to the sheet:
+  staff edits with old and new values, approved imports, spends, reversals, refunds, XP
+  adjustments, background changes and storyteller notes. The panel says who can read it:
+  the character's player and all staff. Staff can add a note; nothing edits or deletes an
+  entry. A note can be hidden from the player, who then sees that a hidden note was
+  added, by whom and when, but not its text. Its text is shown on the roster side only: the
+  player's pages show a storyteller what the player sees, on any character. The panel is the
+  last bar on each page. *Where it comes from:* the existing `audit_log`, through an allowlist
+  (`CHANGELOG_ACTIONS` in `app/changelog.py`), so there is no schema or migration change,
+  and an action type nobody listed stays staff-only. *What is recorded that was not:* the
+  staff sheet editor, sheet deletion and import approval now list every changed value
+  (they said only that something changed), a roster edit records old and new values of
+  clan, age category, sect, PvP consent and creation XP, and deleting a ledger entry records what it was. Entries made
+  before this release keep their old wording. A staff deletion of a coterie is recorded for each donor whose background returns.
+  *What players could not read before:* staff names on these entries, creation XP
+  changes, and existing entries of the listed types, including reasons typed when
+  reversing a spend. That form, and the note fields on spend and claim reviews (which
+  players already received), now say the player can read them in the changelog. A note typed when blanking a
+  background before this release was on a form that did not say so and stays hidden from
+  the changelog; that form now says the player can read it. *Not in the changelog:*
+  requests still waiting for review, denied claims, and changes to staff-only roster
+  fields (notes, enemy, channel, player link). *Also changed:* a ledger entry can only
+  be deleted from the character it belongs to; an approved import commits
+  together with its entry. A roster
+  edit writes a second audit entry, with the values.
+  An approved spend that changed nothing on the sheet says so.
+  *Names:* the changelog follows a rename, except that a character renamed to a deleted
+  one's name loses its entries from before that deletion, and
+  a new character does not inherit the entries of a deleted one with the same name.
+  `reverse_spend` entries now follow a rename too; they were left under the old name.
+
 - **Reversing an approved spend is one commit (Refs #589, #600).** The sheet undo was
   saved first, the refund second and the audit entry third, so a failure in between could
   take the dot off the sheet and leave its XP spent. Now all three are saved together or

@@ -79,12 +79,14 @@ from app.cc_normalize import (  # noqa: F401  (normalize_* re-exported)
     scrub_unencodable_text,
     unencodable_text_problem,
 )
+from app.changelog import lock_sheet, stage_sheet_change
 from app.cc_xp import compute_banked_xp, compute_budget, compute_spent, purchase_rows, trade_among_equals_pick
 from app.db import CharacterDraft, CcRestriction, DbCharacter, DbCharacterBackground, db
 from app.name_match import ambiguous_character_names, find_character
 from app import db_service, sheets_sync
 from app.db_service import _background_key as background_key
 from app.models import Character
+from app.sheet_diff import describe_sheet_change, sheet_changes
 
 logger = logging.getLogger(__name__)
 
@@ -851,13 +853,23 @@ def draft_approve(draft_id):
         if skill and name:
             specialty_overrides.append({'skill': skill, 'name': name.lower()})
         i += 1
+    specialty_changes: list[str] = []
     if specialty_overrides:
+        # The stored names cleaned up as the posted ones were, so only what staff changed is listed.
+        stored = char_data.get('skillSpecialties')
+        if isinstance(stored, list):
+            stored = [{**s, 'name': s['name'].strip().lower()}
+                      if isinstance(s, dict) and isinstance(s.get('name'), str) else s for s in stored]
+        specialty_changes = sheet_changes({'skillSpecialties': stored},
+                                          {'skillSpecialties': specialty_overrides})
         char_data['skillSpecialties'] = specialty_overrides
         draft.character_data = json.dumps(char_data)
 
     new_char = None
     # Blanked dots a lowered rating discarded, for the audit entry below.
     unblanked: list[str] = []
+    # Backgrounds of a character already on the roster whose rating this changes.
+    rerated: list[str] = []
     try:
         # Create or link roster entry (DbCharacter)
         if roster_row is None:
@@ -897,6 +909,8 @@ def draft_approve(draft_id):
                 background_key=bg_key,
             ).first()
             if existing:
+                if new_char is None and existing.dots_total != dots:
+                    rerated.append(f'{existing.background_name} {existing.dots_total} → {dots}')
                 existing.dots_total = dots
                 # A lower rating can no longer hold every outstanding lot. Same
                 # rule as set_character_background, from the same helper.
@@ -906,6 +920,8 @@ def draft_approve(draft_id):
                 existing.updated_by = approval_actor
                 existing.updated_at = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
             else:
+                if new_char is None:
+                    rerated.append(f'{name} added at {dots}')
                 db.session.add(DbCharacterBackground(
                     character_name=roster_row.character_name,
                     background_key=bg_key,
@@ -958,6 +974,10 @@ def draft_approve(draft_id):
         details += f'; {_ingrained_consent_note(consent_to)}'
     if unblanked:
         details += f'; rating reduced blanked dots: {", ".join(unblanked)}'
+    if rerated:
+        details += f'; backgrounds changed: {", ".join(rerated)}'
+    if specialty_changes:
+        details += f'; staff changed on approval: {"; ".join(specialty_changes)}'
     db_service.log_action(
         staff_user=actor,
         action_type='cc_draft_approve',
@@ -1339,12 +1359,18 @@ def sheet_import_approve(draft_id):
         flash(refusal, 'danger')
         return redirect(url_for('cc_admin.sheet_import_review', draft_id=draft_id))
 
+    replaced = None
     if draft.roster_character_id:
-        CharacterDraft.query.filter(
+        prior = CharacterDraft.query.filter(
             CharacterDraft.roster_character_id == draft.roster_character_id,
             CharacterDraft.status == 'approved',
             CharacterDraft.id != draft.id,
-        ).update({'status': 'superseded'})
+        )
+        # A write that changes nothing comes first: it takes the write lock, so the sheet read
+        # after it is the one this approval replaces.
+        prior.update({'status': 'approved'})
+        replaced = prior.with_entities(CharacterDraft.character_data).limit(1).scalar()
+        prior.update({'status': 'superseded'})
 
     # Spends approved since the import was made may have bought Ingrained powers it
     # predates: mark those that it holds, so they stay out of the rating (#530).
@@ -1357,9 +1383,8 @@ def sheet_import_approve(draft_id):
     draft.status = 'approved'
     draft.approved_by = actor
     draft.approved_at = datetime.now(timezone.utc)
-    db.session.commit()
-    # Every approval is audited (it wrote none before #475; AGENTS.md: a touched
-    # write path without an audit entry gets one). Log-only, like cc_draft_approve:
+    # Every approval is audited, in the same commit as the sheet (it wrote none before
+    # #475; AGENTS.md: a touched write path without an audit entry gets one). Log-only, like cc_draft_approve:
     # no Sheets mirror, because this only changes draft statuses, not a roster,
     # XP or ledger row the mirror carries.
     details = f'Approved sheet import {draft.id}'
@@ -1369,12 +1394,13 @@ def sheet_import_approve(draft_id):
     # the import draft's own character_name, and the entry must follow renames of
     # this character only.
     roster_row = db.session.get(DbCharacter, draft.roster_character_id) if draft.roster_character_id else None
-    db_service.log_action(
-        staff_user=actor,
-        action_type='sheet_import_approve',
-        target=(roster_row.character_name if roster_row else draft.character_name) or '',
-        details=details,
+    stage_sheet_change(
+        actor, 'sheet_import_approve',
+        (roster_row.character_name if roster_row else draft.character_name) or '',
+        details + ('. Changed from the sheet it replaced:' if replaced else '. It held:'),
+        describe_sheet_change(replaced, draft.character_data),
     )
+    db.session.commit()
     flash(f'Sheet import for "{draft.character_name or draft.id}" approved.', 'success')
     return redirect(url_for('cc_admin.sheet_import_list'))
 
@@ -1416,6 +1442,18 @@ def draft_delete(draft_id):
                 flash('Confirmation name did not match — roster entry was NOT deleted.', 'danger')
                 return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
             db.session.delete(roster_row)
+
+    # An approved draft is the character's living sheet: deleting it alone, with the
+    # character staying, is a change to their sheet and goes into the changelog.
+    if draft.status == 'approved' and draft.roster_character_id and not also_delete_roster:
+        owner = db.session.get(DbCharacter, draft.roster_character_id)
+        if owner and lock_sheet(draft):
+            stage_sheet_change(
+                session.get('staff_user') or session.get('discord_name') or 'staff',
+                'staff_sheet_delete', owner.character_name,
+                'Staff deleted living character sheet. It held:',
+                describe_sheet_change(draft.character_data, None),
+            )
 
     db.session.delete(draft)
     db.session.commit()

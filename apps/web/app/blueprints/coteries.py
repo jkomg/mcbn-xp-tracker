@@ -211,8 +211,12 @@ def _refuse(slug: str, message: str, category: str = 'danger'):
 
 
 def _commit_audited(actor: str, action_type: str, target: str,
-                    details: str, what: str) -> bool:
+                    details: str, what: str,
+                    also: tuple[tuple[str, str, str], ...] = ()) -> bool:
     """Commit the pending change and its audit row as one transaction.
+
+    `also` holds further rows for the same commit, as (action type, target, details):
+    entries that belong under a character's name as well as the coterie's.
 
     The audit row is staged on the session, so it lands in the same commit as
     the change it records: both persist or neither does (a failed audit write
@@ -230,6 +234,8 @@ def _commit_audited(actor: str, action_type: str, target: str,
         user is told to check before retrying, never that nothing changed.
     """
     try:
+        for row_type, row_target, row_details in also:
+            db_service.stage_audit_row(actor, row_type, row_target, row_details)
         db_service.stage_audit_row(
             staff_user=actor, action_type=action_type, target=target,
             details=details)
@@ -2146,6 +2152,7 @@ def delete(slug: str):
         donated_coterie_id=coterie.id,
     ).order_by(DbCharacterBackground.id).all()
     returned_names = []
+    donor_rows = []
     cancelled = 0
     for bg in returned:
         bg.donated_coterie_id = None
@@ -2154,6 +2161,11 @@ def delete(slug: str):
         label = f'{bg.background_name} of {bg.character_name}'
         returned_names.append(
             f'{label} ({dots} blanked dot(s) cancelled)' if dots else label)
+        # Also under the donor's own name, so it is in their changelog.
+        donor_rows.append((
+            'coterie_background_undonated', bg.character_name,
+            f'{bg.background_name} returned: {name} was deleted by staff'
+            + (f'; {dots} blanked dot(s) cancelled' if dots else '')))
     DbCharacterBackground.query.filter_by(donation_pending_coterie_id=coterie.id).update(
         {'donation_pending_coterie_id': None}
     )
@@ -2169,7 +2181,8 @@ def delete(slug: str):
     if cancelled:
         details += f' {cancelled} blanked dot(s) cancelled in all.'
     if not _commit_audited(
-            _staff_name(), 'coterie_deleted', name, details, f'delete "{name}"'):
+            _staff_name(), 'coterie_deleted', name, details, f'delete "{name}"',
+            also=tuple(donor_rows)):
         return redirect(url_for('coteries.manage', slug=slug))
     flash(f'Coterie "{name}" deleted.', 'success')
     return redirect(url_for('coteries.index'))

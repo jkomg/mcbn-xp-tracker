@@ -232,6 +232,23 @@ def test_undonating_discards_the_lots_and_is_audited():
     ]
 
 
+def test_deleting_the_coterie_discards_the_lots_and_is_audited():
+    app = _app()
+    bg_id = _setup(app)
+    _client(app, STAFF_ID).post(f'/coteries/accord/donate/{bg_id}/approve')
+    _client(app, '111').post(f'/coteries/accord/blank/{bg_id}', data={'dots': 2})
+
+    _client(app, STAFF_ID).post('/coteries/accord/delete')
+
+    row = _bg(app, bg_id)
+    assert row.donated_coterie_id is None and row.dots_available == 3
+    assert _lots(app, bg_id) == []
+    assert _audit(app, 'coterie_background_undonated') == [
+        ('Staff Tester', 'Fiora',
+         'Haven returned: The Accord was deleted by staff; 2 blanked dot(s) cancelled'),
+    ]
+
+
 def test_removing_the_donor_discards_the_lots_and_is_audited():
     app = _app()
     bg_id = _setup(app)

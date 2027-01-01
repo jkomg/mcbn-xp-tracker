@@ -347,6 +347,19 @@ def test_a_spend_filed_as_depending_on_it_is_listed(mirror):  # noqa: F811
     assert 'Brawl 1 to 2 (Iron Ivan) was filed as depending on this purchase.' in _shown(app)[1]
 
 
+def test_another_characters_dependent_spend_is_not_described(mirror):  # noqa: F811
+    """The list goes into the changelog, which the reversed character's player reads."""
+    app = _character({'skills': {'firearms': 1}})
+    parent = _spend(app, 'New Skill', 'Firearms', 0, 1)
+    other = _spend(app, 'Skill', 'Occult', 1, 2, depends_on=parent)
+    with app.app_context():
+        db.session.get(DbSpendRequest, other).character_name = 'Secret Sue'
+        db.session.commit()
+    text = _shown(app)[1]
+    assert f'spend (number {other}) was filed as depending on this purchase.' in text
+    assert 'Secret Sue' not in text and 'Occult' not in text
+
+
 def test_a_background_donated_to_a_coterie_is_listed_and_the_tracker_named(mirror):  # noqa: F811
     app = _character({'backgrounds': [{'name': 'Resources', 'level': 1}]})
     _spend(app, ADVANTAGE, 'Resources', 0, 1)

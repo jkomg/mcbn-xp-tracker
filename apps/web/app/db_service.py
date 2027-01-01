@@ -39,6 +39,7 @@ from app.db import (
 from app.cc_ingrained_powers import (
     CATEGORY as INGRAINED_CATEGORY, MAX_TOTAL_LEVELS as INGRAINED_MAX_LEVELS, canonical_discipline_name, canonical_power_name, ingrained_power_problem,
 )
+from app.changelog import CHANGELOG_ACTIONS
 from app.coterie_donations import orphan_donated_backgrounds, reclaim_donated_backgrounds
 from app.name_match import (
     assign_names, find_character, name_candidates, name_is_taken, name_key, name_matches,
@@ -455,7 +456,7 @@ class DBService:
             'bot_scene_request_rejected', 'bot_rumor_create',
             'bot_rumor_approved', 'bot_rumor_rejected',
             'bot_contact_thread_create', 'bot_contact_reply',
-        }
+        } | set(CHANGELOG_ACTIONS)  # the character's changelog follows the name
         DbAuditLog.query.filter(
             _rows_of(DbAuditLog.target_character),
             DbAuditLog.action_type.in_(_character_action_types),

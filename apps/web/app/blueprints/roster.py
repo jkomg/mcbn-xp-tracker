@@ -17,12 +17,17 @@ from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, u
 from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
 )
+from app.changelog import (
+    DETAILS_ACTION, NOTE_MAX, PUBLIC_BLANK_NOTE, add_note, detail_changes, get_changelog,
+    stage_sheet_change,
+)
 from app.cc_xp import trade_among_equals_pick, trade_among_equals_pick_options
 from app.blueprints.cc_admin import review_fingerprint
 from app.db import CharacterDraft, DbCharacter, db
 from app.db_errors import commit_may_have_applied
 from app.name_match import find_character, name_is_taken, name_key
 from app.retirement_automation import enqueue_retirement_job
+from app.sheet_diff import describe_sheet_change
 from app.wiki_links import CharacterWikiPages
 
 logger = logging.getLogger(__name__)
@@ -231,7 +236,7 @@ def blank_background():
         details=(
             f'{result["background_name"]}: blanked {result["dots_blanked_now"]} dot(s), '
             f'reason: {BLANK_REASONS[reason]}, release night {result["release_night_number"]}'
-            + (f', note: {note}' if note else '')
+            + (f'{PUBLIC_BLANK_NOTE}{note}' if note else '')
         ),
     )
     flash(
@@ -449,7 +454,47 @@ def detail(name):
         ledger=ledger,
         consent_descriptions=CONSENT_LEVEL_DESCRIPTIONS,
         consent_baseline=CONSENT_BASELINE,
+        changelog_note_max=NOTE_MAX,
     )
+
+
+@bp.route('/<name>/changelog')
+@require_staff
+def changelog(name):
+    """The changelog with the text of hidden notes, for the roster page's panel."""
+    char_row = find_character(name)
+    if not char_row:
+        abort(404)
+    entries, namesake_hidden = get_changelog(char_row, for_staff=True)
+    template = 'changelog/_entries.html' if request.args.get('fragment') else 'roster/changelog.html'
+    return render_template(template, char=char_row, entries=entries, namesake_hidden=namesake_hidden)
+
+
+@bp.route('/<name>/changelog/note', methods=['POST'])
+@require_staff
+def add_changelog_note(name):
+    """Add a storyteller's note to the character's changelog. The player can read it
+    unless it is marked hidden, and no route edits or deletes one. Log-only: the note is itself an audit entry."""
+    char_row = find_character(name)
+    if not char_row:
+        abort(404)
+    text = request.form.get('note', '').replace('\r\n', '\n').strip()
+    if not text:
+        flash('Write a note first.', 'danger')
+    elif len(text) > NOTE_MAX:
+        flash(f'A note is limited to {NOTE_MAX} characters; yours has {len(text)}. It was not saved.', 'danger')
+    else:
+        hidden = request.form.get('hidden') == '1'
+        add_note(get_staff_user(), char_row.character_name, text, hidden=hidden)
+        flash('Note added to the changelog. ' + (
+            'The player sees that a hidden note was added, not what it says.' if hidden
+            else 'The player can read it.'), 'success')
+    return redirect(url_for('roster.detail', name=char_row.character_name, _anchor='changelog'))
+
+
+def _ledger_amounts(awarded: int, spent: int) -> str:
+    """'+5/-0 XP'. Either may be stored negative (an award taken back), which reads '-5/-0 XP'."""
+    return f'{awarded:+d}/{"+" if spent < 0 else "-"}{abs(spent)} XP'
 
 
 @bp.route('/<name>/ledger/add', methods=['POST'])
@@ -490,14 +535,14 @@ def add_ledger_entry(name):
         staff_user=staff,
         action_type='ledger_entry',
         target=name,
-        details=f'Ledger: +{awarded}/-{spent} XP on {date}: {reason}',
+        details=f'Ledger: {_ledger_amounts(awarded, spent)} on {date}: {reason}',
     )
     if sheets_sync:
         sheets_sync.sync_log_action(
             staff_user=staff,
             action_type='ledger_entry',
             target=name,
-            details=f'Ledger: +{awarded}/-{spent} XP on {date}: {reason}',
+            details=f'Ledger: {_ledger_amounts(awarded, spent)} on {date}: {reason}',
         )
     flash(f'Ledger entry added for {name}.', 'success')
     return redirect(url_for('roster.detail', name=name))
@@ -511,20 +556,28 @@ def delete_ledger_entry(name, row_index):
     if not char:
         abort(404)
 
+    # What is deleted goes into the entry: afterwards the row number says nothing.
+    entry = next((e for e in db_service.get_ledger_for_character(name) if e.row_index == row_index), None)
+    if entry is None:
+        flash('That ledger entry is not on this character; it may already be deleted.', 'danger')
+        return redirect(url_for('roster.detail', name=name))
+    details = (f'Deleted ledger entry row {row_index}: {_ledger_amounts(entry.awarded or 0, entry.spent or 0)} '
+               f'on {entry.date}: {entry.reason}')
+
     staff = get_staff_user()
     db_service.delete_ledger_entry(row_index)
     db_service.log_action(
         staff_user=staff,
         action_type='delete_ledger_entry',
         target=name,
-        details=f'Deleted ledger entry row {row_index}',
+        details=details,
     )
     if sheets_sync:
         sheets_sync.sync_log_action(
             staff_user=staff,
             action_type='delete_ledger_entry',
             target=name,
-            details=f'Deleted ledger entry row {row_index}',
+            details=details,
         )
     flash('Ledger entry deleted.', 'warning')
     return redirect(url_for('roster.detail', name=name))
@@ -655,8 +708,14 @@ def edit(name):
         updates['creation_xp'] = creation_xp
 
     if updates:
-        db_service.update_character(name, updates)
         staff = get_staff_user()
+        # The entry below names the fields only, staff-only ones included. The changelog
+        # the player reads gets its own, with old and new values. Staged first, so
+        # update_character's commit saves the change and this entry together.
+        changed = detail_changes(char, updates)
+        if changed:
+            db_service.stage_audit_row(staff, DETAILS_ACTION, name, changed)
+        db_service.update_character(name, updates)
         db_service.log_action(
             staff_user=staff,
             action_type='edit_character',
@@ -1320,14 +1379,15 @@ def edit_sheet(name):
             if result.rowcount != 1:
                 return _refuse_stale_sheet(char, char_row)
             staff = get_staff_user()
-            db_service.stage_audit_row(
-                staff_user=staff,
-                action_type='staff_sheet_delete',
-                target=name,
-                details='Staff deleted living character sheet',
+            stage_sheet_change(
+                staff, 'staff_sheet_delete', char_row.character_name,
+                'Staff deleted living character sheet. It held:',
+                describe_sheet_change(loaded, None),
             )
             db.session.commit()
             flash('Living sheet deleted. The player can re-import a new one.', 'success')
+        else:
+            flash('This character has no living sheet; it may already be deleted.', 'warning')
         return redirect(url_for('roster.detail', name=name))
 
     state = _posted_sheet_state()
@@ -1381,12 +1441,10 @@ def edit_sheet(name):
         ))
         action_details = 'Staff manually created living character sheet'
 
-    db_service.stage_audit_row(
-        staff_user=staff,
-        action_type='staff_sheet_edit',
-        target=name,
-        details=action_details,
-    )
+    # `loaded` is the text the conditional write above matched, so the changes listed are
+    # against the sheet that was replaced.
+    stage_sheet_change(staff, 'staff_sheet_edit', char_row.character_name, action_details,
+                       describe_sheet_change(loaded, json.dumps(new_data)))
     db.session.commit()
     flash('Character sheet saved.', 'success')
     return redirect(url_for('roster.detail', name=name))

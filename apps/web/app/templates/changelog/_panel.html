@@ -1,0 +1,54 @@
+{# The sheet's changelog, closed until opened. Needs `char`; with `can_add_note` (the staff
+   roster page) it also has the storyteller's note form and the text of hidden notes. The list is loaded on opening. #}
+{% set changelog_route = 'roster.changelog' if can_add_note else 'player.changelog' %}
+<details class="changelog-panel mb-4" id="changelog"
+         data-src="{{ url_for(changelog_route, name=char.character_name, fragment=1) }}">
+    <summary>
+        <strong>Changelog</strong>
+        <span class="changelog-audience">Visible to this character's player and to all storytellers</span>
+    </summary>
+    <div class="changelog-body">
+        {% if can_add_note %}
+        <form method="POST" action="{{ url_for('roster.add_changelog_note', name=char.character_name) }}" class="mb-3">
+            <label class="form-label small" for="changelog-note">Add a storyteller note</label>
+            <textarea class="form-control form-control-sm" id="changelog-note" name="note" rows="2"
+                      maxlength="{{ changelog_note_max }}" required aria-describedby="changelog-note-help"></textarea>
+            <div class="form-check mt-2">
+                <input class="form-check-input" type="checkbox" id="changelog-note-hidden" name="hidden" value="1">
+                <label class="form-check-label" for="changelog-note-hidden">Hide from the player</label>
+            </div>
+            <div class="form-text" id="changelog-note-help">
+                The player can read this note unless you hide it. If you hide it, they still see that a
+                hidden note was added, by whom and when. A note can't be changed or deleted once added.
+            </div>
+            <button type="submit" class="btn btn-sm btn-outline-secondary mt-2">Add note</button>
+        </form>
+        {% endif %}
+        <div class="changelog-entries" aria-live="polite">
+            <a href="{{ url_for(changelog_route, name=char.character_name) }}">Open the changelog</a>
+        </div>
+    </div>
+</details>
+<script>
+(function () {
+    var panel = document.getElementById('changelog');
+    var list = panel.querySelector('.changelog-entries');
+    var fallback = list.innerHTML;
+    var loaded = false;
+    function load() {
+        if (!panel.open || loaded) return;
+        loaded = true;
+        list.textContent = 'Loading…';
+        fetch(panel.dataset.src, { credentials: 'same-origin' }).then(function (r) {
+            // A redirect is the login page, which must not be shown in here.
+            if (!r.ok || r.redirected) throw new Error('changelog ' + r.status);
+            return r.text();
+        }).then(function (html) { list.innerHTML = html; }).catch(function () {
+            loaded = false;
+            list.innerHTML = '<p class="mb-1">The changelog could not be loaded here.</p>' + fallback;
+        });
+    }
+    panel.addEventListener('toggle', load);
+    if (window.location.hash === '#changelog') { panel.open = true; load(); }
+})();
+</script>

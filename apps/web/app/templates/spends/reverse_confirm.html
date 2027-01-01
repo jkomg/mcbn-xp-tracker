@@ -149,10 +149,10 @@
     {% endif %}
 
     <div class="mb-3">
-        <label for="notes" class="form-label">Reason (optional)</label>
+        <label for="notes" class="form-label">Reason (optional, the player can read it in the changelog)</label>
         <textarea class="form-control" id="notes" name="notes" rows="2" maxlength="1000">{{ notes }}</textarea>
     </div>
-    <p class="small text-muted">The log records {% if plan.earlier %}this page's lists (apart from the past reversals, which are already in it){% else %}this page's lists{% endif %}, what you chose, your name and the time.</p>
+    <p class="small text-muted">The log records {% if plan.earlier %}this page's lists (apart from the past reversals, which are already in it){% else %}this page's lists{% endif %}, what you chose, your name and the time. The player can read it in the changelog.</p>
     <button type="submit" class="btn btn-warning" id="reverse-submit">{{ 'Refund %s XP'|format(spend.verified_cost) if plan.missing else 'Reverse and refund %s XP'|format(spend.verified_cost) }}</button>
     <a href="{{ url_for('spends.history') }}" class="btn btn-outline-secondary">Cancel</a>
 </form>

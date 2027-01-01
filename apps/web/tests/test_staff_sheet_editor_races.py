@@ -226,6 +226,36 @@ def test_save_is_refused_when_a_newly_approved_import_replaced_the_sheet():
     assert _audits(app) == []
 
 
+def test_save_is_refused_when_the_import_that_replaced_the_sheet_has_the_same_contents():
+    app = _app()
+    _seed(app, OLD)
+    client, _page, fields, text = _open(app)
+    new_id = _replace_behind_the_editor(app, OLD)
+
+    res = client.post(URL, data={'action': 'save', 'sheet_json': text, **fields})
+
+    assert res.status_code == 409
+    assert _stored(app) == [(new_id, OLD)]
+
+
+@pytest.mark.parametrize('text', ['', json.dumps('\ud800')])
+def test_an_empty_or_unencodable_save_keeps_the_version_the_editor_was_opened_on(text, monkeypatch):
+    """The page drawn again must not carry a sheet the staff member has not seen, here one
+    saved between the check and the page being drawn."""
+    app = _app()
+    _seed(app, OLD)
+    client, _page, fields, _text = _open(app)
+    real = roster_module._sheet_is_stale
+
+    def then_changed(draft):
+        stale = real(draft)
+        draft.character_data = json.dumps(NEWER)
+        return stale
+    monkeypatch.setattr(roster_module, '_sheet_is_stale', then_changed)
+    page = client.post(URL, data={'action': 'save', 'sheet_json': text, **fields})
+    assert page_fields(page.get_data(as_text=True)) == {k: str(v) for k, v in fields.items()}
+
+
 def test_save_is_refused_when_the_sheet_was_deleted_while_the_editor_was_open():
     app = _app()
     _seed(app, OLD)

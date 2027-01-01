@@ -24,6 +24,12 @@ def sheet_fields(app, name):
         return {'draft_id': draft.id, 'reviewed_fingerprint': review_fingerprint(draft)}
 
 
+def edit_sheet_post(client, name, data):
+    """Post the editor's save (or delete) form as drawn from the sheet stored now."""
+    return client.post(f'/roster/{name}/edit-sheet',
+                       data={**sheet_fields(client.application, name), **data})
+
+
 def page_fields(page_html, form_marker=None):
     """The ``draft_id`` and ``reviewed_fingerprint`` values in the first form of ``page_html``
     (or the first after ``form_marker``), read from the page as a browser would."""

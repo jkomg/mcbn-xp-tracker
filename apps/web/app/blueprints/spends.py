@@ -304,6 +304,10 @@ def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
     return None, verified_cost
 
 
+# Added to the audit entry, which the player reads in the changelog.
+NOT_PATCHED_NOTE = '\nThe sheet was not changed by this approval.'
+
+
 def _approve_in_one_commit(row_id, verified_cost, staff, notes, trait_name, audit_details_for,
                            *, bulk=False):
     """Approve a spend, patch the sheet and write the audit row in ONE commit (#577).
@@ -355,7 +359,8 @@ def _approve_in_one_commit(row_id, verified_cost, staff, notes, trait_name, audi
             )
         db_service.stage_audit_row(
             staff_user=staff, action_type='approve_spend',
-            target=spend.character_name, details=audit_details_for(spend),
+            target=spend.character_name,
+            details=audit_details_for(spend) + ('' if sheet_patched else NOT_PATCHED_NOTE),
         )
     except ApprovalRefused:
         db.session.rollback()
@@ -509,7 +514,7 @@ def approve(row_id):
                 f'Approved spend: {spend.trait_name}{_power_note(spend)} '
                 f'({spend.current_dots}→{spend.new_dots}) '
                 f'for {verified_cost} XP. {notes}'
-            ).strip(),
+            ).strip() + ('' if sheet_patched else NOT_PATCHED_NOTE),
         )
 
     flash(
@@ -771,7 +776,7 @@ def bulk_approve():
                     f'Bulk approved spend: {spend.trait_name}{_power_note(spend)} '
                     f'({spend.current_dots}→{spend.new_dots}) '
                     f'for {verified_cost} XP'
-                ),
+                ) + ('' if sheet_patched else NOT_PATCHED_NOTE),
             )
         approved_count += 1
 

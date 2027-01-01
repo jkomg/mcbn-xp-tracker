@@ -26,7 +26,7 @@ Point-in-time snapshot built 2026-07-20 via a full codebase crawl, to guard agai
 
 ## Data models (`apps/web/app/db.py`)
 
-**Critical pattern**: most game-data tables key on `character_name` as a plain `String`, **not a foreign key** to `characters.id` (legacy-Sheets-derived schema). Renaming a character requires updating every one of these tables by string match — done in `DBService.rename_character` (`db_service.py:317-357`), which currently touches: `DbXPClaim`, `DbSpendRequest`, `DbLedgerEntry`, `DbWishListItem`, `DbAuditLog.target_character`. **If you add a new table keyed by `character_name` string, you must add it to `rename_character` too, or renames will silently orphan it.**
+**Critical pattern**: most game-data tables key on `character_name` as a plain `String`, **not a foreign key** to `characters.id` (legacy-Sheets-derived schema). Renaming a character requires updating every one of these tables by string match — done in `DBService.rename_character` (`db_service.py:317-357`), which currently touches: `DbXPClaim`, `DbSpendRequest`, `DbLedgerEntry`, `DbWishListItem`, `DbCharacterBackground`, `DbAuditLog.target_character` (for the action types it lists plus every type in `CHANGELOG_ACTIONS`). **If you add a new table keyed by `character_name` string, you must add it to `rename_character` too, or renames will silently orphan it.**
 
 Newer tables use real FKs to `characters.id`/`coteries.id`: `CoterieMember`, `CoterieAdvantage`, `DbBoon` (creditor/debtor), `SceneRequest`, `DbContactThread`/`Participant`/`Message`, `DbCharacterBackground.donated_coterie_id`, `DbSpendRequest.coterie_id`.
 
@@ -37,6 +37,8 @@ Tables (grouped): roster (`DbCharacter`), periods (`DbPlayPeriod`), claims (`DbX
 Blueprints never touch `Db*` ORM classes directly for core game data — everything goes through `DBService` (`db_service.py:211`), historically designed as a drop-in replacement for the legacy `SheetsClient` (same method signatures, same `app.models` dataclass return types). Method groups: roster, play periods (+ `auto_create_next_period_if_due`/`auto_close_period_if_due` used by the bot's control loop), XP claims, spend requests (incl. `reverse_spend` — see below), wish list, XP totals (SQL aggregates, not Python loops), XP ledger, audit log (`log_action` — nearly every mutation pairs with this), backgrounds, boons (read-only).
 
 **Universal write pattern**: DB mutation → `db_service.log_action(...)` (audit trail) → `sheets_sync.sync_*(...)` if configured (best-effort mirror), roughly in that order within the same request. When adding a new mutation route, match this triple, not just the DB write.
+
+**Sheet changelog** (`app/changelog.py`; `/player/<name>/changelog` is the player's view for whoever opens it, `/roster/<name>/changelog` is staff's, with hidden notes): the part of `audit_log` a character's player and staff can read, chosen by the `CHANGELOG_ACTIONS` allowlist. Two consequences for a new mutation route: if it changes a character's sheet, add its action type there or the change is missing from the changelog; and **a player reads the `details` of every type on that list**, so never put staff-only text in them (the one exception is `changelog_note_hidden`, whose text `get_changelog` returns only for the roster route). A write that replaces the whole sheet JSON uses `stage_sheet_change` with `describe_sheet_change` (`app/sheet_diff.py`), which lists each changed value and commits with the sheet.
 
 ## Sheets mirror (`app/sheets.py` + `app/sheets_sync.py`)
 
