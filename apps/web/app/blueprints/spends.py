@@ -286,7 +286,7 @@ def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
     _trait, _powers, mystic = mystic_request(name, spend.spend_category, spend.trait_name, spend.power_name,
                                              spend.current_dots, spend.new_dots, approving=True)
     if mystic:
-        return _Problem(f'Cannot approve — {mystic}. Deny this request so the player can choose again.',
+        return _Problem(f'Cannot approve — {mystic}. If it cannot go ahead, deny it so the player can choose again.',
                         mystic), verified_cost
 
     # A Discipline power, ritual or formula, or loresheet dot the sheet already holds is

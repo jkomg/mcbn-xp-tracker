@@ -88,7 +88,8 @@ def mystic_spend_problem(data: Any, trait_name: str, power_name: Any, current_do
     # When asked for, fewer dots held than it starts from is a request queued behind another.
     # By approval they have to be there, or the dot below would never be paid for.
     if held > current_dots or approving and held != current_dots:
-        return f'{MYSTIC_OF_THE_VOID} is {held} on the character sheet, but this request says {current_dots}'
+        text = f'{MYSTIC_OF_THE_VOID} is {held} on the character sheet, but this request says {current_dots}'
+        return text if held > current_dots else f'{text}. If the request for the dot before it is waiting, approve that one first'
     return ' '.join(message for _code, message in mystic_problems(_with_merit(data, new_dots, powers))).rstrip('.')
 
 

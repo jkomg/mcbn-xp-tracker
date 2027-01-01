@@ -128,7 +128,7 @@ def test_the_dot_below_has_to_be_there_by_approval(monkeypatch):
     assert len(pending) == 1
     page = _staff(app).post('/spends/1/approve', data={'verified_cost': 3, 'restrictions_checked': '1'},
                             follow_redirects=True).get_data(as_text=True)
-    assert 'is 0 on the character sheet' in page and _merits(app) == []
+    assert 'is 0 on the character sheet' in page and 'approve that one first' in page and _merits(app) == []
 
 
 @pytest.mark.parametrize('level', ['x', [], {}, None])
