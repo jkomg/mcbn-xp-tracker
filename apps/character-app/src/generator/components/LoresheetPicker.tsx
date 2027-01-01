@@ -6,7 +6,7 @@ import { AttributesKey } from "~/data/Attributes"
 import { SkillsKey } from "~/data/Skills"
 import { Loresheet, LoresheetDot, LORESHEETS, loresheetDotCost } from "~/data/Loresheets"
 import ConfirmActionModal from "~/components/ConfirmActionModal"
-import { anyDotSummary, bloodlineConflict, isDotBanned, isSheetClosed, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
+import { anyDotSummary, bloodlineConflict, heldDotReason, isDotBanned, isSheetClosed, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
 import { loresheetDotClash } from "~/data/loresheetClashes"
 import LoresheetDotEffects from "./LoresheetDotEffects"
 import { RAW_RED, rgba } from "~/theme/colors"
@@ -615,7 +615,7 @@ export default function LoresheetPicker({ character, setCharacter, nextStep }: L
                                                 <div style={{ padding: "8px 0" }}>
                                                     {loresheet.dots.map(dotEntry => {
                                                         const purchased = isPurchased(character, loresheet.id, dotEntry.dot)
-                                                        const bloodline = bloodlineConflict(loresheet, heldLoresheetDots) ?? (purchased ? undefined : loresheetDotClash(loresheet, dotEntry, character))
+                                                        const bloodline = bloodlineConflict(loresheet, heldLoresheetDots) ?? (purchased ? undefined : heldDotReason(loresheet, dotEntry, heldLoresheetDots) ?? loresheetDotClash(loresheet, dotEntry, character))
                                                         // A dot already bought can always be dropped.
                                                         const available = purchased || (isDotAvailable(dotEntry, character.clan ?? "") && !isSheetClosed(loresheet, bannedIds, character.clan ?? "") && !isDotBanned(loresheet, dotEntry) && !bloodline)
                                                         const cost = loresheetDotCost(dotEntry.dot)

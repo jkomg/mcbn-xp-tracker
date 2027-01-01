@@ -9,6 +9,9 @@
 - **Small fixes from staff testing.** The roster page has View Sheet beside Edit Sheet. The
   spend form says in red that nothing was sent when a nickname or sphere is missing. A provided
   background typed as "Resources 2" is Resources at 2 dots.
+- **A loresheet dot can't be paid for twice in the creator.** One bought with Freebies could be
+  bought again with Starting XP, or the other way round, and the second payment gave nothing.
+  Each step now says the dot is already held. A sheet that has both shows the dot once.
 - **The spend form fills in New Dots.** When it reads Current Dots off the sheet, or the
   player types them, New Dots becomes one more, unless the player already asked for more. The
   "This is an In-Clan Discipline" tick is gone from the spend and wish list forms: the

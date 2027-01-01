@@ -641,6 +641,7 @@ in a dev database.
 | 16.24 | Approve a character from the creator, then open Edit Sheet and add a specialty | The specialties from creation are listed, and all of them are on the sheet afterwards |
 | 16.25 | On the spend form request a Haven without a nickname | A red line says nothing was sent. It goes when you type one |
 | 16.26 | On Edit Sheet, under What Belongs to What, add "Resources 2" from a loresheet; then press View Sheet on the roster page | It is Resources with 2 dots, under that loresheet |
+| 16.27 | In the creator, buy a loresheet dot with Freebies, then open the same loresheet under Starting XP | The dot is greyed out and says you already have it, bought with Freebies |
 
 ## Set 17 — Optional coterie pick (#395, #429)
 

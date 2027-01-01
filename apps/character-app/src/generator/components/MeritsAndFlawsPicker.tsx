@@ -52,7 +52,7 @@ import {
 import { PredatorTypes } from "../../data/PredatorType"
 import { globals } from "../../globals"
 import { Loresheet, LORESHEETS, LoresheetDot } from "~/data/Loresheets"
-import { anyDotSummary, bloodlineConflict, isDotBanned, isSheetClosed, loresheetMeritName, loresheetMeritNames, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
+import { anyDotSummary, bloodlineConflict, heldDotReason, isDotBanned, isSheetClosed, loresheetMeritName, loresheetMeritNames, pickedLoresheetDots, sheetClosedReason, showSheetInPicker } from "~/data/loresheetEffects"
 import { cc } from "~/utils/api"
 import { useMeritRestrictions } from "~/hooks/useMeritRestrictions"
 import {
@@ -626,10 +626,10 @@ const MeritsAndFlawsPicker = ({ character, fullCharacter = character, setCharact
         }),
         [pickedMeritsAndFlaws, character.clan, character.predatorType, character.loresheet_purchases, character.loresheet_choices, character.skillSpecialties]
     )
-    // Why a dot not yet held can't be taken: a second bloodline, or a merit
+    // Why a dot not picked here can't be taken: bought with Starting XP, a second bloodline, or a merit
     // or flaw it grants that clashes with the sheet (loresheetClashes.ts).
     const dotConflict = (ls: Loresheet, dot: LoresheetDot) =>
-        bloodlineConflict(ls, heldLoresheetDots) ?? loresheetDotClash(ls, dot, freebiesSheet)
+        bloodlineConflict(ls, heldLoresheetDots) ?? heldDotReason(ls, dot, heldLoresheetDots) ?? loresheetDotClash(ls, dot, freebiesSheet)
 
     const predatorTypePickedNames = useMemo(
         () => new Set(character.predatorType.pickedMeritsAndFlaws.map((item) => item.name)),

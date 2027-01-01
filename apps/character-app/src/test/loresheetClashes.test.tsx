@@ -216,5 +216,25 @@ describe("taking the Stunning dot", () => {
             expect(dot(2)).toBeEnabled()
             expect(card).not.toHaveTextContent("clashes with")
         })
+        it(`${where}: a dot bought on the other step can't be bought again`, () => {
+            const inFreebies = { name: loresheetMeritName(angel(), angelDot(1)), level: 1, summary: "", excludes: [], type: "merit" as const, loresheet_id: ANGEL, loresheet_dot: 1 }
+            const inXp = { loresheet_id: ANGEL, dot: 1 }
+            const other = Picker === LoresheetPicker ? { merits: [inFreebies] } : { loresheet_purchases: [inXp] }
+            const saved = renderPicker(draft(other), Picker)
+            const { card, dot } = openAngel()
+            expect(dot(1)).toBeDisabled()
+            expect(card).toHaveTextContent(`You already have this dot, bought with ${Picker === LoresheetPicker ? "Freebies" : "Starting XP"}.`)
+            fireEvent.click(dot(1))
+            expect(saved.current).toMatchObject(other)
+            expect(dot(2)).toBeEnabled()
+        })
+        it(`${where}: a draft that bought a dot on both steps can drop it here`, () => {
+            const inFreebies = { name: loresheetMeritName(angel(), angelDot(1)), level: 1, summary: "", excludes: [], type: "merit" as const, loresheet_id: ANGEL, loresheet_dot: 1 }
+            renderPicker(draft({ merits: [inFreebies], loresheet_purchases: [{ loresheet_id: ANGEL, dot: 1 }] }), Picker)
+            const { dot } = openAngel()
+            expect(dot(1)).toBeEnabled()
+            fireEvent.click(dot(1))
+            expect(dot(1)).toBeDisabled()
+        })
     }
 })

@@ -104,8 +104,10 @@ def _loresheet_rows(data, held, others, items, links, shown, main_rows, entry_ro
         if isinstance(p, dict) and isinstance(k, dict)]
     merits = {id(i): merit_loresheet(i) for f, i in items if f in ('backgrounds', 'merits')}
     dots += [(*merits[id(i)], (f, i)) for f, i in items if merits.get(id(i))]
-    # A dot stored twice is held once.
-    dots = [d for n, d in enumerate(dots) if isinstance(d[2], tuple) or d[:2] not in [e[:2] for e in dots[:n]]]
+    # A dot stored twice is held once: a merit keeps its row, a purchase gives way to it.
+    kept = [d[:2] for d in dots if isinstance(d[2], tuple)]
+    dots = [d for n, d in enumerate(dots)
+            if isinstance(d[2], tuple) or d[:2] not in kept + [e[:2] for e in dots[:n]]]
     try:
         grants = loresheet_ids(loresheet_grants(known_loresheets(data)))
     except (TypeError, ValueError, AttributeError, KeyError):
