@@ -637,7 +637,7 @@ in a dev database.
 | 16.20 | On the player's page, request *Mystic of the Void* with XP: as a Lasombra at 1 then 2 dots, and as another clan at 2 | The form asks for one power, then three. Two dots replaces one on the sheet; another clan is refused two. Reversing the second dot puts the first power back |
 | 16.21 | Add a *Haven* to the wish list and submit it from there | The spend form opens filled in and asks for a nickname; once submitted the item leaves the list |
 | 16.22 | Import a Realm of Darkness sheet over one with nicknamed Havens and a linked Library | The import's review lists what it cannot keep; the rest shows on the approved sheet |
-| 16.23 | On the spend form choose Skill and type one the sheet holds at 3, then raise New Dots to 5 and leave the trait field again; then switch the category to Loresheet | Current Dots says 3 and New Dots 4; your 5 stays; a number the form filled in does not carry over to the Loresheet |
+| 16.23 | On the spend form choose Skill and type one the sheet holds at 3. Switch the category to Loresheet, then back to Skill. Raise New Dots to 5 and leave the trait field again | Current Dots says 3 and New Dots 4. On Loresheet New Dots is 1, and back on Skill 4 again. Your 5 stays |
 
 ## Set 17 — Optional coterie pick (#395, #429)
 
