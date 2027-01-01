@@ -384,8 +384,8 @@ def _refundable_creation_dots(coterie: Coterie, adv: CoterieAdvantage,
                               owner_name: str) -> tuple[int, str]:
     """How many of a removed creation merit/background's dots can go back, and why not.
 
-    Staff removal may only ever move dots from "spent on this row" back to "free", never
-    create one, so the answer is the smaller of:
+    Removing a row (by staff or by a member) may only ever move dots from "spent on this
+    row" back to "free", never create one, so the answer is the smaller of:
 
     * the row's dots, and zero unless its owner is still a single, active member of the
       coterie (`_unique_active_member`). Dots a departed member spent stay spent;
@@ -414,6 +414,23 @@ def _refundable_creation_dots(coterie: Coterie, adv: CoterieAdvantage,
         return refund, ('the rest is already spent elsewhere on the sheet, so returning '
                         'it would give the coterie more dots than its members were given')
     return refund, ''
+
+
+def _return_creation_dots(coterie: Coterie, adv: CoterieAdvantage) -> tuple[str, str]:
+    """Put a removed creation merit/background's refundable dots back in the pool.
+
+    One rule for the staff removal (#656) and the member's own undo (#658): see
+    `_refundable_creation_dots`. Returns what happened, as (audit wording, flash wording).
+    """
+    dots, added_by = adv.dots, adv.added_by
+    returned, why = _refundable_creation_dots(coterie, adv, added_by)
+    if returned:
+        _credit_pool(coterie, returned, prefer=_unique_active_member(coterie, added_by))
+    if returned == dots:
+        return (f'{returned} dot(s) returned to {added_by}',
+                f'{returned} creation dot(s) returned')
+    return (f'{returned} dot(s) returned, {dots - returned} not returned: {why}',
+            f'{returned} creation dot(s) returned, {dots - returned} not returned ({why})')
 
 
 def _drain_pool(coterie: Coterie, dots: int,
@@ -1025,17 +1042,7 @@ def _staff_remove_creation_row(coterie: Coterie, adv_id: int):
         outcome = f'{dots} bonus dot(s) taken back from the pool'
         shown = outcome
     else:
-        returned, why = _refundable_creation_dots(coterie, adv, added_by)
-        if returned:
-            _credit_pool(coterie, returned, prefer=_unique_active_member(coterie, added_by))
-        if returned == dots:
-            outcome = f'{returned} dot(s) returned to {added_by}'
-        else:
-            outcome = (f'{returned} dot(s) returned, {dots - returned} not returned: '
-                       f'{why}')
-        shown = f'{returned} creation dot(s) returned'
-        if returned < dots:
-            shown += f', {dots - returned} not returned ({why})'
+        outcome, shown = _return_creation_dots(coterie, adv)
     # Checked before the audit row is staged; a miss rolls back the pool change above.
     if not _delete_advantage(adv_id, coterie.id):
         return _refuse(slug, _ALREADY_REMOVED, 'warning')
@@ -1923,7 +1930,14 @@ def creation_flaw(slug: str):
 @bp.route('/<slug>/creation/remove/<int:adv_id>', methods=['POST'])
 @require_login
 def creation_remove(slug: str, adv_id: int):
-    """Remove a creation-phase allocation (undo before sign-off)."""
+    """Remove a creation-phase allocation (undo before sign-off).
+
+    Any member may remove any row. A flaw's bonus dots are taken back from the pool, or
+    the removal is refused while they are spent. A merit or background returns its dots
+    to the member who spent them, never to whoever clicks, and only under the rule staff
+    removal uses (`_refundable_creation_dots`): a departed owner's dots stay spent
+    (#658). The change and its audit row are one commit.
+    """
     coterie = _get_coterie_or_404(slug)
 
     if not _is_forming(coterie):
@@ -1934,7 +1948,7 @@ def creation_remove(slug: str, adv_id: int):
     member = _get_acting_member(coterie, discord_id)
     if member is None:
         abort(403)
-    member_id = member.id
+    member_id, actor_name = member.id, member.character.character_name
 
     # Lock first, then find the allocation: removing one returns dots to the pool,
     # so it must not land after a submission validated a spent pool, or after sign-off.
@@ -1955,33 +1969,36 @@ def creation_remove(slug: str, adv_id: int):
         db.session.rollback()
         abort(404)
 
-    dots = adv.dots
-    is_flaw = adv.advantage_type == 'flaw'
+    name, dots, adv_type, added_by = adv.name, adv.dots, adv.advantage_type, adv.added_by
 
-    # Whoever originally took the flaw / made the allocation owns those dots,
-    # regardless of which member is clicking Remove now.
-    owner = _member_by_character_name(coterie, adv.added_by) or member
-
-    if is_flaw:
-        # Removing a flaw claws back the bonus dots it granted. The check is on
-        # the pool total, not one member's balance — otherwise a second member
-        # can remove a flaw whose bonus dots the coterie has already spent and
-        # leave the sheet over-allocated.
+    if adv_type == 'flaw':
+        # Removing a flaw claws back the bonus dots it granted, from whoever took it
+        # first. The check is on the pool total, not one member's balance: otherwise a
+        # second member can remove a flaw whose bonus dots the coterie has already
+        # spent and leave the sheet over-allocated.
+        owner = _member_by_character_name(coterie, added_by) or member
         if not _drain_pool(coterie, dots, prefer=owner):
             return _refuse(
                 slug,
-                f'Cannot remove "{adv.name}" — its bonus dot(s) have already been spent. '
+                f'Cannot remove "{name}" — its bonus dot(s) have already been spent. '
                 'Remove an allocation first.',
             )
-        db.session.delete(adv)
+        outcome = f'{dots} bonus dot(s) taken back from the pool'
+        shown = f'{dots} creation dot(s) forfeited'
     else:
-        db.session.delete(adv)
-        _credit_pool(coterie, dots, prefer=owner)
+        outcome, shown = _return_creation_dots(coterie, adv)
 
+    # Checked before the audit row is staged; a miss rolls back the pool change above.
+    if not _delete_advantage(adv_id, coterie.id):
+        return _refuse(slug, _ALREADY_REMOVED, 'warning')
     coterie.updated_at = datetime.now(timezone.utc)
-    adv_name = adv.name
-    db.session.commit()
-    flash(f'Removed "{adv_name}" — {dots} creation dot(s) {"returned" if not is_flaw else "forfeited"}.', 'info')
+    if not _commit_audited(
+            f'player:{actor_name}', 'coterie_creation_advantage_removed', coterie.name,
+            f'Removed a creation {adv_type} ({dots} dot(s)) added by '
+            f'{added_by}: {outcome}.',
+            f'remove "{name}"'):
+        return redirect(url_for('coteries.view', slug=slug))
+    flash(f'Removed "{name}" — {shown}.', 'info')
     return redirect(url_for('coteries.view', slug=slug))
 
 
