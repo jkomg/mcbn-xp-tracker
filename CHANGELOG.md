@@ -59,13 +59,9 @@
     not on the spend form (the sheet page lists merits too, since that is where a bought
     background is kept), and what a predator type or loresheet gave can't be marked.
   - *Staff:* Edit Sheet's "What Belongs to What" card sets nicknames and links, adds what
-    someone provides, and has "Destroyed" for each: it takes the advantage and everything
-    linked off the sheet, less what staff keep as Disassociated, and returns the XP as a ledger
-    refund in the same commit. The form suggests 3 XP a dot, leaving out flaws and what a
-    predator type, a loresheet or another person gave; staff can change it, up to 3 XP for each
-    dot that goes. It is
-    audited as `staff_advantage_destroyed`, and reversing such a purchase later warns that its
-    XP may already be back. Staff tick which additions with no recorded owner go too. The wiki's stats follow; the Backgrounds
+    someone provides, and has "remove from the sheet" for each: it takes the advantage and
+    everything linked off, less what staff keep as Disassociated. No XP comes back: reversing
+    the purchase is what returns XP. Staff tick which additions with no recorded owner go too. The wiki's stats follow; the Backgrounds
     tracker and coterie donations do not. Audited as `staff_sheet_belongs_to`.
   - *Existing sheets* keep working without nicknames. With one Haven a link is worked out;
     with several it reads "not recorded" until staff set it. Two without nicknames show as

@@ -13,7 +13,7 @@ import pytest
 from app import background_owners as bo
 from app.blueprints import cc_admin
 from app.blueprints import roster as roster_module
-from app.db import CharacterDraft, DbAuditLog, DbLedgerEntry, DbSpendRequest, db
+from app.db import CharacterDraft, DbAuditLog, DbSpendRequest, db
 from tests.test_spend_approval_atomic import (  # noqa: F401  (fixtures)
     NAME, _app, _catalogue, _player, _seed, _staff,
 )
@@ -578,17 +578,12 @@ def _form(app):
 def _posted(app, **data):
     _page, mark = _form(app)
     return _staff(app).post(f'/roster/{NAME}/belongs-to', data={
-        'sheet': mark, **({'xp': '0'} if 'lose' in data else {}), **{k.replace('_', '-'): v for k, v in data.items()}}, follow_redirects=True)
+        'sheet': mark, **{k.replace('_', '-'): v for k, v in data.items()}}, follow_redirects=True)
 
 
-def _logged(app, action='staff_sheet_belongs_to'):
+def _logged(app):
     with app.app_context():
-        return [r.details for r in DbAuditLog.query.filter_by(action_type=action)]
-
-
-def _returned(app):
-    with app.app_context():
-        return [-r.spent for r in DbLedgerEntry.query.filter(DbLedgerEntry.spent < 0)]
+        return [r.details for r in DbAuditLog.query.filter_by(action_type='staff_sheet_belongs_to')]
 
 
 def test_staff_record_nicknames_and_owners_and_it_is_logged(monkeypatch):
@@ -636,13 +631,13 @@ def test_a_haven_lost_in_play_takes_what_staff_do_not_keep(monkeypatch):
                                   background_nicknames={'Haven': 'Loft'}), monkeypatch)
     _posted(app, nick_1='Crypt', owner_2='0', owner_3='0', owner_4='1')
     page, _mark = _form(app)
-    assert 'Keep Library 1' in page and page.count(': Destroyed</summary>') == 2
+    assert 'Keep Library 1' in page and page.count(': remove from the sheet</summary>') == 2
     _posted(app, lose='0', keep_2='1', keep_4='1')      # 4 is on the other Haven: not asked about
     sheet = _sheet_of(app)
     assert [(i['name'], bo.owner_note(i, sheet)) for i in sheet['merits']] == [
         ('Library', 'disassociated'), ('Surgery', 'on Haven (Crypt)')]
-    assert _logged(app, 'staff_advantage_destroyed') == [
-        'Destroyed: Haven (Loft), 2 dots lost; with it Laboratory 1; now disassociated: Library 1; no XP returned']
+    assert _logged(app)[-1] == (
+        'Staff set what belongs to what: Haven (Loft), 2 dots removed; with it Laboratory 1; now disassociated: Library 1')
 
 
 def test_losing_an_ally_takes_both_halves_and_what_they_provide(monkeypatch):
@@ -854,8 +849,8 @@ def test_losing_one_haven_asks_about_what_nobody_placed(monkeypatch):
     assert page.count('It is not recorded whose these are') == 2 and 'Nothing is linked to it' not in page
     _posted(app, lose='1', take_3='1')
     assert [i['name'] for i in _sheet_of(app)['merits']] == ['Library']
-    assert _logged(app, 'staff_advantage_destroyed')[-1].endswith(
-        'Haven #2, 1 dot lost; with it Surgery 1; not recorded as its, and left: Library 1; no XP returned')
+    assert _logged(app)[-1].endswith(
+        'Haven #2, 1 dot removed; with it Surgery 1; not recorded as its, and left: Library 1')
 
 
 def test_a_loss_reaches_the_wiki_page(monkeypatch):
@@ -1068,145 +1063,13 @@ def test_reversing_a_loresheet_whose_haven_was_lost_takes_no_other(monkeypatch):
     assert not after['loresheet_purchases'] and [i['name'] for i in after['backgrounds']] == ['Haven']
 
 
-# ── Destroyed: the XP comes back ─────────────────────────────────────────────
-
-def _loft(**more):
-    return {'backgrounds': [_item('Haven', 2, nickname='Loft', uid='h')], 'flaws': [_flaw('Creepy', belongs_to='h')],
-            'merits': [_item('Library', 1, belongs_to='h'), _item('Laboratory', 2, belongs_to='h')], **more}
-
-
-def test_a_destroyed_haven_returns_what_its_dots_cost(monkeypatch):
-    app = _roster_app(_loft(), monkeypatch)
-    page, _mark = _form(app)
-    assert 'name="xp" id="xp-0" value="15"' in page and 'Keep Laboratory 2 (6 XP)' in page and 'Keep Creepy 1 (flaw)<' in page
-    _posted(app, lose='0', xp='15', why=' Burned  down ')
-    assert _returned(app) == [15] and _sheet_of(app)['merits'] == []
-    assert _logged(app, 'staff_advantage_destroyed') == [
-        'Destroyed: Haven (Loft), 2 dots lost; with it Library 1, Laboratory 2, Creepy 1 (flaw); 15 XP returned; '
-        'what happened: Burned down']
-    with app.app_context():
-        from app.db_service import DBService
-        row = DbLedgerEntry.query.one()
-        assert (row.awarded, row.spent, row.character_name) == (0, -15, NAME) and 'Haven (Loft)' in row.reason
-        assert DBService().get_xp_totals(NAME)['ledger_spent'] == -15
-
-
-@pytest.mark.parametrize('xp', ['10', '-1', '', 'x', '1.5', '٣'])
-def test_no_more_xp_comes_back_than_the_dots_that_go_cost(xp, monkeypatch):
-    app = _roster_app(_loft(), monkeypatch)
-    before = _sheet_of(app)
-    _posted(app, lose='0', xp=xp, keep_2='1')       # the Laboratory stays, so 9 at most
-    assert _sheet_of(app) == before and _returned(app) == [] and _logged(app, 'staff_advantage_destroyed') == []
-    _posted(app, lose='0', xp='9', keep_2='1')
-    assert _returned(app) == [9]
-
-
-def test_a_destroyed_haven_sent_twice_returns_xp_once(monkeypatch):
-    app = _roster_app(_loft(), monkeypatch)
-    _page, mark = _form(app)
-    for _ in range(2):
-        _staff(app).post(f'/roster/{NAME}/belongs-to', data={'sheet': mark, 'lose': '0', 'xp': '15'})
-    assert _returned(app) == [15]
-
-
-@pytest.mark.parametrize('sheet, xp', [
-    (_given(('Haven', 1)), 0),                                                          # the predator type's own
-    ({**_given(('Haven', 1)), 'backgrounds': [_item('Haven', 3)]}, 6),                  # included in the entry
-    ({**_given(('Haven', 1)), 'backgrounds': [_item('Haven', 3, uid='predator:haven')]}, 6),
-    ({**_given(('Allies', 1)), 'backgrounds': [_item('Allies: Effectiveness', 2), _item('Allies: Reliability', 1)]}, 6),
-    (_given(('Haven', 1), predatorType={'name': 'X', 'pickedMeritsAndFlaws': [_item('Haven', 2)]}), 0),
-])
-def test_dots_that_cost_no_xp_are_not_paid_back(sheet, xp):
-    assert [m['xp'] for m in bo.owner_form({'merits': [], 'flaws': [], **sheet})['mains']] == [xp]
-
-
-def test_a_loresheets_dots_are_not_paid_back(monkeypatch):
-    sheet = {**_loresheet(monkeypatch, 'Haven'), 'backgrounds': [_item('Haven', 3, uid='loresheet:t:1:haven')]}
-    assert [m['xp'] for m in bo.owner_form(sheet)['mains']] == [6]
-
-
-def test_what_an_ally_provides_is_not_paid_back(monkeypatch):
-    app = _roster_app({'backgrounds': [_item('Retainer', 1, nickname='Bob', uid='b')], 'merits': [], 'flaws': [],
-                       'attached_backgrounds': [_item('Resources', 3, belongs_to='b')]}, monkeypatch)
-    assert 'name="xp" id="xp-0" value="3"' in _form(app)[0]
-
-
-def test_reversing_a_destroyed_purchase_warns_its_xp_came_back(monkeypatch):
-    from app.db_service import _row_to_spend
-    from app.spend_reversal import plan_reversal
-    app = _roster_app(_loft(), monkeypatch)
-    _posted(app, lose='0', xp='15')
-    with app.app_context():
-        spend = DbSpendRequest(character_name=NAME, spend_category=ADVANTAGE, trait_name='Library', current_dots=0,
-                               new_dots=1, verified_cost=3, status='Approved', power_name='For: Haven (Loft) [1a2b3c4d]')
-        db.session.add(spend)
-        db.session.commit()
-        assert len(plan_reversal(_row_to_spend(spend)).destroyed) == 1
-        spend.trait_name = 'Beautiful'
-        assert plan_reversal(_row_to_spend(spend)).destroyed == []
-
-
-@pytest.mark.parametrize('more, xp', [
-    ({}, 3),                                                    # bought, whatever it is called
-    ({'loresheet_purchases': [{'loresheet_id': 't', 'dot': 1}]}, 0),      # the loresheet's, added by hand
-])
-def test_a_merit_a_loresheet_gave_is_not_paid_back(more, xp, monkeypatch):
-    monkeypatch.setattr(cc_admin, '_read_loresheet_catalog', cache(lambda: ([{
-        'id': 't', 'name': 'T', 'status': 'allowed', 'dots': [
-            {'dot': 1, 'name': 'One', 'effects': [{'kind': 'merit', 'name': 'Zeroed', 'level': 1}]}]}], None)))
-    sheet = {'backgrounds': [_item('Mask', 1, nickname='Ann', uid='m')], 'merits': [_item('Zeroed', 1, belongs_to='m')],
-             'flaws': [], **more}
-    assert bo.owner_form(sheet)['mains'][0]['xp'] == 3 + xp
-
-
-def test_a_predator_pick_raised_with_xp(monkeypatch):
-    pick = {'name': 'X', 'pickedMeritsAndFlaws': [_item('Retainer', 3, nickname='Bob')]}
-    app = _roster_app({'backgrounds': [], 'merits': [], 'flaws': [], 'predatorType': pick}, monkeypatch)
-    page, _mark = _form(app)
-    # The sheet can't say how many of its dots were bought: staff add those, up to its rating.
-    assert 'id="xp-0" value="0"' in page and 'add 3 XP for each dot bought on top of one' in page
-    _posted(app, lose='0', xp='10')
-    assert _returned(app) == []
-    _posted(app, lose='0', xp='6')
-    assert _returned(app) == [6]
-    # Raised as an entry beside the pick, its first dot is the pick's.
-    pick['pickedMeritsAndFlaws'][0]['level'] = 1
-    assert [m['xp'] for m in bo.owner_form({'backgrounds': [_item('Retainer', 3)], 'merits': [], 'flaws': [],
-                                            'predatorType': pick})['mains']] == [6]
-
-
-@pytest.mark.parametrize('name', ['Retainers', 'Retainer'])
-def test_the_destroyed_warning_finds_either_spelling(name, monkeypatch):
-    from app.spend_reversal import _destroyed
-    app = _roster_app({'backgrounds': [_item(name, 1, nickname='Bob')], 'merits': [], 'flaws': []}, monkeypatch)
-    _posted(app, lose='0', xp='3')
-    with app.app_context():
-        for bought in ('Retainer', 'Retainers'):
-            assert len(_destroyed(DbSpendRequest(character_name=NAME, trait_name=bought))) == 1
-        assert _destroyed(DbSpendRequest(character_name=NAME, trait_name='Haven')) == []
-
-
-def test_no_xp_comes_back_when_the_sheet_is_not_saved(monkeypatch):
-    from app.db_service import DBService
-    app = _roster_app(_loft(), monkeypatch)
-    before = _sheet_of(app)
-
-    def fails(*_args, **_kwargs):
-        raise RuntimeError('no audit row')
-    with monkeypatch.context() as broken:
-        broken.setattr(DBService, 'stage_audit_row', fails)
-        page = _posted(app, lose='0', xp='15').get_data(as_text=True)
-    assert 'nothing was changed' in page
-    assert _returned(app) == [] and _sheet_of(app) == before
-
-
 def test_two_masks_from_one_loresheet_dot_are_two(monkeypatch):
     monkeypatch.setattr(cc_admin, '_read_loresheet_catalog', cache(lambda: ([{
         'id': 't', 'name': 'T', 'status': 'allowed', 'dots': [
             {'dot': 5, 'name': 'Five', 'effects': [{'kind': 'background', 'name': 'Mask', 'level': n} for n in (1, 2)]}]}], None)))
     sheet = {'backgrounds': [], 'merits': [], 'flaws': [], 'loresheet_purchases': [{'loresheet_id': 't', 'dot': 5}]}
     assert [(o.name, o.dots) for o in bo.owners(sheet)] == [('Mask (T) #1', '1 dot'), ('Mask (T) #2', '2 dots')]
-    assert bo.destroy(sheet, {'lose': '0', 'xp': '0'})[0] == ''
+    assert bo.apply_owner_form(sheet, {'lose': '0'})[0] == ''
     assert [(o.name, o.dots) for o in bo.owners(sheet)] == [('Mask (T)', '2 dots')]
 
 

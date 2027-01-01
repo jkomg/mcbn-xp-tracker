@@ -293,10 +293,10 @@ def test_sheet_editor_shows_the_stored_text_and_an_unedited_save_is_refused(page
     draft_id = _sheet_draft(page_app, char_id, 'approved', _LEGACY)
     client = _staff(page_app)
     page = client.get('/roster/Emmet Brown/edit-sheet').get_data(as_text=True)
-    assert '\ufffd' not in page
-    assert 'Looks\\ud800' in page  # the escape, as stored, not a replacement mark
     textarea = html.unescape(re.search(r'<textarea[^>]*name="sheet_json"[^>]*>(.*?)</textarea>',
                                        page, re.S).group(1))
+    # The escape, as stored, not a replacement mark (a list beside the editor may show one).
+    assert '\ufffd' not in textarea and 'Looks\\ud800' in textarea
     with client:
         res = client.post('/roster/Emmet Brown/edit-sheet', data={'sheet_json': textarea,
                                                               **sheet_fields(page_app, 'Emmet Brown')})

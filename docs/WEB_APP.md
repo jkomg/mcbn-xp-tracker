@@ -207,9 +207,9 @@ Characters that have tracked backgrounds (e.g. Herd, Allies) show a **Background
 - Add, edit, activate, or deactivate characters from the Roster screen.
 - Use **Adjust XP** on a character detail page to grant XP, remove XP, refund a spend, or record a manual spend.
 
-### Nicknames, links and Destroyed advantages
+### Nicknames and links
 
-**Edit Sheet → What Belongs to What** sets nicknames, what each addition belongs to, and what another person, advantage or loresheet provides. Each main advantage also has **Destroyed**: it leaves the sheet with everything linked to it, less what you tick to keep, and its XP comes back as a ledger refund. The form suggests 3 XP a dot for what was paid for; you can change the amount, up to 3 XP for each dot that goes. The player can read the entry and your reason in the changelog. Correct the Backgrounds tracker and coterie donations by hand.
+**Edit Sheet → What Belongs to What** sets nicknames, what each addition belongs to, and what another person, advantage or loresheet provides. It can also take a main advantage off the sheet with everything linked to it, less what you tick to keep. That returns no XP: reverse the purchase for that. Correct the Backgrounds tracker and coterie donations by hand.
 
 ### Managing Periods
 

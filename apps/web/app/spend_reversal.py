@@ -27,7 +27,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import func
 
 from app.background_owners import (
-    BACKGROUND_EXTRAS, FIELDS, KINDS, Owner, entries, is_a, known_loresheets, link_of, owner_note, owners,
+    BACKGROUND_EXTRAS, FIELDS, Owner, entries, is_a, known_loresheets, link_of, owner_note, owners,
     ATTACHED, LOST, made_by_a_named_request, loresheet_ids, same_spend_owner, set_owner, spend_entries, spend_note, spend_owner_text, sources, split_name,
 )
 from app.character_sheet import (
@@ -87,7 +87,6 @@ class ReversalPlan(NamedTuple):
     linked_takes: dict[str, int | None] = {}    # what `linked` takes off: {entry key: dots, or
                                 # None for all of it}, by the keys of `_entries(sheet.after)`
     takes: dict[str, int | None] = {}       # the same for what staff may tick: maybe + granted
-    destroyed: list[str] = []   # log entries of it being Destroyed, when it is not found
 
     @property
     def item(self) -> str:
@@ -309,8 +308,7 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
         clean(_earlier_reversals(spend)) if sheet.after is None or entry == LOWER else [],
         [(key, clean(label)) for key, label in renamed], entry,
         [(key, clean(label)) for key, label in came.maybe], came.kept,
-        [(key, clean(label)) for key, label in came.granted], came.linked_takes, came.takes,
-        clean(_destroyed(spend)) if sheet.after is None else [])
+        [(key, clean(label)) for key, label in came.granted], came.linked_takes, came.takes)
 
 
 # ── What needs what ──────────────────────────────────────────────────────────
@@ -821,7 +819,7 @@ def _came_with(before: dict, after: dict, spend) -> _CameWith:
                          'cannot be listed. Check the sheet by hand.')
         for ident, grant in loresheet_ids(grants):
             if grant['kind'] == 'background' and ident in _list(before.get(LOST)):
-                continue        # Destroyed already
+                continue        # staff took it off already
             if grant['kind'] in ('background', 'merit', 'flaw', 'specialty'):
                 kind = 'merit' if grant['kind'] == 'background' else grant['kind']
                 gave.setdefault((kind, _key(grant['name'])), [_title(grant['name']), 0])[1] += grant['level'] or 0
@@ -941,17 +939,3 @@ def _earlier_reversals(spend) -> list[str]:
     ).order_by(DbAuditLog.id.desc()).limit(50)
     return [f'{r.timestamp}, {r.staff_user}: {r.details[:300]}'
             for r in rows if line.match(r.details or '')][:5]
-
-
-def _destroyed(spend) -> list[str]:
-    """Log entries of this trait being Destroyed, which may have returned its XP already."""
-    from app.changelog import DESTROYED_ACTION
-    from app.db import DbAuditLog
-    kind = split_name(spend.trait_name)[0]
-    names = '|'.join(re.escape(n.strip()) for n in {*KINDS.get(kind, ()), kind or spend.trait_name, spend.trait_name})
-    line = re.compile(rf'(?<!\w)(?:{names})(?!\w)', re.IGNORECASE)
-    rows = DbAuditLog.query.filter(
-        DbAuditLog.action_type == DESTROYED_ACTION,
-        name_matches(DbAuditLog.target_character, spend.character_name),
-    ).order_by(DbAuditLog.id.desc()).limit(50)
-    return [f'{r.timestamp}, {r.staff_user}: {r.details[:500]}' for r in rows if line.search(r.details or '')][:5]

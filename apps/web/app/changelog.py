@@ -24,7 +24,6 @@ NOTE_ACTION = 'changelog_note'
 HIDDEN_NOTE_ACTION = 'changelog_note_hidden'  # its text is for staff only: see get_changelog
 HIDDEN_FROM_PLAYER = "(This note is hidden from player's view)"
 DETAILS_ACTION = 'character_details_changed'
-DESTROYED_ACTION = 'staff_advantage_destroyed'
 NOTE_MAX = 2000
 # In front of a stored note, so its text can never start a spreadsheet formula in the mirror.
 _NOTE_PREFIX = 'Note: '
@@ -39,7 +38,6 @@ CHANGELOG_ACTIONS = {
     'staff_skill_specialty_edit': ('Specialty changed by staff', 'sheet'),
     'staff_trade_among_equals_pick': ('Loresheet pick changed by staff', 'sheet'),
     'staff_sheet_belongs_to': ('Nicknames and links changed by staff', 'sheet'),
-    DESTROYED_ACTION: ('Advantage destroyed', 'refund'),
     'player_coterie_assets': ('Coterie assets recorded', 'sheet'),
     DETAILS_ACTION: ('Character details changed', 'sheet'),
     'rename_character': ('Character renamed', 'sheet'),

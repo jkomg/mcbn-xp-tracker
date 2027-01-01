@@ -1478,13 +1478,7 @@ class DBService:
     def add_ledger_entry(self, character_name: str, date: str,
                          awarded: int, spent: int, reason: str,
                          staff_user: str) -> None:
-        self.stage_ledger_entry(character_name, date, awarded, spent, reason, staff_user)
-        db.session.commit()
-
-    def stage_ledger_entry(self, character_name: str, date: str, awarded: int, spent: int,
-                           reason: str, staff_user: str) -> None:
-        """Add a ledger row to the session without committing (see stage_audit_row)."""
-        db.session.add(DbLedgerEntry(
+        row = DbLedgerEntry(
             character_name=character_name,
             date=date,
             awarded=awarded,
@@ -1492,7 +1486,9 @@ class DBService:
             reason=reason,
             entered_by=staff_user,
             timestamp=_now_str(),
-        ))
+        )
+        db.session.add(row)
+        db.session.commit()
 
     def delete_ledger_entry(self, row_index: int) -> None:
         """Delete a ledger entry by its DB id (row_index == id)."""

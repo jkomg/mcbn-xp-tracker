@@ -77,12 +77,6 @@
         <p class="mb-1">The log has these earlier reversals of {{ spend.trait_name }}:</p>
         {{ listing(plan.earlier) }}
         {% endif %}
-        {% if plan.destroyed %}
-        <div class="alert alert-warning">
-            <p class="mb-1"><strong>{{ spend.trait_name }} was Destroyed, and its XP may already have been returned.</strong> Refunding it here as well would return it twice. The log says:</p>
-            {{ listing(plan.destroyed) }}
-        </div>
-        {% endif %}
         {% if plan.sheet.lowered is not none %}
         <div class="mb-3">
             <button type="submit" form="reverse-lower" class="btn btn-outline-secondary">The dot is still there: lower {{ plan.sheet.change }}</button>

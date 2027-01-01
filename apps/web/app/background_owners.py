@@ -35,7 +35,6 @@ from .cc_background_stories import SPHERES, loresheet_grants, predator_type_gran
 from .cc_merit_detail import clean_text_detail, with_detail
 from .cc_normalize import scrub_unencodable_text
 from .shared_contract import load_json
-from .xp_rules import calculate_xp_cost
 
 _RULES = load_json('packages/rules/background_nicknames.json')
 NICKNAME_MAX: int = _RULES['max_length']
@@ -68,12 +67,10 @@ _PARTS = {'Secret Master': 'Mawla'}
 
 FIELDS = ('backgrounds', 'merits', 'flaws')
 ATTACHED = 'attached_backgrounds'
-# Ids of what a predator type or loresheet gave that was lost in play (_lose). The grant itself
+# Ids of what a predator type or loresheet gave that staff removed (_lose). The grant itself
 # is worked out afresh each time, so its loss has to be recorded.
 LOST = 'lost_grants'
 COTERIE = ('donated', 'purchased')
-XP_PER_DOT = calculate_xp_cost('Advantage (Merit/Background)', 0, 1)      # what a Destroyed advantage's dots cost
-WHY_MAX = 300
 
 # How an advantage spend says whose item it buys, or which main advantage it raises or
 # creates, in power_name (which no other advantage but Status uses): "For: Haven (Loft)
@@ -235,7 +232,7 @@ def _predator_id(grant: dict) -> str:
 
 
 def less_lost_grants(data: dict) -> dict:
-    """The sheet without what its predator type gave and it lost in play. For reading only."""
+    """The sheet without what its predator type gave and staff removed. For reading only."""
     lost = _lost(data)
     return {**data, 'predator_type_grants': [
         g for g in predator_type_grants(data) if _predator_id(g) not in lost]} if lost else data
@@ -889,22 +886,10 @@ def owner_form(data: Any) -> dict:
     data = scrub_unencodable_text(data)     # for display; places stay the same
     main_ones = owners(data)
     held = [*main_ones, *sources(data)]
-    free = _free_dots(data)
-
-    def xp(field: str, item: dict) -> int:
-        return _worth(field, item, free)
-
-    def own_xp(owner: Owner) -> int:
-        return sum(xp(f, i) for f, i in entries(data) if owner.holds(i))
-
-    def priced(found: list) -> list[tuple[int, str, int]]:
-        return [(place, _entry_label(field, item), xp(field, item)) for place, field, item in found]
-
     mains = [{'place': i, 'label': o.label if o.nickname else f'{o.name}, {o.dots}', 'nickname': o.nickname,
               'choices': _choices(o),
-              'own_xp': own_xp(o), 'xp': own_xp(o) + sum(xp(f, item) for _p, f, item in _linked_to(data, o, held)),
-              'unsettled': priced(_unsettled(data, o, held)),
-              'linked': priced(_linked_to(data, o, held))}
+              'unsettled': [(place, _entry_label(field, item)) for place, field, item in _unsettled(data, o, held)],
+              'linked': [(place, _entry_label(field, item)) for place, field, item in _linked_to(data, o, held)]}
              for i, o in enumerate(main_ones)]
     rows = []
     for place, (field, item) in enumerate(entries(data)):
@@ -948,86 +933,6 @@ def _rename(data: dict, owner: Owner, nickname: str) -> None:
         data['background_nicknames'] = {**(answers if isinstance(answers, dict) else {}), owner.key: nickname}
 
 
-def _free_dots(data: dict) -> dict[int, int]:
-    """By the ``id()`` of an entry, its dots that cost no XP: a predator type or loresheet gave them."""
-    _apart, listed = _grants(data)
-    own = [i for field in ('backgrounds', 'merits') for i in _named(data.get(field))]
-    free: dict[int, int] = {}
-
-    def give(found: list[dict], level: int) -> None:
-        for item in found:
-            more = min(level, _int(item.get('level')) - free.get(id(item), 0))
-            if more > 0:
-                free[id(item)] = free.get(id(item), 0) + more
-                level -= more
-
-    def included(name: str) -> list[dict]:
-        """The entries of that name that include what the predator type gave."""
-        kind = split_name(name)[0]
-        return [i for i in _first(own) if not _uid(i).startswith('loresheet:') and (
-            key(i['name']) == key(name) or kind == ALLIES == split_name(i['name'])[0])]
-
-    lost = _lost(data)
-    for grant in predator_type_grants(data):
-        ident = _predator_id(grant)
-        if grant.get('type') != 'flaw' and ident not in lost:
-            give([i for i in own if _uid(i) == ident] or included(grant['name']), _int(grant.get('level')))
-    for pick in _picks(data):
-        if pick.get('type') != 'flaw':
-            give(included(pick['name']), _int(pick.get('level')))
-    try:
-        grants = loresheet_ids(loresheet_grants(known_loresheets(data)))
-    except (TypeError, ValueError, AttributeError, KeyError):
-        grants = []
-    for ident, grant in grants:
-        level = _int(grant.get('level'))
-        if grant.get('kind') not in ('background', 'merit') or ident in lost:
-            continue
-        itself = [i for i in own if (_uid(i) or listed.get(id(i))) == ident]
-        if not itself and grant['kind'] == 'merit':
-            # Staff add these by hand, with nothing to say where they came from.
-            itself = [i for i in own if key(i['name']) == key(grant.get('name')) and _int(i.get('level')) == level
-                      and not free.get(id(i)) and not made_by_a_named_request(i)][:1]
-        give(itself, level)
-    return free
-
-
-def _worth(field: str, item: dict, free: dict[int, int]) -> int:
-    """The XP its dots cost, as far as the sheet says: none for a flaw, or for what something
-    else gave or provides."""
-    if field not in ('backgrounds', 'merits') or item.get('type') == 'flaw':
-        return 0
-    return XP_PER_DOT * max(0, _int(item.get('level')) - free.get(id(item), 0))
-
-
-def destroy(data: dict, form: Any) -> tuple[str, list[str], int]:
-    """A main advantage was Destroyed: take it off with what goes with it, in place.
-    ``(problem, changes, the XP to return)``. The form suggests what the dots cost; staff may
-    change it (the sheet doesn't say that a predator pick was raised with XP), but not past 3 XP
-    for each dot that goes: what they keep is not paid back."""
-    held = owners(data)
-    place, amount = str(form.get('lose') or ''), str(form.get('xp') or '').strip()
-    if place not in {str(i) for i in range(len(held))}:
-        return 'That is not on the list.', [], 0
-    if not (amount.isascii() and amount.isdigit() and len(amount) < 5):
-        return 'Say how much XP to return: 0 or more.', [], 0
-    owner, xp = held[int(place)], int(amount)
-    settle(data)
-    held = owners(data)
-    owner = next((o for o in held if o.is_(owner)), None)
-    if not owner:
-        return 'The sheet has two entries with one id, so this one cannot be told apart. Fix it in the editor first.', [], 0
-    items = list(entries(data))
-    line = _lose(data, owner, held, form)
-    left = {id(i) for _f, i in entries(data)}
-    most = XP_PER_DOT * sum(max(0, _int(i.get('level'))) for f, i in items
-                            if id(i) not in left and f not in ('flaws', ATTACHED) and i.get('type') != 'flaw')
-    if xp > most:
-        return f'At {XP_PER_DOT} XP a dot, at most {most} XP can be returned for what goes.', [], 0
-    why = ' '.join(str(form.get('why') or '').split())[:WHY_MAX]
-    return '', [line, f'{xp} XP returned' if xp else 'no XP returned', *([f'what happened: {why}'] if why else [])], xp
-
-
 def _lose(data: dict, owner: Owner, held: list[Owner], form: Any) -> str:
     """Take a main advantage off the sheet with everything linked to it, less what staff
     ticked to keep, which becomes disassociated. What may belong to another goes if ticked."""
@@ -1057,7 +962,7 @@ def _lose(data: dict, owner: Owner, held: list[Owner], form: Any) -> str:
             _forget_nicknames(data, {one.key} if one.key else set())
         # What the entry stood for is lost with it: the predator type's dot it included, say.
         lost = [o for o in owners(data) if o.kind == owner.kind and not any(o.is_(h) for h in held)]
-    return (f'{owner.label} lost' + (f'; with it {", ".join(gone)}' if gone else '')
+    return (f'{owner.label} removed' + (f'; with it {", ".join(gone)}' if gone else '')
             + (f'; now disassociated: {", ".join(kept)}' if kept else '')
             + (f'; not recorded as its, and left: {", ".join(stays)}' if stays else ''))
 
@@ -1068,6 +973,15 @@ def apply_owner_form(data: dict, form: Any) -> tuple[str, list[str]]:
     page = owner_form(data)
     held, items = [*owners(data), *sources(data)], list(entries(data))
     picked = {str(i): o for i, o in enumerate(held)}
+    if form.get('lose'):
+        owner = picked.get(form.get('lose'))
+        if not owner or owner.kind == SOURCE:
+            return 'That is not on the list.', []
+        settle(data)
+        owner = next((o for o in owners(data) if o.is_(owner)), None)
+        if not owner:
+            return 'Two entries on the sheet have one id, so this one cannot be told apart. Fix it in the editor first.', []
+        return '', [_lose(data, owner, owners(data), form)]
     changes, links, removed, names = [], [], [], []
     for main in page['mains']:
         posted = form.get(f'nick-{main["place"]}')
