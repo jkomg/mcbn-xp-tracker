@@ -41,8 +41,12 @@
   to the one they are part of, or marked "Disassociated" when they outlive it.
   - **An Ally is one thing**, made of its Effectiveness and its Reliability. Either may be 0.
   - **What an Ally, Retainer or Mawla provides is not the character's own.** It is listed
-    under "Provided by Others" with who provides it, costs no XP, and is never raised,
-    donated or counted as the character's.
+    under them, marked contingent, costs no XP, and is never raised, donated or counted as
+    the character's. Staff can record the same for what any other advantage or a loresheet
+    grants.
+  - **Related advantages are listed together**, not in the order they were added: additions and
+    flaws under their Haven, Mask or Ally, what a loresheet gives under that loresheet, and the
+    coterie's domain, advantages and flaws in a section of their own (`sheet_groups.py`).
   - *Players:* the creator asks for the nickname beside each pick and offers it for each
     addition; a sheet cannot be submitted without them (one a
     loresheet gives is named for it, except an Influence). No two of a kind can share a
@@ -53,9 +57,12 @@
     not on the spend form (the sheet page lists merits too, since that is where a bought
     background is kept), and what a predator type or loresheet gave can't be marked.
   - *Staff:* Edit Sheet's "What Belongs to What" card sets nicknames and links, adds what
-    someone provides, and has "lost in play" for each: it takes the advantage and everything
-    linked off the sheet, less what staff keep as Disassociated, with no refund. Staff tick
-    which additions with no recorded owner go too. The wiki's stats follow; the Backgrounds
+    someone provides, and has "Destroyed" for each: it takes the advantage and everything
+    linked off the sheet, less what staff keep as Disassociated, and returns the XP as a ledger
+    refund in the same commit. The form suggests 3 XP a dot, leaving out flaws and what a
+    predator type, a loresheet or another person gave; staff can return less, never more. It is
+    audited as `staff_advantage_destroyed`, and reversing such a purchase later warns that its
+    XP may already be back. Staff tick which additions with no recorded owner go too. The wiki's stats follow; the Backgrounds
     tracker and coterie donations do not. Audited as `staff_sheet_belongs_to`.
   - *Existing sheets* keep working without nicknames. With one Haven a link is worked out;
     with several it reads "not recorded" until staff set it. Two without nicknames show as

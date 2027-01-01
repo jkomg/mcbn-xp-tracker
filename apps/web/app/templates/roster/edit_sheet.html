@@ -201,16 +201,16 @@
                 </form>
                 {% for main in owner_form.mains %}
                 <details class="mt-2 border-top pt-2">
-                    <summary>{{ main.label }}: lost in play</summary>
+                    <summary>{{ main.label }}: Destroyed</summary>
                     <form method="POST" action="{{ url_for('roster.set_belongs_to', name=char.character_name) }}" class="mt-2">
                         <input type="hidden" name="sheet" value="{{ sheet_mark }}">
                         <input type="hidden" name="lose" value="{{ main.place }}">
                         {% if main.linked %}
                         <p class="mb-1">Everything linked to it goes too. Tick what the character keeps as Disassociated.</p>
-                        {% for place, label in main.linked %}
+                        {% for place, label, xp in main.linked %}
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" name="keep-{{ place }}" id="keep-{{ main.place }}-{{ place }}" value="1">
-                            <label class="form-check-label" for="keep-{{ main.place }}-{{ place }}">Keep {{ label }}</label>
+                            <label class="form-check-label" for="keep-{{ main.place }}-{{ place }}">Keep {{ label }}{% if xp %} ({{ xp }} XP){% endif %}</label>
                         </div>
                         {% endfor %}
                         {% elif not main.unsettled %}
@@ -218,18 +218,23 @@
                         {% endif %}
                         {% if main.unsettled %}
                         <p class="mb-1">It is not recorded whose these are. Tick what goes with it; the rest stays.</p>
-                        {% for place, label in main.unsettled %}
+                        {% for place, label, xp in main.unsettled %}
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" name="take-{{ place }}" id="take-{{ main.place }}-{{ place }}" value="1">
-                            <label class="form-check-label" for="take-{{ main.place }}-{{ place }}">Remove {{ label }}</label>
+                            <label class="form-check-label" for="take-{{ main.place }}-{{ place }}">Remove {{ label }}{% if xp %} ({{ xp }} XP){% endif %}</label>
                         </div>
                         {% endfor %}
                         {% endif %}
-                        <button type="submit" class="btn btn-sm btn-outline-danger mt-1">Remove {{ main.label }}</button>
+                        <label for="xp-{{ main.place }}" class="mt-2 mb-1">XP to return</label>
+                        <input type="number" name="xp" id="xp-{{ main.place }}" value="{{ main.xp }}" min="0" max="9999" required class="form-control form-control-sm" style="max-width:110px;">
+                        <small class="text-muted d-block">{{ main.label }} cost {{ main.own_xp }} XP at 3 XP a dot{% if main.xp != main.own_xp %}, and {{ main.xp }} XP with everything linked to it{% endif %}. Dots from a predator type or loresheet, and what other people provide, cost none. Change it if something is kept or also goes; dots bought with Freebies are counted, so lower it if those should not be paid back.</small>
+                        <label for="why-{{ main.place }}" class="mt-2 mb-1">What happened (the player can read this)</label>
+                        <input type="text" name="why" id="why-{{ main.place }}" maxlength="300" class="form-control form-control-sm">
+                        <button type="submit" class="btn btn-sm btn-outline-danger mt-2">Remove {{ main.label }} and return the XP</button>
                     </form>
                 </details>
                 {% endfor %}
-                <div class="form-text mt-2">No XP is charged or refunded. The change is audited. The Backgrounds tracker and coterie donations are kept separately: correct those by hand.</div>
+                <div class="form-text mt-2">Only Destroyed returns XP. Every change is in the character's changelog. The Backgrounds tracker and coterie donations are kept separately: correct those by hand.</div>
             </div>
         </div>
         {% endif %}

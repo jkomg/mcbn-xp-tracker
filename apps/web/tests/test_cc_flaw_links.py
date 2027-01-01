@@ -299,6 +299,13 @@ def test_a_player_cannot_make_up_the_link_through_the_donate_request():
 
 # ── The approved sheet pages ─────────────────────────────────────────────────
 
+def _rows_from(body, name):
+    """(name, whether it sits under another) of each advantage a page lists, from `name` on."""
+    rows = [(text.strip(), 'sheet-trait-child' in css) for css, text in re.findall(
+        r'<div class="(sheet-trait-row[^"]*)"[^>]*>\s*<span class="sheet-trait-name">([^<]*)', body)]
+    return rows[[text for text, _child in rows].index(name):]
+
+
 def test_approved_sheet_pages_show_a_linked_flaw_under_its_background():
     from tests.test_cc_merit_detail import _approved_sheet_pages
 
@@ -307,8 +314,9 @@ def test_approved_sheet_pages_show_a_linked_flaw_under_its_background():
                      backgrounds=[_bg('Haven', 2)]),
             'clan': 'Toreador', 'predatorType': {'name': 'Alleycat'}}
     for body in _approved_sheet_pages(data):
-        assert body.count('data-testid="owner-note"') == 2     # Creepy and Haunted
-        assert 'on Haven</small>' in body
+        haven, *under = _rows_from(body, 'Haven')
+        assert under[:2] == [('Creepy', True), ('Haunted', True)]
+        assert ('Stalkers', False) in under
 
 
 def test_approved_sheet_pages_show_a_linked_predator_pick_under_its_background():
@@ -319,9 +327,10 @@ def test_approved_sheet_pages_show_a_linked_predator_pick_under_its_background()
                                    _flaw('Known Corpse', background='Mask'),
                                    {**_bg('Retainer', 1), 'background': 'Haven'})}
     for body in _approved_sheet_pages(data):
-        picks = re.findall(r'data-testid="predator-pick">(.*?)</div>', body, flags=re.S)
-        assert len(picks) == 4
-        assert [('on Haven</small>' in p) for p in picks] == [True, True, False, False]
+        assert body.count('data-testid="predator-pick"') == 4
+        haven, *under = _rows_from(body, 'Haven')
+        assert under[:2] == [('Creepy', True), ('Haunted', True)]
+        assert {('Known Corpse', False), ('Retainer', False)} <= set(under)
 
 
 # ── A hostile draft cannot break the donation pages ──────────────────────────
@@ -478,7 +487,8 @@ def test_a_loresheet_mask_reaches_the_sheet_pages_and_the_donation_notes(built_c
 
     data = {**_bankers(), 'clan': 'Hecata', 'predatorType': {'name': 'Alleycat'}}
     for body in _approved_sheet_pages(data):
-        assert 'on Mask (Bankers of Dunsirn)</small>' in body
+        rows = _rows_from(body, 'Mask (Bankers of Dunsirn)')
+        assert ('Known Corpse', True) in rows[1:]
     # Staff place the Mask on the roster by hand; donating it then brings the flaw.
     app = _app()
     _setup(app, data, pending=('Mask',))

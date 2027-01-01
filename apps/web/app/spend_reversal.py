@@ -87,6 +87,7 @@ class ReversalPlan(NamedTuple):
     linked_takes: dict[str, int | None] = {}    # what `linked` takes off: {entry key: dots, or
                                 # None for all of it}, by the keys of `_entries(sheet.after)`
     takes: dict[str, int | None] = {}       # the same for what staff may tick: maybe + granted
+    destroyed: list[str] = []   # log entries of it being Destroyed, when it is not found
 
     @property
     def item(self) -> str:
@@ -308,7 +309,8 @@ def plan_reversal(spend, entry: str = '') -> ReversalPlan:
         clean(_earlier_reversals(spend)) if sheet.after is None or entry == LOWER else [],
         [(key, clean(label)) for key, label in renamed], entry,
         [(key, clean(label)) for key, label in came.maybe], came.kept,
-        [(key, clean(label)) for key, label in came.granted], came.linked_takes, came.takes)
+        [(key, clean(label)) for key, label in came.granted], came.linked_takes, came.takes,
+        clean(_destroyed(spend)) if sheet.after is None else [])
 
 
 # ── What needs what ──────────────────────────────────────────────────────────
@@ -941,3 +943,16 @@ def _earlier_reversals(spend) -> list[str]:
     ).order_by(DbAuditLog.id.desc()).limit(50)
     return [f'{r.timestamp}, {r.staff_user}: {r.details[:300]}'
             for r in rows if line.match(r.details or '')][:5]
+
+
+def _destroyed(spend) -> list[str]:
+    """Log entries of this trait being Destroyed, which may have returned its XP already."""
+    from app.changelog import DESTROYED_ACTION
+    from app.db import DbAuditLog
+    name = split_name(spend.trait_name)[0] or spend.trait_name
+    line = re.compile(rf'(?<!\w){re.escape(name)}(?!\w)', re.IGNORECASE)
+    rows = DbAuditLog.query.filter(
+        DbAuditLog.action_type == DESTROYED_ACTION,
+        name_matches(DbAuditLog.target_character, spend.character_name),
+    ).order_by(DbAuditLog.id.desc()).limit(50)
+    return [f'{r.timestamp}, {r.staff_user}: {r.details[:500]}' for r in rows if line.search(r.details or '')][:5]

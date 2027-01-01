@@ -4,7 +4,7 @@ import csv
 import io
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import delete as sa_delete, update
 from flask import (
@@ -13,14 +13,14 @@ from flask import (
 )
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
-from app.background_owners import NICKNAME_MAX, apply_owner_form, owner_form
+from app.background_owners import NICKNAME_MAX, apply_owner_form, destroy, owner_form
 from app.character_sheet import change_sheet, sheet_mark
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
 )
 from app.changelog import (
-    DETAILS_ACTION, NOTE_MAX, PUBLIC_BLANK_NOTE, add_note, detail_changes, stage_sheet_change,
+    DESTROYED_ACTION, DETAILS_ACTION, NOTE_MAX, PUBLIC_BLANK_NOTE, add_note, detail_changes, stage_sheet_change,
 )
 from app.cc_xp import trade_among_equals_pick, trade_among_equals_pick_options
 from app.blueprints.cc_admin import review_fingerprint
@@ -767,7 +767,6 @@ def adjust_xp(name):
         return redirect(url_for('roster.adjust_xp_form', name=name))
 
     staff = get_staff_user()
-    from datetime import date
     today = date.today().strftime('%Y%m%d')
 
     if adjustment_type == 'grant_xp':
@@ -1330,15 +1329,38 @@ def _lock_character(char_row) -> bool:
 @require_staff
 def set_belongs_to(name):
     """Staff: nicknames, what each addition belongs to, what an Ally, Retainer or Mawla
-    provides, and the loss of a main advantage (background_owners.py)."""
+    provides, and a main advantage that was Destroyed (background_owners.py)"""
     char_row = find_character(name)
     if not char_row:
         abort(404)
     draft = CharacterDraft.query.filter_by(roster_character_id=char_row.id, status='approved').first()
+    if request.form.get('lose'):
+        return _destroy_advantage(char_row.character_name, draft)
     flash(*change_sheet(draft, request.form.get('sheet', ''),
                         lambda data: apply_owner_form(data, request.form),
                         staff_user=get_staff_user(), action_type='staff_sheet_belongs_to',
                         target=char_row.character_name, says='Staff set what belongs to what'))
+    return redirect(url_for('roster.edit_sheet', name=name))
+
+
+def _destroy_advantage(name, draft):
+    """The advantage goes, its XP comes back as a ledger refund and both are logged, in one commit."""
+    staff, today, lines, returned = get_staff_user(), date.today().strftime('%Y%m%d'), [], 0
+
+    def change(data):
+        nonlocal lines, returned
+        problem, lines, returned = destroy(data, request.form)
+        if not problem and returned:
+            db_service.stage_ledger_entry(name, today, 0, -returned, f'Destroyed: {"; ".join(lines)}'[:500], staff)
+        return problem, lines
+
+    message, category = change_sheet(draft, request.form.get('sheet', ''), change, staff_user=staff,
+                                     action_type=DESTROYED_ACTION, target=name, says='Destroyed')
+    flash(message, category)
+    if category == 'success' and returned and sheets_sync:
+        sheets_sync.sync_add_ledger_entry(
+            character_name=name, date=today, awarded=0, spent=-returned,
+            reason=f'Destroyed: {"; ".join(lines)}'[:500], staff_user=staff)
     return redirect(url_for('roster.edit_sheet', name=name))
 
 
