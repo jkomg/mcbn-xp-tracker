@@ -51,6 +51,8 @@ test("Set 10: a player who skips the background stories cannot submit, and is se
         .getByTestId("background-story-Adversary-text")
         .fill("Marcus Hale, a Ventrue who lost a feeding ground to her and has not forgotten.")
     await player.getByTestId("background-story-Resources-text").fill("Night-shift pharmacy work and a small inheritance.")
+    await player.getByTestId("nickname-resources").fill("Night pharmacy")
+    await player.getByTestId("nickname-resources").blur()
     await expect(player.getByTestId("background-stories-remaining")).toHaveCount(0)
     await player.getByTestId("background-stories-confirm-button").click()
     await expect(player.getByTestId("final-missing-stories")).toHaveCount(0)

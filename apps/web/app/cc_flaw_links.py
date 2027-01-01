@@ -115,14 +115,6 @@ def linked_flaws(char_data: Any) -> dict[str, list[dict]]:
     return out
 
 
-def flaw_parent(flaw: Any, char_data: Any) -> str:
-    """The held background a flaw is linked to, as the sheet names it, or ''."""
-    if not isinstance(flaw, dict) or not isinstance(char_data, dict):
-        return ''
-    held = _held_backgrounds(char_data)
-    return held.get(_background_key(clean_text_detail(flaw.get('background'))), '')
-
-
 def donation_flaw_notes(backgrounds: list) -> dict[int, str]:
     """``{background row id: flaw note}`` for the rows that have one.
 

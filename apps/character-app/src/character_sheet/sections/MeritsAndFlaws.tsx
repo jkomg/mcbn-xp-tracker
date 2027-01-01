@@ -23,7 +23,7 @@ import { MeritFlaw } from "~/data/Character"
 import { IconPlus, IconX } from "@tabler/icons-react"
 import { PredatorTypes } from "~/data/PredatorType"
 import { loresheetGrantLists, supersededByGrants } from "~/data/loresheetGrants"
-import { heldBackgroundNames } from "~/data/backgroundFlawLinks"
+import { ownerNote } from "~/data/backgroundOwners"
 import { nameWithDetail } from "~/data/MeritFlawDetail"
 import StaffDetailEditor, { staffCanSetDetail } from "../components/StaffDetailEditor"
 
@@ -124,13 +124,23 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
     }, [character.flaws, predatorTypeFlaws, pickedPredatorFlaws, granted])
 
     const allBackgrounds = [...(character.backgrounds ?? []), ...granted.backgrounds]
-    // A flaw's link shows only while the sheet still holds that background (#264).
-    const heldBackgrounds = useMemo(() => heldBackgroundNames(character), [character])
+    // What an Ally, Retainer or Mawla provides: not the character's own.
+    const provided = character.attached_backgrounds ?? []
+    // What an entry belongs to shows only while the sheet still holds it (#264).
+    const belongsTo = (item: MeritFlaw) => {
+        const note = ownerNote(character, item)
+        return note ? (
+            <Text span size="xs" c="dimmed" ml={6} data-testid="owner-note">
+                {note}
+            </Text>
+        ) : null
+    }
 
     if (
         allMerits.length === 0 &&
         allFlaws.length === 0 &&
         allBackgrounds.length === 0 &&
+        provided.length === 0 &&
         predatorTypeMerits.length === 0 &&
         predatorTypeFlaws.length === 0 &&
         !isEditable
@@ -236,7 +246,10 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                         style={{ backgroundColor: paperBg }}
                                     >
                                         <Group justify="space-between">
-                                            <Text fw={700}>{nameWithDetail(bg)}</Text>
+                                            <Text fw={700}>
+                                                {nameWithDetail(bg)}
+                                                {belongsTo(bg)}
+                                            </Text>
                                             <Badge color={primaryColor} circle>{bg.level}</Badge>
                                         </Group>
                                         {staffDetailEditor(bg)}
@@ -245,6 +258,29 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                                 {bg.summary.charAt(0).toUpperCase() + bg.summary.slice(1)}
                                             </Text>
                                         ) : null}
+                                    </Paper>
+                                ))}
+                            </Stack>
+                        </Grid.Col>
+                    ) : null}
+                    {provided.length > 0 ? (
+                        <Grid.Col span={12} data-testid="provided-backgrounds-sheet">
+                            <Title order={4} mb={4}>
+                                Provided by Others
+                            </Title>
+                            <Text size="sm" c="dimmed" mb="sm">
+                                Not this character's own. They come with an Ally, Retainer or Mawla.
+                            </Text>
+                            <Stack gap="xs">
+                                {provided.map((item, index) => (
+                                    <Paper key={index} p="sm" withBorder style={{ backgroundColor: paperBg }}>
+                                        <Group justify="space-between">
+                                            <Text fw={700}>
+                                                {item.name}
+                                                {belongsTo(item)}
+                                            </Text>
+                                            <Badge color={primaryColor} circle>{item.level}</Badge>
+                                        </Group>
                                     </Paper>
                                 ))}
                             </Stack>
@@ -294,6 +330,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                                     }}
                                                 >
                                                     {nameWithDetail(merit)}
+                                                    {belongsTo(merit)}
                                                 </Text>
                                                 {!isFreeMode ? (
                                                     <Badge color={primaryColor} circle>
@@ -415,18 +452,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
                                                     }}
                                                 >
                                                     {nameWithDetail(flaw)}
-                                                    {flaw.background &&
-                                                    heldBackgrounds.has(flaw.background) ? (
-                                                        <Text
-                                                            span
-                                                            size="xs"
-                                                            c="dimmed"
-                                                            ml={6}
-                                                            data-testid="flaw-background"
-                                                        >
-                                                            on {flaw.background}
-                                                        </Text>
-                                                    ) : null}
+                                                    {belongsTo(flaw)}
                                                 </Text>
                                                 {!isFreeMode ? (
                                                     <Badge color="red" circle>

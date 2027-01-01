@@ -3,6 +3,7 @@
 {% block title %}{{ char.character_name }} — XP{% endblock %}
 
 {% block content %}
+{% from 'player/_owner_note.html' import owner_note %}
 <!-- Character Hero -->
 {% set pct = ((earned_xp / total_xp) * 100)|round|int if total_xp > 0 else 0 %}
 {% set clan_slug = char.clan | lower | replace(' ', '-') if char.clan else '' %}
@@ -129,7 +130,7 @@
 {% set _s = sheet_data.get('skills', {}) %}
 {% set _spec = sheet_data.get('skill_specialties', {}) %}
 {% set _d = sheet_data.get('disciplines', []) %}
-{% set _m = sheet_data.get('merits', []) %}
+{% set _m = sheet_data|merits_and_backgrounds %}
 {% set _f = sheet_data.get('flaws', []) %}
 {% set _pp = sheet_data|predator_picks %}
 {% set _ls = sheet_data.get('loresheet_purchases', []) %}
@@ -229,7 +230,7 @@
                 <div class="sheet-group-label">Merits &amp; Backgrounds</div>
                 {% for m in _m %}
                 <div class="sheet-trait-row">
-                    <span class="sheet-trait-name">{{ m|with_detail }}</span>
+                    <span class="sheet-trait-name">{{ m|with_detail }}{{ owner_note(m, sheet_data) }}</span>
                     <span class="dot-pips">{% set lv=m.get('level',0) %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
                 </div>
                 {% endfor %}
@@ -251,7 +252,7 @@
                 <div class="sheet-group-label mt-2">Flaws</div>
                 {% for f in _f %}
                 <div class="sheet-trait-row">
-                    <span class="sheet-trait-name">{{ f|with_detail }}{% set _fp = f|flaw_parent(sheet_data) %}{% if _fp %}<small class="text-muted ms-1" data-testid="flaw-background">on {{ _fp }}</small>{% endif %}</span>
+                    <span class="sheet-trait-name">{{ f|with_detail }}{{ owner_note(f, sheet_data) }}</span>
                     <span class="dot-pips">{% set lv=f.get('level',0) %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
                 </div>
                 {% endfor %}
@@ -260,8 +261,19 @@
                 <div class="sheet-group-label mt-2">Predator Type Picks</div>
                 {% for p in _pp %}
                 <div class="sheet-trait-row" data-testid="predator-pick">
-                    <span class="sheet-trait-name">{{ p.label }}{% if p.type == 'flaw' %}{% set _pf = p|flaw_parent(sheet_data) %}{% if _pf %}<small class="text-muted ms-1" data-testid="flaw-background">on {{ _pf }}</small>{% endif %}{% endif %}</span>
+                    <span class="sheet-trait-name">{{ p.label }}{{ owner_note(p, sheet_data) }}</span>
                     <span class="dot-pips">{% set lv=p.level or 0 %}{% for i in range(1,6) %}<span class="dot-pip {% if i<=lv %}filled{% endif %}"></span>{% endfor %}</span>
+                </div>
+                {% endfor %}
+                {% endif %}
+                {% set _ab = sheet_data|attached_backgrounds %}
+                {% if _ab %}
+                <div class="sheet-group-label mt-2">Provided by Others</div>
+                <div class="small text-muted mb-1">Not this character's own. They come with an Ally, Retainer or Mawla.</div>
+                {% for a in _ab %}
+                <div class="sheet-trait-row" data-testid="attached-background">
+                    <span class="sheet-trait-name">{{ a.name }}{{ owner_note(a, sheet_data) }}</span>
+                    <span class="dot-pips">{% set lv = a.get('level', 0) %}{% for i in range(1, 6) %}<span class="dot-pip {% if i <= lv %}filled{% endif %}"></span>{% endfor %}</span>
                 </div>
                 {% endfor %}
                 {% endif %}
@@ -722,6 +734,22 @@
                             <input type="text" class="form-control" name="power_name" id="power_name"
                                    placeholder="e.g., Mesmerize, Prowl, Sense the Unseen">
                             <div class="form-text" id="power-name-help">Enter the exact name of the discipline power you are purchasing. This updates your character sheet.</div>
+                        </div>
+
+                        <!-- What an addition belongs to, or which main advantage (Haven, Mask,
+                             Allies...) this raises: filled and shown by JS; the server checks it. -->
+                        <div class="mb-3 d-none" id="belongs-to-group">
+                            <label for="belongs_to" class="form-label fw-bold" id="belongs-to-label">Belongs to</label>
+                            <select class="form-select" name="belongs_to" id="belongs_to" disabled></select>
+                            <input type="hidden" name="belongs_to_seen" value="{{ owner_data.mark }}">
+                            <div class="form-text" id="belongs-to-help"></div>
+                        </div>
+                        <div class="mb-3 d-none" id="nickname-group">
+                            <label for="nickname" class="form-label fw-bold">Nickname</label>
+                            <input type="text" class="form-control" name="nickname" id="nickname"
+                                   maxlength="{{ owner_data.nickname_max }}" placeholder="e.g., The Loft, Capone's crew" disabled>
+                            <select class="form-select d-none" name="nickname" id="nickname-choice" aria-label="Sphere" disabled></select>
+                            <div class="form-text" id="nickname-help">Your name for it. Anything you add to it later is linked to this name.</div>
                         </div>
 
                         <!-- Dots Row -->
@@ -1547,6 +1575,62 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // ═══ Living Sheet — pre-fill current dots from imported sheet data ═══
     const SHEET_DATA = {{ sheet_data | tojson if sheet_data else 'null' }};
+    // What each advantage on the sheet belongs to, and what a new one could
+    // (spend_form_data in background_owners.py).
+    const OWNER_DATA = {{ owner_data | tojson }};
+    const belongsToGroup = document.getElementById('belongs-to-group');
+    const belongsToSelect = document.getElementById('belongs_to');
+    const nicknameGroup = document.getElementById('nickname-group');
+    const nicknameInput = document.getElementById('nickname');
+    const nicknameChoice = document.getElementById('nickname-choice');
+    const ownerKey = name => name.trim().toLowerCase().replace(/\s+/g, ' ');
+
+    // A Library belongs to a Haven, or to none any more: ask whose. A Haven, Mask or
+    // Ally is one the sheet has, or a new one that needs a nickname.
+    function updateBelongsTo() {
+        if (!belongsToSelect) return;
+        const trait = ownerKey(traitNameInput ? traitNameInput.value : '');
+        const isAdvantage = OWNER_DATA.sheet && spendCategory.value === 'Advantage (Merit/Background)';
+        const main = isAdvantage ? OWNER_DATA.mains[trait] : undefined;
+        const part = isAdvantage && !main ? OWNER_DATA.parts[trait.split(' (')[0]] : undefined;
+        const owners = OWNER_DATA.owners.filter(o => o.kind === (main || part));
+        const shown = !!(main ? owners.length : part);
+        const wanted = [main || '', part || ''].join('|');
+        if (belongsToSelect.dataset.options !== wanted) {
+            belongsToSelect.dataset.options = wanted;
+            belongsToSelect.replaceChildren(
+                ...(main ? [new Option('A new one', '')] :
+                    owners.length === 1 ? [] : [new Option(owners.length ? `Choose which ${part}...` : `No ${part} yet`, '')]),
+                ...owners.map(o => new Option(o.label, o.name)),
+                ...(part ? [new Option('Disassociated (not part of any now)', 'disassociated')] : []));
+            document.getElementById('belongs-to-label').textContent = main ? 'Which one' : 'Belongs to';
+            document.getElementById('belongs-to-help').textContent = main
+                ? 'Pick the one this raises, or a new one.'
+                : `Pick the ${part} this is part of. Disassociated is for something saved or taken from one you no longer have.`;
+        }
+        belongsToSelect.required = !!(part && owners.length);
+        belongsToSelect.disabled = !shown;
+        belongsToGroup.classList.toggle('d-none', !shown);
+        const isNew = !!main && !belongsToSelect.value;
+        // An Influence is named by its sphere, from the list.
+        const choices = isNew ? OWNER_DATA.choices[main] : undefined;
+        if (choices && !nicknameChoice.options.length) {
+            nicknameChoice.replaceChildren(new Option('Pick its sphere...', ''), ...choices.map(c => new Option(c, c)));
+        }
+        nicknameChoice.disabled = !choices;
+        nicknameChoice.required = !!choices;
+        nicknameChoice.classList.toggle('d-none', !choices);
+        nicknameInput.disabled = !isNew || !!choices;
+        nicknameInput.required = isNew && !choices;
+        nicknameInput.classList.toggle('d-none', !!choices);
+        document.querySelector('#nickname-group label').textContent = choices ? 'Sphere' : 'Nickname';
+        document.getElementById('nickname-help').classList.toggle('d-none', !!choices);
+        nicknameGroup.classList.toggle('d-none', !isNew);
+    }
+    if (belongsToSelect) belongsToSelect.addEventListener('change', function() {
+        updateBelongsTo();
+        autofillCurrentDots();
+    });
 
     function lookupCurrentDots(cat, traitName, powerName) {
         if (!SHEET_DATA || !traitName) return null;
@@ -1583,6 +1667,10 @@ document.addEventListener('DOMContentLoaded', function() {
             const lookupName = (trimmedPower && SUBCATEGORY_ADVANTAGES[trimmedTrait.toLowerCase()])
                 ? `${trimmedTrait} (${trimmedPower})`
                 : trimmedTrait;
+            if (belongsToSelect && !belongsToSelect.disabled) {
+                const e = OWNER_DATA.entries.find(e => e.name === ownerKey(lookupName) && e.owner === belongsToSelect.value);
+                return e ? e.level : 0;
+            }
             const m = merits.find(m => m.name && m.name.toLowerCase() === lookupName.toLowerCase());
             return m ? (m.level || 0) : null;
         }
@@ -1597,6 +1685,12 @@ document.addEventListener('DOMContentLoaded', function() {
         const dots = lookupCurrentDots(cat, trait, power);
         if (dots != null) {
             currentDots.value = dots;
+            currentDots.dataset.autofilled = dots;
+            calcCost();
+        } else if (currentDots.value === currentDots.dataset.autofilled) {
+            // Left over from the last trait, not typed by the player.
+            currentDots.value = 0;
+            delete currentDots.dataset.autofilled;
             calcCost();
         }
     }
@@ -1608,6 +1702,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // power-name-group toggle on every keystroke so it appears/disappears
         // live as the player types "status", not only on blur.
         traitNameInput.addEventListener('input', updateDotConstraints);
+        traitNameInput.addEventListener('input', updateBelongsTo);
         traitNameInput.addEventListener('input', calcCost);
     }
     if (powerNameInput) {
@@ -1623,6 +1718,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     spendCategory.addEventListener('change', function() {
         updateDotConstraints();
+        updateBelongsTo();
         autofillCurrentDots();
         calcCost();
     });

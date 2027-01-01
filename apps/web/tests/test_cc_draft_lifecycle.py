@@ -149,8 +149,8 @@ def test_submit_refuses_a_draft_over_its_starting_xp(status):
     """Potence 1-2 cost a Brujah 15 XP, but 21 after switching to Toreador."""
     powers = [{'kind': 'discipline', 'discipline': 'potence', 'name': n} for n in ('P1', 'P2')]
     data = {'age_category': 'neonate', 'clan': 'Brujah', 'cc_xp_budget': 500, 'sect': 'Anarch',
-            'backgrounds': [{'name': 'Mawla', 'level': 1}],
-            # Mawla needs its story (#494), or that refusal would mask this one.
+            'backgrounds': [{'name': 'Mawla', 'level': 1}], 'background_nicknames': {'Mawla': 'Ines'},
+            # Mawla needs its story (#494) and a nickname, or that refusal would mask this one.
             'background_stories': {'Mawla': {'text': 'An old Brujah who owes my sire.'}},
             'disciplines': powers, 'cc_xp_purchases': powers}
     app = _app()
@@ -1505,7 +1505,7 @@ def test_a_player_cannot_break_the_trade_pick_after_submitting(real_catalog):
     and drop the Mawla, which would price Obfuscate at x5 through the first-bought fallback."""
     from app.cc_xp import purchase_rows
     lifecycle_app = _app()
-    submitted = {**_trade_draft(purchases=('obfuscate',)), 'backgrounds': _MAWLA,
+    submitted = {**_trade_draft(purchases=('obfuscate',)), 'backgrounds': _MAWLA, 'background_nicknames': {'Mawla': 'Ines'},
                  'background_stories': {'Mawla': {'text': 'A patient Nosferatu.'}}}
     draft_id = _seed_draft(lifecycle_app, status='draft', character_data=json.dumps(submitted))
     player = _real_player(lifecycle_app)

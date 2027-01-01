@@ -13,6 +13,8 @@ from flask import (
 )
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
+from app.background_owners import NICKNAME_MAX, apply_owner_form, owner_form
+from app.character_sheet import change_sheet, sheet_mark
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
@@ -1287,6 +1289,7 @@ def _render_editor(char, draft, *, sheet_json=None, state=None, status=200, type
         typed=typed or {},
         specialty_rows=_specialty_rows(sheet_data.get('skill_specialties')),
         trade_pick=_trade_pick_panel(sheet_data),
+        owner_form=owner_form(sheet_data), nickname_max=NICKNAME_MAX, sheet_mark=sheet_mark(draft),
     )
     return (body, status) if status != 200 else body
 
@@ -1321,6 +1324,22 @@ def _lock_character(char_row) -> bool:
         return False
     db.session.expire_all()
     return True
+
+
+@bp.route('/<name>/belongs-to', methods=['POST'])
+@require_staff
+def set_belongs_to(name):
+    """Staff: nicknames, what each addition belongs to, what an Ally, Retainer or Mawla
+    provides, and the loss of a main advantage (background_owners.py)."""
+    char_row = find_character(name)
+    if not char_row:
+        abort(404)
+    draft = CharacterDraft.query.filter_by(roster_character_id=char_row.id, status='approved').first()
+    flash(*change_sheet(draft, request.form.get('sheet', ''),
+                        lambda data: apply_owner_form(data, request.form),
+                        staff_user=get_staff_user(), action_type='staff_sheet_belongs_to',
+                        target=char_row.character_name, says='Staff set what belongs to what'))
+    return redirect(url_for('roster.edit_sheet', name=name))
 
 
 @bp.route('/<name>/edit-sheet', methods=['GET', 'POST'])

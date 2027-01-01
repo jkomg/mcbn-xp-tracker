@@ -6,6 +6,7 @@ import { disciplines } from "~/data/Disciplines"
 import { Rituals } from "~/data/Rituals"
 import { allSkills } from "~/data/Skills"
 import { asksDetail, cleanTextDetail, needsTextDetail, textDetailPrompt } from "~/data/MeritFlawDetail"
+import BackgroundOwnerField from "./BackgroundOwnerField"
 import MeritFlawDetailInput from "~/components/MeritFlawDetailInput"
 import { isMysticOfTheVoid, mysticEntry } from "~/data/MysticOfTheVoid"
 import { capFor, isBanned, isFlagged, restrictionBlock, restrictionNote } from "~/data/meritRestrictions"
@@ -180,6 +181,13 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                             value={purchase.detail}
                             requiredMessage="Required"
                             onChange={(value) => onChange(setCcPurchaseDetail(character, index, value))}
+                        />
+                    ) : null}
+                    {purchase.kind === "merit" || purchase.kind === "background" ? (
+                        <BackgroundOwnerField
+                            character={character}
+                            name={purchase.name}
+                            onAnswer={(answers) => onChange({ ...character, ...answers })}
                         />
                     ) : null}
                     <Button

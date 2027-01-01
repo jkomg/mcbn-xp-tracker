@@ -32,6 +32,48 @@
   a new character does not inherit the entries of a deleted one with the same name.
   `reverse_spend` entries now follow a rename too; they were left under the old name.
 
+- **Main advantages have nicknames, and what belongs to them says so.** Each Haven, Mask,
+  Fame, Mawla, Retainer, Ally, Resources, Contacts and Herd is given a nickname ("Haven (The
+  Loft)"), and each Influence is named by its sphere, from the standard list (one a loresheet gives
+  too). A character can have several of each, though the Backgrounds tracker still keeps one
+  row per background name. Additions
+  and flaws (Library, Creepy, Zeroed, Cobbler, Known Corpse, Known Blankbody, ...) are linked
+  to the one they are part of, or marked "Disassociated" when they outlive it.
+  - **An Ally is one thing**, made of its Effectiveness and its Reliability. Either may be 0.
+  - **What an Ally, Retainer or Mawla provides is not the character's own.** It is listed
+    under "Provided by Others" with who provides it, costs no XP, and is never raised,
+    donated or counted as the character's.
+  - *Players:* the creator asks for the nickname beside each pick and offers it for each
+    addition; a sheet cannot be submitted without them (one a
+    loresheet gives is named for it, except an Influence). No two of a kind can share a
+    nickname, so no two Influences a sphere. The spend form asks which one a
+    purchase raises or belongs to, or for a new one's nickname. A "Coterie assets" list, in the
+    creator and on the sheet page, records what was donated to or purchased for the coterie
+    (a record only, for a later coterie asset list; audited as `player_coterie_assets`). It is
+    not on the spend form (the sheet page lists merits too, since that is where a bought
+    background is kept), and what a predator type or loresheet gave can't be marked.
+  - *Staff:* Edit Sheet's "What Belongs to What" card sets nicknames and links, adds what
+    someone provides, and has "lost in play" for each: it takes the advantage and everything
+    linked off the sheet, less what staff keep as Disassociated, with no refund. Staff tick
+    which additions with no recorded owner go too. The wiki's stats follow; the Backgrounds
+    tracker and coterie donations do not. Audited as `staff_sheet_belongs_to`.
+  - *Existing sheets* keep working without nicknames. With one Haven a link is worked out;
+    with several it reads "not recorded" until staff set it. Two without nicknames show as
+    "#1" and "#2".
+  - *Reversals* use the record: what belonged to the removed one goes with it, or stays as
+    Disassociated if staff leave it. If a purchase's item can't be told (the sheet was
+    imported again), staff pick the entry or refund alone.
+  - The sheet pages now also list backgrounds that were left out of "Merits &
+    Backgrounds". The spend form no longer keeps the last trait's Current Dots.
+  - Kept in the sheet's JSON and the spend's existing `power_name`; no schema change. Not
+    covered: the Discord bot and the wish list do not ask for a nickname or an owner, and
+    re-importing a sheet drops them and refuses requests that were waiting on them. The
+    creator still holds one of each; more are bought after approval. An addition can't be
+    requested for a main advantage whose own request is still waiting. Side Hustler, Check
+    the Trunk, City Secrets and Untouchable are specific already: they are not linked. A
+    purchase of one made without a nickname (before this, or by the bot) is never taken to be
+    one bought with a nickname when it is reversed: staff pick, or refund alone.
+
 - **Reversing an approved spend is one commit (Refs #589, #600).** The sheet undo was
   saved first, the refund second and the audit entry third, so a failure in between could
   take the dot off the sheet and leave its XP spent. Now all three are saved together or
