@@ -382,8 +382,15 @@ class DBService:
         row = find_character(name)
         if not row:
             raise ValueError(f'Character not found: {name}')
+        for invitation in list(row.coterie_invitations):    # answered or not, they mean nothing now
+            db.session.delete(invitation)
         db.session.delete(row)
         db.session.commit()
+
+    def coteries_of(self, name: str) -> list[str]:
+        """The names of the coteries a character is a member of, in any state."""
+        row = find_character(name)
+        return sorted(m.coterie.name for m in row.coterie_memberships) if row else []
 
     def rename_character(self, old_name: str, new_name: str) -> None:
         """Rename a character and update all related records atomically."""

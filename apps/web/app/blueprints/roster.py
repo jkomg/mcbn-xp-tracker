@@ -976,6 +976,14 @@ def delete(name):
         flash('Deactivate the character before deleting.', 'danger')
         return redirect(url_for('roster.detail', name=name))
 
+    # A membership points at the character, so the database refuses the delete. Leaving is a
+    # step of its own: it returns donated backgrounds (coteries.remove_member).
+    coteries = db_service.coteries_of(name)
+    if coteries:
+        flash(f'{name} is still in {" and ".join(coteries)}, so they were NOT deleted. Remove them '
+              f'from the coterie first, on its Manage page under Coteries, then delete.', 'danger')
+        return redirect(url_for('roster.detail', name=name))
+
     # Require the user to confirm by typing the character name
     confirm = request.form.get('confirm_name', '').strip()
     if confirm.lower() != name.lower():

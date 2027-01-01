@@ -19,6 +19,10 @@
   Siren's Beautiful included. Reversing it gives Beautiful back. Before, the creator refused it
   and an approved request left both on the sheet. Beautiful is only ever 2 dots and Stunning 4,
   and a request for anything else, or from the wrong Current Dots, is refused with the reason.
+- **Deleting a character who is in a coterie says why it can't.** It gave a server error and kept
+  the character. Staff are now told to remove them from the coterie first, which also returns
+  what they donated; old invitations go with the character. An active character's roster page
+  says how to get to Delete Character, and Delete Sheet says the character stays.
 - **The spend form fills in New Dots.** When it reads Current Dots off the sheet, or the
   player types them, New Dots becomes one more, unless the player already asked for more. The
   "This is an In-Clan Discipline" tick is gone from the spend and wish list forms: the

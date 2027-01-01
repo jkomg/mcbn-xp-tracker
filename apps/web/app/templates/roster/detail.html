@@ -320,6 +320,8 @@
     </form>
   </div>
 </div>
+{% else %}
+<p class="small text-muted" data-testid="delete-hint">To delete {{ char.character_name }}, first set their status at the top of this page to Deceased or Retired. Delete Character then appears here.</p>
 {% endif %}
 
 <!-- ═══ Changelog (always the last bar; its player sees the same list, without the text of hidden notes) ═══ -->

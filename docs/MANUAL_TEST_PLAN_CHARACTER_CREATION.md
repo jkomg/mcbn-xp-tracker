@@ -645,6 +645,7 @@ in a dev database.
 | 16.28 | In the creator, take Beautiful with Freebies, then open the merits under Starting XP | Stunning says it replaces Beautiful and costs 6 XP. Bought, only Stunning is on the sheet. Undo brings Beautiful back |
 | 16.29 | On the spend form of a character with Beautiful, choose Advantage and type Stunning. Submit, approve, then reverse it | Current Dots says 2, New Dots 4, cost 6 XP. Approved, Stunning is listed and Beautiful is gone. Reversed, Beautiful is back |
 | 16.30 | On the spend form ask for a loresheet dot the sheet already has | It is refused and says the character already has it |
+| 16.31 | As staff, set a character who is in a coterie to Deceased, then use Delete Character on their roster page. Remove them from the coterie and delete again | The first try keeps them and names the coterie. The second deletes them. While they are Active, the page says to change the status first |
 
 ## Set 17 — Optional coterie pick (#395, #429)
 

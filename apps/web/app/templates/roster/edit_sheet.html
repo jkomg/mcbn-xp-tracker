@@ -87,6 +87,7 @@
                 <div class="collapse" id="delete-confirm">
                     <div class="alert alert-danger mt-2 mb-0 py-2 px-3" style="font-size:0.85rem;">
                         <strong>Delete the living sheet?</strong> The player will need to re-import.
+                        {{ char.character_name }} stays on the roster. To delete the character, use their roster page instead.
                         <form method="POST" action="{{ url_for('roster.edit_sheet', name=char.character_name) }}" class="mt-2">
                             <input type="hidden" name="action" value="delete">
                             {{ sheet_fields() }}
