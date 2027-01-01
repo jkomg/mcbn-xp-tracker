@@ -8,7 +8,9 @@
   adjustments, background changes and storyteller notes. The panel says who can read it:
   the character's player and all staff. Staff can add a note; nothing edits or deletes an
   entry. A note can be hidden from the player, who then sees that a hidden note was
-  added, by whom and when, but not its text. *Where it comes from:* the existing `audit_log`, through an allowlist
+  added, by whom and when, but not its text. Its text is shown on the roster side only: the
+  player's pages show a storyteller what the player sees, on any character. The panel is the
+  last bar on each page. *Where it comes from:* the existing `audit_log`, through an allowlist
   (`CHANGELOG_ACTIONS` in `app/changelog.py`), so there is no schema or migration change,
   and an action type nobody listed stays staff-only. *What is recorded that was not:* the
   staff sheet editor, sheet deletion and import approval now list every changed value

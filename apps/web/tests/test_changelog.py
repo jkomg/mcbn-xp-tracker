@@ -5,6 +5,7 @@ asserted is what the player's changelog then says.
 """
 
 import json
+import re
 import time
 from pathlib import Path
 
@@ -264,16 +265,38 @@ def test_a_storyteller_note_is_shown_to_the_player(app):
         assert DbAuditLog.query.one().details.startswith('Note: ')  # never a formula in the mirror
 
 
-def test_a_hidden_note_shows_its_text_to_staff_only(app):
+def test_a_hidden_note_shows_its_text_on_the_roster_only(app):
     _staff(app).post('/roster/Éva/changelog/note', data={'note': 'the Prince knows', 'hidden': '1'})
     for path in ('/player/Éva/changelog?fragment=1', '/player/Éva/changelog'):
         player = _player(app).get(path).get_data(as_text=True)
         assert 'Prince' not in player
         assert '(This note is hidden from player&#39;s view)' in player and 'by Story Teller' in player
-        assert '(hidden from player) the Prince knows' in _staff(app).get(path).get_data(as_text=True)
+        # The player side shows a storyteller what the player sees; the roster side shows all.
+        assert 'Prince' not in _staff(app).get(path).get_data(as_text=True)
+        roster = path.replace('/player/', '/roster/')
+        assert '(hidden from player) the Prince knows' in _staff(app).get(roster).get_data(as_text=True)
+        assert 'Prince' not in _player(app).get(roster).get_data(as_text=True)
     # No other page the player opens carries it.
     for path in ('/player/Éva', '/player/Éva/sheet', '/player/Éva/export.csv'):
         assert 'Prince' not in _player(app).get(path).get_data(as_text=True)
+
+
+def test_a_storyteller_sees_their_own_character_as_each_side_shows_it(app):
+    staff = _staff(app)
+    with staff.session_transaction() as sess:
+        sess['discord_id'] = OWNER
+    staff.post('/roster/Éva/changelog/note', data={'note': 'the Prince knows', 'hidden': '1'})
+    assert 'Prince' not in _page(app, client=staff)
+    assert 'the Prince knows' in staff.get('/roster/Éva/changelog?fragment=1').get_data(as_text=True)
+
+
+def test_the_changelog_is_the_last_bar_on_every_page(app):
+    for path, source in (('/player/Éva', 'player'), ('/player/Éva/sheet', 'player'), ('/roster/Éva', 'roster')):
+        page = _staff(app).get(path).get_data(as_text=True)
+        before, after = page.split('<details class="changelog-panel')
+        assert not re.search('class="(card|dp-section-label|sheet-group-label)', after), path
+        assert f'data-src="/{source}/' in after
+        assert f'href="/{source}/' in after.split('</details>')[0]
 
 
 def test_staff_previewing_as_the_player_see_what_the_player_sees(app):
@@ -300,7 +323,8 @@ def test_a_player_cannot_add_a_note(app):
 def test_no_route_edits_or_deletes_a_changelog_entry(app):
     rules = [r for r in app.url_map.iter_rules() if 'changelog' in r.rule]
     assert {(r.rule, tuple(sorted(r.methods - {'HEAD', 'OPTIONS'}))) for r in rules} == {
-        ('/player/<name>/changelog', ('GET',)), ('/roster/<name>/changelog/note', ('POST',))}
+        ('/player/<name>/changelog', ('GET',)), ('/roster/<name>/changelog', ('GET',)),
+        ('/roster/<name>/changelog/note', ('POST',))}
 
 
 # ── Names ────────────────────────────────────────────────────────────────────
@@ -310,7 +334,7 @@ def test_the_changelog_follows_a_rename(app):
         _log(app, action, f'entry-{action}.')
     with app.app_context():
         DBService().rename_character('Éva', 'Nadia')
-    page = _page(app, 'Nadia', _staff(app))  # staff, who also get a hidden note's text
+    page = _staff(app).get('/roster/Nadia/changelog').get_data(as_text=True)    # with a hidden note's text
     for action in CHANGELOG_ACTIONS:
         assert f'entry-{action}.' in page
 
