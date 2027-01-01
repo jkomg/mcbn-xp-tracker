@@ -6,7 +6,7 @@
         <p class="small text-muted">This gives back the XP and takes what was bought off the sheet. It is the same as Reverse in XP Spends &gt; History. Dots from character creation aren't listed, because no XP was charged.</p>
         {% for spend, item in reversible %}
         <details class="border-top py-2">
-            <summary>{{ item }} {{ spend.current_dots }} to {{ spend.new_dots }} <span class="text-muted small">{{ spend.verified_cost or spend.xp_cost }} XP{% if spend.review_date %}, approved {{ spend.review_date }}{% endif %}</span></summary>
+            <summary>{{ item }} {{ spend.current_dots }} to {{ spend.new_dots }}<span class="text-muted small">, {{ spend.verified_cost or spend.xp_cost }} XP{% if spend.review_date %}, approved {{ spend.review_date }}{% endif %}</span></summary>
             <div class="mt-2">{{ reverse_form(spend.row_index, 'sheet') }}</div>
         </details>
         {% else %}
