@@ -209,7 +209,7 @@ Characters that have tracked backgrounds (e.g. Herd, Allies) show a **Background
 
 ### Reversing a purchase
 
-Reverse gives back the XP of an approved spend and takes what it bought off the sheet. It is the same reversal from **XP Spends → History**, the spend's own page, **Edit Sheet → Reverse a purchase** (also a button on the roster page) and each approved spend in **XP Audit**; afterwards you return to the page you started from. Dots from character creation aren't listed, because no XP was charged. If the reversal affects anything else, you see that first.
+Reverse gives back the XP of an approved spend and takes what it bought off the sheet, and puts the request back in the pending queue. It is the same reversal from **XP Spends → History**, the spend's own page, **Edit Sheet → Reverse a purchase** (also a button on the roster page) and each approved spend in **XP Audit**. Started from Edit Sheet or XP Audit, it returns you there; otherwise to Spend History. Dots from character creation aren't listed, even ones bought with Starting XP: only an approved XP request can be reversed. If the reversal affects anything else, you see that first.
 
 ### Nicknames and links
 

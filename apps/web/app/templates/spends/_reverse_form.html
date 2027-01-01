@@ -1,4 +1,5 @@
-{# Starts the reversal of an approved spend: the same form wherever it is offered. `back` says
+{# Starts the reversal of an approved spend: for a character's own pages (Spend History and the
+   spend's page have their own, posting the same). `back` says
    which page to return to (spends._BACK_TO). #}
 {% macro reverse_form(row_id, back='', id_prefix='reverse_notes', compact=False) %}
 <form method="POST" action="{{ url_for('spends.reverse', row_id=row_id) }}"

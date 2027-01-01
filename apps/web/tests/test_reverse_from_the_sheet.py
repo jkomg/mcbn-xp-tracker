@@ -36,7 +36,7 @@ def test_edit_sheet_lists_approved_purchases_only_newest_first(app):
         db.session.commit()
     panel = _get(app, f'/roster/{NAME}/edit-sheet').split('data-testid="reverse-panel"')[1].split('<script>')[0]
     assert re.findall(r'<summary>(\S+) ', panel) == ['Beautiful', 'Firearms']
-    assert "Dots from character creation aren't listed, because no XP was charged" in panel
+    assert "Dots from character creation aren't listed, even ones bought with Starting XP" in panel
 
 
 def test_the_sheet_says_when_there_is_nothing_to_reverse(monkeypatch):
