@@ -28,7 +28,7 @@ from sqlalchemy import func
 
 from app.background_owners import (
     BACKGROUND_EXTRAS, FIELDS, Owner, entries, is_a, known_loresheets, link_of, owner_note, owners,
-    ATTACHED, LOST, made_by_a_named_request, same_spend_owner, set_owner, spend_entries, spend_note, spend_owner_text, split_name,
+    ATTACHED, LOST, made_by_a_named_request, same_spend_owner, set_owner, spend_entries, spend_note, spend_owner_text, sources, split_name,
 )
 from app.character_sheet import (
     INGRAINED_CATEGORY, INGRAINED_SOURCE, _DISCIPLINE_CATEGORIES, _RITUAL_KINDS, _SKILL_CATEGORIES,
@@ -749,7 +749,7 @@ def _orphans(before: dict, data: dict):
             {_key(p) for p in BACKGROUND_EXTRAS} - {_key(link.owner.kind)}) else link.owner
 
     owner_of = {place: owner_then(item) for place, _field, item in places(before)}
-    now = owners(data)
+    now = [*owners(data), *sources(data)]
     for place, field, item in places(data):
         owner = owner_of.get(place)
         if owner and gone(owner, now):
