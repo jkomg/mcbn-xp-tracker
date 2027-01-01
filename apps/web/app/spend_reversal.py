@@ -91,9 +91,7 @@ class ReversalPlan(NamedTuple):
     @property
     def item(self) -> str:
         """The purchase as staff know it: "Compel (Dominate)", "Status (Tremere)", "Firearms"."""
-        if self.spend.spend_category == ADVANTAGE or not self.spend.power_name:
-            return _trait(self.spend)
-        return f'{self.spend.power_name} ({self.spend.trait_name})'
+        return purchase_name(self.spend)
 
     @property
     def kept_name(self) -> str:
@@ -343,6 +341,13 @@ def _trait(spend) -> str:
     """That name, and what the request said it belongs to: "Library (for Haven (Loft))"."""
     return _sheet_name(spend) + (spend_note(spend.trait_name, spend.power_name)
                                  if spend.spend_category == ADVANTAGE else '')
+
+
+def purchase_name(spend) -> str:
+    """ReversalPlan.item, for a spend that has no plan yet."""
+    if spend.spend_category == ADVANTAGE or not spend.power_name:
+        return _trait(spend)
+    return f'{spend.power_name} ({spend.trait_name})'
 
 
 class _Need(NamedTuple):

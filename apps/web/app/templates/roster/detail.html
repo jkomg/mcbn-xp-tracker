@@ -76,6 +76,7 @@
     <a href="{{ url_for('roster.adjust_xp_form', name=char.character_name) }}" class="dp-btn" style="color:#e2a53d;border-color:rgba(226,165,61,.4);background:rgba(226,165,61,.12);">⚙ Adjust XP</a>
     <a href="{{ url_for('roster.edit', name=char.character_name) }}" class="dp-btn" style="color:#ff8a96;border-color:rgba(216,58,74,.4);background:rgba(216,58,74,.12);">✎ Edit</a>
     <a href="{{ url_for('roster.edit_sheet', name=char.character_name) }}" class="dp-btn">📄 Edit Sheet</a>
+    <a href="{{ url_for('roster.edit_sheet', name=char.character_name) }}#reverse-a-purchase" class="dp-btn">↺ Reverse a purchase</a>
     {% if wiki_url %}<a href="{{ wiki_url }}" class="dp-btn" data-testid="wiki-page-link">📖 Wiki Page</a>{% endif %}
     <form method="POST" action="{{ url_for('roster.set_status', name=char.character_name) }}" class="d-inline">
       {% set current_status = char.status or ('active' if char.active else 'retired') %}

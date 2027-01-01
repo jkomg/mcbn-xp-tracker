@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Reverse a purchase from the sheet.** Edit Sheet lists the character's approved XP
+  purchases, each with the same Reverse as Spend History, which stays. The roster page has a
+  button to the list, and XP Audit has Reverse on each approved spend. Staff return to the page
+  they started from. Dots from character creation have no Reverse: no XP was charged for them.
 - **Every character has a sheet changelog.** An expandable panel on the staff roster
   page, the player's character page and the full sheet lists what happened to the sheet:
   staff edits with old and new values, approved imports, spends, reversals, refunds, XP

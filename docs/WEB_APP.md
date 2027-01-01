@@ -207,6 +207,10 @@ Characters that have tracked backgrounds (e.g. Herd, Allies) show a **Background
 - Add, edit, activate, or deactivate characters from the Roster screen.
 - Use **Adjust XP** on a character detail page to grant XP, remove XP, refund a spend, or record a manual spend.
 
+### Reversing a purchase
+
+Reverse gives back the XP of an approved spend and takes what it bought off the sheet. It is the same reversal from **XP Spends → History**, the spend's own page, **Edit Sheet → Reverse a purchase** (also a button on the roster page) and each approved spend in **XP Audit**; afterwards you return to the page you started from. Dots from character creation aren't listed, because no XP was charged. If the reversal affects anything else, you see that first.
+
 ### Nicknames and links
 
 **Edit Sheet → What Belongs to What** sets nicknames, what each addition belongs to, and what another person, advantage or loresheet provides. It can also take a main advantage off the sheet with everything linked to it, less what you tick to keep. That returns no XP: reverse the purchase for that. Correct the Backgrounds tracker and coterie donations by hand.

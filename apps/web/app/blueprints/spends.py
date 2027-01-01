@@ -606,6 +606,20 @@ def _sheet_not_patched_warning(spend) -> str:
     )
 
 
+# Where a reversal was started: what its form posts as `back`, and the page that is.
+_BACK_TO = {'sheet': ('roster.edit_sheet', 'Edit Sheet'), 'audit': ('roster.xp_audit', 'XP Audit')}
+
+
+def _reversal_origin(spend) -> tuple[str, str, str]:
+    """(`back`, its address, its name) of the page to return to; Spend History unless another
+    was named."""
+    back = request.form.get('back', '')
+    if back in _BACK_TO:
+        endpoint, label = _BACK_TO[back]
+        return back, url_for(endpoint, name=spend.character_name), label
+    return '', url_for('spends.history'), 'Spend History'
+
+
 @bp.route('/<int:row_id>/reverse', methods=['POST'])
 @require_staff
 def reverse(row_id):
@@ -619,6 +633,7 @@ def reverse(row_id):
         abort(404)
 
     form = request.form
+    back, back_url, back_label = _reversal_origin(spend)
     notes = form.get('notes', '')[:1000]
     staff = get_staff_user()
     decision = ReversalDecision(
@@ -631,13 +646,14 @@ def reverse(row_id):
     except ReversalNeedsDecision as needed:
         return render_template(
             'spends/reverse_confirm.html', plan=needed.plan, spend=needed.plan.spend,
-            problem=needed.problem, notes=notes, decision=decision, acknowledgement=ACKNOWLEDGEMENT)
+            problem=needed.problem, notes=notes, decision=decision, acknowledgement=ACKNOWLEDGEMENT,
+            back=back, back_url=back_url, back_label=back_label)
     except ValueError as e:
         flash(str(e), 'danger')
-        return redirect(url_for('spends.history'))
+        return redirect(back_url)
     except SpendReversalFailed:
         flash(_REVERSAL_FAILED_MESSAGE, 'danger')
-        return redirect(url_for('spends.history'))
+        return redirect(back_url)
 
     # Committed: only now is the Sheets mirror queued.
     spend = result['spend']
@@ -694,7 +710,7 @@ def reverse(row_id):
             f'domain/pool state manually.',
             'warning',
         )
-    return redirect(url_for('spends.history'))
+    return redirect(back_url)
 
 
 @bp.route('/bulk-approve', methods=['POST'])

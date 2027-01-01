@@ -30,6 +30,7 @@ from app.db_errors import commit_may_have_applied
 from app.name_match import find_character, name_is_taken, name_key
 from app.retirement_automation import enqueue_retirement_job
 from app.sheet_diff import describe_sheet_change
+from app.spend_reversal import purchase_name
 from app.wiki_links import CharacterWikiPages
 
 logger = logging.getLogger(__name__)
@@ -1270,6 +1271,12 @@ def _approved_sheet(char_row):
     return CharacterDraft.query.filter_by(roster_character_id=char_row.id, status='approved').first()
 
 
+def _reversible(name) -> list[tuple]:
+    """The character's approved purchases, newest first, each with its name for a page."""
+    return [(s, scrub_unencodable_text(purchase_name(s))) for s in reversed(db_service.get_spends_for_character(name))
+            if s.status.strip().lower() == 'approved']
+
+
 def _render_editor(char, draft, *, sheet_json=None, state=None, status=200, typed=None, current=False):
     """The edit page. ``sheet_json`` is the textarea's text (the stored JSON unless a refused
     or invalid save is being shown back), ``state`` the sheet the forms claim to be drawn from
@@ -1299,6 +1306,7 @@ def _render_editor(char, draft, *, sheet_json=None, state=None, status=200, type
         sheet_state=state if state is not None else _sheet_state(draft),
         current_json=json.dumps(sheet_data, indent=2) if current and draft else None,
         typed=typed or {},
+        reversible=_reversible(char.character_name),
         specialty_rows=_specialty_rows(sheet_data.get('skill_specialties')),
         trade_pick=_trade_pick_panel(sheet_data),
         owner_form=owner_form(sheet_data), nickname_max=NICKNAME_MAX, sheet_mark=sheet_mark(draft),

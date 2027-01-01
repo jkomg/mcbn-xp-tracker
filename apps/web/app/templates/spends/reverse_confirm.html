@@ -4,8 +4,8 @@
 
 {% block content %}
 <div class="d-flex align-items-center gap-3 mb-4 flex-wrap">
-    <a href="{{ url_for('spends.history') }}" class="btn btn-sm btn-outline-secondary">
-        <i class="bi bi-arrow-left"></i> Spend History
+    <a href="{{ back_url }}" class="btn btn-sm btn-outline-secondary">
+        <i class="bi bi-arrow-left"></i> {{ back_label }}
     </a>
     <h2 class="mb-0">Reverse {{ item }} {{ steps }}</h2>
 </div>
@@ -24,6 +24,7 @@
 
 <form method="POST" action="{{ url_for('spends.reverse', row_id=spend.row_index) }}" style="max-width:760px;" id="reverse-confirm">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
     <input type="hidden" name="fingerprint" value="{{ plan.fingerprint }}">
 
     {% if problem %}
@@ -154,12 +155,13 @@
     </div>
     <p class="small text-muted">The log records {% if plan.earlier %}this page's lists (apart from the past reversals, which are already in it){% else %}this page's lists{% endif %}, what you chose, your name and the time. The player can read it in the changelog.</p>
     <button type="submit" class="btn btn-warning" id="reverse-submit">{{ 'Refund %s XP'|format(spend.verified_cost) if plan.missing else 'Reverse and refund %s XP'|format(spend.verified_cost) }}</button>
-    <a href="{{ url_for('spends.history') }}" class="btn btn-outline-secondary">Cancel</a>
+    <a href="{{ back_url }}" class="btn btn-outline-secondary">Cancel</a>
 </form>
 {# Separate forms: picking an entry, or starting over, only shows this page again. #}
 {% for id in ('reverse-pick', 'reverse-lower', 'reverse-restart') %}
 <form method="POST" action="{{ url_for('spends.reverse', row_id=spend.row_index) }}" id="{{ id }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
     <input type="hidden" name="notes" value="{{ notes }}">
     {% if id == 'reverse-lower' %}<input type="hidden" name="entry" value="lower">{% endif %}
     {% if id == 'reverse-restart' %}<input type="hidden" name="fingerprint" value="restart">{% endif %}

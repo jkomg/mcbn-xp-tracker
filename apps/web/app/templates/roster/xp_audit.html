@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 
+{% from "spends/_reverse_form.html" import reverse_form %}
+
 {% block content %}
 <div class="container mt-4">
 
@@ -58,6 +60,7 @@
   <div class="card mb-4">
     <div class="card-header d-flex justify-content-between align-items-center">
       <h5 class="mb-0">XP Timeline</h5>
+      <small class="text-muted ms-3 me-auto">Dots from character creation aren't listed, because no XP was charged.</small>
       <span class="badge bg-secondary">{{ events | length }} event{{ 's' if events | length != 1 }}</span>
     </div>
     <div class="card-body p-0">
@@ -106,6 +109,7 @@
                   <a href="{{ url_for('spends.review', row_id=ev.row_id) }}" class="text-decoration-none">
                     {{ ev.description }}
                   </a>
+                  {{ reverse_form(ev.row_id, 'audit', compact=True) }}
                 {% else %}
                   {{ ev.description }}
                 {% endif %}
