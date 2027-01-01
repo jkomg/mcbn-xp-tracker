@@ -13,7 +13,7 @@ import pytest
 from app import background_owners as bo
 from app.blueprints import cc_admin
 from app.blueprints import roster as roster_module
-from app.db import CharacterDraft, DbAuditLog, DbSpendRequest, db
+from app.db import CharacterDraft, DbAuditLog, DbLedgerEntry, DbSpendRequest, db
 from tests.test_spend_approval_atomic import (  # noqa: F401  (fixtures)
     NAME, _app, _catalogue, _player, _seed, _staff,
 )
@@ -637,7 +637,7 @@ def test_a_haven_lost_in_play_takes_what_staff_do_not_keep(monkeypatch):
     assert [(i['name'], bo.owner_note(i, sheet)) for i in sheet['merits']] == [
         ('Library', 'disassociated'), ('Surgery', 'on Haven (Crypt)')]
     assert _logged(app)[-1] == (
-        'Staff set what belongs to what: Haven (Loft), 2 dots removed; with it Laboratory 1; now disassociated: Library 1')
+        'Staff took an advantage off: Haven (Loft), 2 dots removed; with it Laboratory 1; now disassociated: Library 1')
 
 
 def test_losing_an_ally_takes_both_halves_and_what_they_provide(monkeypatch):
@@ -1078,3 +1078,17 @@ def test_a_source_alone_still_gets_the_card(monkeypatch):
     assert 'name="add-name"' in _form(app)[0]
     _posted(app, add_name='Contacts', add_dots='1', add_owner='0')
     assert _note(_sheet_of(app), 'Contacts') == 'from Side Hustler'
+
+
+def test_removing_an_advantage_returns_no_xp(monkeypatch):
+    app = _roster_app(_two_havens(), monkeypatch)
+    _posted(app, lose='0')
+    with app.app_context():
+        assert DbLedgerEntry.query.count() == 0 and len(_sheet_of(app)['backgrounds']) == 1
+
+
+def test_an_advantage_that_cannot_be_told_apart_is_not_removed(monkeypatch):
+    sheet = _two_havens()
+    monkeypatch.setattr(bo, 'settle', lambda data: data['backgrounds'].clear())
+    problem, lines = bo.apply_owner_form(sheet, {'lose': '0'})
+    assert 'cannot be told apart' in problem and lines == []

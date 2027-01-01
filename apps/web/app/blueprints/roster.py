@@ -1350,7 +1350,8 @@ def set_belongs_to(name):
     flash(*change_sheet(draft, request.form.get('sheet', ''),
                         lambda data: apply_owner_form(data, request.form),
                         staff_user=get_staff_user(), action_type='staff_sheet_belongs_to',
-                        target=char_row.character_name, says='Staff set what belongs to what'))
+                        target=char_row.character_name, says='Staff took an advantage off' if request.form.get('lose')
+                        else 'Staff set what belongs to what'))
     return redirect(url_for('roster.edit_sheet', name=name))
 
 

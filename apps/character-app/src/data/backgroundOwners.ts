@@ -15,7 +15,7 @@
 import rules from "~rules/background_nicknames.json"
 import type { Character, MeritFlaw } from "./Character"
 import { flawParentBackground } from "./backgroundFlawLinks"
-import { characterLoresheetEffects } from "./loresheetGrants"
+import { characterLoresheetEffects, withGrantIds } from "./loresheetGrants"
 import { cleanTextDetail, nameWithDetail } from "./MeritFlawDetail"
 import { advancedMeritsAndFlaws, essentialMeritsAndFlaws, getKnownBackgroundNames } from "./MeritsAndFlaws"
 import { getSphere } from "./backgroundStories"
@@ -160,11 +160,10 @@ export const mainAdvantages = (character: Character): MainAdvantage[] => {
             .filter((g) => g.type === "merit" && !names.has(nameKey(g.name)))
             .filter((g) => !(ally && splitName(g.name)?.kind === ALLIES))
             .map((g) => ({ id: `predator:${nameKey(g.name)}`, name: g.name, level: g.level, loresheet: "" })),
-        ...characterLoresheetEffects(character)
-            .grants.filter((g) => g.kind === "background")
-            .map((g) => ({
-                id: `loresheet:${g.loresheet_id}:${g.dot}:${nameKey(g.name)}`,
-                name: g.name, level: g.level, loresheet: g.loresheet,
+        ...withGrantIds(characterLoresheetEffects(character).grants)
+            .filter(({ grant }) => grant.kind === "background")
+            .map(({ grant: g, id }) => ({
+                id, name: g.name, level: g.level, loresheet: g.loresheet,
             })),
     ].filter((g) => !listed.some((item) => item.uid === g.id) && !(character.lost_grants ?? []).includes(g.id))
     for (const grant of granted) {
@@ -304,7 +303,7 @@ export const ownerNote = (character: Character, item: MeritFlaw): string => {
     // A predator type's or loresheet's grant is drawn from a copy: told by its name.
     const itself =
         held.find((o) => o.items.includes(item)) ??
-        ("source" in item ? held.find((o) => o.id.startsWith("loresheet:") && o.id.endsWith(`:${nameKey(item.name)}`)) : undefined)
+        ("grant_id" in item ? held.find((o) => o.id === item.grant_id) : undefined)
     const link = linkOf(character, item, held)
     const kind = requiredKind(item)
     const notes = [

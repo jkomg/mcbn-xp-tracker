@@ -157,6 +157,22 @@ describe("an Influence from a loresheet", () => {
     })
 })
 
+describe("two Masks from one loresheet dot", () => {
+    it("are two, each with its own nickname", () => {
+        let both = sheet([], { loresheet_purchases: [{ loresheet_id: "ambrus-maropis", dot: 5 }] } as Partial<Character>)
+        const masks = mainAdvantages(both)
+        expect(masks.map((o) => o.name)).toEqual(["Mask (Ambrus Maropis) #1", "Mask (Ambrus Maropis) #2"])
+        expect(masks[1].id).toBe(`${masks[0].id}:2`)
+        both = { ...both, ...withNickname(both, masks[0].key, "Ann") }
+        both = { ...both, ...withNickname(both, masks[1].key, "Bea") }
+        expect(nicknameProblems(both)).toEqual([])
+        const drawn = listsWithGrants(both).backgrounds.filter((b) => b.name === "Mask")
+        expect(drawn.map((b) => ownerNote(both, b))).toEqual(["(Ann)", "(Bea)"])
+        const left = { ...both, lost_grants: [masks[0].id] }
+        expect(mainAdvantages(left).map((o) => o.name)).toEqual(["Mask (Bea)"])
+    })
+})
+
 describe("the creator's fields", () => {
     beforeAll(() => {
         window.matchMedia = vi.fn((query: string) => ({
