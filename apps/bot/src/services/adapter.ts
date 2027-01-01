@@ -72,6 +72,8 @@ export interface BotConfigResponse {
 const cubbyArchiveForumIdSchema = z.string().trim().nullish().transform((value) => value ?? null);
 
 export interface TrackerAdapter {
+  getResources(name: string, actor: string): Promise<ResourceState>;
+  resourceOperation(name: string, payload: Record<string, unknown>): Promise<ResourceOperationResult>;
   getSummary(characterName: string, requester: RequesterContext, opts?: { includeHistory?: boolean }): Promise<XpSummary | null>;
   getClaimContext(requester: RequesterContext, opts?: { forceRefresh?: boolean }): Promise<ClaimContext>;
   getActiveRoster(): Promise<{ characters: string[] }>;
@@ -730,6 +732,22 @@ export class WebAppAdapter implements TrackerAdapter {
     this.claimContextStaleIfErrorMs = opts.claimContextStaleIfErrorMs ?? 300_000;
     this.claimContextMaxRetries = opts.claimContextMaxRetries ?? 2;
     this.claimContextRetryBaseMs = opts.claimContextRetryBaseMs ?? 250;
+  }
+
+  async getResources(name: string, actor: string): Promise<ResourceState> {
+    const resp = await this.fetchWithTimeout(`${this.baseUrl}/api/characters/${encodeURIComponent(name)}/resources?requesterDiscordId=${encodeURIComponent(actor)}`, { headers: this.readAuthHeaders() });
+    const body = await resp.json() as ResourceState & { error?: string };
+    if (!resp.ok) throw new Error(body.error ?? 'Unable to read resources');
+    return body;
+  }
+
+  async resourceOperation(name: string, payload: Record<string, unknown>): Promise<ResourceOperationResult> {
+    const resp = await this.fetchWithTimeout(`${this.baseUrl}/api/characters/${encodeURIComponent(name)}/resources`, {
+      method: 'POST', headers: { ...this.writeAuthHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    const body = await resp.json() as ResourceOperationResult & { error?: string };
+    if (!resp.ok) throw new Error(body.error ?? 'Unable to update resources');
+    return body;
   }
 
   async getSummary(characterName: string, requester: RequesterContext, opts: { includeHistory?: boolean } = {}): Promise<XpSummary | null> {
@@ -2260,4 +2278,25 @@ export class WebAppAdapter implements TrackerAdapter {
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export interface ResourceState {
+  initialized: boolean;
+  revision: number;
+  hunger: number;
+  superficial: number;
+  aggravated: number;
+  stains: number;
+  humanity: number;
+  willpower: number;
+}
+export interface ResourceOperationResult {
+  resources: ResourceState;
+  outcome: {
+    bloodPotency?: number;
+    dice: number[]; passed: boolean;
+    blackDice: number[]; hungerDice: number[]; rerolled: string[] | null;
+    surge?: { die: number; passed: boolean };
+    rouse?: { dice: number[]; passed: boolean };
+  };
 }

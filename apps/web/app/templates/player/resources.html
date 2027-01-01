@@ -1,0 +1,23 @@
+{% extends 'player/base.html' %}
+{% block title %}{{ char.character_name }} — Current resources{% endblock %}
+{% block content %}
+<h2>{{ char.character_name }} — Current resources</h2>
+<p>Confirm your current tracks. Changes are recorded in the audit log. Save edits before using a roll button.</p>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="operationId" value="{{ operation_id }}">
+<input type="hidden" name="previousHumanity" value="{{ resources.humanity }}">
+<input type="hidden" name="revision" value="{{ resources.revision }}">
+
+{% for field, label, maximum in [('hunger', 'Hunger', 5), ('superficial', 'Superficial Willpower damage', resources.willpower), ('aggravated', 'Aggravated Willpower damage', resources.willpower), ('stains', 'Stains', 10), ('humanity', 'Humanity', 10)] %}
+<label class="form-label d-block">{{ label }}
+<input class="form-control" type="number" name="{{ field }}" min="0" max="{{ maximum }}" value="{{ resources[field] if resources[field] is not none else '' }}" required></label>
+{% endfor %}
+<button class="btn btn-primary" name="kind" value="edit">Save resources</button>
+{% if resources.initialized %}
+<button class="btn btn-outline-danger" name="kind" value="rouse">Rouse check</button>
+<button class="btn btn-outline-secondary" name="kind" value="remorse">Remorse test</button>
+{% endif %}
+<a href="{{ url_for('player.view_sheet', name=char.character_name) }}">Character sheet</a>
+</form>
+{% endblock %}

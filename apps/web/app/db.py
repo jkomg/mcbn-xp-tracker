@@ -756,3 +756,26 @@ class DbContactMessage(db.Model):
 
     thread = db.relationship('DbContactThread', back_populates='messages')
     sender = db.relationship('DbCharacter')
+
+
+class CharacterResources(db.Model):
+    """Current play state; rated traits remain on the approved sheet."""
+    __tablename__ = 'character_resources'
+    character_id = db.Column(Integer, db.ForeignKey('characters.id'), primary_key=True)
+    hunger = db.Column(Integer, nullable=False)
+    superficial = db.Column(Integer, nullable=False)
+    aggravated = db.Column(Integer, nullable=False)
+    stains = db.Column(Integer, nullable=False)
+    revision = db.Column(Integer, nullable=False, default=1)
+    updated_at = db.Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc),
+                           onupdate=lambda: datetime.now(timezone.utc))
+
+
+class CharacterResourceOperation(db.Model):
+    """Durable results prevent a retried request rolling or charging twice."""
+    __tablename__ = 'character_resource_operations'
+    operation_id = db.Column(String(100), primary_key=True)
+    character_id = db.Column(Integer, db.ForeignKey('characters.id'), nullable=False)
+    actor = db.Column(String(100), nullable=False)
+    fingerprint = db.Column(Text, nullable=False)
+    result = db.Column(Text, nullable=False)

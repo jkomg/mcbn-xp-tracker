@@ -1375,6 +1375,16 @@ def sheet_import_approve(draft_id):
     # Spends approved since the import was made may have bought Ingrained powers it
     # predates: mark those that it holds, so they stay out of the rating (#530).
     approved_data = _safe_char_data(draft)
+    # Once play tracking begins, an imported snapshot must not undo Remorse or
+    # a current-resource correction. The write lock above protects this read.
+    from app.db import CharacterResources
+    if replaced and db.session.get(CharacterResources, draft.roster_character_id):
+        try:
+            current_humanity = json.loads(replaced).get('humanity')
+            if type(current_humanity) is int and 0 <= current_humanity <= 10:
+                approved_data['humanity'] = current_humanity
+        except (ValueError, TypeError, AttributeError):
+            pass  # Existing damaged-sheet handling still applies below.
     if isinstance(approved_data, dict) and approved_data:
         roster_name = db.session.get(DbCharacter, draft.roster_character_id) if draft.roster_character_id else None
         reconcile_imported_sheet(approved_data, (roster_name.character_name if roster_name else draft.character_name) or '')

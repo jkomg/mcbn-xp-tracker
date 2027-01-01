@@ -20,7 +20,7 @@ _MIGRATIONS = str(Path(__file__).resolve().parents[1] / 'migrations')
 _PREVIOUS = '3f81c22ad5e7'
 _THIS = '8a3e5c7d9b21'
 _DROP_LEGACY = '2b3c4d5e6f7a'
-_HEAD = 'b7d3f9a2c5e1'
+_HEAD = 'd636a001b002'
 
 
 def _make_app(db_path):
