@@ -12,6 +12,7 @@ from app.auth import require_staff, get_staff_user
 from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_power_problem
 from app.background_owners import spend_note, spend_owner_text
 from app.cc_loresheet_spend_gives import spend_dot_gives
+from app.cc_merit_restrictions import effective_rules as merit_rules
 from app.coterie_donations import approval_blocker, claim_purchased_background
 from app.db import db
 from app.db_errors import commit_may_have_applied as _commit_may_have_applied
@@ -97,6 +98,7 @@ def pending():
     spends = db_service.get_pending_spends()
     dashboard_data = {c['character_name'].lower(): c for c in db_service.get_dashboard_data()}
     by_row = {s.row_index: s for s in spends}
+    rules = merit_rules()
 
     rows = []
     for spend in spends:
@@ -121,6 +123,8 @@ def pending():
                 spend.trait_name, spend.spend_category, spend.power_name),
             # What a Loresheet dot gives, for staff to add by hand (#648); None for any other spend.
             'loresheet_gives': spend_dot_gives(spend),
+            'restriction_checks': restriction_check.spend_checks(
+                spend.spend_category, spend.trait_name, *_close_names(sheet_match), rules=rules),
         })
 
     # Oldest-first, matching the design's "sorted oldest-first" note.
@@ -280,7 +284,7 @@ def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
     # The clan, the number of powers and whether each can still be chosen, as at creation:
     # the sheet may have changed since the request was made.
     _trait, _powers, mystic = mystic_request(name, spend.spend_category, spend.trait_name, spend.power_name,
-                                             spend.current_dots, spend.new_dots)
+                                             spend.current_dots, spend.new_dots, approving=True)
     if mystic:
         return _Problem(f'Cannot approve — {mystic}. Deny this request so the player can choose again.',
                         mystic), verified_cost
@@ -499,6 +503,9 @@ def approve(row_id):
     if unchecked:
         flash(unchecked, 'danger')
         return redirect(url_for('spends.review', row_id=row_id))
+    if not checks and request.form.get(restriction_check.FIELD) == '1':
+        # Ticked for a name that was offered and not chosen: the tick is still on record.
+        checks = [{'name': spend.trait_name}]
     checked = f'{restriction_check.note(checks)}. ' if checks else ''
 
     notes = request.form.get('notes', '')[:1000]

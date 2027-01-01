@@ -1401,7 +1401,8 @@ def sheet_import_approve(draft_id):
     if isinstance(approved_data, dict) and approved_data:
         roster_name = db.session.get(DbCharacter, draft.roster_character_id) if draft.roster_character_id else None
         reconcile_imported_sheet(approved_data, (roster_name.character_name if roster_name else draft.character_name) or '')
-        carry_links(replaced, approved_data)
+        for line in carry_links(replaced, approved_data):
+            flash(f'Not carried over from the sheet it replaces: {line}. Set it on Edit Sheet.', 'warning')
         draft.character_data = json.dumps(approved_data)
 
     draft.status = 'approved'

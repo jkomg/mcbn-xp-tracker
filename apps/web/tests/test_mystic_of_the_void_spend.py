@@ -119,3 +119,33 @@ def test_staff_are_told_what_to_look_at(monkeypatch):
     app = _roster_app(_sheet(known=()), monkeypatch)
     _ask(app, [])
     assert 'taken with no Oblivion dots' in _staff(app).get('/spends/1').get_data(as_text=True)
+
+
+def test_the_dot_below_has_to_be_there_by_approval(monkeypatch):
+    """Two dots are 6 XP: a request from a dot the character does not have may wait, not pass."""
+    app = _roster_app(_sheet(), monkeypatch)
+    _page, pending = _ask(app, THREE, current=1, new=2)
+    assert len(pending) == 1
+    page = _staff(app).post('/spends/1/approve', data={'verified_cost': 3, 'restrictions_checked': '1'},
+                            follow_redirects=True).get_data(as_text=True)
+    assert 'is 0 on the character sheet' in page and _merits(app) == []
+
+
+@pytest.mark.parametrize('level', ['x', [], {}, None])
+def test_a_damaged_rating_is_no_error(level):
+    assert 'on the character sheet' in mystic_spend_problem(_sheet(merits=[_held(level, [])]), MERIT, ', '.join(THREE), 1, 2, True)
+
+
+def test_a_reversal_restores_the_powers_however_the_merit_is_capitalised(monkeypatch):
+    held = {**_held(2, THREE), 'name': 'Mystic of the void', 'powers_before': ['Arms of Ahriman']}
+    app = _roster_app(_sheet(merits=[held]), monkeypatch)
+    _spend(app, ADVANTAGE, MERIT, 1, 2, power=', '.join(THREE))
+    _staff(app).post('/spends/1/reverse', data={'notes': 'n'})
+    merit, = _merits(app)
+    assert (merit['level'], merit['powers']) == (1, ['Arms of Ahriman'])
+
+
+def test_the_form_says_when_no_power_is_left():
+    every = [name for name, _level in mystic_form_data(None)['powers']]
+    assert mystic_form_data(_sheet(known=every))['none_left'] is True
+    assert mystic_form_data(_sheet(known=()))['none_left'] is False and mystic_form_data(_sheet())['none_left'] is False

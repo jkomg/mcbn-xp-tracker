@@ -74,6 +74,18 @@ def test_anything_else_is_approved_as_before(category, trait, monkeypatch):
         assert restriction_check.spend_checks(category, trait) == []
 
 
+@pytest.mark.parametrize('category, trait', [(ADVANTAGE, 'Bull-Slayer'), ('Loresheet', 'The Bahari'), (ADVANTAGE, 'Mystic of the Void 2')])
+def test_the_pending_list_has_the_tick_too(category, trait, monkeypatch):
+    page = _staff(_asked(monkeypatch, category, trait)).get('/spends/').get_data(as_text=True)
+    assert 'id="restrictions_checked-1" value="1" required' in page and 'for="restrictions_checked-1"' in page
+
+
+def test_a_cult_loresheet_still_shows_what_its_dot_gives(monkeypatch):
+    page = _staff(_asked(monkeypatch, 'Loresheet', 'The Bahari')).post(
+        '/spends/1/approve', data={'verified_cost': 3, 'restrictions_checked': '1'}).get_data(as_text=True)
+    assert 'Dangerous Reputation' in page
+
+
 CULTIST = {'merits': [_item('Bull-Slayer', 1)], 'loresheet_purchases': [{'loresheet_id': 'bahari', 'dot': 1}]}
 
 

@@ -29,6 +29,8 @@ Shared rule artifacts used by both `apps/web` and `apps/bot`.
   item in the catalogue's Cult category flagged for staff. Read by the creator
   (`meritRestrictions.ts`) and by `apps/web/app/cc_merit_restrictions.py`. Staff
   override or lift a default in CC Admin; no database row is needed for it to apply.
+  Its `cult_loresheets` are the loresheets, by catalogue id, that staff are asked to check
+  like a flagged merit (`apps/web/app/restriction_check.py`).
 - `influence_spheres.json`: the influence spheres for Allies, Contacts and Influence,
   each with what one to five dots can do.
 - `server_calendar.json`: Server Time (#501).

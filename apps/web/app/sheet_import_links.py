@@ -18,7 +18,8 @@ from .background_owners import (ATTACHED, DISASSOCIATED, LOST, _int, _named, key
 
 logger = logging.getLogger(__name__)
 
-_ON_ENTRY = ('nickname', 'uid', 'belongs_to', 'coterie', 'powers', 'powers_before')
+_ON_ENTRY = ('nickname', 'uid', 'belongs_to', 'coterie')
+_POWERS = ('powers', 'powers_before')
 _ON_SHEET = ('background_nicknames', 'background_owners', 'coterie_assets', ATTACHED, LOST)
 # An export may list a background among the merits or the other way round; never a flaw.
 _GROUPS = (('backgrounds', 'merits'), ('flaws',))
@@ -32,37 +33,51 @@ def _pairs(old: dict, new: dict) -> tuple[list[tuple[dict, dict]], list[dict]]:
             return [i for f in fields for i in _named(data.get(f)) if key(i['name']) == wanted]
         for name in dict.fromkeys(key(i['name']) for f in fields for i in _named(old.get(f))):
             before, after = named(old, name), named(new, name)
-            # The same rating tells two of one name apart; then the last one of each is left.
-            for item in list(before):
-                same = [i for i in after if _int(i.get('level')) == _int(item.get('level'))]
-                if len(same) == 1 and sum(_int(i.get('level')) == _int(item.get('level')) for i in before) == 1:
-                    pairs.append((item, same[0]))
-                    before.remove(item)
-                    after.remove(same[0])
+            def rated(items):
+                return sorted(_int(i.get('level')) for i in items)
             if len(before) == len(after) == 1:
                 pairs.append((before[0], after[0]))
-                before = []
+                continue
+            # Several of one name are told apart by their ratings, and only while none has
+            # changed: a 2 may be the 2 there was, or the 1 raised.
+            if rated(before) == rated(after):
+                for item in list(before):
+                    level = _int(item.get('level'))
+                    if rated(before).count(level) == 1:
+                        pairs.append((item, next(i for i in after if _int(i.get('level')) == level)))
+                        before = [i for i in before if i is not item]
             left += before
     return pairs, left
 
 
 def _said(item: dict, data: dict) -> str:
     note = owner_note(item, data)
-    return f'{item["name"]} {_int(item.get("level"))}{" " if note.startswith("(") else ", "}{note}'
+    return f'{item["name"]} {_int(item.get("level"))}{" " if not note or note.startswith("(") else ", "}{note}'.strip()
 
 
 def _carry(old: dict, new: dict) -> list[str]:
     settle(old)
+    # An export has none of these, so what is there came from an earlier run.
     for field in _ON_SHEET:
-        if old.get(field) and not new.get(field):
+        new.pop(field, None)
+        if old.get(field):
             new[field] = copy.deepcopy(old[field])
+    for fields in _GROUPS:
+        for item in (i for f in fields for i in _named(new.get(f))):
+            for field in (*_ON_ENTRY, *_POWERS):
+                item.pop(field, None)
     pairs, left = _pairs(old, new)
+    lost = []
     for was, now in pairs:
-        for field in _ON_ENTRY:
-            now.pop(field, None)
+        # Powers were chosen for a rating.
+        same = _int(was.get('level')) == _int(now.get('level'))
+        for field in (*_ON_ENTRY, *(_POWERS if same else ())):
             if field in was:
                 now[field] = copy.deepcopy(was[field])
-    lost = [_said(item, old) for item in left if any(f in item for f in _ON_ENTRY) and owner_note(item, old)]
+        if was.get('powers') and not same:
+            lost.append(f'{was["name"]} {_int(was.get("level"))}: its powers, now that it is {_int(now.get("level"))}')
+    lost += [_said(item, old) for item in left if any(f in item for f in (*_ON_ENTRY, *_POWERS)) and (
+        owner_note(item, old) or item.get('powers'))]
     for was, now in [*pairs, *((i, i) for i in _named(new.get(ATTACHED)))]:
         if now.get('belongs_to') in (None, '', DISASSOCIATED) or link_of(now, new).owner:
             continue

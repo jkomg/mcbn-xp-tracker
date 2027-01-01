@@ -18,6 +18,7 @@ import copy
 import re
 from typing import Any
 
+from .background_owners import _int
 from .cc_mystic_of_the_void import (MYSTIC_OF_THE_VOID, OBLIVION_POWERS, POWERS_ONE_DOT,
                                     POWERS_TWO_DOTS, mystic_problems, mystic_staff_notes,
                                     pick_problems, powers_needed)
@@ -46,10 +47,15 @@ def chosen_powers(power_name: Any) -> list[str]:
     return [spelled.get(p.casefold(), p) for p in parts if p]
 
 
+def is_merit(item: Any) -> bool:
+    """Whether a sheet entry is the merit, however it is capitalised."""
+    return isinstance(item, dict) and isinstance(item.get('name'), str) and \
+        item['name'].strip().casefold() == MYSTIC_OF_THE_VOID.casefold()
+
+
 def _entry(data: Any) -> dict | None:
     merits = data.get('merits') if isinstance(data, dict) else None
-    return next((m for m in merits if isinstance(m, dict) and isinstance(m.get('name'), str)
-                 and m['name'].strip().casefold() == MYSTIC_OF_THE_VOID.casefold()), None) \
+    return next((m for m in merits if is_merit(m)), None) \
         if isinstance(merits, list) else None
 
 
@@ -65,7 +71,8 @@ def _with_merit(data: dict, dots: int, powers: list[str]) -> dict:
     return sheet
 
 
-def mystic_spend_problem(data: Any, trait_name: str, power_name: Any, current_dots: int, new_dots: int) -> str:
+def mystic_spend_problem(data: Any, trait_name: str, power_name: Any, current_dots: int, new_dots: int,
+                         approving: bool = False) -> str:
     """Why the request cannot stand, or ''. ``data`` is the living sheet, None without one:
     the clan and Discipline cannot be checked then, and approval changes no sheet."""
     _is, said = typed_rating(trait_name)
@@ -77,8 +84,10 @@ def mystic_spend_problem(data: Any, trait_name: str, power_name: Any, current_do
     if not isinstance(data, dict):
         need = POWERS_ONE_DOT if new_dots == 1 else POWERS_TWO_DOTS
         return '' if len(powers) == need else _count_message(new_dots, need, len(powers))
-    held = (_entry(data) or {}).get('level') or 0
-    if held > current_dots:      # lower is a request queued behind another; the stale guard judges it
+    held = _int((_entry(data) or {}).get('level'))
+    # When asked for, fewer dots held than it starts from is a request queued behind another.
+    # By approval they have to be there, or the dot below would never be paid for.
+    if held > current_dots or approving and held != current_dots:
         return f'{MYSTIC_OF_THE_VOID} is {held} on the character sheet, but this request says {current_dots}'
     return ' '.join(message for _code, message in mystic_problems(_with_merit(data, new_dots, powers))).rstrip('.')
 
@@ -113,10 +122,12 @@ def restore_powers(item: dict) -> None:
 def mystic_form_data(data: Any) -> dict:
     """What the spend form's script needs to offer the powers."""
     if not isinstance(data, dict):
-        return {'sheet': False, 'two': True, 'powers': [[n, lv] for n, lv in _by_level(OBLIVION_POWERS)]}
+        return {'sheet': False, 'two': True, 'none_left': False, 'powers': [[n, lv] for n, lv in _by_level(OBLIVION_POWERS)]}
     powers = [[name, level] for name, level in _by_level(OBLIVION_POWERS)
               if pick_problems(data, [name])[0] is None]
-    return {'sheet': True, 'two': powers_needed(data, {'level': 2}) > 0, 'powers': powers}
+    # With no Oblivion dots it may be taken with no power chosen, and staff are told.
+    return {'sheet': True, 'two': powers_needed(data, {'level': 2}) > 0, 'powers': powers,
+            'none_left': not powers and not mystic_staff_notes(_with_merit(data, 1, []))}
 
 
 def _by_level(table) -> list[tuple[str, int]]:

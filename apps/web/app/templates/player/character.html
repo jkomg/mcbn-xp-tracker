@@ -1612,7 +1612,8 @@ document.addEventListener('DOMContentLoaded', function() {
         }));
         document.getElementById('mystic-help').textContent = (MYSTIC_DATA.powers.length
             ? 'Mystic of the Void 1 is one power. Mystic of the Void 2 is three, and replaces 1. They count as known for Ceremony prerequisites.'
-            : 'There is no Oblivion power on your level to choose. Staff will look at this request.')
+            : MYSTIC_DATA.none_left ? 'There is no Oblivion power left that you could choose, so you cannot take this now.'
+            : 'You have no Oblivion dots, so there is no power to choose. Staff will look at this request.')
             + (MYSTIC_DATA.two ? '' : ' Two dots is for Hecata and Lasombra only.');
     }
     mysticSelects.forEach(select => select.addEventListener('change', updateMystic));

@@ -37,7 +37,7 @@
     }
   ],
   "cult_loresheets": {
-    "_comment": "Loresheets, by catalogue id, that staff are asked to check before approving, like the flagged merits above. Never a ban.",
+    "_comment": "Loresheets, by catalogue id, that staff are asked to check before approving, like the flagged merits above. Never a ban. The list is a storyteller ruling (2026-12-31): organized cults and religions, not houses or lineages.",
     "reason": "Cult loresheet: check its restrictions with the player. A missing faction does not rule it out.",
     "ids": [
       "bahari",

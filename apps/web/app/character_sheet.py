@@ -22,7 +22,7 @@ from .cc_background_stories import predator_type_grants
 from .cc_merit_detail import clean_detail
 from .cc_mystic_of_the_void import MYSTIC_OF_THE_VOID, mystic_powers_display
 from .cc_normalize import scrub_unencodable_text, unencodable_text_problem
-from .mystic_spend import (chosen_powers, is_mystic_spend, mystic_spend_notes, mystic_spend_problem, record_powers,
+from .mystic_spend import (chosen_powers, is_merit, is_mystic_spend, mystic_spend_notes, mystic_spend_problem, record_powers,
                            restore_powers)
 
 logger = logging.getLogger(__name__)
@@ -428,7 +428,7 @@ def spend_staleness_problem(spend) -> str | None:
         found = _spend_advantages(data, spend.trait_name, power_name)
         if not spend_owner_text(power_name) and len(found) > 1 and (
                 required_kind(spend.trait_name) or split_name(spend.trait_name)[0]):
-            # The wish list and the bot do not ask whose.
+            # The API does not ask whose, and it may have been clear when this was asked for.
             return (f'{spend.character_name} has more than one {spend.trait_name}, and this request '
                     f'does not say which. Deny it and ask the player to submit a new one from the '
                     f'spend form, which asks')
@@ -482,12 +482,13 @@ def _living_sheet(character_name: str) -> dict | None:
 
 
 def mystic_request(character_name: str, category: str, trait_name: str, power_name: str,
-                   current_dots: int, new_dots: int) -> tuple[str, str, str]:
+                   current_dots: int, new_dots: int, approving: bool = False) -> tuple[str, str, str]:
     """``(trait name, powers, problem)`` for a Mystic of the Void request, as it should be
     stored; any other request is returned as it is."""
     if not is_mystic_spend(category, trait_name):
         return trait_name, power_name, ''
-    problem = mystic_spend_problem(_living_sheet(character_name), trait_name, power_name, current_dots, new_dots)
+    problem = mystic_spend_problem(_living_sheet(character_name), trait_name, power_name, current_dots, new_dots,
+                                   approving)
     return MYSTIC_OF_THE_VOID, ', '.join(chosen_powers(power_name)), problem
 
 
@@ -1293,7 +1294,7 @@ def set_entry_level(data: dict, field: str, item: dict, level: int) -> None:
     """Give an entry of ``data[field]`` a new level; at 0 it leaves the sheet."""
     if level > 0:
         item['level'] = level
-        if level == 1 and item.get('name') == MYSTIC_OF_THE_VOID:
+        if level == 1 and is_merit(item):
             restore_powers(item)
     else:
         remove_entry(data, field, item)

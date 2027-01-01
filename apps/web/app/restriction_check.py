@@ -11,6 +11,8 @@ from typing import Any
 
 from .cc_loresheet_bans import held_loresheets
 from .cc_merit_restrictions import KIND_FLAG, effective_rules, key, review_notes
+from .cc_mystic_of_the_void import MYSTIC_OF_THE_VOID
+from .mystic_spend import is_mystic_spend
 from .shared_contract import load_json
 
 FIELD = 'restrictions_checked'
@@ -29,8 +31,9 @@ def sheet_checks(char_data: Any) -> list[dict]:
                                if ident in CULT_LORESHEETS)]
 
 
-def spend_checks(category: str, *trait_names: str) -> list[dict]:
-    """The same for a spend request, under any of the names it may be approved as."""
+def spend_checks(category: str, *trait_names: str, rules: dict | None = None) -> list[dict]:
+    """The same for a spend request, under any of the names it may be approved as. ``rules``
+    is effective_rules(), for a page that asks about many."""
     if category == 'Loresheet':
         from .character_sheet import _identify_loresheet
         for trait in trait_names:
@@ -40,7 +43,9 @@ def spend_checks(category: str, *trait_names: str) -> list[dict]:
         return []
     if category != 'Advantage (Merit/Background)':
         return []
-    rules = effective_rules()
+    rules = effective_rules() if rules is None else rules
+    # "Mystic of the Void 2", as it may have been typed.
+    trait_names = tuple(MYSTIC_OF_THE_VOID if is_mystic_spend(category, t) else t for t in trait_names)
     found = {key(t): rules[key(t)] for t in trait_names if rules.get(key(t), {}).get('kind') == KIND_FLAG}
     return [{'name': r['name'], 'reason': r['reason']} for r in found.values()]
 
