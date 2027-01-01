@@ -28,7 +28,7 @@ def test_the_page_has_no_in_clan_tick(monkeypatch):
 
 
 def test_staff_see_the_specialties_chosen_at_creation_and_a_damaged_list_still_opens(monkeypatch):
-    for listed, shown in (([{'skill': 'performance', 'name': 'Dance'}, {'skill': 3, 'name': None}], True), (7, False)):
+    for listed, shown in (([{'skill': 'performance', 'name': 'Dance'}], True), ([{'skill': 'performance', 'name': 7}], False), (7, False)):
         sheet = {key: value for key, value in SHEET.items() if key != 'skill_specialties'} | {'skillSpecialties': listed}
         res = _staff(_roster_app(sheet, monkeypatch)).get(f'/roster/{NAME}/edit-sheet')
         page = res.get_data(as_text=True)

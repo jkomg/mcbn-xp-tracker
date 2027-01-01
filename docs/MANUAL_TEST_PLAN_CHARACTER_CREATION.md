@@ -639,6 +639,8 @@ in a dev database.
 | 16.22 | Import a Realm of Darkness sheet over one with nicknamed Havens and a linked Library | The import's review lists what it cannot keep; the rest shows on the approved sheet |
 | 16.23 | On the spend form choose Skill and type one the sheet holds at 3. Switch the category to Loresheet, then back to Skill. Raise New Dots to 5 and leave the trait field again | Current Dots says 3 and New Dots 4. On Loresheet New Dots is 1, and back on Skill 4 again. Your 5 stays |
 | 16.24 | Approve a character from the creator, then open Edit Sheet and add a specialty | The specialties from creation are listed, and all of them are on the sheet afterwards |
+| 16.25 | On the spend form request a Haven without a nickname | A red line says nothing was sent. It goes when you type one |
+| 16.26 | On Edit Sheet, under What Belongs to What, add "Resources 2" from a loresheet; then press View Sheet on the roster page | It is Resources with 2 dots, under that loresheet |
 
 ## Set 17 — Optional coterie pick (#395, #429)
 

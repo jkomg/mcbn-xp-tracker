@@ -14,7 +14,7 @@ from flask import (
 from app import db_service, sheets_sync
 from app.auth import require_staff, get_staff_user
 from app.background_owners import NICKNAME_MAX, apply_owner_form, owner_form
-from app.character_sheet import _merge_cc_specialties, change_sheet, sheet_mark
+from app.character_sheet import _merge_cc_specialties, _skill_key, change_sheet, sheet_mark
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.models import (
     Character, CLANS, AGE_CATEGORIES, SECTS, CONSENT_BASELINE, CONSENT_LEVELS, CONSENT_LEVEL_DESCRIPTIONS,
@@ -1300,7 +1300,10 @@ def _render_editor(char, draft, *, sheet_json=None, state=None, status=200, type
         sheet_data = {}
     # A sheet from the creator keeps its specialties in lists of its own until one is changed.
     with_specialties = dict(sheet_data)
-    _merge_cc_specialties(with_specialties)
+    try:
+        _merge_cc_specialties(with_specialties)
+    except (AttributeError, TypeError):
+        pass    # a damaged list: staff open this page to mend it
     body = render_template(
         'roster/edit_sheet.html',
         char=char,
@@ -1521,8 +1524,15 @@ def edit_skill_specialty(name):
         flash('Living sheet JSON is invalid; fix it in the editor first.', 'danger')
         return redirect(url_for('roster.edit_sheet', name=name))
 
-    skill_key = skill.lower()
-    _merge_cc_specialties(data)      # the creator's own, which the new dict would otherwise hide
+    try:
+        _merge_cc_specialties(data)      # the creator's own, which the new dict would otherwise hide
+    except (AttributeError, TypeError):
+        flash("The sheet's specialties are damaged; fix skillSpecialties in the JSON box first.", 'danger')
+        return redirect(url_for('roster.edit_sheet', name=name))
+    # 'animal_ken', as the sheet looks it up; an entry under another spelling keeps its key to be removed.
+    held = data.get('skill_specialties')
+    skill_key = _skill_key({}, skill) if action == 'add' else (
+        skill.lower() if isinstance(held, dict) and skill.lower() in held else _skill_key(held, skill))
     specialties = data.setdefault('skill_specialties', {}).setdefault(skill_key, [])
     staff = get_staff_user()
 
