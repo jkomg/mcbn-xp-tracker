@@ -1468,7 +1468,11 @@ def draft_delete(draft_id):
             if confirm.lower() != (roster_row.character_name or '').lower():
                 flash('Confirmation name did not match — roster entry was NOT deleted.', 'danger')
                 return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
-            db.session.delete(roster_row)
+            refusal = db_service.delete_refusal(roster_row)
+            if refusal:
+                flash(refusal, 'danger')
+                return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+            db_service.stage_character_delete(roster_row)
 
     # An approved draft is the character's living sheet: deleting it alone, with the
     # character staying, is a change to their sheet and goes into the changelog.

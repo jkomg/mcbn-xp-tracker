@@ -382,15 +382,27 @@ class DBService:
         row = find_character(name)
         if not row:
             raise ValueError(f'Character not found: {name}')
+        self.stage_character_delete(row)
+        db.session.commit()
+
+    def stage_character_delete(self, row) -> None:
+        """Delete a character's row, and any coterie invitations to them, without committing.
+
+        Ask ``delete_refusal`` first: the database refuses to delete a coterie's member.
+        """
         for invitation in list(row.coterie_invitations):    # answered or not, they mean nothing now
             db.session.delete(invitation)
         db.session.delete(row)
-        db.session.commit()
 
-    def coteries_of(self, name: str) -> list[str]:
-        """The names of the coteries a character is a member of, in any state."""
-        row = find_character(name)
-        return sorted(m.coterie.name for m in row.coterie_memberships) if row else []
+    def delete_refusal(self, row) -> str | None:
+        """Why this character can't be deleted yet: they are in a coterie. None when they can.
+
+        Kept short: the bot shows staff only the start of a refusal.
+        """
+        coteries = ' and '.join(sorted(m.coterie.name for m in row.coterie_memberships))
+        return coteries and (
+            f'{row.character_name} is still in {coteries}, so they were NOT deleted. Remove them on the '
+            'coterie\'s Manage page first; backgrounds they donated leave with them.') or None
 
     def rename_character(self, old_name: str, new_name: str) -> None:
         """Rename a character and update all related records atomically."""
