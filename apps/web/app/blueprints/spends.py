@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from flask import (
     Blueprint, render_template, request, redirect, url_for, flash, abort
 )
-from app import db_service, sheets_sync
+from app import db_service, restriction_check, sheets_sync
 from app.auth import require_staff, get_staff_user
 from app.cc_ingrained_powers import CATEGORY as INGRAINED_CATEGORY, ingrained_power_problem
 from app.background_owners import spend_note, spend_owner_text
@@ -176,7 +176,14 @@ def review(row_id):
         power_name_label=power_name_label,
         loresheet_gives=spend_dot_gives(spend),
         mystic_notes=mystic_notes(spend),
+        restriction_checks=restriction_check.spend_checks(
+            spend.spend_category, spend.trait_name, *_close_names(sheet_match)),
     )
+
+
+def _close_names(sheet_match) -> list[str]:
+    """The names staff are offered in place of the one typed."""
+    return [m['name'] for m in sheet_match['close_matches']] if sheet_match and not sheet_match['exact'] else []
 
 
 class SpendApprovalFailed(Exception):
@@ -487,6 +494,13 @@ def approve(row_id):
         flash(problem.single, 'danger')
         return redirect(url_for('spends.review', row_id=row_id))
 
+    checks = restriction_check.spend_checks(spend.spend_category, spend.trait_name)
+    unchecked = restriction_check.refusal(checks, request.form)
+    if unchecked:
+        flash(unchecked, 'danger')
+        return redirect(url_for('spends.review', row_id=row_id))
+    checked = f'{restriction_check.note(checks)}. ' if checks else ''
+
     notes = request.form.get('notes', '')[:1000]
     staff = get_staff_user()
 
@@ -497,7 +511,7 @@ def approve(row_id):
             lambda locked: (
                 f'Approved spend: {locked.trait_name}{rename_note}{_power_note(locked)} '
                 f'({locked.current_dots}→{locked.new_dots}) '
-                f'for {verified_cost} XP. {notes}'
+                f'for {verified_cost} XP. {checked}{notes}'
             ).strip(),
         )
     except ValueError as exc:
@@ -533,7 +547,7 @@ def approve(row_id):
             details=(
                 f'Approved spend: {spend.trait_name}{_power_note(spend)} '
                 f'({spend.current_dots}→{spend.new_dots}) '
-                f'for {verified_cost} XP. {notes}'
+                f'for {verified_cost} XP. {checked}{notes}'
             ).strip() + ('' if sheet_patched else NOT_PATCHED_NOTE),
         )
 
@@ -765,6 +779,11 @@ def bulk_approve():
         problem, verified_cost = _approval_problem(spend, None, bulk=True)
         if problem:
             skipped.append(f'{label} ({problem.bulk})' if problem.bulk else label)
+            continue
+
+        # The tick is given on the request's own page, one request at a time.
+        if restriction_check.spend_checks(spend.spend_category, spend.trait_name):
+            skipped.append(f'{label} (needs its restrictions checked)')
             continue
 
         try:

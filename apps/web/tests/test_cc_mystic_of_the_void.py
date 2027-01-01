@@ -524,7 +524,8 @@ def test_staff_save_of_a_draft_in_review_is_not_held_to_it(app):
 
 def test_approval_is_not_blocked_by_it(app):
     draft_id = _seed_draft(app, status='submitted', character_data=json.dumps(_sheet(_mystic(2, ['Shadow Cloak']), clan='Brujah')))
-    res = approve_post(_staff_client(app), f'/cc-admin/drafts/{draft_id}/approve')
+    res = approve_post(_staff_client(app), f'/cc-admin/drafts/{draft_id}/approve',
+                       data={'restrictions_checked': '1'})      # the tick every cult merit asks for
     assert res.status_code == 302
     assert _status(app, draft_id) == 'approved'
 

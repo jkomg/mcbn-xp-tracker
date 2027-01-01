@@ -24,6 +24,12 @@ from tests.test_spend_approval_atomic import (  # noqa: F401  (mirror is a pytes
 )
 from app.db import DbSpendRequest, db
 
+@pytest.fixture(autouse=True)
+def _no_cult_tick(monkeypatch):
+    """The Bahari stands in for any loresheet here; its tick is test_restriction_check's."""
+    monkeypatch.setattr('app.restriction_check.CULT_LORESHEETS', frozenset())
+
+
 _HELD = dict(
     _SHEET,
     rituals=[{'name': 'Ward vs Ghouls', 'level': 1, 'discipline': 'blood sorcery'},

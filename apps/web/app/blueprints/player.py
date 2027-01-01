@@ -27,6 +27,7 @@ from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, u
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.cc_mystic_of_the_void import mystic_powers_display
 from app.mystic_spend import mystic_form_data
+from app.sheet_import_links import carry_links
 from app.db import AppSetting, CharacterDraft, Coterie, CoterieMember, DbCharacter, db
 from app.name_match import find_character
 from app.wiki_links import CharacterWikiPages
@@ -1458,6 +1459,9 @@ def import_sheet(name):
         # The export knows nothing of Ingrained Discipline: keep the mark on powers an
         # approved spend bought, or they would count toward the rating (#530).
         reconcile_imported_sheet(cc_data, char_row.character_name)
+        # Nor of nicknames and links: staff are shown them on the import, and approval brings
+        # them up to date with the sheet it replaces.
+        carry_links(existing.character_data if existing else None, cc_data)
     except Exception as exc:
         logger.warning('RoD sheet import mapping error for %s: %s', name, exc)
         flash('Could not parse the sheet data. Please contact staff for help.', 'danger')

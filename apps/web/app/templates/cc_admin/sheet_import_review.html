@@ -38,6 +38,16 @@
   </div>
   {% endif %}
 
+  {% if lost_links %}
+  <div class="alert alert-warning py-2 small" data-testid="lost-links">
+    <strong>Nicknames and links this import can't keep.</strong>
+    The others are carried over. After approving, set these on Edit Sheet, under What Belongs to What.
+    <ul class="mb-0 mt-1">
+      {% for line in lost_links %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
   {% if loresheet_ban_violations %}
   <div class="alert alert-danger py-2 small" data-testid="loresheet-ban-violations">
     <strong>This import holds loresheets that are banned.</strong>
@@ -151,6 +161,7 @@
               </label>
             </div>
             {% endif %}
+            {% include "approvals/_restriction_check.html" %}
             <button type="submit" class="btn btn-success" data-loading-text="Approving…">Approve Import</button>
           </form>
         </div>

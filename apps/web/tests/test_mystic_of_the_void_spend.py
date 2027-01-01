@@ -82,12 +82,12 @@ def test_bought_approved_raised_and_reversed(monkeypatch):
     staff = _staff(app)
     review = staff.get('/spends/2').get_data(as_text=True)
     assert re.search(r'Powers chosen:</strong>\s*Arms of Ahriman', review)
-    staff.post('/spends/2/approve', data={'verified_cost': 3})
+    staff.post('/spends/2/approve', data={'verified_cost': 3, 'restrictions_checked': '1'})
     assert [(m['name'], m['level'], m['powers']) for m in _merits(app)] == [(MERIT, 1, ['Arms of Ahriman'])]
 
     _page, pending = _ask(app, THREE, trait='Mystic of the Void 2', current=1, new=2)
     assert pending == [(MERIT, ', '.join(THREE))]
-    staff.post('/spends/3/approve', data={'verified_cost': 3})
+    staff.post('/spends/3/approve', data={'verified_cost': 3, 'restrictions_checked': '1'})
     assert [(m['level'], m['powers']) for m in _merits(app)] == [(2, THREE)]      # 2 replaces 1
 
     staff.post('/spends/3/reverse', data={'notes': 'n'})
@@ -102,7 +102,7 @@ def test_a_refused_request_is_not_stored(monkeypatch):
     assert pending == [] and 'Hecata and Lasombra only' in page
 
 
-@pytest.mark.parametrize('path, data', [('/spends/1/approve', {'verified_cost': 3}), ('/spends/bulk-approve', {'spend_ids': ['1']})])
+@pytest.mark.parametrize('path, data', [('/spends/1/approve', {'verified_cost': 3, 'restrictions_checked': '1'}), ('/spends/bulk-approve', {'spend_ids': ['1']})])
 def test_approval_checks_again(path, data, monkeypatch):
     app = _roster_app(_sheet(), monkeypatch)
     _ask(app, ['Arms of Ahriman'])

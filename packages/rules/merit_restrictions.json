@@ -35,5 +35,25 @@
       "kind": "flag",
       "reason": "Cult merit or flaw: staff confirm the cult and its faction with the player."
     }
-  ]
+  ],
+  "cult_loresheets": {
+    "_comment": "Loresheets, by catalogue id, that staff are asked to check before approving, like the flagged merits above. Never a ban.",
+    "reason": "Cult loresheet: check its restrictions with the player. A missing faction does not rule it out.",
+    "ids": [
+      "bahari",
+      "cainite-heresy",
+      "cult-of-mithras",
+      "church-of-set",
+      "cult-of-shalim",
+      "gehenna-cults",
+      "servitor-of-irad",
+      "child-of-the-angel-michael",
+      "ashfinders",
+      "meneleans",
+      "one-true-way",
+      "blood-asceticism",
+      "spear-of-orthia",
+      "starfall-ranch"
+    ]
+  }
 }

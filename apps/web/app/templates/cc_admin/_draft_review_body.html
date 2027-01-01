@@ -138,7 +138,7 @@
   {% if merit_notes.flags %}
   <div class="alert alert-info py-2 small" data-testid="merit-restriction-flags">
     <strong>Flagged for staff review.</strong>
-    Allowed at creation, but staff asked to look at these. This does not block approval or change the draft.
+    Allowed at creation, but staff asked to look at these. Approving asks you to tick that you checked them.
     <ul class="mb-0 mt-1">
       {% for f in merit_notes.flags %}
       <li><strong>{{ f.name }}</strong>{% if f.level %} ({{ f.level }} dot{{ '' if f.level == 1 else 's' }}){% endif %}{% if f.granted %} <span class="badge bg-secondary">granted</span>{% endif %}{% if f.reason %} — {{ f.reason }}{% endif %}</li>

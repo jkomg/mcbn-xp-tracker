@@ -1,0 +1,12 @@
+{# The storyteller's tick for flagged items (restriction_check.py). `restriction_checks` lists them. #}
+{% if restriction_checks %}
+<div class="alert alert-warning py-2 mb-3 small" data-testid="restriction-check">
+    <ul class="mb-2 ps-3">
+        {% for c in restriction_checks %}<li><strong>{{ c.name }}</strong>{% if c.reason %}: {{ c.reason }}{% endif %}</li>{% endfor %}
+    </ul>
+    <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="restrictions_checked" id="restrictions_checked" value="1" required>
+        <label class="form-check-label" for="restrictions_checked">I checked the restrictions. This is logged.</label>
+    </div>
+</div>
+{% endif %}
