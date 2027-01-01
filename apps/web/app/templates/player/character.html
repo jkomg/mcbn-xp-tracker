@@ -1648,16 +1648,26 @@ document.addEventListener('DOMContentLoaded', function() {
                 const e = OWNER_DATA.entries.find(e => e.name === ownerKey(lookupName) && e.owner === belongsToSelect.value);
                 return e ? e.level : 0;
             }
-            const m = merits.find(m => m.name && m.name.toLowerCase() === lookupName.toLowerCase());
+            const named = name => merits.find(m => m.name && m.name.trim().toLowerCase() === name);
+            let m = named(lookupName.toLowerCase());
+            if (!m && isStunning()) {       // Beautiful's dots count toward it (looks.py); a Siren's has no entry
+                m = named('beautiful') || (SHEET_DATA.predator_type_grants || []).find(
+                    g => g && g.name === 'Beautiful' && !(SHEET_DATA.lost_grants || []).includes('predator:beautiful'));
+            }
             return m ? (m.level || 0) : null;
         }
         return null;
     }
 
+    // Each comes at one rating only: Beautiful is 2 dots and Stunning 4 (looks.py).
+    const isStunning = () => traitNameInput.value.trim().toLowerCase() === 'stunning';
+    const fixedDots = () => spendCategory.value !== 'Advantage (Merit/Background)' || !traitNameInput ? null
+        : isStunning() ? 4 : traitNameInput.value.trim().toLowerCase() === 'beautiful' ? 2 : null;
+
     // One more than the current dots, until the player asks for more than that themselves.
     function raiseNewDots() {
         if (newDots.disabled) return;
-        const next = (parseInt(currentDots.value) || 0) + 1;      // 1 where current is fixed at 0
+        const next = fixedDots() || (parseInt(currentDots.value) || 0) + 1;      // 1 where current is fixed at 0
         if (newDots.value !== (newDots.dataset.autofilled || '1') && parseInt(newDots.value) >= next) return;
         newDots.value = Math.min(next, parseInt(newDots.max));
         newDots.dataset.autofilled = newDots.value;
@@ -1679,6 +1689,9 @@ document.addEventListener('DOMContentLoaded', function() {
             // Left over from the last trait, not typed by the player.
             currentDots.value = 0;
             delete currentDots.dataset.autofilled;
+            raiseNewDots();
+            calcCost();
+        } else {
             raiseNewDots();
             calcCost();
         }
@@ -1733,7 +1746,7 @@ document.addEventListener('DOMContentLoaded', function() {
         traitNameInput.value = WISH.trait_name;
         traitNameInput.dispatchEvent(new Event('input'));
         autofillCurrentDots();
-        newDots.value = WISH.new_dots;
+        newDots.value = fixedDots() || WISH.new_dots;
         newDots.dispatchEvent(new Event('input'));
         document.getElementById('justification').value = WISH.justification;
     }

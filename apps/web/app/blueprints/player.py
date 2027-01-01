@@ -886,8 +886,10 @@ def convert_wish_list_item(name, item_id):
     # its powers: the spend form asks, so it is opened with the item filled in.
     power_name = item.power_name
     if item.spend_category == 'Advantage (Merit/Background)':
-        from app.character_sheet import spend_owner_for
+        from app.character_sheet import looks_request_problem, spend_owner_for
         owner, problem = spend_owner_for(name, item.trait_name, '', raising=item.current_dots > 0)
+        problem = problem or looks_request_problem(
+            name, item.spend_category, item.trait_name, item.current_dots, item.new_dots)
         if problem or is_mystic_spend(item.spend_category, item.trait_name):
             flash(f'{item.trait_name} needs one more choice. Make it in the form below, then submit.', 'info')
             return redirect(url_for('player.character', name=name, wish=item.id, _anchor='spend-form'))

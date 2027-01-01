@@ -11,7 +11,14 @@
   background typed as "Resources 2" is Resources at 2 dots.
 - **A loresheet dot can't be paid for twice in the creator.** One bought with Freebies could be
   bought again with Starting XP, or the other way round, and the second payment gave nothing.
-  Each step now says the dot is already held. A sheet that has both shows the dot once.
+  Each step now says the dot is already held. A sheet that has both shows the dot once. The
+  spend form and the bot refuse a request for a loresheet dot the sheet already has, as
+  approval does.
+- **XP turns Beautiful into Stunning.** Stunning takes Beautiful's place and its 2 dots count, so
+  the upgrade is 6 XP, with Starting XP in the creator and with an XP request afterwards, a
+  Siren's Beautiful included. Reversing it gives Beautiful back. Before, the creator refused it
+  and an approved request left both on the sheet. Beautiful is only ever 2 dots and Stunning 4,
+  and a request for anything else, or from the wrong Current Dots, is refused with the reason.
 - **The spend form fills in New Dots.** When it reads Current Dots off the sheet, or the
   player types them, New Dots becomes one more, unless the player already asked for more. The
   "This is an In-Clan Discipline" tick is gone from the spend and wish list forms: the

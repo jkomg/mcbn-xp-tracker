@@ -31,6 +31,7 @@ import re
 import uuid
 from typing import Any, Iterator, NamedTuple
 
+from .looks import holds_stunning
 from .cc_background_stories import SPHERES, loresheet_grants, predator_type_grants
 from .cc_merit_detail import clean_text_detail, with_detail
 from .cc_normalize import scrub_unencodable_text
@@ -232,8 +233,9 @@ def _predator_id(grant: dict) -> str:
 
 
 def less_lost_grants(data: dict) -> dict:
-    """The sheet without what its predator type gave and staff removed. For reading only."""
-    lost = _lost(data)
+    """The sheet without what its predator type gave and staff removed, or the player raised
+    under another name (a Siren's Beautiful, now Stunning). For reading only."""
+    lost = _lost(data) | ({'predator:beautiful'} if holds_stunning(data) else set())
     return {**data, 'predator_type_grants': [
         g for g in predator_type_grants(data) if _predator_id(g) not in lost]} if lost else data
 

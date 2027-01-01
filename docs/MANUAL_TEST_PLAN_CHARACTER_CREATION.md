@@ -641,7 +641,10 @@ in a dev database.
 | 16.24 | Approve a character from the creator, then open Edit Sheet and add a specialty | The specialties from creation are listed, and all of them are on the sheet afterwards |
 | 16.25 | On the spend form request a Haven without a nickname | A red line says nothing was sent. It goes when you type one |
 | 16.26 | On Edit Sheet, under What Belongs to What, add "Resources 2" from a loresheet; then press View Sheet on the roster page | It is Resources with 2 dots, under that loresheet |
-| 16.27 | In the creator, buy a loresheet dot with Freebies, then open the same loresheet under Starting XP | The dot is greyed out and says you already have it, bought with Freebies |
+| 16.27 | In the creator, buy a loresheet dot with Freebies, then open the same loresheet under Starting XP | The dot is greyed out and says you already have it, bought with Freebies. The other way round works the same |
+| 16.28 | In the creator, take Beautiful with Freebies, then open the merits under Starting XP | Stunning says it replaces Beautiful and costs 6 XP. Bought, only Stunning is on the sheet. Undo brings Beautiful back |
+| 16.29 | On the spend form of a character with Beautiful, choose Advantage and type Stunning. Submit, approve, then reverse it | Current Dots says 2, New Dots 4, cost 6 XP. Approved, Stunning is listed and Beautiful is gone. Reversed, Beautiful is back |
+| 16.30 | On the spend form ask for a loresheet dot the sheet already has | It is refused and says the character already has it |
 
 ## Set 17 — Optional coterie pick (#395, #429)
 

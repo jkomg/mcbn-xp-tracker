@@ -92,7 +92,11 @@ export const excludesOf = (name: string): string[] => {
  */
 export const GRANT_UPGRADES: Readonly<Record<string, readonly string[]>> = { Stunning: ["Beautiful"] }
 
-/** Names a loresheet grant has replaced, for displays to hide. */
+/**
+ * Names a greater merit has replaced, for displays to hide. Starting XP and XP
+ * requests upgrade the same way: the Stunning they buy takes Beautiful's place
+ * (ruling of 2027-01-01), which for a Siren's Beautiful only a display can do.
+ */
 export const supersededByGrants = (granted: readonly { name: string }[]): Set<string> =>
     new Set(granted.flatMap((g) => GRANT_UPGRADES[g.name] ?? []))
 
@@ -154,7 +158,7 @@ export const listsWithGrants = (
 ): GrantedLists => {
     const lists = listsWithPredatorTypeGrants(character)
     const granted = loresheetGrantLists(character)
-    const replaced = supersededByGrants(granted.merits)
+    const replaced = supersededByGrants([...lists.merits, ...granted.merits])
     return {
         backgrounds: [...lists.backgrounds, ...granted.backgrounds],
         merits: [...lists.merits.filter((m) => !replaced.has(m.name)), ...granted.merits],

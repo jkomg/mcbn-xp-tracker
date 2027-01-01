@@ -22,6 +22,7 @@ from .cc_background_stories import predator_type_grants
 from .cc_merit_detail import clean_detail
 from .cc_mystic_of_the_void import MYSTIC_OF_THE_VOID, mystic_powers_display
 from .cc_normalize import scrub_unencodable_text, unencodable_text_problem
+from .looks import became, entry_fields, level_down, look, request_problem, upgraded_entries
 from .mystic_spend import (chosen_powers, is_merit, is_mystic_spend, mystic_spend_notes, mystic_spend_problem, record_powers,
                            restore_powers)
 
@@ -159,7 +160,13 @@ def _spend_advantages(data: dict, trait_name: str, power_name: str) -> list[dict
     cannot disagree. Entries of the effective name; where a character has the same item for
     two owners (a Library in each Haven), only those of the owner the spend names.
     """
+    return _named_advantages(data, trait_name, power_name) or upgraded_entries(data, trait_name)
+
+
+def _named_advantages(data: dict, trait_name: str, power_name: str) -> list[dict]:
+    """Those of its own name: a Stunning that is still Beautiful is not one."""
     return spend_entries(data, trait_name, power_name, _effective_advantage_name(trait_name, power_name))
+
 
 _SHEET_MARKER_START = '<!-- CHARACTER_SHEET -->'
 _SHEET_MARKER_END = '<!-- /CHARACTER_SHEET -->'
@@ -490,6 +497,19 @@ def mystic_request(character_name: str, category: str, trait_name: str, power_na
     problem = mystic_spend_problem(_living_sheet(character_name), trait_name, power_name, current_dots, new_dots,
                                    approving)
     return MYSTIC_OF_THE_VOID, ', '.join(chosen_powers(power_name)), problem
+
+
+def looks_request_problem(character_name: str, category: str, trait_name: str, current_dots: int, new_dots: int) -> str:
+    """Why a request for Beautiful or Stunning cannot stand, or ''."""
+    if category != 'Advantage (Merit/Background)' or not look(trait_name):
+        return ''
+    return request_problem(_load_approved_sheet_data(character_name), trait_name, current_dots, new_dots)
+
+
+def held_loresheet_dot(character_name: str, trait_name: str, dot: int) -> str | None:
+    """The loresheet dot a request asks for, in words, when the sheet already holds it."""
+    data = _load_approved_sheet_data(character_name)
+    return _held_loresheet_dot(data, trait_name, dot) if data is not None else None
 
 
 def mystic_notes(spend) -> list[str]:
@@ -921,6 +941,7 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
         for item in _spend_advantages(data, trait_name, power_name):
             own_id(data, item)
             item['level'] = new_dots
+            item.update(entry_fields(trait_name))      # Beautiful, raised, is Stunning
             if is_mystic_spend(category, trait_name):
                 record_powers(item, power_name)
             return True
@@ -940,6 +961,7 @@ def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, ne
             'type': 'merit',
         }
         entry.update(new_entry_fields(data, trait_name, power_name))
+        entry.update(entry_fields(trait_name))
         if is_mystic_spend(category, trait_name):
             record_powers(entry, power_name)
         data.setdefault(array_name, []).append(entry)
@@ -1150,7 +1172,7 @@ def _reversible_advantages(data: dict, trait_name: str, power_name: str) -> list
     not found, and staff choose: _custom_entries in spend_reversal.py offers the entries of
     its name, and the page a refund alone. Nothing is guessed here.
     """
-    meant = _spend_advantages(data, trait_name, power_name)
+    meant = _named_advantages(data, trait_name, power_name) or became(data, trait_name)
     if split_name(trait_name)[0] and not spend_owner_text(power_name):
         # Bought before nicknames, or through the bot: never one a later request created.
         meant = [m for m in meant if not made_by_a_named_request(m)]
@@ -1292,6 +1314,7 @@ def _rating_slots(data: dict, spend, power_name: str) -> list[_RatingSlot]:
 
 def set_entry_level(data: dict, field: str, item: dict, level: int) -> None:
     """Give an entry of ``data[field]`` a new level; at 0 it leaves the sheet."""
+    level = level_down(data, item, level)
     if level > 0:
         item['level'] = level
         if level == 1 and is_merit(item):

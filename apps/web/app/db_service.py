@@ -1211,7 +1211,9 @@ class DBService:
         Raises ValueError if the cost calculation fails, or if a fixed-trait
         vital's current_dots contradicts the character sheet.
         """
-        from app.character_sheet import character_vital_rating, mystic_request, priced_spend_category
+        from app.character_sheet import (
+            character_vital_rating, held_loresheet_dot, looks_request_problem, mystic_request, priced_spend_category,
+        )
         from app.xp_rules import calculate_xp_cost
 
         # Fixed-trait vitals (Humanity, Blood Potency) are stored on the sheet
@@ -1249,6 +1251,14 @@ class DBService:
             character_name, spend_category, trait_name, power_name, current_dots, new_dots)
         if problem:
             raise ValueError(f'{problem}. Its powers are chosen on the spend request form, on the character page')
+
+        problem = looks_request_problem(character_name, spend_category, trait_name, current_dots, new_dots)
+        if problem:
+            raise ValueError(problem)
+        # Approval refuses it too (#590); saying so here saves the player the wait.
+        held = held_loresheet_dot(character_name, trait_name, new_dots) if spend_category == 'Loresheet' else None
+        if held:
+            raise ValueError(f'{character_name} already has {held} on the sheet')
 
         # Trade Among Equals prices its one Discipline in-clan (#480).
         xp_cost = calculate_xp_cost(

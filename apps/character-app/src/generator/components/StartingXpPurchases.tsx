@@ -31,6 +31,7 @@ import {
     purchasableAdvantages,
     PurchaseKind,
     removeCcPurchase,
+    replacedByBuying,
     setCcPurchaseDetail,
     setCcPurchasePowers,
     ritualProblem,
@@ -440,10 +441,11 @@ export default function StartingXpPurchases({ tab, character, onChange, remainin
                     const note = cap !== null || isFlagged(restrictions, m.name)
                         ? restrictionNote(restrictions, m.name)
                         : null
+                    const replaces = replacedByBuying(character, m.name)
                     return (
                         <ItemRow
                             key={m.name}
-                            title={level ? `${m.name} (have ${level})` : m.name}
+                            title={replaces ? `${m.name} (replaces ${replaces} ${level})` : level ? `${m.name} (have ${level})` : m.name}
                             detail={note ? `${m.summary} — ${note}` : m.summary}
                             problem={problem}
                         >

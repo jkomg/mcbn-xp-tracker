@@ -46,7 +46,7 @@ def test_submitting_it_takes_the_item_off_the_list(monkeypatch):
     assert left == 0 and len(spends) == 1 and 'Loft' in spends[0][1]
 
 
-@pytest.mark.parametrize('trait, havens, says', [('Beautiful', (), ''), ('Library', (LOFT,), 'Haven (Loft)')])
+@pytest.mark.parametrize('trait, havens, says', [('Bloodhound', (), ''), ('Library', (LOFT,), 'Haven (Loft)')])
 def test_any_other_item_is_requested_at_once(trait, havens, says, monkeypatch):
     app, player = _wishing(monkeypatch, trait, *havens)
     player.post(f'/player/{NAME}/wishlist/1/spend')
@@ -57,6 +57,6 @@ def test_any_other_item_is_requested_at_once(trait, havens, says, monkeypatch):
 def test_another_request_leaves_the_list_alone(monkeypatch):
     app, player = _wishing(monkeypatch, 'Haven')
     for wish in ('1', '99', 'x'):
-        player.post(f'/player/{NAME}/spend', data={'spend_category': ADVANTAGE, 'trait_name': 'Beautiful', 'current_dots': 0,
+        player.post(f'/player/{NAME}/spend', data={'spend_category': ADVANTAGE, 'trait_name': 'Bloodhound', 'current_dots': 0,
                                                    'new_dots': 1, 'justification': 'x', 'wish': wish})
     assert _stored(app)[1] == 1

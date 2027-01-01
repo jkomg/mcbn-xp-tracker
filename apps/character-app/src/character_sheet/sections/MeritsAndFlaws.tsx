@@ -103,7 +103,7 @@ const MeritsAndFlaws = ({ options }: MeritsAndFlawsProps) => {
 
     // Combine regular merits with predator type merits (both automatic and picked)
     const allMerits = useMemo(() => {
-        const replaced = supersededByGrants(granted.merits)
+        const replaced = supersededByGrants([...character.merits, ...granted.merits])
         const regularMerits = character.merits.filter((merit) => !replaced.has(merit.name)).map((merit) => ({
             merit,
             isFromPredatorType: false,

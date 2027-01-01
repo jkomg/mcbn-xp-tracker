@@ -23,7 +23,7 @@ from app.xp_rules import validate_spend_request
 from app.character_sheet import (
     stage_character_patch, find_trait_sheet_match, subcategory_label_for_trait,
     character_has_specialty, spend_advantage_sheet_level, spend_staleness_problem, priced_spend_category,
-    already_held_purchase,
+    already_held_purchase, looks_request_problem,
     mystic_notes,
     mystic_request,
 )
@@ -259,6 +259,10 @@ def _approval_problem(spend, verified_cost, *, bulk=False, corrected=False,
                 'spend request that has not been approved yet.',
                 'dependency not yet approved',
             ), verified_cost
+
+    looks = looks_request_problem(name, spend.spend_category, spend.trait_name, spend.current_dots, spend.new_dots)
+    if looks:
+        return _Problem(f'Cannot approve — {looks}. Deny it and ask the player to submit a new one.', looks), verified_cost
 
     # A request made from a rating the sheet no longer holds would overwrite later
     # progress and charge for the wrong step (the same trait approved in between).

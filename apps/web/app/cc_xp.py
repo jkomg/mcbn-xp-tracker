@@ -10,6 +10,7 @@ browser app and the draft JSON is client-authored.
 """
 from .cc_loresheet_effects import pick_index
 from .cc_normalize import known_cc_age_category
+from .looks import BEAUTIFUL, holds_stunning
 from .shared_contract import load_json
 from .xp_rules import XP_COSTS
 
@@ -412,7 +413,9 @@ def purchase_rows(character_data: dict) -> list[dict]:
             item = _sheet_item(character_data, f'{kind}s', name)
             level = _as_int(item.get('level')) if item else 0
             if item is None:
-                mismatch = 'Not on the sheet.'
+                # A Beautiful bought here and then raised is on the sheet as Stunning.
+                raised = name == BEAUTIFUL and holds_stunning(character_data)
+                mismatch = None if raised else 'Not on the sheet.'
             elif level > paid_up_to.get(name, 0):
                 mismatch = (f'The sheet has {level} dots, but this accounts for '
                             f'{paid_up_to.get(name, 0)}. Check the rest comes from the predator type.')

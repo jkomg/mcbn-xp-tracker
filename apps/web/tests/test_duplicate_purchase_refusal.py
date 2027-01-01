@@ -13,6 +13,7 @@ interleave the twin's approval between the route's early checks and its locked r
 """
 import html
 import json
+from unittest import mock
 
 import pytest
 
@@ -71,13 +72,17 @@ _REPEAT = {
 
 def _submit(app, category, trait, power='', new=1, current=None):
     """A request through the player's own form. A Discipline is bought a dot at a time (new-1 to
-    new); a ritual, formula or loresheet dot is priced by the dot bought alone (from 0)."""
+    new); a ritual, formula or loresheet dot is priced by the dot bought alone (from 0).
+
+    The form refuses a loresheet dot the sheet holds (test_looks.py). Approval, tested here,
+    still has to for a request sent before the sheet held it, so that one check is off."""
     if current is None:
         current = new - 1 if 'Discipline' in category else 0
-    resp = _player(app).post(f'/player/{NAME}/spend', data={
-        'spend_category': category, 'trait_name': trait, 'power_name': power,
-        'justification': 'Downtime study', 'current_dots': str(current),
-        'new_dots': str(new)}, follow_redirects=True)
+    with mock.patch('app.character_sheet.held_loresheet_dot', return_value=None):
+        resp = _player(app).post(f'/player/{NAME}/spend', data={
+            'spend_category': category, 'trait_name': trait, 'power_name': power,
+            'justification': 'Downtime study', 'current_dots': str(current),
+            'new_dots': str(new)}, follow_redirects=True)
     assert b'Spend request submitted' in resp.data, resp.data.decode()[:2000]
 
 
