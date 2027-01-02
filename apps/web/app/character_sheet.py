@@ -391,6 +391,12 @@ def _existing_rating(data: dict, category: str, trait_name: str, power_name: str
                     break
             if raw is not None:
                 break
+        if type(raw) is int:
+            # A predator type can give or pick more dots of it than the sheet's own entry
+            # has; the sheet and the spend form show the higher rating.
+            merits, _ = _with_predator_entries(data, [], [])
+            raw = max([raw, *(m['level'] for m in merits
+                              if m['name'].lower() == key and type(m.get('level')) is int)])
     elif category in _VITAL_SHEET_FIELDS:
         raw = data.get(_VITAL_SHEET_FIELDS[category])
     if raw is None or isinstance(raw, bool):

@@ -11,7 +11,7 @@ import subprocess
 import pytest
 
 from app.character_sheet import _generate_stats_markdown, sheet_advantages
-from tests.test_spend_approval_atomic import NAME, _app, _player, _seed
+from tests.test_spend_approval_atomic import NAME, _app, _approve, _player, _seed, _state
 
 _POWER = {'summary': '', 'rouseChecks': 0}
 SHEET = {
@@ -105,3 +105,16 @@ def test_resources_without_a_sheet_goes_back_to_the_sheet_page():
     resp = player.get(f'/player/{NAME}/resources')
     assert resp.status_code == 302 and resp.headers['Location'].endswith('/sheet')
     assert 'Current resources</a>' not in player.get(f'/player/{NAME}/sheet').get_data(as_text=True)
+
+
+@pytest.mark.parametrize('current, status, level', [(3, 'Approved', 4), (1, 'Pending', 1)])
+def test_approval_agrees_with_the_form_when_a_predator_pick_is_above_the_sheets_own_entry(current, status, level):
+    app = _app()
+    _seed(app, {**SHEET, 'backgrounds': [{'name': 'Contacts', 'level': 1, 'type': 'merit'}]})
+    _player(app).post(f'/player/{NAME}/spend', data={
+        'spend_category': 'Advantage (Merit/Background)', 'trait_name': 'Contacts',
+        'current_dots': current, 'new_dots': current + 1, 'justification': 'Favours'})
+    _approve(app)
+    state = _state(app)
+    assert state['statuses'] == [status]
+    assert json.loads(state['sheet'])['backgrounds'][0]['level'] == level
