@@ -30,8 +30,8 @@ Remorse resource updates, excluding automatic combat/conflict resolution (#396).
 Add `character_resources`, keyed by roster character integer FK, with Hunger,
 Willpower superficial damage, Willpower aggravated damage, Stains, a revision
 counter and updated timestamp. Keep Humanity, Blood Potency and Willpower total
-in approved sheet JSON. Resource APIs return a composed view. Player-authorized
-Humanity edits and Remorse update that existing sheet value in the same database
+in approved sheet JSON. Resource APIs return a composed view. Staff-authorized
+Humanity corrections and Remorse update that existing sheet value in the same database
 transaction as resource changes and audit entries; they do not create a second
 Humanity column. These edits must preserve unrelated JSON and synchronize with
 XP approvals, imports and staff sheet edits.
@@ -141,3 +141,13 @@ without its Hunger cost. No receipt pruning is implemented.
 
 This change does not add combat, recovery or external sheet synchronization. Web
 verification uses route tests and isolated Jinja rendering, not browser coverage.
+
+## Owner ruling after independent review
+
+The owner confirmed that players buy Humanity increases through XP and cannot
+edit Humanity directly. Staff corrections and automatic Remorse losses remain
+allowed. The resource form renders Humanity read-only for players; both web and
+bot API routes pass server-verified staff capability to the operation service.
+The default service capability is false and no request field can grant it.
+Unchanged Humanity is accepted when a player saves other tracks. Attempts to
+change it directly are refused before any resource, receipt or audit write.

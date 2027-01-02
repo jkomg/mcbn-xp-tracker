@@ -3,7 +3,9 @@
 Open a character's living sheet, then **Current resources**. Confirm the current
 Hunger, superficial and aggravated Willpower damage, Stains and Humanity before
 using saved rolls. Unknown tracks are blank; setup does not assume zero. Players
-may edit their own tracks, and staff may correct them. Every change is audited.
+may edit their own Hunger, Willpower damage and Stains. Humanity is read-only
+for players: buy increases through XP spends; staff corrections and automatic
+Remorse loss still apply. Every change is audited.
 Humanity changes from edits or Remorse also appear in the sheet changelog.
 Rouse and Remorse buttons use the saved values; save any edits before rolling.
 
@@ -35,7 +37,8 @@ The server verifies owner or staff access; unauthorised requests return 403.
 - `edit`: requires integer hunger (0–5), superficial and aggravated damage
   (nonnegative, sum no greater than Willpower total), stains (0–10), humanity
   (0–10), plus `previousHumanity` from the displayed state to detect a stale
-  sheet edit. All four transient tracks must be explicitly confirmed for setup.
+  sheet edit. A different Humanity value requires verified staff access (403 for
+  players); echo the displayed value when saving other tracks. All four transient tracks must be explicitly confirmed for setup.
 - `rouse`: optional boolean `reroll`, using the existing manual eligibility choice.
 - `remorse`: requires saved Stains greater than zero.
 - `roll`: pool (1–30), optional difficulty (1–15), specialty flag, surge flag,

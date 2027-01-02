@@ -46,3 +46,17 @@ applicable Rouse purposes as required by the owner's ruling.
 #### Scenario: Missing current resources
 - **WHEN** a resource-changing roll targets an uninitialized character
 - **THEN** the system requests setup without rolling or changing resources
+
+### Requirement: Humanity edits require staff
+
+The system SHALL refuse direct player Humanity changes in both the web resource
+form and bot API. Humanity increases through approved XP purchases and Humanity
+loss from Remorse SHALL continue to work. Verified staff SHALL correct Humanity.
+
+#### Scenario: Player submits a changed Humanity value
+- **WHEN** a player changes Humanity through a resource edit, including a forged form
+- **THEN** the server refuses the entire operation without changing state
+
+#### Scenario: Staff corrects Humanity
+- **WHEN** verified staff submit a resource edit with corrected Humanity
+- **THEN** the correction commits with its audit and sheet changelog entry

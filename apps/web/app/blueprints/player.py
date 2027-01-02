@@ -1554,7 +1554,8 @@ def resources(name):
                         payload[field] = int(payload[field])
                     except ValueError:
                         raise ResourceError(f'{field} must be an integer') from None
-            result = operate(char, get_player_discord_id() or session.get('staff_user') or 'staff', payload, 'web')
+            result = operate(char, get_player_discord_id() or session.get('staff_user') or 'staff', payload, 'web',
+                             allow_humanity_edit=check_is_staff())
             outcome = result['outcome']
             message = 'Resources saved.'
             if outcome:
@@ -1568,4 +1569,5 @@ def resources(name):
         if request.method == 'POST':
             return redirect(url_for('player.resources', name=name))
         return str(exc), exc.status
-    return render_template('player/resources.html', char=char, resources=current, operation_id=str(uuid4()))
+    return render_template('player/resources.html', char=char, resources=current, operation_id=str(uuid4()),
+                           can_edit_humanity=check_is_staff())

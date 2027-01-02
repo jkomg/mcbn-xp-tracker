@@ -46,7 +46,7 @@ def state(character_id):
                 humanity=data['humanity'], willpower=data['willpower'])
 
 
-def operate(char, actor, payload, source):
+def operate(char, actor, payload, source, *, allow_humanity_edit=False):
     """Caller authenticates actor. Commit state, receipt and audit together."""
     key = payload.get('operationId')
     if not isinstance(key, str) or not 1 <= len(key) <= 100:
@@ -79,6 +79,8 @@ def operate(char, actor, payload, source):
                                ('aggravated', data['willpower']), ('stains', 10)]:
             after[field] = integer(payload.get(field), field, maximum)
         after['humanity'] = integer(payload.get('humanity'), 'humanity', 10)
+        if after['humanity'] != before['humanity'] and not allow_humanity_edit:
+            raise ResourceError('Humanity is read-only for players; buy increases with XP or ask staff for a correction', 403)
         if after['superficial'] + after['aggravated'] > data['willpower']:
             raise ResourceError('Willpower damage exceeds the track')
     elif kind == 'rouse':

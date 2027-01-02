@@ -225,7 +225,7 @@ def test_real_import_approval_preserves_play_humanity():
     app = _app()
     _seed(app, _sheet(flaws=[], humanity=7, willpower=5))
     player = _player(app)
-    response = player.post(f'/player/{NAME}/resources', data=dict(kind='edit',
+    response = _staff(app).post(f'/player/{NAME}/resources', data=dict(kind='edit',
         operationId='setup-import', revision='0', previousHumanity='7', hunger='2',
         superficial='1', aggravated='0', stains='0', humanity='5'))
     assert response.status_code == 302
@@ -277,3 +277,40 @@ def test_draft_roster_delete_clears_resources_and_receipts(client, monkeypatch, 
     assert CharacterResources.query.count() == 0
     assert CharacterResourceOperation.query.count() == 0
     assert DbCharacter.query.count() == 0
+
+
+@pytest.mark.parametrize('humanity', [0, 6, 8, 10])
+def test_players_cannot_directly_change_humanity(client, humanity):
+    from app.db import CharacterResources, CharacterResourceOperation
+    response = post(client, humanity=humanity, allowHumanityEdit=True, isStaff=True)
+    assert response.status_code == 403
+    assert json.loads(CharacterDraft.query.one().character_data)['humanity'] == 7
+    assert CharacterResources.query.count() == 0
+    assert CharacterResourceOperation.query.count() == 0
+    assert DbAuditLog.query.count() == 0
+
+
+def test_staff_can_correct_humanity_and_change_is_visible(client):
+    from app.changelog import get_changelog
+    response = post(client, humanity=9, requesterDiscordId='999999999999999999')
+    assert response.status_code == 200
+    assert json.loads(CharacterDraft.query.one().character_data)['humanity'] == 9
+    entries, _ = get_changelog(DbCharacter.query.one())
+    assert 'Humanity changed from 7 to 9' in json.dumps(entries)
+
+
+def test_web_humanity_is_readonly_and_forged_change_is_refused():
+    from tests.test_ingrained_powers import _app, _seed, _sheet, _player, _staff, NAME
+    import re
+    app = _app()
+    _seed(app, _sheet(flaws=[], humanity=7, willpower=5))
+    player = _player(app)
+    page = player.get(f'/player/{NAME}/resources').get_data(as_text=True)
+    field = re.search(r'<input[^>]*name="humanity"[^>]*>', page).group()
+    assert 'readonly' in field
+    player.post(f'/player/{NAME}/resources', data=dict(kind='edit', operationId='forged',
+        revision='0', previousHumanity='7', hunger='2', superficial='0', aggravated='0', stains='0', humanity='10'))
+    with app.app_context():
+        assert json.loads(CharacterDraft.query.one().character_data)['humanity'] == 7
+    staff_page = _staff(app).get(f'/player/{NAME}/resources').get_data(as_text=True)
+    assert 'readonly' not in re.search(r'<input[^>]*name="humanity"[^>]*>', staff_page).group()

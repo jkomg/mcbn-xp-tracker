@@ -4272,6 +4272,7 @@ def character_resources_write(name):
     if not char or not _requester_can_access_character(char, requester[2]):
         return _forbidden('Character access denied')
     try:
-        return jsonify(operate(char, requester[0], payload, 'discord'))
+        return jsonify(operate(char, requester[0], payload, 'discord',
+                               allow_humanity_edit=_is_requester_staff(requester[0])))
     except ResourceError as exc:
         return jsonify(error=str(exc)), exc.status

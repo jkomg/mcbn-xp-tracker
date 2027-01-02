@@ -3,6 +3,7 @@
 {% block content %}
 <h2>{{ char.character_name }} — Current resources</h2>
 <p>Confirm your current tracks. Changes are recorded in the audit log. Save edits before using a roll button.</p>
+<p>Humanity increases are bought with XP. Staff can correct Humanity; Remorse applies losses automatically.</p>
 <form method="post">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <input type="hidden" name="operationId" value="{{ operation_id }}">
@@ -11,7 +12,7 @@
 
 {% for field, label, maximum in [('hunger', 'Hunger', 5), ('superficial', 'Superficial Willpower damage', resources.willpower), ('aggravated', 'Aggravated Willpower damage', resources.willpower), ('stains', 'Stains', 10), ('humanity', 'Humanity', 10)] %}
 <label class="form-label d-block">{{ label }}
-<input class="form-control" type="number" name="{{ field }}" min="0" max="{{ maximum }}" value="{{ resources[field] if resources[field] is not none else '' }}" required></label>
+<input class="form-control" type="number" name="{{ field }}" min="0" max="{{ maximum }}" value="{{ resources[field] if resources[field] is not none else '' }}" required{% if field == 'humanity' and not can_edit_humanity %} readonly{% endif %}></label>
 {% endfor %}
 <button class="btn btn-primary" name="kind" value="edit">Save resources</button>
 {% if resources.initialized %}
