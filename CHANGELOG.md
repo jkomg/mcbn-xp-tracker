@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The spend form fills in New Dots.** When it reads Current Dots off the sheet, or the
+  player types them, New Dots becomes one more, unless the player already asked for more.
+  It stayed at 1 before. Current Dots read for one trait no longer stays when the next
+  trait isn't on the sheet.
 - **Saved play resources (#636).** Current resources on the living sheet lets
   players confirm/edit Hunger, Willpower damage and Stains, with staff
   corrections and an audit trail. Humanity is read-only to players: increases use

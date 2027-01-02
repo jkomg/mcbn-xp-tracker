@@ -1589,6 +1589,15 @@ document.addEventListener('DOMContentLoaded', function() {
         return null;
     }
 
+    // One more than the current dots, until the player asks for more than that themselves.
+    function raiseNewDots() {
+        if (newDots.disabled) return;
+        const next = (parseInt(currentDots.value) || 0) + 1;      // 1 where current is fixed at 0
+        if (newDots.value !== (newDots.dataset.autofilled || '1') && parseInt(newDots.value) >= next) return;
+        newDots.value = Math.min(next, parseInt(newDots.max));
+        newDots.dataset.autofilled = newDots.value;
+    }
+
     const traitNameInput = document.getElementById('trait_name');
     function autofillCurrentDots() {
         const cat = spendCategory.value;
@@ -1597,8 +1606,14 @@ document.addEventListener('DOMContentLoaded', function() {
         const dots = lookupCurrentDots(cat, trait, power);
         if (dots != null) {
             currentDots.value = dots;
-            calcCost();
+            currentDots.dataset.autofilled = dots;
+        } else if (currentDots.value === currentDots.dataset.autofilled) {
+            // Left over from the last trait, not typed by the player.
+            currentDots.value = 0;
+            delete currentDots.dataset.autofilled;
         }
+        raiseNewDots();
+        calcCost();
     }
     if (traitNameInput) {
         traitNameInput.addEventListener('change', autofillCurrentDots);
@@ -1626,6 +1641,7 @@ document.addEventListener('DOMContentLoaded', function() {
         autofillCurrentDots();
         calcCost();
     });
+    currentDots.addEventListener('input', raiseNewDots);
     currentDots.addEventListener('input', calcCost);
     newDots.addEventListener('input', calcCost);
 
