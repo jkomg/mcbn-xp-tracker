@@ -247,7 +247,7 @@ export class V5RollResult {
     this.rouse = rouseCheck(reroll, this.source);
   }
 
-  private resolveOutcome(): void {
+  resolveOutcome(): void {
     const scored = scoreRoll(this.blackDice, this.hungerDice, this.difficulty);
     this.total = scored.total;
     this.margin = scored.total - this.difficulty;
