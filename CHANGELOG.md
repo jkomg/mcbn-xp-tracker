@@ -39,8 +39,8 @@
   same internal number, so it showed the old sheet. A new character now never gets a number
   something still refers to. What was left behind is not removed.
 - **Health and Willpower follow XP.** Raising Stamina, Composure or Resolve, or buying Resilience
-  (or more Fortitude with it), moves the Health and Willpower on the sheet as the creator does, and
-  a reversal moves them back. Sheets raised before this keep their old numbers: staff correct
+  (or more Fortitude with it), moves the Health and Willpower on the sheet as the creator does. A
+  reversal moves them back, but never below what the sheet's dots give. Sheets raised before this keep their old numbers: staff correct
   those on Edit Sheet.
 - **Reversing an approved spend is one commit (Refs #589, #600).** The sheet undo was
   saved first, the refund second and the audit entry third, so a failure in between could

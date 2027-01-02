@@ -8,9 +8,12 @@ from app.character_sheet import follow_derived_stats
 from app.db import CharacterDraft, DbBoon, DbCharacter, db
 from app.db_service import DBService
 from app.models import Character
+from app.spend_reversal import LOWER
 from tests.approve_helpers import approve_post
 from tests.test_cc_draft_lifecycle import _DEFAULT_DATA, _app as _creator_app, _seed_draft, _staff_client
 from tests.test_spend_approval_atomic import NAME, _app, _approve, _player, _seed, _staff, _state
+from tests.test_spend_reversal_atomic import _confirm, _reverse
+from tests.test_spend_reversal_plan import _choose, _pick, _spend
 
 
 # ── A deleted character's id is not given to the next one ────────────────────
@@ -87,6 +90,27 @@ def test_an_approval_moves_them_and_its_reversal_moves_them_back(sheet, buy, aft
     assert _vitals(app) == after, page
     _staff(app).post('/spends/1/reverse', data={'notes': 'n'})
     assert _vitals(app) == (sheet['maxHealth'], sheet['willpower'])
+
+
+def test_reversals_out_of_order_move_them_too():
+    """The first raise reversed under a later one, then the later one lowered."""
+    app = _app()
+    _seed(app, data=_sheet(attributes={'stamina': 4}, maxHealth=7))
+    _spend(app, 'Attribute', 'Stamina', 2, 3)
+    _spend(app, 'Attribute', 'Stamina', 3, 4)
+    _confirm(app, _reverse(app, 1), acknowledge='yes')
+    assert _vitals(app)[0] == 6
+    _confirm(app, _choose(app, LOWER, 2), 2, entry=LOWER, acknowledge='yes')
+    assert _vitals(app)[0] == 5
+
+
+def test_a_renamed_power_staff_pick_moves_health():
+    app = _app()
+    _seed(app, data=_sheet(disciplines=[_power('Resilience', 1), _power('Tuffness', 2)], maxHealth=7))
+    _spend(app, FORTITUDE, 'Fortitude', 1, 2, 'Toughness')
+    page, key, _ = _pick(app, _reverse(app), 'Tuffness (level 2)')
+    _confirm(app, page, entry=key)
+    assert _vitals(app)[0] == 6
 
 
 @pytest.mark.parametrize('stored, left', [(5, 5), (6, 5), (7, 6), (4, 4)])

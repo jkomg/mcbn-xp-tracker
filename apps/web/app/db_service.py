@@ -57,7 +57,8 @@ def _highest_character_id_referred_to() -> int:
     """The highest character id any other table holds, whether or not that character exists."""
     columns = [fk.parent for table in db.metadata.tables.values() for fk in table.foreign_keys
                if fk.column is DbCharacter.__table__.c.id]
-    return max((db.session.query(db.func.max(column)).scalar() or 0 for column in columns), default=0)
+    highest = db.union_all(*(db.select(db.func.max(column)) for column in columns))
+    return max((found or 0 for found in db.session.execute(highest).scalars()), default=0)
 
 
 def _now_str() -> str:

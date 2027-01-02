@@ -1025,7 +1025,6 @@ def plan_sheet_reversal(spend) -> SheetReversal:
         after = json.loads(json.dumps(before))
         if _apply_reverse_patch(after, spend.spend_category, spend.trait_name, power_name,
                                 spend.current_dots, spend.new_dots):
-            follow_derived_stats(before, after)
             if rated:
                 named = [item for field in ('backgrounds', 'merits') for item in _list(before.get(field))
                          if isinstance(item, dict) and _name_key(item.get('name')) == _name_key(label)]
@@ -1041,7 +1040,6 @@ def plan_sheet_reversal(spend) -> SheetReversal:
             if len(raised) == 1:
                 target = max(spend.current_dots, raised[0].rating - bought)
                 raised[0].put(target)
-                follow_derived_stats(before, after)
                 return found._replace(after=after, held=raised[0].rating, moved=True, left=target,
                                       change=f'{label} {raised[0].rating} to {target}')
             remains = bool(raised)
@@ -1052,7 +1050,6 @@ def plan_sheet_reversal(spend) -> SheetReversal:
                 target = max(1 if spend.spend_category == 'Attribute' else 0, held - bought)
                 if target < held:
                     slots[0].put(target)
-                    follow_derived_stats(before, after)
                     return found._replace(held=held, lowered=after, left=target,
                                           change=f'{label} {held} to {target}')
                 return found._replace(held=held)
@@ -1076,6 +1073,7 @@ def plan_sheet_reversal(spend) -> SheetReversal:
 
 def stage_reversed_sheet(draft, data: dict, name: str) -> None:
     """Stage a sheet plan_sheet_reversal worked out, and its wiki stats section: no commit."""
+    follow_derived_stats(json.loads(draft.character_data), data)
     draft.character_data = json.dumps(data)
     draft.updated_at = datetime.now(timezone.utc)
 
