@@ -21,6 +21,7 @@ from app.cc_ingrained_powers import (
 )
 from app.changelog import get_changelog
 from app.cc_xp import trade_among_equals_spend_discipline
+from app.character_sheet import _merge_cc_specialties, _normalize_skill_key, sheet_advantages, sheet_rituals
 from app.cc_normalize import UNENCODABLE_TEXT_MESSAGE, scrub_unencodable_text, unencodable_text_problem
 from app.cc_merit_detail import predator_pick_items, with_detail
 from app.cc_mystic_of_the_void import mystic_powers_display
@@ -37,6 +38,8 @@ bp.add_app_template_filter(flaw_parent, 'flaw_parent')  # background a flaw modi
 bp.add_app_template_filter(with_detail, 'with_detail')  # merit/flaw detail in sheet templates (#475)
 bp.add_app_template_filter(mystic_powers_display, 'mystic_powers')  # Mystic of the Void picks on the sheets (#545)
 bp.add_app_template_filter(predator_pick_items, 'predator_picks')  # what the predator type let the player pick (#482)
+bp.add_app_template_filter(sheet_advantages, 'sheet_advantages')
+bp.add_app_template_filter(sheet_rituals, 'sheet_rituals')
 bp.add_app_template_filter(purchase_label, 'loresheet_label')  # a Starting XP loresheet dot's name (#625)
 
 _CSV_INJECTION_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
@@ -1076,14 +1079,21 @@ def _normalize_sheet_data(data: dict) -> dict:
     - CC format: convictions embedded on each touchstone as t.conviction
     - RoD import: top-level convictions array
 
-    Always produces skill_specialties (dict) and convictions (list) so
-    templates have one format to handle.
+    Unifies the two spellings of a multi-word skill: "animal ken" (CC) and
+    "animal_ken" (RoD import); the underscore one wins if a sheet has both.
+
+    Always produces skill_specialties (dict), convictions (list) and underscored
+    skill keys so templates have one format to handle.
     """
-    from app.character_sheet import _merge_cc_specialties
     # Display copy: a lone surrogate stored before saves refused them (#555) would
     # 500 every page that renders the sheet. Never written back.
     data = scrub_unencodable_text(data)
     _merge_cc_specialties(data)
+
+    skills = data.get('skills')
+    if isinstance(skills, dict):
+        data['skills'] = {**{_normalize_skill_key(k): v for k, v in skills.items()},
+                          **{k: v for k, v in skills.items() if k == _normalize_skill_key(k)}}
 
     if not data.get('convictions'):
         conv_from_ts = [
@@ -1567,8 +1577,8 @@ def resources(name):
         current = state(char.id)
     except ResourceError as exc:
         flash(str(exc), 'warning')
-        if request.method == 'POST':
-            return redirect(url_for('player.resources', name=name))
-        return str(exc), exc.status
+        # With no usable sheet the resources page cannot be drawn either: back to the sheet,
+        # which says why and how to get one.
+        return redirect(url_for('player.resources' if request.method == 'POST' else 'player.view_sheet', name=name))
     return render_template('player/resources.html', char=char, resources=current, operation_id=str(uuid4()),
                            can_edit_humanity=check_is_staff())
