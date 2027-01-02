@@ -7,6 +7,8 @@
   corrections and an audit trail. Humanity is read-only to players: increases use
   XP purchases, while staff corrections and automatic Remorse loss still apply. Humanity changes appear in the sheet changelog,
   and deleting a draft with its roster entry also removes saved play state.
+  First-use roll refusals explain website setup and the anonymous alternative;
+  Humanity history uses readable player/staff names when available.
   Character-backed Discord rolls read those
   values; Rouse, Willpower rerolls and Remorse save their effects once. Anonymous
   dice rolls remain manual; anonymous Remorse prompts for missing Humanity or

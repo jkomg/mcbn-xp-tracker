@@ -153,6 +153,7 @@ def test_web_resource_form_renders_and_saves(client):
     app.jinja_loader = ChoiceLoader([DictLoader({'player/base.html': '{% block content %}{% endblock %}'}), app.jinja_loader])
     with client.session_transaction() as session:
         session['discord_id'] = '111111111111111111'
+        session['discord_name'] = 'Fiora'
     response = client.get('/player/Éva/resources')
     assert response.status_code == 200
     assert b'Confirm your current tracks' in response.data
@@ -161,6 +162,7 @@ def test_web_resource_form_renders_and_saves(client):
     assert response.status_code == 302
     from app.character_resources import state
     assert state(DbCharacter.query.one().id)['hunger'] == 2
+    assert DbAuditLog.query.filter_by(action_type='character_resources').one().staff_user == 'player:Fiora'
 
 
 def test_edit_cannot_undo_a_newer_sheet_humanity(client):
@@ -314,3 +316,25 @@ def test_web_humanity_is_readonly_and_forged_change_is_refused():
         assert json.loads(CharacterDraft.query.one().character_data)['humanity'] == 7
     staff_page = _staff(app).get(f'/player/{NAME}/resources').get_data(as_text=True)
     assert 'readonly' not in re.search(r'<input[^>]*name="humanity"[^>]*>', staff_page).group()
+
+
+def test_unsaved_roll_explains_setup_and_anonymous_alternative(client):
+    response = post(client, kind='rouse')
+    assert response.status_code == 409
+    assert 'Current resources' in response.json['error']
+    assert 'save them once' in response.json['error']
+    assert 'leave character blank' in response.json['error']
+
+
+def test_resource_history_uses_readable_cached_name_without_changing_receipt_actor(client, monkeypatch):
+    from app.db import DiscordDisplayName, CharacterResourceOperation
+    from app.changelog import get_changelog
+    actor = '111111111111111111'
+    db.session.add(DiscordDisplayName(discord_id=actor, display_name='Fiora'))
+    db.session.commit()
+    assert post(client).status_code == 200
+    monkeypatch.setattr('app.character_resources.secrets.randbelow', lambda _: 0)
+    assert post(client, operationId='named-remorse', revision=1, kind='remorse').status_code == 200
+    entries, _ = get_changelog(DbCharacter.query.one())
+    assert 'player:Fiora' in json.dumps(entries)
+    assert db.session.get(CharacterResourceOperation, 'named-remorse').actor == actor

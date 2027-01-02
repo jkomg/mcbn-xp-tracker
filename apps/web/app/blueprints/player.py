@@ -1555,7 +1555,8 @@ def resources(name):
                     except ValueError:
                         raise ResourceError(f'{field} must be an integer') from None
             result = operate(char, get_player_discord_id() or session.get('staff_user') or 'staff', payload, 'web',
-                             allow_humanity_edit=check_is_staff())
+                             allow_humanity_edit=check_is_staff(),
+                             actor_name=session.get('discord_name') or session.get('staff_user'))
             outcome = result['outcome']
             message = 'Resources saved.'
             if outcome:

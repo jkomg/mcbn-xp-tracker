@@ -6,7 +6,8 @@ using saved rolls. Unknown tracks are blank; setup does not assume zero. Players
 may edit their own Hunger, Willpower damage and Stains. Humanity is read-only
 for players: buy increases through XP spends; staff corrections and automatic
 Remorse loss still apply. Every change is audited.
-Humanity changes from edits or Remorse also appear in the sheet changelog.
+Humanity changes from edits or Remorse also appear in the sheet changelog, using
+readable player/staff names when available. Receipt ownership remains keyed by ID.
 Rouse and Remorse buttons use the saved values; save any edits before rolling.
 
 In Discord, supply the roster `character` to `/roll`, `/rouse` or `/remorse`.
@@ -16,6 +17,9 @@ Rouse failure increases Hunger; at Hunger 5 a Rouse check is refused. A Willpowe
 reroll requires an unmarked box and marks one superficial damage. Remorse clears
 Stains and failure lowers Humanity by one, floored at zero. Rouse reroll selection
 remains manual pending an eligibility ruling. Anonymous commands save nothing.
+The first-use refusal explains how to save Current resources on the website and
+how to roll without saving by leaving character blank; it also explains that
+character rolls use saved Hunger instead of the typed hunger option.
 
 Web and Discord read the same database state. A concurrent edit yields a reload
 message; it never silently overwrites a newer track. A repeated operation key

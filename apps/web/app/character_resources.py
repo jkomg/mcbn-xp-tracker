@@ -7,7 +7,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
 from app.db import (db, CharacterDraft, CharacterResources,
-                    CharacterResourceOperation, DbAuditLog)
+                    CharacterResourceOperation, DbAuditLog, DiscordDisplayName)
 
 
 class ResourceError(ValueError):
@@ -46,7 +46,7 @@ def state(character_id):
                 humanity=data['humanity'], willpower=data['willpower'])
 
 
-def operate(char, actor, payload, source, *, allow_humanity_edit=False):
+def operate(char, actor, payload, source, *, allow_humanity_edit=False, actor_name=None):
     """Caller authenticates actor. Commit state, receipt and audit together."""
     key = payload.get('operationId')
     if not isinstance(key, str) or not 1 <= len(key) <= 100:
@@ -66,7 +66,12 @@ def operate(char, actor, payload, source, *, allow_humanity_edit=False):
         raise ResourceError('Resources changed; reload and try again', 409)
     kind = payload.get('kind')
     if not before['initialized'] and kind != 'edit':
-        raise ResourceError('Confirm current resources on the character sheet first', 409)
+        raise ResourceError('Open your sheet on the website, choose Current resources, and save them once. To roll without saving, leave character blank. Character rolls use saved Hunger, not the typed hunger option.', 409)
+    cached_actor = db.session.get(DiscordDisplayName, actor)
+    display_name = actor_name or (cached_actor.display_name if cached_actor else '')
+    if not display_name and str(char.player_discord or '') == actor:
+        display_name = char.player_discord_name
+    audit_actor = ('staff:' if allow_humanity_edit else 'player:') + (display_name or actor)
     after = dict(before)
     outcome = {}
     draft, data = sheet_for(char.id)
@@ -192,11 +197,11 @@ def operate(char, actor, payload, source, *, allow_humanity_edit=False):
         db.session.add(CharacterResourceOperation(operation_id=key, character_id=char.id,
                        actor=actor, fingerprint=fingerprint, result=json.dumps(result)))
         db.session.add(DbAuditLog(timestamp=datetime.now(timezone.utc).isoformat(),
-            staff_user=actor, action_type='character_resources', target_character=char.character_name,
-            details=json.dumps(dict(source=source, kind=kind, reason=reason, operationId=key, before=before, after=after))))
+            staff_user=audit_actor, action_type='character_resources', target_character=char.character_name,
+            details=json.dumps(dict(source=source, actorId=actor, kind=kind, reason=reason, operationId=key, before=before, after=after))))
         if before['humanity'] != after['humanity']:
             db.session.add(DbAuditLog(timestamp=datetime.now(timezone.utc).strftime('%Y%m%d %H:%M:%S'),
-                staff_user=actor, action_type='character_humanity_changed', target_character=char.character_name,
+                staff_user=audit_actor, action_type='character_humanity_changed', target_character=char.character_name,
                 details=f"Humanity changed from {before['humanity']} to {after['humanity']} ({kind}; {source})"))
         db.session.commit()
         return result
