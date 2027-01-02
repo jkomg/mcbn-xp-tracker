@@ -47,6 +47,14 @@
   a new character does not inherit the entries of a deleted one with the same name.
   `reverse_spend` entries now follow a rename too; they were left under the old name.
 
+- **A new character no longer opens with a deleted character's sheet.** Deleting the newest
+  character left its sheet, boons and scene requests behind, and the next one added was given the
+  same internal number, so it showed the old sheet. A new character now never gets a number
+  something still refers to. What was left behind is not removed.
+- **Health and Willpower follow XP.** Raising Stamina, Composure or Resolve, or buying Resilience
+  (or more Fortitude with it), moves the Health and Willpower on the sheet as the creator does. A
+  reversal moves them back, but never below what the sheet's dots give. Sheets raised before this keep their old numbers: staff correct
+  those on Edit Sheet.
 - **Reversing an approved spend is one commit (Refs #589, #600).** The sheet undo was
   saved first, the refund second and the audit entry third, so a failure in between could
   take the dot off the sheet and leave its XP spent. Now all three are saved together or
