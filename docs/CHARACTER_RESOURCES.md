@@ -4,6 +4,7 @@ Open a character's living sheet, then **Current resources**. Confirm the current
 Hunger, superficial and aggravated Willpower damage, Stains and Humanity before
 using saved rolls. Unknown tracks are blank; setup does not assume zero. Players
 may edit their own tracks, and staff may correct them. Every change is audited.
+Humanity changes from edits or Remorse also appear in the sheet changelog.
 Rouse and Remorse buttons use the saved values; save any edits before rolling.
 
 In Discord, supply the roster `character` to `/roll`, `/rouse` or `/remorse`.
@@ -54,7 +55,8 @@ for a stale edit reload state and submit a new operation key.
 The guarded additive migration creates `character_resources` and
 `character_resource_operations`. Humanity, Willpower total and Blood Potency
 remain in approved sheet JSON. Resource rows and receipts use roster foreign keys
-so renames retain them. Imports preserve current Humanity once tracking starts.
+so renames retain them. Roster deletion, including deletion from a creator draft,
+removes play state and receipts before deleting the character. Imports preserve current Humanity once tracking starts.
 Existing XP sheet patches use conditional writes so a stale snapshot cannot
 replace a resource update. Roll effects, receipts and audit entries commit together.
 

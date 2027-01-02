@@ -240,3 +240,40 @@ def test_real_import_approval_preserves_play_humanity():
         live = CharacterDraft.query.filter_by(status='approved').one()
         assert json.loads(live.character_data)['humanity'] == 5
         assert CharacterResources.query.one().hunger == 2
+
+
+def test_remorse_humanity_change_is_visible_in_sheet_changelog(client, monkeypatch):
+    from app.changelog import get_changelog
+    assert post(client).status_code == 200
+    monkeypatch.setattr('app.character_resources.secrets.randbelow', lambda _: 0)
+    assert post(client, operationId='visible-remorse', revision=1, kind='remorse').status_code == 200
+    entries, _ = get_changelog(DbCharacter.query.one())
+    assert 'Humanity changed from 7 to 6' in json.dumps(entries)
+
+
+@pytest.mark.parametrize('enforce_fks', [False, True])
+def test_draft_roster_delete_clears_resources_and_receipts(client, monkeypatch, enforce_fks):
+    from app.blueprints import cc_admin
+    from app.db_service import DBService
+    from app.db import CharacterResources, CharacterResourceOperation
+    app = client.application
+    app.secret_key = 'test-only'
+    app.register_blueprint(cc_admin.bp)
+    monkeypatch.setattr(cc_admin, 'db_service', DBService())
+    if enforce_fks:
+        from sqlalchemy import text
+        db.session.execute(text('PRAGMA foreign_keys=ON'))
+        assert db.session.execute(text('PRAGMA foreign_keys')).scalar() == 1
+    assert post(client).status_code == 200
+    character = DbCharacter.query.one()
+    character.active = False
+    draft_id = CharacterDraft.query.one().id
+    db.session.commit()
+    with client.session_transaction() as session:
+        session['authenticated'] = True
+    response = client.post(f'/cc-admin/drafts/{draft_id}/delete',
+                           data={'delete_roster': '1', 'confirm_name': 'Éva'})
+    assert response.status_code == 302
+    assert CharacterResources.query.count() == 0
+    assert CharacterResourceOperation.query.count() == 0
+    assert DbCharacter.query.count() == 0

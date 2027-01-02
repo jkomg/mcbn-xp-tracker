@@ -1451,6 +1451,9 @@ def draft_delete(draft_id):
             if confirm.lower() != (roster_row.character_name or '').lower():
                 flash('Confirmation name did not match — roster entry was NOT deleted.', 'danger')
                 return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+            from app.db import CharacterResources, CharacterResourceOperation
+            CharacterResourceOperation.query.filter_by(character_id=roster_row.id).delete()
+            CharacterResources.query.filter_by(character_id=roster_row.id).delete()
             db.session.delete(roster_row)
 
     # An approved draft is the character's living sheet: deleting it alone, with the
@@ -1465,16 +1468,16 @@ def draft_delete(draft_id):
                 describe_sheet_change(draft.character_data, None),
             )
 
-    db.session.delete(draft)
-    db.session.commit()
-
     actor = session.get('discord_name') or 'staff'
-    db_service.log_action(
+    db_service.stage_audit_row(
         staff_user=actor,
         action_type='draft_deleted',
         target=char_name,
         details=f'Draft {draft_id} deleted' + (' + roster entry' if also_delete_roster else ''),
     )
+    db.session.delete(draft)
+    db.session.commit()
+
     flash(f'Draft for "{char_name}" deleted.', 'success')
     return redirect(url_for('cc_admin.draft_list'))
 

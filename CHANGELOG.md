@@ -4,7 +4,9 @@
 
 - **Saved play resources (#636).** Current resources on the living sheet lets
   players confirm/edit Hunger, Willpower damage, Stains and Humanity, with staff
-  corrections and an audit trail. Character-backed Discord rolls read those
+  corrections and an audit trail. Humanity changes appear in the sheet changelog,
+  and deleting a draft with its roster entry also removes saved play state.
+  Character-backed Discord rolls read those
   values; Rouse, Willpower rerolls and Remorse save their effects once. Anonymous
   dice rolls remain manual; anonymous Remorse prompts for missing Humanity or
   Stains rather than failing. Combat automation and Blood Potency reroll eligibility

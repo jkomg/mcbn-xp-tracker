@@ -192,6 +192,10 @@ def operate(char, actor, payload, source):
         db.session.add(DbAuditLog(timestamp=datetime.now(timezone.utc).isoformat(),
             staff_user=actor, action_type='character_resources', target_character=char.character_name,
             details=json.dumps(dict(source=source, kind=kind, reason=reason, operationId=key, before=before, after=after))))
+        if before['humanity'] != after['humanity']:
+            db.session.add(DbAuditLog(timestamp=datetime.now(timezone.utc).strftime('%Y%m%d %H:%M:%S'),
+                staff_user=actor, action_type='character_humanity_changed', target_character=char.character_name,
+                details=f"Humanity changed from {before['humanity']} to {after['humanity']} ({kind}; {source})"))
         db.session.commit()
         return result
     except IntegrityError:
