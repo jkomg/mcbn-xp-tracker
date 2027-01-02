@@ -3,7 +3,7 @@
 {% block title %}{{ char.character_name }} — Character Sheet{% endblock %}
 
 {% block content %}
-<a class="btn btn-outline-primary mb-3" href="{{ url_for('player.resources', name=char.character_name) }}">Current resources</a>
+{% if sheet_data %}<a class="btn btn-outline-primary mb-3" href="{{ url_for('player.resources', name=char.character_name) }}">Current resources</a>{% endif %}
 <div class="d-flex align-items-center gap-3 mb-4 flex-wrap">
     <a href="{{ url_for('player.character', name=char.character_name) }}" class="btn btn-sm btn-outline-secondary">
         <i class="bi bi-arrow-left"></i> XP Tracker
@@ -33,10 +33,9 @@
 {% set _a   = sheet_data.get('attributes', {}) %}
 {% set _s   = sheet_data.get('skills', {}) %}
 {% set _d   = sheet_data.get('disciplines', []) %}
-{% set _m   = sheet_data.get('merits', []) %}
-{% set _f   = sheet_data.get('flaws', []) %}
+{% set _m, _f = sheet_data|sheet_advantages %}
 {% set _pp  = sheet_data|predator_picks %}
-{% set _r   = sheet_data.get('rituals', []) %}
+{% set _r   = sheet_data|sheet_rituals %}
 {% set _bp  = sheet_data.get('bloodPotency', 0) %}
 {% set _hum = sheet_data.get('humanity', 7) %}
 {% set _wil = sheet_data.get('willpower', 0) %}

@@ -129,11 +129,10 @@
 {% set _s = sheet_data.get('skills', {}) %}
 {% set _spec = sheet_data.get('skill_specialties', {}) %}
 {% set _d = sheet_data.get('disciplines', []) %}
-{% set _m = sheet_data.get('merits', []) %}
-{% set _f = sheet_data.get('flaws', []) %}
+{% set _m, _f = sheet_data|sheet_advantages %}
 {% set _pp = sheet_data|predator_picks %}
 {% set _ls = sheet_data.get('loresheet_purchases', []) %}
-{% set _r = sheet_data.get('rituals', []) %}
+{% set _r = sheet_data|sheet_rituals %}
 {% set _bp = sheet_data.get('bloodPotency', 0) %}
 {% set _hum = sheet_data.get('humanity', 0) %}
 {% set _wil = sheet_data.get('willpower', 0) %}
@@ -272,6 +271,7 @@
             <div class="col-md-4">
                 {% set bs_r = _r|selectattr('discipline','equalto','blood sorcery')|list %}
                 {% set tb_r = _r|selectattr('discipline','equalto','thin-blood alchemy')|list %}
+                {% set oth_r = _r|rejectattr('discipline','in',['blood sorcery','thin-blood alchemy'])|list %}
                 {% if bs_r %}
                 <div class="sheet-group-label">Blood Sorcery Rituals</div>
                 {% for r in bs_r|sort(attribute='level') %}
@@ -284,6 +284,15 @@
                 {% if tb_r %}
                 <div class="sheet-group-label mt-2">Thin-Blood Alchemy</div>
                 {% for r in tb_r|sort(attribute='level') %}
+                <div class="sheet-trait-row">
+                    <span class="sheet-trait-name">{{ r.get('name','?') }}</span>
+                    <span class="badge bg-dark border text-muted" style="font-size:0.65rem;">L{{ r.get('level','?') }}</span>
+                </div>
+                {% endfor %}
+                {% endif %}
+                {% if oth_r %}
+                <div class="sheet-group-label mt-2">Ceremonies</div>
+                {% for r in oth_r|sort(attribute='level') %}
                 <div class="sheet-trait-row">
                     <span class="sheet-trait-name">{{ r.get('name','?') }}</span>
                     <span class="badge bg-dark border text-muted" style="font-size:0.65rem;">L{{ r.get('level','?') }}</span>
@@ -1559,20 +1568,24 @@ document.addEventListener('DOMContentLoaded', function() {
             const v = SHEET_DATA.skills && SHEET_DATA.skills[key];
             return (v != null) ? v : null;
         }
-        if (cat === 'Discipline (In-Clan)' || cat === 'Discipline (Out-of-Clan)' || cat === 'Caitiff Discipline' || cat === 'Ghoul Discipline') {
-            // Look for the highest level power in this discipline
+        if (cat === 'Discipline (In-Clan)' || cat === 'Discipline (Out-of-Clan)' || cat === 'Caitiff Discipline') {
+            // The rating is the number of powers held, as the creator counts it (two level 1
+            // powers are 2 dots), and never below the highest one. Ghoul Discipline is left
+            // out: each power is a flat 0 to 1.
             const discs = SHEET_DATA.disciplines || [];
-            const disc = discs.filter(p => (p.discipline || '').toLowerCase() === key && p.source !== 'ingrained');
-            if (disc.length) return Math.max(...disc.map(p => p.level || 0));
+            const disc = discs.filter(p => (p.discipline || '').trim().toLowerCase().replace(/\s+/g, '_') === key && p.source !== 'ingrained');
+            if (disc.length) return Math.max(disc.length, ...disc.map(p => p.level || 0));
             return null;
         }
-        if (cat === 'Blood Potency') {
-            const v = SHEET_DATA.bloodPotency;
+        if (cat === 'Blood Potency' || cat === 'Humanity') {
+            const v = cat === 'Humanity' ? SHEET_DATA.humanity : SHEET_DATA.bloodPotency;
             return (v != null) ? v : null;
         }
         if (cat === 'Advantage (Merit/Background)') {
             // Schema v7+ keeps Backgrounds in a separate array from Merits.
-            const merits = (SHEET_DATA.backgrounds || []).concat(SHEET_DATA.merits || []);
+            // What the predator type gives (Sandman's Resources) is in a third: a dot already held.
+            const merits = (SHEET_DATA.backgrounds || []).concat(SHEET_DATA.merits || [],
+                SHEET_DATA.predator_type_grants || []);
             const trimmedTrait = traitName.trim();
             const trimmedPower = (powerName || '').trim();
             // Mirrors _effective_advantage_name in character_sheet.py: when the

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A new character's sheet shows everything creation put on it.** On both player sheet
+  views, Backgrounds, what the predator type gives (Sandman's Resources), Ceremonies and
+  Animal Ken were missing or empty, because the creator stores them differently from an
+  imported sheet. Ceremonies were missing from the wiki stats block too.
+- **The spend form reads more of the sheet.** Current Dots is now filled in for Animal Ken,
+  Blood Sorcery, Thin-Blood Alchemy and Humanity, and a Discipline's dots are the number of
+  powers held: two level 1 powers read as 1 dot, which priced the next dot too low.
+- Current resources on a character with no approved sheet goes back to the sheet page
+  with the reason, instead of a bare line of text.
 - **The spend form fills in New Dots.** When it reads Current Dots off the sheet, or the
   player types them, New Dots becomes one more, unless the player already asked for more.
   It stayed at 1 before. Current Dots read for one trait no longer stays when the next

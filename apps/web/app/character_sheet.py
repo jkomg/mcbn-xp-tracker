@@ -1386,6 +1386,27 @@ def _with_predator_entries(data: dict, merits: list, flaws: list) -> tuple[list,
     return merits, flaws
 
 
+def sheet_advantages(data: dict) -> tuple[list, list]:
+    """(backgrounds and merits, flaws) as the player's sheet lists them.
+
+    The creator keeps backgrounds in their own list, and what the predator type grants
+    (Sandman's Resources) in a third. The picks made at that step are left out: the
+    sheet shows them under their own heading. Entries that are not objects are skipped.
+    """
+    listed = [[i for i in _list(data.get(field)) if isinstance(i, dict)]
+              for field in ('backgrounds', 'merits', 'flaws')]
+    return _with_predator_entries(
+        {'predator_type_grants': data.get('predator_type_grants')}, listed[0] + listed[1], listed[2])
+
+
+def sheet_rituals(data: dict) -> list[dict]:
+    """Rituals, formulae and Ceremonies: the creator keeps Ceremonies in a list of their own."""
+    return [
+        *(r for r in _list(data.get('rituals')) if isinstance(r, dict)),
+        *({**c, 'discipline': 'oblivion'} for c in _list(data.get('ceremonies')) if isinstance(c, dict)),
+    ]
+
+
 def _generate_stats_markdown(data: dict) -> str:
     # Display output only: a sheet stored before surrogates were refused (#555)
     # must not poison the wiki body. The sheet itself is never rewritten.
@@ -1444,7 +1465,7 @@ def _generate_stats_markdown(data: dict) -> str:
         lines.append('')
 
     # Rituals and alchemy
-    rituals = data.get('rituals', [])
+    rituals = sheet_rituals(data)
     bs_rituals = [r for r in rituals if r.get('discipline', '').lower() == 'blood sorcery']
     alchemy = [r for r in rituals if r.get('discipline', '').lower() == 'thin-blood alchemy']
     other_rituals = [r for r in rituals if r not in bs_rituals and r not in alchemy]
