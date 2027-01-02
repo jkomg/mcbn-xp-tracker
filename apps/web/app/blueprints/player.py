@@ -1534,3 +1534,41 @@ def view_sheet(name):
     return render_template('player/sheet.html', char=char, sheet_data=sheet_data, draft=draft,
                            ingrained_power_flags=ingrained_orphan_flags(sheet_data) if sheet_data else [],
                            chronicle_tenets=_get_chronicle_tenets())
+
+
+@bp.route('/<name>/resources', methods=['GET', 'POST'])
+@require_character_owner
+@_limit('30 per minute')
+def resources(name):
+    from uuid import uuid4
+    from app.character_resources import state, operate, ResourceError
+    char = find_character(name)
+    if not char:
+        abort(404)
+    try:
+        if request.method == 'POST':
+            payload = dict(request.form)
+            for field in ('revision', 'hunger', 'superficial', 'aggravated', 'stains', 'humanity', 'previousHumanity'):
+                if field in payload:
+                    try:
+                        payload[field] = int(payload[field])
+                    except ValueError:
+                        raise ResourceError(f'{field} must be an integer') from None
+            result = operate(char, get_player_discord_id() or session.get('staff_user') or 'staff', payload, 'web',
+                             allow_humanity_edit=check_is_staff(),
+                             actor_name=session.get('discord_name') or session.get('staff_user'))
+            outcome = result['outcome']
+            message = 'Resources saved.'
+            if outcome:
+                message += ' Dice: ' + ', '.join(str(d) for d in outcome['dice'])
+                message += ' — ' + ('Passed.' if outcome['passed'] else 'Failed.')
+            flash(message, 'success')
+            return redirect(url_for('player.resources', name=name))
+        current = state(char.id)
+    except ResourceError as exc:
+        flash(str(exc), 'warning')
+        if request.method == 'POST':
+            return redirect(url_for('player.resources', name=name))
+        return str(exc), exc.status
+    return render_template('player/resources.html', char=char, resources=current, operation_id=str(uuid4()),
+                           can_edit_humanity=check_is_staff())

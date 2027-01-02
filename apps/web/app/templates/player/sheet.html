@@ -3,6 +3,7 @@
 {% block title %}{{ char.character_name }} — Character Sheet{% endblock %}
 
 {% block content %}
+<a class="btn btn-outline-primary mb-3" href="{{ url_for('player.resources', name=char.character_name) }}">Current resources</a>
 <div class="d-flex align-items-center gap-3 mb-4 flex-wrap">
     <a href="{{ url_for('player.character', name=char.character_name) }}" class="btn btn-sm btn-outline-secondary">
         <i class="bi bi-arrow-left"></i> XP Tracker

@@ -66,6 +66,7 @@ export function embedAuthor(interaction: ChatInputCommandInteraction | ButtonInt
 // ── /roll embed ────────────────────────────────────────────────
 
 export interface RollEmbedOpts {
+  resourcesSaved?: boolean;
   hunger?: number;
   specialty?: string;
   notes?: string;
@@ -90,7 +91,7 @@ export function buildRollEmbed(author: Author, result: V5RollResult, opts: RollE
   if (result.rerolled) {
     embed.addFields({
       name: `Willpower reroll: ${result.rerolled.length} ${result.rerolled.length === 1 ? 'die' : 'dice'}`,
-      value: `${result.rerolled.join(', ')}\nSpend 1 Willpower (superficial) on your sheet; the bot does not track it.`,
+      value: `${result.rerolled.join(', ')}\n${opts.resourcesSaved ? '1 superficial Willpower damage saved on your sheet.' : 'Spend 1 Willpower (superficial) on your sheet; the bot does not track it.'}`,
     });
   }
 

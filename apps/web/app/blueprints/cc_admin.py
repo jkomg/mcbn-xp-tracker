@@ -1375,6 +1375,16 @@ def sheet_import_approve(draft_id):
     # Spends approved since the import was made may have bought Ingrained powers it
     # predates: mark those that it holds, so they stay out of the rating (#530).
     approved_data = _safe_char_data(draft)
+    # Once play tracking begins, an imported snapshot must not undo Remorse or
+    # a current-resource correction. The write lock above protects this read.
+    from app.db import CharacterResources
+    if replaced and db.session.get(CharacterResources, draft.roster_character_id):
+        try:
+            current_humanity = json.loads(replaced).get('humanity')
+            if type(current_humanity) is int and 0 <= current_humanity <= 10:
+                approved_data['humanity'] = current_humanity
+        except (ValueError, TypeError, AttributeError):
+            pass  # Existing damaged-sheet handling still applies below.
     if isinstance(approved_data, dict) and approved_data:
         roster_name = db.session.get(DbCharacter, draft.roster_character_id) if draft.roster_character_id else None
         reconcile_imported_sheet(approved_data, (roster_name.character_name if roster_name else draft.character_name) or '')
@@ -1441,6 +1451,9 @@ def draft_delete(draft_id):
             if confirm.lower() != (roster_row.character_name or '').lower():
                 flash('Confirmation name did not match — roster entry was NOT deleted.', 'danger')
                 return redirect(url_for('cc_admin.draft_review', draft_id=draft_id))
+            from app.db import CharacterResources, CharacterResourceOperation
+            CharacterResourceOperation.query.filter_by(character_id=roster_row.id).delete()
+            CharacterResources.query.filter_by(character_id=roster_row.id).delete()
             db.session.delete(roster_row)
 
     # An approved draft is the character's living sheet: deleting it alone, with the
@@ -1455,16 +1468,16 @@ def draft_delete(draft_id):
                 describe_sheet_change(draft.character_data, None),
             )
 
-    db.session.delete(draft)
-    db.session.commit()
-
     actor = session.get('discord_name') or 'staff'
-    db_service.log_action(
+    db_service.stage_audit_row(
         staff_user=actor,
         action_type='draft_deleted',
         target=char_name,
         details=f'Draft {draft_id} deleted' + (' + roster entry' if also_delete_roster else ''),
     )
+    db.session.delete(draft)
+    db.session.commit()
+
     flash(f'Draft for "{char_name}" deleted.', 'success')
     return redirect(url_for('cc_admin.draft_list'))
 

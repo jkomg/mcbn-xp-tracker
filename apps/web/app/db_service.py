@@ -382,6 +382,9 @@ class DBService:
         row = find_character(name)
         if not row:
             raise ValueError(f'Character not found: {name}')
+        from app.db import CharacterResources, CharacterResourceOperation
+        CharacterResourceOperation.query.filter_by(character_id=row.id).delete()
+        CharacterResources.query.filter_by(character_id=row.id).delete()
         db.session.delete(row)
         db.session.commit()
 
@@ -433,6 +436,7 @@ class DBService:
         DbCharacterBackground.query.filter(_rows_of(DbCharacterBackground.orphaned_from)).update(
             {'orphaned_from': new_name}, synchronize_session=False)
         _character_action_types = {
+            'character_resources',
             'add_character', 'edit_character', 'activate_character',
             'deactivate_character', 'delete_character', 'rename_character',
             'approve_claim', 'deny_claim', 'reopen_claim',

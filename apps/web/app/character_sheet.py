@@ -723,8 +723,20 @@ def _do_patch(spend) -> bool:
     if not patched:
         return False
 
-    draft.character_data = json.dumps(data)
-    draft.updated_at = datetime.now(timezone.utc)
+    from app.db import db
+    from sqlalchemy import update
+    from sqlalchemy.orm import attributes
+    from sqlalchemy.orm.exc import StaleDataError
+    loaded_sheet = draft.character_data
+    encoded_sheet = json.dumps(data)
+    changed = db.session.execute(update(type(draft)).where(
+        type(draft).id == draft.id, type(draft).character_data == loaded_sheet,
+        type(draft).status == 'approved').values(
+            character_data=encoded_sheet, updated_at=datetime.now(timezone.utc)),
+        execution_options={'synchronize_session': False}).rowcount
+    if changed != 1:
+        raise StaleDataError('Character sheet changed; reload before applying this purchase')
+    attributes.set_committed_value(draft, 'character_data', encoded_sheet)
 
     # Update wiki page stats section if one exists
     wiki_page = _find_character_wiki_page(spend.character_name)
@@ -1041,8 +1053,20 @@ def plan_sheet_reversal(spend) -> SheetReversal:
 
 def stage_reversed_sheet(draft, data: dict, name: str) -> None:
     """Stage a sheet plan_sheet_reversal worked out, and its wiki stats section: no commit."""
-    draft.character_data = json.dumps(data)
-    draft.updated_at = datetime.now(timezone.utc)
+    from app.db import db
+    from sqlalchemy import update
+    from sqlalchemy.orm import attributes
+    from sqlalchemy.orm.exc import StaleDataError
+    loaded_sheet = draft.character_data
+    encoded_sheet = json.dumps(data)
+    changed = db.session.execute(update(type(draft)).where(
+        type(draft).id == draft.id, type(draft).character_data == loaded_sheet,
+        type(draft).status == 'approved').values(
+            character_data=encoded_sheet, updated_at=datetime.now(timezone.utc)),
+        execution_options={'synchronize_session': False}).rowcount
+    if changed != 1:
+        raise StaleDataError('Character sheet changed; reload before applying this purchase')
+    attributes.set_committed_value(draft, 'character_data', encoded_sheet)
 
     wiki_page = _find_character_wiki_page(name)
     if wiki_page:
