@@ -2129,6 +2129,9 @@ def delete_character(name):
         return refused
     requester_name = (data.get('requesterDiscordName') or 'bot').strip()
 
+    from app.db import CharacterResources, CharacterResourceOperation
+    CharacterResourceOperation.query.filter_by(character_id=row.id).delete()
+    CharacterResources.query.filter_by(character_id=row.id).delete()
     db.session.delete(row)
     db.session.commit()
 
@@ -4232,3 +4235,44 @@ def reply_to_contact_thread(thread_id: int):
         'message': {'id': message.id, 'sender_character_name': sender.character_name, 'body': body},
         'other_participants': other_participants,
     }), 201
+
+
+@bp.route('/characters/<name>/resources', methods=['GET'])
+@require_bot_scope('read')
+@_limit('60 per minute')
+def character_resources_read(name):
+    from app.character_resources import state, ResourceError
+    from app.name_match import find_character
+    requester = _requester_from_query()
+    if requester[-1]:
+        return requester[-1]
+    char = find_character(name)
+    if not char or not _requester_can_access_character(char, requester[2]):
+        return _forbidden('Character access denied')
+    try:
+        return jsonify(state(char.id))
+    except ResourceError as exc:
+        return jsonify(error=str(exc)), exc.status
+
+
+@bp.route('/characters/<name>/resources', methods=['POST'])
+@require_bot_scope('write')
+@require_replay_protection
+@_limit('30 per minute')
+def character_resources_write(name):
+    from app.character_resources import operate, ResourceError
+    from app.name_match import find_character
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error='JSON object required'), 400
+    requester = _requester_from_payload(payload)
+    if requester[-1]:
+        return requester[-1]
+    char = find_character(name)
+    if not char or not _requester_can_access_character(char, requester[2]):
+        return _forbidden('Character access denied')
+    try:
+        return jsonify(operate(char, requester[0], payload, 'discord',
+                               allow_humanity_edit=_is_requester_staff(requester[0])))
+    except ResourceError as exc:
+        return jsonify(error=str(exc)), exc.status

@@ -31,6 +31,7 @@ _NOTE_PREFIX = 'Note: '
 # action type -> (what the reader sees, kind). Every one targets a character's name, and
 # db_service.rename_character moves them all to the new name.
 CHANGELOG_ACTIONS = {
+    'character_humanity_changed': ('Humanity changed', 'sheet'),
     'cc_draft_approve': ('Character approved', 'sheet'),
     'sheet_import_approve': ('Imported sheet approved', 'sheet'),
     'staff_sheet_edit': ('Sheet edited by staff', 'sheet'),

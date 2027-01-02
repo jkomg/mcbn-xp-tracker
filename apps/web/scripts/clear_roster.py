@@ -100,7 +100,7 @@ from app.db import (  # noqa: E402
     Coterie, CoterieAdvantage, CoterieInvitation, CoterieMember, CharacterDraft, DbBoon,
     DbCharacter, DbCharacterBackground, DbCharacterBackgroundBlank, DbContactMessage,
     DbContactParticipant, DbContactThread, DbLedgerEntry, DbSpendRequest, DbWishListItem,
-    DbXPClaim, SceneRequest, db,
+    DbXPClaim, SceneRequest, CharacterResources, CharacterResourceOperation, db,
 )
 from app.name_match import assign_names, name_key  # noqa: E402
 
@@ -110,6 +110,8 @@ from app.name_match import assign_names, name_key  # noqa: E402
 #   coterie_* -> coteries and characters; boons, scene_requests, contact_* -> characters
 #   character_drafts -> characters
 DELETE_ORDER = [
+    CharacterResourceOperation,
+    CharacterResources,
     DbCharacterBackgroundBlank,
     DbSpendRequest,
     DbCharacterBackground,
@@ -575,7 +577,7 @@ def _delete_ids(model, ids: list) -> int:
     table = model.__table__
     done = 0
     for i in range(0, len(ids), _CHUNK):
-        done += db.session.execute(delete(table).where(table.c.id.in_(ids[i:i + _CHUNK]))).rowcount
+        done += db.session.execute(delete(table).where(list(table.primary_key.columns)[0].in_(ids[i:i + _CHUNK]))).rowcount
     return done
 
 
@@ -623,7 +625,8 @@ def apply_deletes(held: dict, expect: int, linked_drafts: str | None = None) -> 
             deleted[DETACHED] = n
         for model in DELETE_ORDER:
             table = model.__tablename__
-            ids = [r['id'] for r in held[table]]
+            key = list(model.__table__.primary_key.columns)[0].name
+            ids = [r[key] for r in held[table]]
             n = _delete_ids(model, ids)
             if n != len(ids):
                 raise Refused(f'{table}: deleted {n} rows, expected {len(ids)}. Rolled back.')
