@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Any, NamedTuple
 
 from .cc_background_stories import predator_type_grants
-from .cc_merit_detail import clean_detail
+from .cc_merit_detail import clean_detail, rating_power_count
 from .cc_mystic_of_the_void import mystic_powers_display
 from .cc_normalize import scrub_unencodable_text, unencodable_text_problem
 
@@ -722,6 +722,7 @@ def _do_patch(spend) -> bool:
     )
     if not patched:
         return False
+    follow_derived_stats(json.loads(draft.character_data), data)
 
     draft.character_data = json.dumps(data)
     draft.updated_at = datetime.now(timezone.utc)
@@ -732,6 +733,37 @@ def _do_patch(spend) -> bool:
         _update_wiki_stats_section(wiki_page, data)
 
     return True
+
+
+def _derived_stats(data: dict) -> dict[str, int]:
+    """Health and Willpower as the creator works them out (utils.ts,
+    updateHealthAndWillpowerAndBloodPotencyAndHumanity), without what can't be read."""
+    attrs = data.get('attributes')
+    attrs = attrs if isinstance(attrs, dict) else {}
+    stamina, composure, resolve = (
+        v if type(v) is int else None for v in map(attrs.get, ('stamina', 'composure', 'resolve')))
+    out = {}
+    if stamina is not None:
+        resilience = any(isinstance(p, dict) and _name_key(p.get('name')) == 'resilience'
+                         for p in _list(data.get('disciplines')))
+        out['maxHealth'] = 3 + stamina + (rating_power_count(data, 'fortitude') if resilience else 0)
+    if composure is not None and resolve is not None:
+        out['willpower'] = composure + resolve
+    return out
+
+
+def follow_derived_stats(before: dict, after: dict) -> None:
+    """Move the Health and Willpower stored in ``after`` by what this change did to them.
+
+    By the difference, not to the worked-out number, so one staff set by hand keeps its
+    extra. Going down, never below the worked-out number: an attribute raised before
+    this existed left them unmoved, and reversing that raise must not take a box away.
+    """
+    was, now = _derived_stats(before), _derived_stats(after)
+    for field in was.keys() & now.keys():
+        stored, change = after.get(field), now[field] - was[field]
+        if type(stored) is int and change:
+            after[field] = stored + change if change > 0 else max(stored + change, min(stored, now[field]))
 
 
 def _apply_patch(data: dict, category: str, trait_name: str, power_name: str, new_dots: int,
@@ -993,6 +1025,7 @@ def plan_sheet_reversal(spend) -> SheetReversal:
         after = json.loads(json.dumps(before))
         if _apply_reverse_patch(after, spend.spend_category, spend.trait_name, power_name,
                                 spend.current_dots, spend.new_dots):
+            follow_derived_stats(before, after)
             if rated:
                 named = [item for field in ('backgrounds', 'merits') for item in _list(before.get(field))
                          if isinstance(item, dict) and _name_key(item.get('name')) == _name_key(label)]
@@ -1008,6 +1041,7 @@ def plan_sheet_reversal(spend) -> SheetReversal:
             if len(raised) == 1:
                 target = max(spend.current_dots, raised[0].rating - bought)
                 raised[0].put(target)
+                follow_derived_stats(before, after)
                 return found._replace(after=after, held=raised[0].rating, moved=True, left=target,
                                       change=f'{label} {raised[0].rating} to {target}')
             remains = bool(raised)
@@ -1018,6 +1052,7 @@ def plan_sheet_reversal(spend) -> SheetReversal:
                 target = max(1 if spend.spend_category == 'Attribute' else 0, held - bought)
                 if target < held:
                     slots[0].put(target)
+                    follow_derived_stats(before, after)
                     return found._replace(held=held, lowered=after, left=target,
                                           change=f'{label} {held} to {target}')
                 return found._replace(held=held)

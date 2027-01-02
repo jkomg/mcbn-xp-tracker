@@ -53,6 +53,13 @@ from app.game_calendar import night_has_started, night_start_date
 logger = logging.getLogger(__name__)
 
 
+def _highest_character_id_referred_to() -> int:
+    """The highest character id any other table holds, whether or not that character exists."""
+    columns = [fk.parent for table in db.metadata.tables.values() for fk in table.foreign_keys
+               if fk.column is DbCharacter.__table__.c.id]
+    return max((db.session.query(db.func.max(column)).scalar() or 0 for column in columns), default=0)
+
+
 def _now_str() -> str:
     """Return current UTC timestamp in YYYYMMDD HH:MM:SS format."""
     return datetime.utcnow().strftime('%Y%m%d %H:%M:%S')
@@ -307,6 +314,11 @@ class DBService:
             notes=char.notes or '',
             consent_level=char.consent_level or '',
         )
+        # The database gives a deleted last character's id to the next one, who would then open
+        # with the sheet, boons and scene requests that still point at it.
+        left_behind = _highest_character_id_referred_to()
+        if left_behind > (db.session.query(db.func.max(DbCharacter.id)).scalar() or 0):
+            row.id = left_behind + 1
         db.session.add(row)
         if commit:
             db.session.commit()
