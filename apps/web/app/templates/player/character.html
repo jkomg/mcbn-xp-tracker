@@ -1583,9 +1583,11 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (cat === 'Advantage (Merit/Background)') {
             // Schema v7+ keeps Backgrounds in a separate array from Merits.
-            // What the predator type gives (Sandman's Resources) is in a third: a dot already held.
-            const merits = (SHEET_DATA.backgrounds || []).concat(SHEET_DATA.merits || [],
-                SHEET_DATA.predator_type_grants || []);
+            // What the predator type gives (Sandman's Resources) or let the player pick
+            // (Extortionist's Contacts) is in two more: dots already held.
+            const merits = [].concat(SHEET_DATA.backgrounds || [], SHEET_DATA.merits || [],
+                SHEET_DATA.predator_type_grants || [], SHEET_DATA.predatorType?.pickedMeritsAndFlaws || [])
+                .filter(m => m && m.type !== 'flaw');
             const trimmedTrait = traitName.trim();
             const trimmedPower = (powerName || '').trim();
             // Mirrors _effective_advantage_name in character_sheet.py: when the
@@ -1596,8 +1598,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const lookupName = (trimmedPower && SUBCATEGORY_ADVANTAGES[trimmedTrait.toLowerCase()])
                 ? `${trimmedTrait} (${trimmedPower})`
                 : trimmedTrait;
-            const m = merits.find(m => m.name && m.name.toLowerCase() === lookupName.toLowerCase());
-            return m ? (m.level || 0) : null;
+            const held = merits.filter(m => String(m.name || '').toLowerCase() === lookupName.toLowerCase());
+            return held.length ? Math.max(...held.map(m => parseInt(m.level) || 0)) : null;
         }
         return null;
     }

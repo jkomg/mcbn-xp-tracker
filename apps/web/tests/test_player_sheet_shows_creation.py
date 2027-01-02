@@ -20,7 +20,8 @@ SHEET = {
     'backgrounds': [{'name': 'Haven', 'level': 2, 'type': 'merit'}],
     'merits': [{'name': 'Bloodhound', 'level': 1, 'type': 'merit'}],
     'flaws': [{'name': 'Adversary', 'level': 1, 'type': 'flaw'}],
-    'predatorType': {'name': 'Sandman', 'pickedMeritsAndFlaws': []},
+    'predatorType': {'name': 'Sandman', 'pickedMeritsAndFlaws': [
+        {'name': 'Contacts', 'level': 3, 'type': 'merit'}, {'name': 'Haven', 'level': 1, 'type': 'merit'}]},
     'predator_type_grants': [{'name': 'Resources', 'level': 1, 'type': 'merit', 'background': True}],
     'rituals': [{'name': 'Blood Walk', 'level': 1, 'discipline': 'blood sorcery'}],
     'ceremonies': [{'name': 'Summon Spirit', 'level': 1}],
@@ -64,7 +65,17 @@ def test_an_imported_sheet_still_reads_the_same(path):
 
 def test_a_damaged_list_is_skipped_not_an_error():
     merits, flaws = sheet_advantages({'backgrounds': 7, 'merits': ['x', {'name': 'Linguistics'}], 'flaws': None})
-    assert (merits, flaws) == ([{'name': 'Linguistics'}], [])
+    assert (merits, flaws) == ([{'name': 'Linguistics', 'level': 0}], [])
+
+
+@pytest.mark.parametrize('path', ['', '/sheet'])
+def test_an_odd_level_or_a_missing_name_does_not_break_the_page_or_the_wiki(path):
+    odd = {**SHEET, 'backgrounds': [{'name': 'Haven', 'level': '2'}, {'name': 'Mask', 'level': None}],
+           'ceremonies': [{'level': 1}, {'name': 'Summon Spirit', 'level': '2'}, {'name': 'Awaken'}]}
+    page = _page(path, odd)
+    assert _dots(page, 'Haven') == 2 and _dots(page, 'Mask') == 0
+    assert 'Awaken' in page
+    assert '**Ceremonies**\nAwaken (L0), ? (L1), Summon Spirit (L2)' in _generate_stats_markdown(odd)
 
 
 def test_wiki_stats_list_ceremonies():
@@ -80,10 +91,11 @@ def test_the_spend_form_reads_current_dots_off_a_creator_sheet():
              ('Discipline (In-Clan)', 'Dominate'), ('Humanity', 'Humanity'),
              ('Blood Potency', 'Blood Potency'), ('Advantage (Merit/Background)', 'Haven'),
              ('Advantage (Merit/Background)', 'Resources'),
+             ('Advantage (Merit/Background)', 'Contacts'), ('Advantage (Merit/Background)', 'Adversary'),
              ('Ghoul Discipline', 'Dominate'), ('Discipline (In-Clan)', 'Auspex')]
     probe = f"{code}\nconsole.log(JSON.stringify({json.dumps(asked)}.map(([c, t]) => lookupCurrentDots(c, t, ''))));"
     out = subprocess.run(['node', '-e', probe], capture_output=True, text=True, check=True).stdout
-    assert json.loads(out) == [3, 2, 3, 7, 1, 2, 1, None, None]
+    assert json.loads(out) == [3, 2, 3, 7, 1, 2, 1, 3, None, None, None]
 
 
 def test_resources_without_a_sheet_goes_back_to_the_sheet_page():

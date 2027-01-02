@@ -1386,6 +1386,16 @@ def _with_predator_entries(data: dict, merits: list, flaws: list) -> tuple[list,
     return merits, flaws
 
 
+def _for_display(item: dict) -> dict:
+    """A copy of a sheet entry whose level is a whole number (0 when it is not one), so a page
+    can compare and sort it: approval accepts a level sent as text or left empty."""
+    try:
+        level = int(item.get('level') or 0)
+    except (TypeError, ValueError, OverflowError):
+        level = 0
+    return {**item, 'level': level}
+
+
 def sheet_advantages(data: dict) -> tuple[list, list]:
     """(backgrounds and merits, flaws) as the player's sheet lists them.
 
@@ -1393,17 +1403,18 @@ def sheet_advantages(data: dict) -> tuple[list, list]:
     (Sandman's Resources) in a third. The picks made at that step are left out: the
     sheet shows them under their own heading. Entries that are not objects are skipped.
     """
-    listed = [[i for i in _list(data.get(field)) if isinstance(i, dict)]
+    listed = [[_for_display(i) for i in _list(data.get(field)) if isinstance(i, dict)]
               for field in ('backgrounds', 'merits', 'flaws')]
     return _with_predator_entries(
         {'predator_type_grants': data.get('predator_type_grants')}, listed[0] + listed[1], listed[2])
 
 
 def sheet_rituals(data: dict) -> list[dict]:
-    """Rituals, formulae and Ceremonies: the creator keeps Ceremonies in a list of their own."""
+    """Rituals, formulae and Ceremonies, for display: the creator keeps Ceremonies in a list of their own."""
     return [
-        *(r for r in _list(data.get('rituals')) if isinstance(r, dict)),
-        *({**c, 'discipline': 'oblivion'} for c in _list(data.get('ceremonies')) if isinstance(c, dict)),
+        {**_for_display(r), 'name': str(r.get('name') or '?'), 'discipline': _name_key(discipline or r.get('discipline'))}
+        for field, discipline in (('rituals', ''), ('ceremonies', 'oblivion'))
+        for r in _list(data.get(field)) if isinstance(r, dict)
     ]
 
 
@@ -1484,8 +1495,8 @@ def _generate_stats_markdown(data: dict) -> str:
         lines.append('')
 
     # Merits & Flaws (schema v7+ keeps Backgrounds in a separate array)
-    merits = data.get('merits', []) + data.get('backgrounds', [])
-    flaws = data.get('flaws', [])
+    merits = [_for_display(m) for m in data.get('merits', []) + data.get('backgrounds', [])]
+    flaws = [_for_display(f) for f in data.get('flaws', [])]
     # What the predator type gave or let the player pick is not in those lists (#538).
     merits, flaws = _with_predator_entries(data, merits, flaws)
     if merits:
