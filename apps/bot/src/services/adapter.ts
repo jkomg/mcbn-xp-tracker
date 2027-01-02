@@ -743,7 +743,11 @@ export class WebAppAdapter implements TrackerAdapter {
 
   async resourceOperation(name: string, payload: Record<string, unknown>): Promise<ResourceOperationResult> {
     const resp = await this.fetchWithTimeout(`${this.baseUrl}/api/characters/${encodeURIComponent(name)}/resources`, {
-      method: 'POST', headers: { ...this.writeAuthHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      method: 'POST', headers: {
+        ...this.writeAuthHeaders(), 'Content-Type': 'application/json',
+        'X-Request-Timestamp': Math.floor(Date.now() / 1000).toString(),
+        'X-Request-Nonce': randomUUID(),
+      }, body: JSON.stringify(payload),
     });
     const body = await resp.json() as ResourceOperationResult & { error?: string };
     if (!resp.ok) throw new Error(body.error ?? 'Unable to update resources');
